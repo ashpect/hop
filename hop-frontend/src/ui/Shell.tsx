@@ -23,15 +23,3 @@ export function Shell() {
     </>
   );
 }
-
-/** a room of step 2 of the build, not there yet */
-export function Later({ title }: { title: string }) {
-  return (
-    <main className="page">
-      <div className="head">
-        <h1 className="h1">{title}</h1>
-      </div>
-      <Empty>This room comes in the next part of the build.</Empty>
-    </main>
-  );
-}

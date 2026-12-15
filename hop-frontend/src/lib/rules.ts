@@ -10,11 +10,11 @@ export const isActive = (r: Rule): boolean => r.status === "active" && !r.ended;
 
 const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
 
-/** what a rule has done: "answered 1 request", "refused 2 requests", "no requests yet" */
+/** what a rule has done: "answered 1 request", "refused 2 requests", "made 1 grant", "no requests yet" */
 export function ruleDid(r: Rule): string {
   const k = r.access === "allow" ? r.answered : r.refused;
-  if (!k) return "no requests yet";
-  return `${r.access === "allow" ? "answered" : "refused"} ${n(k, "request")}`;
+  if (k) return `${r.access === "allow" ? "answered" : "refused"} ${n(k, "request")}`;
+  return r.grants_made ? `made ${n(r.grants_made, "grant")}` : "no requests yet";
 }
 
 /** how long a rule that still answers has: "47m remaining", "forever", "starts 9 PM today" */
@@ -26,6 +26,10 @@ export function ruleLeft(r: Rule, now: number): string {
 /** how a rule that no longer answers ended: "revoked on 30 Nov", "ran out on 5 Dec" */
 export const ruleEnded = (r: Rule): string =>
   r.revoked_at ? `revoked on ${dayMonth(r.revoked_at)}` : `ran out on ${dayMonth(r.ends_at ?? r.created_at)}`;
+
+/** the rules that no longer answer, the one that stopped last first */
+export const endedFirst = (rules: Rule[]): Rule[] =>
+  rules.filter((r) => !isActive(r)).sort((a, b) => (b.revoked_at ?? b.ends_at ?? "").localeCompare(a.revoked_at ?? a.ends_at ?? ""));
 
 /** the active rules with an end within a week, soonest first, at most three */
 export function endsSoon(rules: Rule[], now: number): Rule[] {

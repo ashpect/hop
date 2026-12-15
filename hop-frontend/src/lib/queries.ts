@@ -10,11 +10,13 @@ import { toast } from "../components/Toast";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, refetchInterval: false, staleTime: Infinity });
 export const useWaiting = () => useQuery({ queryKey: ["requests"], queryFn: api.waiting });
-export const useGrants = (q: GrantsQuery = {}) => useQuery({ queryKey: ["grants", q], queryFn: () => api.grants(q) });
+export const useGrants = (q: GrantsQuery = {}, enabled = true) => useQuery({ queryKey: ["grants", q], queryFn: () => api.grants(q), enabled });
 export const useResources = () => useQuery({ queryKey: ["resources"], queryFn: api.resources });
 export const useDevices = () => useQuery({ queryKey: ["devices"], queryFn: api.devices });
-export const useActivity = (q: ActivityQuery) => useQuery({ queryKey: ["activity", q], queryFn: () => api.activity(q) });
+export const useActivity = (q: ActivityQuery, enabled = true) => useQuery({ queryKey: ["activity", q], queryFn: () => api.activity(q), enabled });
 export const useConnections = () => useQuery({ queryKey: ["connections"], queryFn: api.connections });
+export const useRules = () => useQuery({ queryKey: ["rules"], queryFn: api.rules });
+export const useConversation = () => useQuery({ queryKey: ["conversation"], queryFn: api.conversation });
 /** the client's local door; only asked when there is one */
 export const useLocal = (enabled: boolean) =>
   useQuery({ queryKey: ["local"], queryFn: api.localStatus, enabled, refetchInterval: false });
@@ -32,12 +34,14 @@ export function useChange<V, T>(fn: (v: V) => Promise<T>, onDone?: (t: T, v: V) 
 
 /** Revoke on a grant: the grant ends now. Its line stays, dimmed, reading
     "Revoked", until the owner leaves the page (hop-design.md 5.6; Version 1
-    has no Undo). withGone puts the revoked lines back into a fresh list. */
+    has no Undo). withGone puts the revoked lines back into a fresh list;
+    markGone does the same for lines another change ended (Revoke everything). */
 export function useRevokeGrant<T extends { id: number }>() {
   const [gone, setGone] = useState<T[]>([]);
   const change = useChange((g: T) => api.revokeGrant(g.id), (_r, g) => setGone((x) => [...x, g]));
   return {
     revoke: (g: T) => change.mutate(g),
+    markGone: (list: T[]) => setGone((x) => [...x, ...list.filter((g) => !x.some((y) => y.id === g.id))]),
     isGone: (id: number) => gone.some((g) => g.id === id),
     withGone: (list: T[]) => [...list.filter((x) => !gone.some((g) => g.id === x.id)), ...gone],
   };

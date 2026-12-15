@@ -24,24 +24,32 @@ export function Words({ text }: { text: string }): ReactNode {
 
 const CLASS: Record<string, string> = { who: "m-b m-who", res: "m-b m-res", time: "m-b m-time" };
 
-function PartView({ p, ruleId }: { p: Part; ruleId?: number }) {
+interface Opts { ruleId?: number; noLink?: boolean; cannot?: boolean }
+
+function PartView({ p, o }: { p: Part; o: Opts }) {
   if (p.m === "act") return <em className="m-act"><Words text={p.t} /></em>;
   if (p.m === "rule")
-    return (
-      <Link className="m-rule" to={ruleId ? `/rules?rule=${ruleId}` : "/rules"}>
+    return o.noLink ? (
+      <span className="m-rule"><Words text={p.t} /></span>
+    ) : (
+      <Link className="m-rule" to={o.ruleId ? `/rules?rule=${o.ruleId}` : "/rules"}>
         <Words text={p.t} />
       </Link>
     );
   if (p.m) return <span className={CLASS[p.m]}><Words text={p.t} /></span>;
+  // the card a deny rule is saved from says "cannot" in red (the Rules canvas)
+  if (o.cannot && p.t.includes(" cannot "))
+    return p.t.split(" cannot ").map((x, i) => (i ? <span key={i}> <span className="m-no">cannot</span> <Words text={x} /></span> : <Words key={i} text={x} />));
   return <Words text={p.t} />;
 }
 
-/** a server sentence. quiet: the lists' style, bold and italic without the underline */
-export function Sentence({ s, ruleId, quiet, className }: { s: S; ruleId?: number; quiet?: boolean; className?: string }) {
+/** a server sentence. quiet: the lists' style, bold and italic without the
+    underline. noLink: "Your rule" as words, for a sentence inside a link */
+export function Sentence({ s, quiet, className, ...o }: { s: S; quiet?: boolean; className?: string } & Opts) {
   return (
     <span className={[quiet ? "quiet" : "", className ?? ""].join(" ").trim() || undefined}>
       {s.parts.map((p, i) => (
-        <PartView key={i} p={p} ruleId={ruleId} />
+        <PartView key={i} p={p} o={o} />
       ))}
     </span>
   );

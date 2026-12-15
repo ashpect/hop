@@ -8,12 +8,18 @@ import { AuthWaiting } from "./components/AuthLayout";
 import { SignIn } from "./pages/SignIn";
 import { ClaimUsername } from "./pages/ClaimUsername";
 import { SsoFinish } from "./pages/SsoFinish";
-import { Later, Shell } from "./ui/Shell";
+import { Shell } from "./ui/Shell";
 import { Home } from "./rooms/Home";
 import { FirstRun } from "./rooms/FirstRun";
 import { Requests } from "./rooms/Requests";
 import { Resources } from "./rooms/Resources";
 import { ResourcePage } from "./rooms/Resource";
+import { People } from "./rooms/People";
+import { PersonPage } from "./rooms/Person";
+import { Rules } from "./rooms/Rules";
+import { Activity } from "./rooms/Activity";
+import { ExchangePage } from "./rooms/Exchange";
+import { DeviceAdd, DevicePage, Devices } from "./rooms/Devices";
 
 // The only page that imports the Clerk SDK at route level: lazy, so it is
 // fetched only when someone comes back from Google.
@@ -66,10 +72,14 @@ export function AppRoutes() {
         <Route path="/requests" element={<Requests />} />
         <Route path="/resources" element={<Resources />} />
         <Route path="/resources/:id" element={<ResourcePage />} />
-        <Route path="/people/*" element={<Later title="People." />} />
-        <Route path="/rules/*" element={<Later title="Your rules." />} />
-        <Route path="/activity/*" element={<Later title="Activity." />} />
-        <Route path="/devices/*" element={<Later title="Your devices." />} />
+        <Route path="/people" element={<People />} />
+        <Route path="/people/:username" element={<PersonPage />} />
+        <Route path="/rules" element={<Rules />} />
+        <Route path="/activity" element={<Activity />} />
+        <Route path="/activity/:id" element={<ExchangePage />} />
+        <Route path="/devices" element={<Devices />} />
+        <Route path="/devices/add" element={<DeviceAdd />} />
+        <Route path="/devices/:id" element={<DevicePage />} />
         <Route
           path="/device"
           element={

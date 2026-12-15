@@ -3,7 +3,7 @@
 // search, and the summary line. Every function takes `now` where the clock
 // matters, so tests can fix it. Words made here are curled already.
 import type { ActivityItem, StoredResult } from "../api/types";
-import { clock } from "./time";
+import { clock, dayMonth } from "./time";
 import { firstOf, nameOf, upperFirst } from "./words";
 
 /** ok: it ran. wait: it waits on someone. run: allowed, on its way. stop: it did not go through */
@@ -71,6 +71,14 @@ export function dayLabel(at: string, now: number): string {
   if (sameDay(d, today)) return `Today · ${date}`;
   if (sameDay(d, new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1))) return `Yesterday · ${date}`;
   return date;
+}
+
+/** when, in a page's head: "Today, 4:47 PM", "Yesterday, 6:15 PM", "8 Dec, 10:20 AM" */
+export function dayAndClock(at: string, now: number): string {
+  const d = new Date(at), today = new Date(now);
+  const day = sameDay(d, today) ? "Today"
+    : sameDay(d, new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)) ? "Yesterday" : dayMonth(at);
+  return `${day}, ${clock(at)}`;
 }
 
 /** who a row is about: the person who asked, or the owner's own agent */

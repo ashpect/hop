@@ -3,7 +3,7 @@
 // chat box (contract 3.12).
 import { describe, expect, it } from "vitest";
 import { makeWorld } from "../api/fixtures";
-import { changeText, doneText, endsSoon, isActive, letText, newRuleIds, ruleDid, ruleEnded, ruleLeft, showingCard } from "./rules";
+import { changeText, doneText, endedFirst, endsSoon, isActive, letText, newRuleIds, ruleDid, ruleEnded, ruleLeft, showingCard } from "./rules";
 
 const NOW = Date.parse("2026-12-10T11:43:00Z");
 const world = () => makeWorld({ now: () => NOW }).api;
@@ -14,6 +14,7 @@ describe("a rule in the list", () => {
     expect(ruleDid(await rule(7))).toBe("answered 1 request"); // allowed Aditya once today
     expect(ruleDid(await rule(3))).toBe("refused 1 request"); // denied Sana
     expect(ruleDid(await rule(9))).toBe("no requests yet");
+    expect(ruleDid(await rule(8))).toBe("made 1 grant"); // Aditya's free slot: a grant, no request of today
   });
   it("says how long it has, or that it has no end", async () => {
     expect(ruleLeft(await rule(7), NOW)).toBe("47m remaining");
@@ -24,6 +25,13 @@ describe("a rule in the list", () => {
     expect(isActive(await rule(17))).toBe(false);
     expect(ruleEnded(await rule(17))).toMatch(/^revoked on /);
     expect(ruleEnded(await rule(16))).toMatch(/^ran out on /);
+  });
+  it("lists ended rules by when they stopped answering, the latest first", async () => {
+    const { rules } = await world().rules();
+    const ended = endedFirst(rules);
+    expect(ended).toHaveLength(15);
+    // ran out 4 days ago, ran out 5 days ago, revoked 5 and a half days ago
+    expect(ended.slice(0, 3).map((r) => r.id)).toEqual([2, 16, 1]);
   });
   it("lists what ends within a week, soonest first", async () => {
     const { rules } = await world().rules();
