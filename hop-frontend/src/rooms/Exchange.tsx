@@ -1,6 +1,7 @@
 // One exchange on its own page (hop-design.md 6.6, "See details"): the whole
-// exchange, the access it ran under with its time left and Revoke, "Set a
-// rule", and the earlier exchanges with the same person on the same resource.
+// exchange, the access it ran under with its time left and Revoke (once that
+// ended, the newer grant the person holds on the same action), "Set a rule",
+// and the earlier exchanges with the same person on the same resource.
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
@@ -32,8 +33,8 @@ function Exchange({ id }: { id: string }) {
   const i = itemQ.data?.items[0];
   const mine = i?.side === "in" && !!i.resource.id;
   const earlierQ = useActivity({ resource: i?.resource.id ?? "", person: i?.person.username ?? "", limit: 50 }, mine);
-  // the grant's own start, for its pie: the live grants of this person on this resource
-  const grant = useGrants({ person: i?.person.username, resource: i?.resource.id ?? undefined }, mine && !!i?.grant).data?.grants.find((g) => g.id === i?.grant?.id);
+  // the live grants of this person on this resource: the grant's own start, for its pie, and what they hold now
+  const grants = useGrants({ person: i?.person.username, resource: i?.resource.id ?? undefined }, mine && !!i?.grant).data?.grants ?? [];
   const [open, setOpen] = useState<string | null>(null);
   const [revoked, setRevoked] = useState(false);
   const revoke = useChange((g: number) => api.revokeGrant(g), () => setRevoked(true));
@@ -52,7 +53,12 @@ function Exchange({ id }: { id: string }) {
   const title = i.side === "in" ? `${nameOf(i.person)}’s ${noun}.` : `Your ${noun} to ${nameOf(i.person)}.`;
   const earlier = (earlierQ.data?.items ?? []).filter((x) => x.id !== i.id && x.created_at < i.created_at);
   const g = i.grant;
-  const live = !!g && !revoked && g.live && isLive(g.ends_at, now);
+  // the access it ran under while that is live; once it ended, the person's
+  // newer live grant on the same action (one per person, resource and action)
+  const held: { id: number; period: string; ends_at: string | null; created_at?: string } | undefined =
+    revoked || !g ? undefined
+    : g.live && isLive(g.ends_at, now) ? { ...g, created_at: grants.find((x) => x.id === g.id)?.created_at }
+    : grants.find((x) => x.action === i.action && isLive(x.ends_at, now));
   const say = setRuleText(i.person, i.act_phrase, i.resource.name);
 
   return (
@@ -75,18 +81,18 @@ function Exchange({ id }: { id: string }) {
           {g ? (
             <>
               <span className="x-access-text">
-                <Sentence s={live ? openSentence(i.person, i.action, i.resource.name) : noLonger(openSentence(i.person, i.action, i.resource.name))} />
+                <Sentence s={held ? openSentence(i.person, i.action, i.resource.name) : noLonger(openSentence(i.person, i.action, i.resource.name))} />
               </span>
               <span className={"x-access-left" + (revoked ? " gone" : "")}>
-                {live ? <><Pie background={g.period === "once" || !grant ? null : pie(grant.created_at, g.ends_at, now)} />{timeLeft(g, now)}</> : revoked ? "Revoked just now" : "Ended"}
+                {held ? <><Pie background={held.period === "once" || !held.created_at ? null : pie(held.created_at, held.ends_at, now)} />{timeLeft(held, now)}</> : revoked ? "Revoked just now" : "Ended"}
               </span>
             </>
           ) : (
             <span className="x-access-text quiet-line"><Sentence s={i.line} quiet ruleId={i.rule?.id} /></span>
           )}
           <span className="x-access-acts">
-            {live && (
-              <StopButton disabled={revoke.isPending} aria-label={`Revoke ${nameOf(i.person)}’s ${i.action} on ${i.resource.name}`} onClick={() => revoke.mutate(g!.id)}>
+            {held && (
+              <StopButton disabled={revoke.isPending} aria-label={`Revoke ${nameOf(i.person)}’s ${i.action} on ${i.resource.name}`} onClick={() => revoke.mutate(held.id)}>
                 Revoke
               </StopButton>
             )}
