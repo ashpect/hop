@@ -1,0 +1,81 @@
+// Command hop is hop's own client on a device (impl/21-contract.md, part 4).
+//
+//	hop init --server URL [--name NAME] [--no-browser]   sign in and set this device up
+//	hop run                                              register the hop folder, run requests, serve the app
+//	hop open                                             open the app through the running hop run
+//
+// Settings: HOP_CLIENT_HOME (--home), HOP_FOLDER (--folder), HOP_DOOR_ADDR
+// (--door), HOP_APP_DIR (--app), HOP_CLAUDE_BIN, HOP_CLAUDE_MODEL,
+// HOP_SANDBOX=off, and HOP_FAKE_AGENT for tests.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/client"
+)
+
+const usage = `hop: hop's client for this device.
+
+  hop init --server URL [--name NAME] [--no-browser]   sign in and set this device up
+  hop run                                              register the hop folder, run requests, serve the app
+  hop open                                             open the app
+
+Every command takes --home and --folder; run and open take --door; run takes --app.
+`
+
+func main() {
+	if len(os.Args) < 2 || os.Args[1] == "help" || os.Args[1] == "-h" || os.Args[1] == "--help" {
+		fmt.Print(usage)
+		return
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	s := client.FromEnv(os.Getenv)
+	cmd := os.Args[1]
+	fs := flag.NewFlagSet("hop "+cmd, flag.ExitOnError)
+	fs.StringVar(&s.Home, "home", s.Home, "the client's own folder (HOP_CLIENT_HOME)")
+	fs.StringVar(&s.Folder, "folder", s.Folder, "the hop folder (HOP_FOLDER)")
+	server := fs.String("server", "", "init: the hop server's address")
+	name := fs.String("name", "", "init: this device's name (default: the computer's name)")
+	noBrowser := fs.Bool("no-browser", false, "init: print the sign in address, do not open it")
+	if cmd == "run" || cmd == "open" {
+		fs.StringVar(&s.Door, "door", s.Door, "the local door, 127.0.0.1:<port> (HOP_DOOR_ADDR)")
+	}
+	if cmd == "run" {
+		fs.StringVar(&s.App, "app", s.App, "the built app's folder (HOP_APP_DIR)")
+	}
+	fs.Parse(os.Args[2:])
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch cmd {
+	case "init":
+		open := func(u string) error { return exec.Command("/usr/bin/open", u).Run() }
+		if *noBrowser {
+			open = nil
+		}
+		_, err = client.SignIn(ctx, s, *server, *name, open, os.Stdout)
+	case "run":
+		err = client.Run(ctx, s, nil)
+		if ctx.Err() != nil {
+			err = nil
+		}
+	case "open":
+		err = client.Open(s, func(u string) error { return exec.Command("/usr/bin/open", u).Run() })
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

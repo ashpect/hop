@@ -1,0 +1,112 @@
+// Package client is hop's own client on a device: it signs the owner in,
+// registers the hop folder's items as resources, runs the requests the server
+// hands it, and serves the app on 127.0.0.1 (03-client-execution.md).
+package client
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+)
+
+// Settings are the client's settings (impl/21-contract.md, part 4.10).
+type Settings struct {
+	Home      string // HOP_CLIENT_HOME, --home: everything the client owns
+	Folder    string // HOP_FOLDER, --folder: the hop folder
+	Door      string // HOP_DOOR_ADDR, --door: the local door, on 127.0.0.1 only
+	App       string // HOP_APP_DIR, --app: the built app
+	ClaudeBin string // HOP_CLAUDE_BIN: the Claude Code CLI
+	FakeAgent string // HOP_FAKE_AGENT: a script that answers in place of Claude Code; tests only
+	Model     string // HOP_CLAUDE_MODEL: the model of a run
+	Sandbox   bool   // HOP_SANDBOX=off runs Claude Code without the sandbox-exec wrap
+}
+
+// FromEnv reads the settings from the environment, with their defaults.
+func FromEnv(getenv func(string) string) Settings {
+	home, _ := os.UserHomeDir()
+	exe, _ := os.Executable()
+	or := func(key, def string) string {
+		if v := getenv(key); v != "" {
+			return v
+		}
+		return def
+	}
+	return Settings{
+		Home:      or("HOP_CLIENT_HOME", filepath.Join(home, ".hop-client")),
+		Folder:    or("HOP_FOLDER", filepath.Join(home, "Desktop", "hop")),
+		Door:      or("HOP_DOOR_ADDR", "127.0.0.1:3941"),
+		App:       or("HOP_APP_DIR", filepath.Join(filepath.Dir(exe), "app")),
+		ClaudeBin: or("HOP_CLAUDE_BIN", "claude"),
+		FakeAgent: getenv("HOP_FAKE_AGENT"),
+		Model:     or("HOP_CLAUDE_MODEL", "haiku"),
+		Sandbox:   getenv("HOP_SANDBOX") != "off",
+	}
+}
+
+// Config is what hop init keeps in <home>/config.json (part 4.1, step 5).
+type Config struct {
+	Server   string `json:"server"`
+	DeviceID string `json:"device_id"`
+	Ident    string `json:"ident"` // hop@username-devicename
+	Name     string `json:"name"`
+	Token    string `json:"token"` // the device credential, hopd_...
+	Username string `json:"username"`
+}
+
+// ErrNotSetUp is the answer of every command but init before hop init ran.
+var ErrNotSetUp = errors.New("This device is not set up yet. Run hop init first.")
+
+// LoadConfig reads config.json.
+func LoadConfig(home string) (Config, error) {
+	var c Config
+	data, err := os.ReadFile(filepath.Join(home, "config.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return c, ErrNotSetUp
+	}
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(data, &c); err != nil || c.Token == "" || c.Server == "" {
+		return c, ErrNotSetUp
+	}
+	return c, nil
+}
+
+// SaveConfig writes config.json, readable by the owner only.
+func SaveConfig(home string, c Config) error {
+	data, _ := json.MarshalIndent(c, "", "  ")
+	return writePrivate(filepath.Join(home, "config.json"), append(data, '\n'))
+}
+
+// writePrivate writes a file of the client home with mode 0600, whole or not at all.
+func writePrivate(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}

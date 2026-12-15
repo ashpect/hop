@@ -66,6 +66,9 @@ func Copy(ctx context.Context, src, dst string, limit int64) error {
 	if err != nil {
 		return err
 	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return errors.New("only a plain file or folder is copied")
+	}
 	if !info.IsDir() {
 		if info.Size() > limit {
 			return ErrTooBig

@@ -1,0 +1,133 @@
+package client
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/agent"
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
+)
+
+// Run is hop run: it keeps this device's resources registered, runs the
+// requests the server hands it, and serves the app on the local door, until
+// ctx ends or the server no longer knows this device. ready, when not nil,
+// gets the door's address once it listens.
+func Run(ctx context.Context, s Settings, ready func(addr string)) error {
+	cfg, err := LoadConfig(s.Home)
+	if err != nil {
+		return err
+	}
+	api := &API{Base: cfg.Server, Token: cfg.Token}
+	var me wire.ClientMe
+	if _, err := api.Call(ctx, "GET", "/api/v1/client/me", nil, &me); err != nil {
+		if signedOut(err) {
+			return ErrSignedOut
+		}
+		slog.Warn("the hop server cannot be reached yet; hop keeps trying", "server", cfg.Server, "err", err)
+	}
+	if err := os.MkdirAll(s.Folder, 0o755); err != nil {
+		return err
+	}
+	var runAgent agent.Agent = &claudeAgent{s: s}
+	if s.FakeAgent != "" {
+		fake, err := agent.LoadFake(s.FakeAgent)
+		if err != nil {
+			return fmt.Errorf("HOP_FAKE_AGENT: %w", err)
+		}
+		runAgent = fake
+		slog.Warn("runs answer from a script, not from an agent", "script", s.FakeAgent)
+	}
+
+	ln, err := listenLoopback(s.Door)
+	if err != nil {
+		return err
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	secretFile := filepath.Join(s.Home, "door-secret")
+	door := &Door{Port: port, Secret: randomHex(32), Settings: s, Config: cfg, API: api, Open: openOnMac, Exec: runCLI,
+		Agents: func(ctx context.Context, list []wire.Agent) error {
+			_, err := api.Call(ctx, "PUT", "/api/v1/client/agents", wire.AgentsRequest{Agents: list}, nil)
+			return err
+		}}
+	if err := writePrivate(secretFile, []byte(door.Secret+"\n")); err != nil {
+		ln.Close()
+		return err
+	}
+	defer os.Remove(secretFile)
+	srv := &http.Server{Handler: door.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	watcher := &Watcher{Folder: s.Folder, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) error {
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, nil)
+		return err
+	}}
+	if err := watcher.Once(ctx); signedOut(err) {
+		return ErrSignedOut
+	} else if err != nil {
+		slog.Warn("the hop folder could not be registered yet; trying again", "err", err)
+	}
+	go watcher.Run(ctx)
+	if _, err := agent.FindClaude(s.ClaudeBin); err == nil {
+		state := "not connected"
+		if readKeyID(s.Home) != "" {
+			state = "connected"
+		}
+		if err := door.Agents(ctx, []wire.Agent{{Name: "Claude Code", State: state}}); err != nil {
+			slog.Warn("could not report the agents", "err", err)
+		}
+	}
+
+	slog.Info("hop is running", "device", cfg.Ident, "hop_folder", s.Folder, "door", "http://"+ln.Addr().String(),
+		"sandbox", s.Sandbox, "model", s.Model)
+	if ready != nil {
+		ready(ln.Addr().String())
+	}
+	runner := &Runner{API: api, Folder: s.Folder, Own: watcher.Item, Agent: runAgent, Saved: watcher.Kick,
+		Limit: RunLimit, Slots: Slots, MaxFile: MaxFile, MaxCopy: MaxCopy}
+	return runner.Loop(ctx)
+}
+
+// listenLoopback opens the door on 127.0.0.1 and nowhere else.
+func listenLoopback(addr string) (net.Listener, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || host != "127.0.0.1" {
+		return nil, fmt.Errorf("the door listens on 127.0.0.1 only, not on %q", addr)
+	}
+	return net.Listen("tcp", addr)
+}
+
+// claudeAgent finds Claude Code at each run, so a CLI installed after hop
+// run started is used.
+type claudeAgent struct{ s Settings }
+
+func (c *claudeAgent) Run(ctx context.Context, j agent.Job) (string, error) {
+	bin, err := agent.FindClaude(c.s.ClaudeBin)
+	if err != nil {
+		return "", err
+	}
+	return (&agent.Claude{Bin: bin, Model: c.s.Model, Sandbox: c.s.Sandbox, Environ: os.Environ()}).Run(ctx, j)
+}
+
+// Open is hop open: it opens the app through the door of the running hop run.
+func Open(s Settings, open func(string) error) error {
+	secret, err := os.ReadFile(filepath.Join(s.Home, "door-secret"))
+	if err != nil {
+		return errors.New("hop is not running. Start it with hop run.")
+	}
+	_, port, err := net.SplitHostPort(s.Door)
+	if err != nil {
+		return fmt.Errorf("--door: %w", err)
+	}
+	return open(fmt.Sprintf("http://127.0.0.1:%s/open?k=%s", port, strings.TrimSpace(string(secret))))
+}

@@ -1,0 +1,201 @@
+package client
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
+)
+
+func TestMain(m *testing.M) {
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	os.Exit(m.Run())
+}
+
+const deviceToken = "hopd_9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+// fakeServer plays the hop server to the contract (impl/21-contract.md,
+// part 4): sign in, register the device, sync resources, report agents, the
+// work poll, results, keys, and one owner route for the door.
+type fakeServer struct {
+	*httptest.Server
+	mu             sync.Mutex
+	polls          int                     // device sign in polls
+	removed        bool                    // the device was removed: its credential stops working
+	answerRequests bool                    // the device's switch
+	queue          []wire.Run              // runs waiting for a work poll
+	workQueries    []string                // the query of every work poll
+	syncs          [][]wire.ClientResource // every resource sync
+	agents         [][]wire.Agent
+	results        map[string]wire.Result
+	keys           []string // labels of the keys made
+	revoked        []string
+	ownerCalls     []*http.Request // owner routes reached through the door
+	ownerBodies    []string
+}
+
+func newFakeServer(t *testing.T) *fakeServer {
+	f := &fakeServer{answerRequests: true, results: map[string]wire.Result{}}
+	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.Close)
+	return f
+}
+
+func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	auth := r.Header.Get("Authorization")
+	asDevice := auth == "Bearer "+deviceToken && !f.removed
+	route := r.Method + " " + r.URL.Path
+	if strings.HasPrefix(r.URL.Path, "/api/v1/client/") && !asDevice {
+		http.Error(w, "unknown or removed device", http.StatusUnauthorized)
+		return
+	}
+	switch {
+	case route == "POST /api/v1/device/start":
+		writeJSON(w, 200, map[string]any{"user_code": "HOP-7F3KQZ", "device_secret": "s3cret",
+			"verify_url": f.URL + "/device?code=HOP-7F3KQZ", "expires_in": 60, "interval": 1})
+	case route == "POST /api/v1/device/poll":
+		if f.polls++; f.polls == 1 {
+			writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
+			return
+		}
+		writeJSON(w, 200, map[string]string{"id": "u-maya", "username": "maya", "name": "Maya Iyer", "email": "maya@example.com", "token": "jwt-maya"})
+	case route == "POST /api/v1/devices":
+		if auth != "Bearer jwt-maya" {
+			http.Error(w, "sign in with a web session to add a device", http.StatusForbidden)
+			return
+		}
+		var req wire.RegisterDeviceRequest
+		json.Unmarshal(body, &req)
+		writeJSON(w, 200, wire.RegisterDeviceResponse{Token: deviceToken, Device: wire.Device{
+			ID: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", Ident: "hop@maya-macbook", Name: req.Name, Online: true, AnswerRequests: true}})
+	case route == "GET /api/v1/client/me":
+		me := wire.ClientMe{Owner: wire.Person{Username: "maya", Name: "Maya Iyer"}}
+		me.Device.ID, me.Device.Ident, me.Device.Name, me.Device.AnswerRequests = "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", "hop@maya-macbook", "MacBook", f.answerRequests
+		writeJSON(w, 200, me)
+	case route == "PUT /api/v1/client/resources":
+		var req wire.SyncResourcesRequest
+		json.Unmarshal(body, &req)
+		f.syncs = append(f.syncs, req.Resources)
+		out := wire.SyncResourcesResponse{Resources: []wire.SyncedResource{}}
+		for _, res := range req.Resources {
+			sr := wire.SyncedResource{Key: res.Key, ID: "id-" + res.Key, Name: res.Name}
+			for _, a := range res.Actions {
+				sr.Actions = append(sr.Actions, wire.SyncedAction{Name: a.Name})
+			}
+			out.Resources = append(out.Resources, sr)
+		}
+		writeJSON(w, 200, out)
+	case route == "PUT /api/v1/client/agents":
+		var req wire.AgentsRequest
+		json.Unmarshal(body, &req)
+		f.agents = append(f.agents, req.Agents)
+		writeJSON(w, 200, map[string]string{"status": "saved"})
+	case route == "GET /api/v1/client/work":
+		f.workQueries = append(f.workQueries, r.URL.RawQuery)
+		var work wire.Work
+		work.Device.AnswerRequests = f.answerRequests
+		work.Runs = []wire.Run{}
+		n := 4
+		if r.URL.Query().Get("max") != "" {
+			n = int(r.URL.Query().Get("max")[0] - '0')
+		}
+		for len(f.queue) > 0 && len(work.Runs) < n {
+			work.Runs, f.queue = append(work.Runs, f.queue[0]), f.queue[1:]
+		}
+		if len(work.Runs) == 0 {
+			f.mu.Unlock()
+			time.Sleep(20 * time.Millisecond) // a short long poll
+			f.mu.Lock()
+		}
+		writeJSON(w, 200, work)
+	case strings.HasPrefix(route, "POST /api/v1/client/results/"):
+		id := strings.TrimPrefix(r.URL.Path, "/api/v1/client/results/")
+		if _, ok := f.results[id]; ok {
+			http.Error(w, "this run already has its result", http.StatusConflict)
+			return
+		}
+		var res wire.Result
+		json.Unmarshal(body, &res)
+		f.results[id] = res
+		writeJSON(w, 200, map[string]string{"status": "recorded"})
+	case route == "POST /api/v1/keys":
+		var req map[string]string
+		json.Unmarshal(body, &req)
+		f.keys = append(f.keys, req["label"])
+		writeJSON(w, 200, map[string]string{"id": "key-1", "key": "hop_0123456789abcdef", "prefix": "hop_01234567", "label": req["label"]})
+	case route == "POST /api/v1/keys/revoke":
+		var req map[string]string
+		json.Unmarshal(body, &req)
+		f.revoked = append(f.revoked, req["id"])
+		writeJSON(w, 200, map[string]string{"status": "revoked"})
+	case strings.HasPrefix(r.URL.Path, "/api/v1/"):
+		if !asDevice && auth != "Bearer jwt-maya" {
+			http.Error(w, "missing or malformed Authorization: Bearer <token>", http.StatusUnauthorized)
+			return
+		}
+		f.ownerCalls = append(f.ownerCalls, r.Clone(r.Context()))
+		f.ownerBodies = append(f.ownerBodies, string(body))
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		writeJSON(w, 200, map[string]any{"requests": []any{}, "path": r.URL.Path, "query": r.URL.RawQuery})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (f *fakeServer) push(runs ...wire.Run) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queue = append(f.queue, runs...)
+}
+
+// result waits for the result of a run.
+func (f *fakeServer) result(t *testing.T, id string) wire.Result {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		f.mu.Lock()
+		res, ok := f.results[id]
+		f.mu.Unlock()
+		if ok {
+			return res
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no result for %s", id)
+	return wire.Result{}
+}
+
+func (f *fakeServer) lastSync() []wire.ClientResource {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.syncs) == 0 {
+		return nil
+	}
+	return f.syncs[len(f.syncs)-1]
+}
+
+// runOf builds a run as the server hands it out for a file or folder action.
+func runOf(id, key, kind, action string, on bool, in wire.Inputs) wire.Run {
+	a := map[string]wire.RunAction{
+		"read":  {Name: "read", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "file"}},
+		"ask":   {Name: "ask", Needs: wire.Needs{Kind: "question"}, Gives: wire.Gives{Kind: "text"}},
+		"write": {Name: "write", Needs: wire.Needs{Kind: "instruction"}, Gives: wire.Gives{Kind: "version"}},
+	}[action]
+	if a.Name == "" {
+		a = wire.RunAction{Name: action, Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}}
+	}
+	a.On = on
+	return wire.Run{RequestID: id, Resource: wire.RunResource{Key: key, Name: key, Kind: kind}, Action: a, Inputs: in,
+		Deadline: time.Now().Add(150 * time.Second).UTC().Format(time.RFC3339)}
+}

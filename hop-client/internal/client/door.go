@@ -1,0 +1,318 @@
+package client
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/agent"
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
+)
+
+// Door is the local door (impl/21-contract.md, part 4.9): it serves the app
+// on 127.0.0.1 and passes the app's calls on to the server as this device's
+// owner, so the app needs no second sign in. Every call must come to
+// 127.0.0.1:<port> by name, from the app's own origin, and every /api/ and
+// /local/ call must carry the cookie that only `hop open` sets.
+type Door struct {
+	Port     string // the port it listens on
+	Secret   string // made at hop run's start; hop open hands it to the browser
+	Settings Settings
+	Config   Config
+	API      *API                                               // the server, and this device's credential
+	Open     func(target string) error                          // opens a folder or an address on this Mac
+	Exec     func(ctx context.Context, args ...string) error    // runs the Claude Code CLI
+	Agents   func(ctx context.Context, list []wire.Agent) error // reports the agents to the server
+
+	mu sync.Mutex // agents.json
+}
+
+const cookieName = "hop_door"
+
+// Handler answers every call to the door.
+func (d *Door) Handler() http.Handler {
+	proxy := d.proxy()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		self := "127.0.0.1:" + d.Port
+		if r.Host != self {
+			http.Error(w, "wrong host", http.StatusForbidden)
+			return
+		}
+		// A call that changes something must name the app's origin; a read that
+		// names another origin is refused too.
+		origin := r.Header.Get("Origin")
+		if (origin != "" || (r.Method != http.MethodGet && r.Method != http.MethodHead)) && origin != "http://"+self {
+			http.Error(w, "wrong origin", http.StatusForbidden)
+			return
+		}
+		p := r.URL.Path
+		switch {
+		case p == "/open":
+			if !same(r.URL.Query().Get("k"), d.Secret) {
+				http.Error(w, "run hop open to open hop", http.StatusForbidden)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: d.Secret, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		case strings.HasPrefix(p, "/api/"), strings.HasPrefix(p, "/local/"):
+			if c, err := r.Cookie(cookieName); err != nil || !same(c.Value, d.Secret) {
+				http.Error(w, "run hop open to open hop", http.StatusUnauthorized)
+				return
+			}
+			switch {
+			case path.Clean(p) != p:
+				http.NotFound(w, r)
+			case strings.HasPrefix(p, "/local/"):
+				d.local(w, r)
+			case !strings.HasPrefix(p, "/api/v1/") || strings.HasPrefix(p, "/api/v1/client/"):
+				http.NotFound(w, r)
+			default:
+				proxy.ServeHTTP(w, r)
+			}
+		default:
+			d.static(w, r)
+		}
+	})
+}
+
+func same(a, b string) bool {
+	return b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+// proxy passes a call on to the server with the same method, path, query and
+// body, as this device's owner. The browser's own credentials and cookies
+// never leave this Mac, and the server's reply comes back as it is, without
+// the server's CORS headers.
+func (d *Door) proxy() *httputil.ReverseProxy {
+	target, _ := url.Parse(d.API.Base)
+	return &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			for _, h := range []string{"Authorization", "Cookie", "Origin", "Referer"} {
+				pr.Out.Header.Del(h)
+			}
+			pr.Out.Header.Set("Authorization", "Bearer "+d.API.Token)
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			for k := range resp.Header {
+				if strings.HasPrefix(k, "Access-Control-") {
+					resp.Header.Del(k)
+				}
+			}
+			resp.Header.Del("Set-Cookie")
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(w, "the hop server cannot be reached", http.StatusBadGateway)
+		},
+	}
+}
+
+// static serves the built app. A path that is not a file gets index.html,
+// so the app's own addresses work.
+func (d *Door) static(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	index := filepath.Join(d.Settings.App, "index.html")
+	if _, err := os.Stat(index); err != nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprintln(w, "The app is not installed.")
+		return
+	}
+	file := filepath.Join(d.Settings.App, filepath.FromSlash(path.Clean("/"+r.URL.Path)))
+	if info, err := os.Stat(file); err != nil || info.IsDir() {
+		file = index
+	}
+	http.ServeFile(w, r, file)
+}
+
+// The door's own routes.
+func (d *Door) local(w http.ResponseWriter, r *http.Request) {
+	switch r.Method + " " + r.URL.Path {
+	case "GET /local/v1/status":
+		writeJSON(w, http.StatusOK, d.status(r.Context()))
+	case "POST /local/v1/agents/connect", "POST /local/v1/agents/disconnect":
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if body.ID != "claude-code" {
+			http.Error(w, "unknown agent", http.StatusBadRequest)
+			return
+		}
+		var err error
+		if strings.HasSuffix(r.URL.Path, "/connect") {
+			err = d.connect(r.Context())
+		} else {
+			err = d.disconnect(r.Context())
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, http.StatusOK, d.status(r.Context()))
+	case "POST /local/v1/open-folder":
+		if err := d.Open(d.Settings.Folder); err != nil {
+			http.Error(w, "the hop folder could not be opened", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "opened"})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+type localStatus struct {
+	Server    string       `json:"server"`
+	Username  string       `json:"username"`
+	Device    localDevice  `json:"device"`
+	HopFolder string       `json:"hop_folder"`
+	Agents    []localAgent `json:"agents"`
+}
+
+type localDevice struct {
+	ID    string `json:"id"`
+	Ident string `json:"ident"`
+	Name  string `json:"name"`
+}
+
+type localAgent struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Found     bool   `json:"found"`
+	Connected bool   `json:"connected"`
+}
+
+// status is GET /local/v1/status: the app runs through the client.
+func (d *Door) status(ctx context.Context) localStatus {
+	st := localStatus{Server: d.Config.Server, Username: d.Config.Username, HopFolder: d.Settings.Folder,
+		Device: localDevice{ID: d.Config.DeviceID, Ident: d.Config.Ident, Name: d.Config.Name}}
+	var me wire.ClientMe
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := d.API.Call(ctx, "GET", "/api/v1/client/me", nil, &me); err == nil {
+		st.Username = me.Owner.Username
+		st.Device = localDevice{ID: me.Device.ID, Ident: me.Device.Ident, Name: me.Device.Name}
+	}
+	_, err := agent.FindClaude(d.Settings.ClaudeBin)
+	st.Agents = []localAgent{{ID: "claude-code", Name: "Claude Code", Found: err == nil, Connected: d.keyID() != ""}}
+	return st
+}
+
+// connect adds hop to Claude Code with an API key of its own, so the owner's
+// agent can send requests through hop.
+func (d *Door) connect(ctx context.Context) error {
+	bin, err := agent.FindClaude(d.Settings.ClaudeBin)
+	if err != nil {
+		return err
+	}
+	var key struct {
+		ID  string `json:"id"`
+		Key string `json:"key"`
+	}
+	if _, err := d.API.Call(ctx, "POST", "/api/v1/keys", map[string]string{"label": "Claude Code on " + d.Config.Name}, &key); err != nil {
+		return fmt.Errorf("could not make a key for Claude Code: %w", err)
+	}
+	err = d.Exec(ctx, bin, "mcp", "add", "--transport", "http", "--scope", "user", "hop",
+		strings.TrimRight(d.Config.Server, "/")+"/mcp", "--header", "Authorization: Bearer "+key.Key)
+	if err != nil {
+		d.API.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": key.ID}, nil)
+		return fmt.Errorf("Claude Code could not add hop: %w", err)
+	}
+	if err := d.saveKeyID(key.ID); err != nil {
+		return err
+	}
+	return d.Agents(ctx, []wire.Agent{{Name: "Claude Code", State: "connected"}})
+}
+
+// disconnect takes hop out of Claude Code and stops its key.
+func (d *Door) disconnect(ctx context.Context) error {
+	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil {
+		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", "hop")
+	}
+	if id := d.keyID(); id != "" {
+		if _, err := d.API.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": id}, nil); err != nil {
+			return fmt.Errorf("could not stop Claude Code's key: %w", err)
+		}
+	}
+	if err := d.saveKeyID(""); err != nil {
+		return err
+	}
+	return d.Agents(ctx, []wire.Agent{{Name: "Claude Code", State: "not connected"}})
+}
+
+// agents.json keeps the id of Claude Code's key, to stop it on disconnect.
+func (d *Door) keyID() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return readKeyID(d.Settings.Home)
+}
+
+func readKeyID(home string) string {
+	var m map[string]struct {
+		KeyID string `json:"key_id"`
+	}
+	data, _ := os.ReadFile(filepath.Join(home, "agents.json"))
+	json.Unmarshal(data, &m)
+	return m["claude-code"].KeyID
+}
+
+func (d *Door) saveKeyID(id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	m := map[string]map[string]string{}
+	if id != "" {
+		m["claude-code"] = map[string]string{"key_id": id}
+	}
+	data, _ := json.Marshal(m)
+	return writePrivate(filepath.Join(d.Settings.Home, "agents.json"), data)
+}
+
+// runCLI runs the Claude Code CLI for connect and disconnect.
+func runCLI(ctx context.Context, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, args[0], args[1:]...).CombinedOutput()
+	if err != nil {
+		if line := firstLine(string(out)); line != "" {
+			return errors.New(line)
+		}
+	}
+	return err
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return s
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+// openOnMac opens a folder in Finder, or an address in the browser.
+func openOnMac(target string) error {
+	return exec.Command("/usr/bin/open", target).Run()
+}
