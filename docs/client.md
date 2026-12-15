@@ -45,7 +45,7 @@ In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mod
 |---|---|
 | `config.json` | `{"server", "device_id", "ident", "name", "token", "username", "folder"}`. `folder` is the hop folder `hop init` set up. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password |
 | `door-secret` | The secret `hop open` puts in the address. A new one after each use. Removed when `hop run` ends |
-| `agents.json` | `{"claude-code": {"key_id": "..."}}`: the id of the API key made when Claude Code was connected. Missing before the first Connect, `{}` after Disconnect |
+| `agents.json` | `{"claude-code": {"key_id": "...", "name": "hop"}}`: the id of the API key made when Claude Code was connected, and the name of the entry Connect added to Claude Code. Missing before the first Connect, `{}` after Disconnect |
 
 The hop folder holds what the owner shares. It is `~/Desktop/hop` unless `--folder` or `HOP_FOLDER` says otherwise at `hop init`, which makes it and keeps its place, so `hop run` needs no `--folder`. While the hop folder is missing (moved, renamed, or on a disk that is not connected), the client sends nothing: every resource, switch and grant stays as it is until the folder is back. An empty hop folder is different: its resources have left, and go.
 
@@ -105,7 +105,9 @@ The app's Connect (on the first run, or on the device's page) calls the door, an
 <claude> mcp add --transport http --scope user hop <server>/mcp --header "Authorization: Bearer <the new key>"
 ```
 
-So the owner's Claude Code gets an MCP server named `hop`, and sends requests to the owner's connections with that key. The key's id goes into `agents.json`. When `mcp add` fails, the key is revoked at once. A Claude Code that already has a user MCP server named `hop` refuses: `MCP server hop already exists in user config`.
+So the owner's Claude Code gets an MCP server named `hop`, and sends requests to the owner's connections with that key. The key's id and the entry's name go into `agents.json`. When `mcp add` fails, the key is revoked at once.
+
+A Claude Code that already has a server named `hop` which this client did not add keeps it: that entry is the owner's. Connect then takes the next free name, `hop-2` up to `hop-5`. Connect on a Claude Code that this client already connected removes its own entry and key first, so there is always one of each.
 
 Disconnect runs:
 
@@ -113,7 +115,7 @@ Disconnect runs:
 <claude> mcp remove --scope user hop
 ```
 
-and revokes the key. It removes any user MCP server named `hop`, also one this client did not add. Removing the device in the app revokes the key too.
+with the name Connect kept in `agents.json`, and revokes the key. It removes only the entry this client added. Before any Connect it removes nothing. Removing the device in the app revokes the key too.
 
 ### A run
 

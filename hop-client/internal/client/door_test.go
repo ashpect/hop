@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -228,6 +229,66 @@ func TestDoorPassesCallsOnAsTheDevice(t *testing.T) {
 		if code, _, _ := dt.call(t, "GET", p, "", func(r *http.Request) { r.URL.Opaque = p }); code != http.StatusNotFound {
 			t.Fatalf("%s: %d", p, code)
 		}
+	}
+}
+
+// The owner's Claude Code may already have a server named hop, as from an
+// older hop. Connect leaves it alone and takes the next name, and Disconnect
+// removes only the entry Connect added (GR8).
+func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
+	dt := newDoorTest(t)
+	dt.d.Exec = func(_ context.Context, args ...string) error {
+		dt.execs = append(dt.execs, args)
+		if args[2] == "add" && args[7] == "hop" {
+			return errors.New("MCP server hop already exists in user config")
+		}
+		return nil
+	}
+	// Never connected: Disconnect removes nothing from Claude Code.
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil); code != 200 || len(dt.execs) != 0 {
+		t.Fatalf("disconnect before any connect: %d %s, ran %q", code, body, dt.execs)
+	}
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 || !strings.Contains(body, `"connected":true`) {
+		t.Fatalf("connect: %d %s", code, body)
+	}
+	if len(dt.execs) != 2 || dt.execs[0][7] != "hop" || dt.execs[1][7] != "hop-2" {
+		t.Fatalf("ran %q", dt.execs)
+	}
+	if id, name := readEntry(dt.d.Settings.Home); id != "key-1" || name != "hop-2" {
+		t.Fatalf("kept %q %q", id, name)
+	}
+	if len(dt.f.keys) != 1 || len(dt.f.revoked) != 0 {
+		t.Fatalf("one key for one entry: made %v, revoked %v", dt.f.keys, dt.f.revoked)
+	}
+	// Connect again: the old entry and its key go first, so there is still one of each.
+	dt.execs = nil
+	if code, _, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 {
+		t.Fatalf("connect again: %d", code)
+	}
+	if len(dt.execs) != 3 || !slices.Equal(dt.execs[0][2:], []string{"remove", "--scope", "user", "hop-2"}) || dt.execs[2][7] != "hop-2" {
+		t.Fatalf("ran %q", dt.execs)
+	}
+	if !slices.Equal(dt.f.revoked, []string{"key-1"}) {
+		t.Fatalf("revoked %v", dt.f.revoked)
+	}
+	dt.execs = nil
+	if code, _, _ := dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil); code != 200 {
+		t.Fatalf("disconnect: %d", code)
+	}
+	if len(dt.execs) != 1 || !slices.Equal(dt.execs[0][2:], []string{"remove", "--scope", "user", "hop-2"}) {
+		t.Fatalf("disconnect ran %q: the owner's own hop must stay", dt.execs)
+	}
+	// Any other failure of the CLI is not a reason to try more names.
+	dt.execs = nil
+	dt.d.Exec = func(_ context.Context, args ...string) error {
+		dt.execs = append(dt.execs, args)
+		return errors.New("claude: not signed in")
+	}
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code == 200 || len(dt.execs) != 1 {
+		t.Fatalf("a failing CLI: %d %s, ran %q", code, body, dt.execs)
+	}
+	if id, _ := readEntry(dt.d.Settings.Home); id != "" {
+		t.Fatal("a failed connect left Claude Code marked as connected")
 	}
 }
 

@@ -253,12 +253,22 @@ func (d *Door) status(ctx context.Context) localStatus {
 	return st
 }
 
+// entryNames are the names hop's entry in Claude Code may take, in order.
+var entryNames = []string{"hop", "hop-2", "hop-3", "hop-4", "hop-5"}
+
 // connect adds hop to Claude Code with an API key of its own, so the owner's
-// agent can send requests through hop.
+// agent can send requests through hop. The entry is named hop. A server of
+// that name that this client did not add is the owner's: it is left as it
+// is, and hop's entry takes the next free name.
 func (d *Door) connect(ctx context.Context) error {
 	bin, err := agent.FindClaude(d.Settings.ClaudeBin)
 	if err != nil {
 		return err
+	}
+	if id, _ := d.entry(); id != "" { // connected already: one entry, one key
+		if err := d.disconnect(ctx); err != nil {
+			return err
+		}
 	}
 	var key struct {
 		ID  string `json:"id"`
@@ -267,56 +277,86 @@ func (d *Door) connect(ctx context.Context) error {
 	if _, err := d.API.Call(ctx, "POST", "/api/v1/keys", map[string]string{"label": "Claude Code on " + d.Config.Name}, &key); err != nil {
 		return fmt.Errorf("could not make a key for Claude Code: %w", err)
 	}
-	err = d.Exec(ctx, bin, "mcp", "add", "--transport", "http", "--scope", "user", "hop",
-		strings.TrimRight(d.Config.Server, "/")+"/mcp", "--header", "Authorization: Bearer "+key.Key)
-	if err != nil {
+	name := ""
+	for _, n := range entryNames {
+		err = d.Exec(ctx, bin, "mcp", "add", "--transport", "http", "--scope", "user", n,
+			strings.TrimRight(d.Config.Server, "/")+"/mcp", "--header", "Authorization: Bearer "+key.Key)
+		if err == nil {
+			name = n
+			break
+		}
+		if !strings.Contains(err.Error(), "already exists") {
+			break
+		}
+	}
+	if name == "" {
 		d.API.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": key.ID}, nil)
 		return fmt.Errorf("Claude Code could not add hop: %w", err)
 	}
-	if err := d.saveKeyID(key.ID); err != nil {
+	if err := d.saveEntry(key.ID, name); err != nil {
 		return err
 	}
+	slog.Info("Claude Code is connected", "as", name)
 	return d.Agents(ctx, []wire.Agent{{Name: "Claude Code", State: "connected"}})
 }
 
-// disconnect takes hop out of Claude Code and stops its key.
+// disconnect takes hop's own entry out of Claude Code and stops its key. An
+// entry this client did not add is never touched.
 func (d *Door) disconnect(ctx context.Context) error {
-	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil {
-		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", "hop")
-	}
-	if id := d.keyID(); id != "" {
+	if id, name := d.entry(); id != "" {
+		if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil {
+			d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
+		}
 		if _, err := d.API.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": id}, nil); err != nil {
 			return fmt.Errorf("could not stop Claude Code's key: %w", err)
 		}
 	}
-	if err := d.saveKeyID(""); err != nil {
+	if err := d.saveEntry("", ""); err != nil {
 		return err
 	}
 	return d.Agents(ctx, []wire.Agent{{Name: "Claude Code", State: "not connected"}})
 }
 
-// agents.json keeps the id of Claude Code's key, to stop it on disconnect.
+// agents.json keeps what connect added to Claude Code: the id of its key, to
+// stop it on disconnect, and the name of its entry, to remove that one only.
 func (d *Door) keyID() string {
+	id, _ := d.entry()
+	return id
+}
+
+// entry is the key id and the entry name of a connected Claude Code, or two
+// empty strings. An agents.json from before names were kept means "hop".
+func (d *Door) entry() (keyID, name string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return readKeyID(d.Settings.Home)
+	return readEntry(d.Settings.Home)
 }
 
 func readKeyID(home string) string {
+	id, _ := readEntry(home)
+	return id
+}
+
+func readEntry(home string) (keyID, name string) {
 	var m map[string]struct {
 		KeyID string `json:"key_id"`
+		Name  string `json:"name"`
 	}
 	data, _ := os.ReadFile(filepath.Join(home, "agents.json"))
 	json.Unmarshal(data, &m)
-	return m["claude-code"].KeyID
+	e := m["claude-code"]
+	if e.KeyID != "" && e.Name == "" {
+		e.Name = entryNames[0]
+	}
+	return e.KeyID, e.Name
 }
 
-func (d *Door) saveKeyID(id string) error {
+func (d *Door) saveEntry(id, name string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	m := map[string]map[string]string{}
 	if id != "" {
-		m["claude-code"] = map[string]string{"key_id": id}
+		m["claude-code"] = map[string]string{"key_id": id, "name": name}
 	}
 	data, _ := json.Marshal(m)
 	return writePrivate(filepath.Join(d.Settings.Home, "agents.json"), data)
