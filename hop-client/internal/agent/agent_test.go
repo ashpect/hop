@@ -200,4 +200,14 @@ func TestSandboxKeepsARunInItsBox(t *testing.T) {
 			t.Fatalf("reading %s worked: %q", p, out)
 		}
 	}
+	// Nor can it change how the owner's own Claude Code starts.
+	os.MkdirAll(filepath.Join(home, ".claude", "hooks"), 0o700)
+	for _, p := range []string{"settings.json", "settings.local.json", "CLAUDE.md", "hooks/run.sh", "skills/x/SKILL.md", "plugins/p"} {
+		if _, err := run("/usr/bin/touch", filepath.Join(home, ".claude", filepath.FromSlash(p))); err == nil {
+			t.Fatalf("writing ~/.claude/%s worked", p)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, ".claude", "settings.json")); string(b) != "{}" {
+		t.Fatalf("settings.json holds %q", b)
+	}
 }

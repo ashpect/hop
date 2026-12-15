@@ -73,6 +73,16 @@ const profile = `(version 1)
 (deny file-read*
   (subpath (string-append (param "HOME") "/.claude/projects"))
   (literal (string-append (param "HOME") "/.claude/history.jsonl")))
+;; Nor may a run change how the owner's own Claude Code starts.
+(deny file-write*
+  (literal (string-append (param "HOME") "/.claude/settings.json"))
+  (literal (string-append (param "HOME") "/.claude/settings.local.json"))
+  (literal (string-append (param "HOME") "/.claude/CLAUDE.md"))
+  (subpath (string-append (param "HOME") "/.claude/hooks"))
+  (subpath (string-append (param "HOME") "/.claude/agents"))
+  (subpath (string-append (param "HOME") "/.claude/skills"))
+  (subpath (string-append (param "HOME") "/.claude/commands"))
+  (subpath (string-append (param "HOME") "/.claude/plugins")))
 
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
 `

@@ -51,7 +51,7 @@ The build followed the proposed answer of each open point in the notes. The full
 
 **GC3. The sandbox lets a run read Claude Code's own state.**
 - `impl/20-v1-build.md`, "The client", point 4: "so that it can read only the box and what the CLI itself needs, and write only the box."
-- The build: a run can also read and write `~/.claude`, `~/.claude.json` and the login keychain, where the CLI keeps its sign in and state. `~/.claude/projects` (the owner's Claude Code sessions) and `~/.claude/history.jsonl` (typed prompts) stay closed. `~/.claude.json` holds the owner's MCP settings, which can carry keys: only the CLI itself reads it, since its `--restricted` check keeps the run's tools inside the box. Names and sizes of files can be looked up anywhere (not their contents, not folder listings), as macOS's own base profile allows, so that paths can be walked.
+- The build: a run can also read and write `~/.claude`, `~/.claude.json` and the login keychain, where the CLI keeps its sign in and state. `~/.claude/projects` (the owner's Claude Code sessions) and `~/.claude/history.jsonl` (typed prompts) stay closed, and a run cannot write the files that decide how the owner's own Claude Code starts (`settings.json`, `CLAUDE.md`, hooks, agents, skills, commands, plugins). `~/.claude.json` holds the owner's MCP settings, which can carry keys: only the CLI itself reads it, since its `--restricted` check keeps the run's tools inside the box. Names and sizes of files can be looked up anywhere (not their contents, not folder listings), as macOS's own base profile allows, so that paths can be walked.
 - Why: without them the CLI cannot sign in or start.
 
 **GC4. A box copy has a size limit no note sets.**
