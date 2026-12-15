@@ -345,14 +345,17 @@ func (r *ruleConversationRepository) finish(end *TurnEnd) error {
 	return nil
 }
 
-// cutForDeny ends or cuts the live grants a new deny rule covers (decision
+// cutForDeny ends or cuts the open grants a new deny rule covers (decision
 // 12; impl/21-contract.md, part 2, "Saving a deny rule"): the person's grants
 // on the rule's resource for the rule's action, write too when it is read,
-// and every action when it has none. Each ends where the rules, the new one
-// among them, first answer deny for its action (DenyFrom, decision 11): now
-// ends it, with the requests allowed on it that their device has not taken;
-// later cuts its end there. A grant that ends before that is left alone.
-// "Now" is the database's clock, the clock of the new rule's start.
+// and every action when it has none. Open, not only live: a once grant is
+// used as soon as its request is allowed, and that run may still wait for
+// its device, or come back as unreachable and make the grant live again.
+// Each ends where the rules, the new one among them, first answer deny for
+// its action (DenyFrom, decision 11): now ends it, with the requests allowed
+// on it that their device has not taken; later cuts its end there. A grant
+// that ends before that is left alone. "Now" is the database's clock, the
+// clock of the new rule's start.
 func cutForDeny(ctx context.Context, tx *sql.Tx, ownerID string, nr NewRule) error {
 	where, args := `1 = 1`, []any{}
 	switch nr.Action {
@@ -364,7 +367,7 @@ func cutForDeny(ctx context.Context, tx *sql.Tx, ownerID string, nr NewRule) err
 	}
 	rows, err := tx.QueryContext(ctx,
 		`SELECT g.id, g.action, UNIX_TIMESTAMP(g.ends_at), UNIX_TIMESTAMP(NOW()) FROM grants g
-		 WHERE g.owner_id = ? AND g.holder_id = ? AND g.resource_id = ? AND `+live+` AND `+where+`
+		 WHERE g.owner_id = ? AND g.holder_id = ? AND g.resource_id = ? AND g.ended_at IS NULL AND `+where+`
 		 ORDER BY g.id FOR UPDATE;`, append([]any{ownerID, nr.SenderID, nr.ResourceID}, args...)...)
 	if err != nil {
 		return err

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
 // The rules of 01-policy-addition.md and the rule rows of 04-grants.md, made
@@ -408,6 +410,59 @@ func TestD12_CardNotes(t *testing.T) {
 	}
 	check(t, "the grant stays", w.one(`SELECT COUNT(*) FROM grants WHERE holder_id = ? AND ended_at IS NULL`, w.p["priya"].id), "1")
 	check(t, "rules saved", len(w.rules()), 0)
+}
+
+// D12, D35: a once grant counts as used as soon as its request is allowed.
+// A deny rule saved while that request waits for its device ends the grant
+// and denies the request, and halting the device does not bring the grant
+// back.
+func TestD12_DenyEndsAOnceGrantWhoseRunWaits(t *testing.T) {
+	w := newWorldWith(t, scriptOf(when{"block dev from project atlas for an hour",
+		[]fakeReply{submitting(presetOf("dev", "project-atlas", "", "deny", "", "+60m"))}}), nil)
+	w.on("project-atlas", "read")
+	id := w.allowed("dev", "project-atlas", "read", map[string]any{"period": "once"})
+	check(t, "allowed, not taken", w.one(`SELECT CONCAT(state, ' ', sent_at IS NULL) FROM requests WHERE id = ?`, id), "allowed 1")
+	w.made("block dev from project atlas for an hour")
+	check(t, "the once request", w.one(`SELECT CONCAT(state, ' ', reason) FROM requests WHERE id = ?`, id), "denied revoked")
+	for _, on := range []bool{false, true} {
+		w.as("maya").post("/api/v1/devices/switch", map[string]any{"id": w.home.id, "on": on})
+	}
+	check(t, "its grant", w.one(`SELECT ended_at IS NOT NULL FROM grants g JOIN requests r ON r.grant_id = g.id WHERE r.id = ?`, id), "1")
+	home := w.serve(w.home)
+	check(t, "Dev picks up the refusal", w.ask("dev", "maya", "project-atlas", "read", nil).text, "Denied by the owner.")
+	got := w.ask("dev", "maya", "project-atlas", "read", nil)
+	check(t, "then the rule answers", w.one(`SELECT CONCAT(state, ' ', reason, ' ', basis) FROM requests WHERE id = ?`, got.out.RequestID), "denied rule rule")
+	check(t, "runs", home.count(), 0)
+}
+
+// D12, D35: a once run the device took before a deny rule was saved is not
+// stopped (04, "Rules and grants that already exist"), but when the device
+// then says it was halted and nothing ran, the once grant stays ended.
+func TestD12_DenyEndsAOnceGrantWhoseRunWasTaken(t *testing.T) {
+	w := newWorldWith(t, scriptOf(when{"block dev from project atlas for an hour",
+		[]fakeReply{submitting(presetOf("dev", "project-atlas", "", "deny", "", "+60m"))}}), nil)
+	w.on("project-atlas", "read")
+	id := w.allowed("dev", "project-atlas", "read", map[string]any{"period": "once"})
+	var work wire.Work
+	for range 20 {
+		if json.Unmarshal([]byte(w.dev(w.home).get("/api/v1/client/work?wait=1&max=4").text), &work); len(work.Runs) > 0 {
+			break
+		}
+	}
+	if len(work.Runs) != 1 || work.Runs[0].RequestID != id {
+		t.Fatalf("the run: %+v", work)
+	}
+	w.made("block dev from project atlas for an hour")
+	check(t, "the taken run goes on", w.one(`SELECT state FROM requests WHERE id = ?`, id), "allowed")
+	if r := w.dev(w.home).post("/api/v1/client/results/"+id, wire.Result{Outcome: "failed", Reason: "halted"}); r.status != http.StatusOK {
+		t.Fatalf("halted: %d %s", r.status, r.text)
+	}
+	check(t, "its grant", w.one(`SELECT ended_at IS NOT NULL FROM grants g JOIN requests r ON r.grant_id = g.id WHERE r.id = ?`, id), "1")
+	home := w.serve(w.home)
+	check(t, "Dev picks up the halt", w.ask("dev", "maya", "project-atlas", "read", nil).text, "The owner's device cannot be reached right now.")
+	got := w.ask("dev", "maya", "project-atlas", "read", nil)
+	check(t, "then the rule answers", w.one(`SELECT CONCAT(state, ' ', reason, ' ', basis) FROM requests WHERE id = ?`, got.out.RequestID), "denied rule rule")
+	check(t, "runs", home.count(), 0)
 }
 
 // D16: when a new allow changes what an older deny answers, the card has
