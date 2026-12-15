@@ -10,6 +10,7 @@ package e2e
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -29,15 +31,33 @@ import (
 	"time"
 )
 
-// The ports of this run (the build's task gives 3951 to 3959 and 5201).
-const (
-	serverPort = 3951
-	doorMac    = 3952
-	doorHome   = 3953
-	doorMac2   = 3954
-	devPort    = 5201
-	password   = "test-password-1"
+// The ports of this run: E2E_PORT_BASE is the server's (3951), and the next
+// three are the doors of the MacBook, the Home server and the second MacBook;
+// E2E_DEV_PORT is the app's dev server (5201). E2E_DB_PREFIX starts the name
+// of the run's database (hopv1_e2e_). Two runs at once each set their own.
+var (
+	serverPort = envPort("E2E_PORT_BASE", 3951)
+	doorMac    = serverPort + 1
+	doorHome   = serverPort + 2
+	doorMac2   = serverPort + 3
+	devPort    = envPort("E2E_DEV_PORT", 5201)
+	dbPrefix   = cmp.Or(os.Getenv("E2E_DB_PREFIX"), "hopv1_e2e_")
 )
+
+const password = "test-password-1"
+
+// envPort is a port from the environment, or def when it is not set.
+func envPort(name string, def int) int {
+	v := os.Getenv(name)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1024 || n > 65532 {
+		panic(name + " must be a port from 1024 to 65532, not " + v)
+	}
+	return n
+}
 
 type person struct {
 	username, name, id, jwt, key string
@@ -137,7 +157,10 @@ func newWorld(t *testing.T) *world {
 	build(t, filepath.Join(root, "hop-client"), filepath.Join(bin, "hop-client"), "./cmd/hop")
 
 	// A database of its own, dropped at the end.
-	w.db = "hopv1_e2e_" + randomHex(4)
+	if !regexp.MustCompile(`^hopv1_[a-z0-9_]*$`).MatchString(dbPrefix) {
+		t.Fatalf("E2E_DB_PREFIX must start with hopv1_ and hold only a-z, 0-9 and _, not %q", dbPrefix)
+	}
+	w.db = dbPrefix + randomHex(4)
 	mysql(t, "CREATE DATABASE "+w.db)
 	t.Cleanup(func() { mysql(t, "DROP DATABASE IF EXISTS "+w.db) })
 
@@ -202,7 +225,7 @@ func build(t *testing.T, dir, out, pkg string) {
 
 func mysql(t *testing.T, sql string) {
 	t.Helper()
-	if !regexp.MustCompile(`^(CREATE DATABASE|DROP DATABASE IF EXISTS) hopv1_e2e_[0-9a-f]+$`).MatchString(sql) {
+	if !regexp.MustCompile(`^(CREATE DATABASE|DROP DATABASE IF EXISTS) ` + regexp.QuoteMeta(dbPrefix) + `[0-9a-f]+$`).MatchString(sql) {
 		t.Fatalf("the run only makes and drops its own database, not: %s", sql)
 	}
 	cmd := exec.Command("mysql", "-uroot", "-h127.0.0.1", "-P3306", "-e", sql)

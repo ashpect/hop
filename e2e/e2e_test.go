@@ -943,7 +943,7 @@ func TestE2E(t *testing.T) {
 		// Strangers are refused.
 		req := newRequest(t, "GET", c.base()+"/api/v1/me", nil)
 		req.AddCookie(&http.Cookie{Name: "hop_door", Value: c.cookie})
-		req.Host = "localhost:3952"
+		req.Host = fmt.Sprintf("localhost:%d", doorMac)
 		refused(t, "a wrong Host", send(t, req), 403, "wrong host")
 		req = newRequest(t, "POST", c.base()+"/api/v1/getUserByUsername", map[string]string{"username": "dev"})
 		req.AddCookie(&http.Cookie{Name: "hop_door", Value: c.cookie})
@@ -963,7 +963,7 @@ func TestE2E(t *testing.T) {
 		refused(t, "a wrong secret", send(t, newRequest(t, "GET", c.base()+"/open?k=nope", nil)), 403, "run hop open to open hop")
 		refused(t, "the client's own routes", c.door("GET", "/api/v1/client/work?wait=0", nil), 404, "404 page not found")
 		// The door listens on 127.0.0.1 only.
-		if _, err := (&http.Client{Timeout: 2 * time.Second}).Get("http://[::1]:3952/"); err == nil {
+		if _, err := (&http.Client{Timeout: 2 * time.Second}).Get(fmt.Sprintf("http://[::1]:%d/", doorMac)); err == nil {
 			t.Fatal("the door answers on ::1")
 		}
 	})
