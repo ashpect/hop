@@ -178,6 +178,26 @@ func TestD11_GrantEndsAtNextDeny(t *testing.T) {
 	}
 }
 
+// D11, 04 "What the owner is asked": a deny rule that began to answer while
+// a request waited answers it when the owner clicks Allow. No grant is made
+// and nothing runs inside the deny.
+func TestD11_AllowWhileADenyAnswers(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("project-atlas", "read")
+	home := w.serve(w.home)
+	asked := w.ask("dev", "maya", "project-atlas", "read", map[string]any{"period": "1h"})
+	rule := w.rule("dev", "project-atlas", "read", "deny", -1, nil) // began to answer while it waited
+	r := w.decide(w.as("maya"), asked.out.RequestID, "allow")
+	item, _ := r.body["request"].(map[string]any)
+	line, _ := item["line"].(map[string]any)
+	check(t, "Allow", []any{r.status, item["state"], item["reason"], item["basis"], line["text"]},
+		[]any{200, "denied", "rule", "rule", "Your rule denied Dev Mehta read on project-atlas"})
+	check(t, "the rule", w.one(`SELECT rule_id FROM requests WHERE id = ?`, asked.out.RequestID), itoa64(rule))
+	check(t, "no grant", w.one(`SELECT COUNT(*) FROM grants WHERE holder_id = ?`, w.p["dev"].id), "0")
+	check(t, "Dev is told", w.ask("dev", "maya", "project-atlas", "read", map[string]any{"period": "1h"}).text, "Denied by the owner.")
+	check(t, "runs", home.count(), 0)
+}
+
 // D13: after a timed block ends the old grant does not come back.
 func TestD13_BlockEndedGrantStaysGone(t *testing.T) {
 	w := newWorld(t, nil)

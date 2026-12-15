@@ -359,7 +359,7 @@ Moves: a new request becomes `waiting`, `allowed`, `denied` or `failed` (a scree
 
 | Event | What it does to requests |
 |---|---|
-| The owner clicks Allow | The request's grant is made for its period (with the cap), the request becomes `allowed` (`basis = owner`, `grant_id`), and it goes to the run hand-off at once. Then the other `waiting` requests of the same person, resource and action are settled |
+| The owner clicks Allow | The request's grant is made for its period (with the cap), the request becomes `allowed` (`basis = owner`, `grant_id`), and it goes to the run hand-off at once. Then the other `waiting` requests of the same person, resource and action are settled. When a deny rule answers by now, the rule answers the request instead (`denied`, `rule`, `basis = rule`, `rule_id`), and no grant is made |
 | The owner clicks Deny | That request becomes `denied`, `owner`. Others stay waiting |
 | A rule is accepted | After the commit, in the Accept call, the `waiting` requests of that person and resource are settled for each action the rule covers: its action, `write` too for a deny on read, every action for a rule with none (04 open point 3). The reply comes after they were answered and handed off |
 | An action is switched off | Its `waiting` requests, and `allowed` ones not yet sent, become `denied`, `action_off` |
@@ -494,7 +494,7 @@ Reply: the request as an activity item (3.9) after the answer, so the app can pu
   "created_at": "2026-12-10T11:41:00Z", "decided_at": "2026-12-10T11:43:00Z", "done_at": null } }
 ```
 
-The example has the Home server switched on. When the device cannot be reached (in the sample world the Home server is halted) the reply already shows `"state": "failed", "reason": "unreachable"`, and the grant is in it, live (Ex16).
+The example has the Home server switched on. When the device cannot be reached (in the sample world the Home server is halted) the reply already shows `"state": "failed", "reason": "unreachable"`, and the grant is in it, live (Ex16). When a deny rule answers by the time of the Allow (one that started while the request waited: rules accepted earlier settle only at their Accept), that rule answers it, as step 11 of 5.4 would: no grant is made, and the reply shows `"state": "denied", "reason": "rule", "basis": "rule"` with the rule and the line "Your rule denied Dev Mehta read on project-atlas" (decision 11).
 
 Errors: 400 `Invalid JSON payload`, 400 `request_id is required`, 400 `answer must be allow or deny`, 404 `request not found` (also someone else's), 409 `this request was already answered` (not `waiting` any more: answered on another device, by a rule, lapsed).
 
@@ -2104,7 +2104,7 @@ The end to end script also needs the client's fake agent (`impl/20-v1-build.md`,
 | 8 | "Sorry, I can't do that yet" is in the prompt | `TestD08_PromptHoldsCannotYet` | | |
 | 9 | Two presets on one card; one Accept saves both or neither | `TestD09_TwoRulesOneAccept`, `TestD09_NoneWhenOneFails` | | |
 | 10 | An allow rule gives a grant only on a request, for the asked period, never past the rule's end | `TestD10_RuleGrantCappedByRuleEnd` | | Ex06 |
-| 11 | A new grant ends where a deny starts | `TestD11_GrantEndsAtNextDeny` | | |
+| 11 | A new grant ends where a deny starts; Allow while a deny answers makes no grant, and the rule answers | `TestD11_GrantEndsAtNextDeny`, `TestD11_AllowWhileADenyAnswers` | | |
 | 12 | Saving a deny rule ends or cuts the grants it covers, and the card says so first; a once grant whose run waits for its device ends too, and its run is denied | `TestD12_DenyEndsGrantNow`, `TestD12_DenyCutsGrantLater`, `TestD12_CardNotes`, `TestD12_DenyEndsAOnceGrantWhoseRunWaits`, `TestD12_DenyEndsAOnceGrantWhoseRunWasTaken` | | Ex12 |
 | 13 | After a block ends the old grant does not come back | `TestD13_BlockEndedGrantStaysGone` | | Ex13 |
 | 14 | Revoking a rule ends the grants it made | `TestD14_RevokeRuleEndsItsGrants` | | Ex15 |

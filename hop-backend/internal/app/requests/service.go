@@ -516,8 +516,8 @@ func (s *Service) tell(q *repository.Request) Reply {
 
 // Decide is the owner's Allow or Deny on a request that waits (decision 32),
 // from any of the owner's devices (decision 24). Allow makes a grant for
-// exactly the period asked, and the request goes to its device at once;
-// neither creates a rule.
+// exactly the period asked, and the request goes to its device at once,
+// unless a deny rule answers by now; neither creates a rule.
 func (s *Service) Decide(ownerID, id string, allow bool) error {
 	var q *repository.Request
 	err := s.reqs.Tx(func(t *repository.RequestTx) error {
@@ -528,6 +528,19 @@ func (s *Service) Decide(ownerID, id string, allow bool) error {
 		if !allow {
 			q.State, q.Reason, q.Basis = "denied", "owner", "owner"
 			return t.Save(q)
+		}
+		// A deny rule that began to answer while the request waited answers
+		// it, as step 11 would: a grant made now would end at once (decision
+		// 11), and the owner is asked only when no rule answers (04).
+		if s.rulesOn {
+			ans, err := t.RuleAnswer(q.OwnerID, q.AskerID, q.ResourceID, q.Action)
+			switch {
+			case err == nil && ans.Access == "deny":
+				q.State, q.Reason, q.Basis, q.RuleID = "denied", "rule", "rule", ans.ID
+				return t.Save(q)
+			case err != nil && !errors.Is(err, repository.ErrNotFound):
+				return err
+			}
 		}
 		capAt, err := s.capOf(t, q, nil)
 		if err != nil {
