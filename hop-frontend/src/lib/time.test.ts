@@ -6,9 +6,11 @@ const NOW = Date.parse("2026-12-10T11:43:00Z");
 const at = (minutes: number) => iso(NOW + minutes * 60_000);
 
 describe("time left (hop-design.md 3.2: N remaining)", () => {
-  it("says minutes, hours, then days, rounded down", () => {
+  it("says minutes, hours, then days, to the nearest unit", () => {
     expect(remaining(at(47), NOW)).toBe("47m remaining");
-    expect(remaining(at(23 * 60 + 30), NOW)).toBe("23h remaining");
+    expect(remaining(iso(NOW + 3_599_000), NOW)).toBe("1h remaining"); // a 1 hour grant, a second after Allow
+    expect(remaining(at(23 * 60 + 20), NOW)).toBe("23h remaining");
+    expect(remaining(at(23 * 60 + 40), NOW)).toBe("1 day remaining");
     expect(remaining(at(6 * 24 * 60 + 17), NOW)).toBe("6 days remaining");
     expect(remaining(at(24 * 60 + 5), NOW)).toBe("1 day remaining");
     expect(leftShort(20_000)).toBe("1m");

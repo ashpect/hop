@@ -1,4 +1,4 @@
-// next.ts — "finish signing in, then take me back where I was going".
+// next.ts: "finish signing in, then take me back where I was going".
 //
 // The device-approval page (/device) is protected, but the person following a
 // code from their terminal usually isn't signed in yet. The route guard parks
@@ -8,7 +8,7 @@
 // no in-memory state survives.
 const KEY = "hop-spa-next";
 
-// Only a same-origin path is ever stored — a leading "//" or a scheme would
+// Only a same-origin path is ever stored: a leading "//" or a scheme would
 // make this an open redirect, and the value is attacker-reachable via the URL.
 const SAFE_PATH = /^\/(?!\/)[\w\-/]*(\?[^#]*)?$/;
 

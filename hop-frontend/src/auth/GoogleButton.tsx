@@ -1,4 +1,4 @@
-// GoogleButton — our own button, not Clerk's widget. The headless useSignIn()
+// GoogleButton: our own button, not Clerk's widget. The headless useSignIn()
 // hook starts the redirect; the pill, the paper and the type are hop's.
 // Lazily imported from SignIn so no key means no SDK in the bundle.
 import { useState } from "react";
@@ -48,7 +48,7 @@ export default function GoogleButton({ busy: outerBusy }: { busy?: boolean }) {
     setErr("");
     setExchangeIdle(); // clear any notice left by a previous attempt
     try {
-      // Leaves the page — Clerk returns to SSO_CALLBACK_PATH, which completes
+      // Leaves the page: Clerk returns to SSO_CALLBACK_PATH, which completes
       // the handshake and parks on SSO_FINISH_PATH while we swap tokens.
       await signIn.authenticateWithRedirect({
         strategy: "oauth_google",

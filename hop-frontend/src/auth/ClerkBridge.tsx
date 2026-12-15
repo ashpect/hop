@@ -1,4 +1,4 @@
-// ClerkBridge — the seam between "signed into Google" and "signed into hop".
+// ClerkBridge: the seam between "signed into Google" and "signed into hop".
 // It renders nothing. It watches for a live Clerk session with no hop session
 // and trades one for the other exactly once per page load, wherever the user
 // happens to be standing (the OAuth callback, a reload, a deep link).
@@ -56,7 +56,7 @@ export function ClerkBridge() {
         if (!clerkToken) throw new Error("Google sign-in returned no session token.");
         const res = await api.clerkExchange({ clerk_token: clerkToken });
         if (res.needs_username) {
-          // First time here. Keep the ticket in memory and go name yourself —
+          // First time here. Keep the ticket in memory and go name yourself:
           // this step is not optional, so we navigate from anywhere.
           setSignupToken(
             res.signup_token,

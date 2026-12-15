@@ -1,6 +1,6 @@
-// sso.ts — the Google sign-in gate, and the one place that knows whether it
+// sso.ts: the Google sign-in gate, and the one place that knows whether it
 // exists at all. EVERYTHING Clerk hangs off VITE_CLERK_PUBLISHABLE_KEY: unset
-// (the default) means no <ClerkProvider>, no button, no vendor chunk fetched —
+// (the default) means no <ClerkProvider>, no button, no vendor chunk fetched:
 // the password form is the whole login page, exactly as before.
 //
 // This module deliberately imports NOTHING from @clerk/clerk-react. The pages
@@ -39,7 +39,7 @@ export type ExchangeStatus = "idle" | "exchanging" | "error";
 export interface ClerkState {
   status: ExchangeStatus;
   message: string; // human error text, already unwrapped from {"error": …}
-  notConfigured: boolean; // 501 — this broker has no Clerk keys
+  notConfigured: boolean; // 501: this broker has no Clerk keys
   hasSignupToken: boolean; // first-time Google user, mid /claim-username
 }
 
@@ -53,7 +53,7 @@ const IDLE: ClerkState = {
 let state: ClerkState = IDLE;
 
 // The signup token is a short-lived capability to CREATE an account: memory
-// only, never localStorage — closing the tab throws it away (a fresh one is
+// only, never localStorage: closing the tab throws it away (a fresh one is
 // minted on the next exchange).
 let signupToken = "";
 let usernameHint = "";
@@ -131,7 +131,7 @@ export function registerClerkSignOut(fn: SignOutFn | null): void {
   clerkSignOut = fn;
 }
 
-/** True while a sign-out is in flight — the bridge must not re-log us in. */
+/** True while a sign-out is in flight: the bridge must not re-log us in. */
 export function isSigningOut(): boolean {
   return signingOut;
 }
@@ -142,7 +142,7 @@ export async function signOutEverywhere(): Promise<void> {
   // Clerk signOut must never leave the JWT behind in localStorage.
   clearSession();
   clearSignupToken();
-  // Deliberately signing out is not an interrupted errand — the next sign-in
+  // Deliberately signing out is not an interrupted errand: the next sign-in
   // should land home, not back on the page they just left (lib/next.ts).
   clearNext();
   setSignedOut(true);
@@ -150,7 +150,7 @@ export async function signOutEverywhere(): Promise<void> {
   try {
     await clerkSignOut?.();
   } catch {
-    // best effort — the local session is already gone, which is what matters
+    // best effort: the local session is already gone, which is what matters
   }
   signingOut = false;
 }

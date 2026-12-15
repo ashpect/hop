@@ -149,3 +149,31 @@ describe("the local door in fixtures", () => {
     expect((await api.connectAgent("claude-code")).agents[0].connected).toBe(true);
   });
 });
+
+describe("for the rooms of step 2", () => {
+  it("makes a rule in a short scripted conversation, saved only on Accept", async () => {
+    const api = world();
+    const { conversation } = await api.say("let dev read project atlas", "2026-12-10T17:13:00+05:30");
+    const card = conversation!.messages[1].card!;
+    expect(card.sentences[0].text).toBe("Dev Mehta (dev) can read your project-atlas until [[2026-12-10T12:43:00Z]].");
+    expect((await api.rules()).rules).toHaveLength(5);
+    const saved = await api.acceptCard(card.id);
+    expect(saved.conversation!.state).toBe("saved");
+    expect(saved.conversation!.messages.at(-1)).toMatchObject({ kind: "done", text: "hop will approve Dev's read requests on project-atlas for you." });
+    expect((await api.rules()).rules[0]).toMatchObject({ access: "allow", action: "read", status: "active", person: { username: "dev" } });
+    await expect(api.acceptCard(card.id)).rejects.toMatchObject({ status: 409, message: "not the card now showing" });
+  });
+  it("accepts a wish to connect (05 open point 4)", async () => {
+    const api = world();
+    expect(await api.acceptConnection("zara")).toEqual({ username: "zara", name: "Zara Ali", state: "connected" });
+    expect((await api.waiting()).connections).toEqual([]);
+  });
+  it("removing a connection ends grants and rules both ways and denies what waits (decision 28)", async () => {
+    const api = world();
+    await api.removeConnection("aditya");
+    expect((await api.grants({ person: "aditya" })).grants).toEqual([]);
+    expect((await api.rules()).rules.filter((r) => r.person.username === "aditya" && r.status === "active")).toEqual([]);
+    expect((await api.activity({ id: "w-aditya-notes" })).items[0]).toMatchObject({ state: "denied", reason: "connection_removed", told: "You are not connected to this person." });
+    await expect(api.removeConnection("aditya")).rejects.toMatchObject({ status: 404, message: "connection not found" });
+  });
+});

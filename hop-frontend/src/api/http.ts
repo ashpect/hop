@@ -5,6 +5,8 @@
 // server writes them; JSON comes only with success (contract, conventions).
 import { clearSession, getToken } from "../lib/auth";
 
+const UNREACHABLE = "hop cannot reach the server right now.";
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -26,12 +28,14 @@ export async function call<T>(method: "GET" | "POST" | "PUT", path: string, body
   try {
     res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw new ApiError("hop cannot reach the server right now.", 0);
+    throw new ApiError(UNREACHABLE, 0);
   }
   if (!res.ok) {
     // An expired session: drop it, and the app shows sign in again.
     if (res.status === 401 && token) clearSession();
-    throw new ApiError((await res.text()).trim() || `HTTP ${res.status}`, res.status);
+    // A proxy with no server behind it (the dev server, the door) answers 502 to 504 with nothing to say.
+    const text = (await res.text()).trim();
+    throw new ApiError(text || (res.status >= 502 ? UNREACHABLE : `HTTP ${res.status}`), res.status);
   }
   const text = await res.text();
   return (text ? JSON.parse(text) : undefined) as T;

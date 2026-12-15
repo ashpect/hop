@@ -58,14 +58,15 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-/** time left, rounded down, as the app writes it: "47m", "23h", "6 days" */
+/** time left as the app writes it: "47m", "23h", "6 days", each to the
+    nearest unit, so a grant of 1 hour reads "1h" when it is made */
 export function leftShort(ms: number): string {
-  if (ms >= DAY) {
-    const d = Math.floor(ms / DAY);
-    return d === 1 ? "1 day" : `${d} days`;
-  }
-  if (ms >= HOUR) return `${Math.floor(ms / HOUR)}h`;
-  return `${Math.max(1, Math.floor(ms / MIN))}m`;
+  const m = Math.round(ms / MIN);
+  if (m < 60) return `${Math.max(1, m)}m`;
+  const h = Math.round(ms / HOUR);
+  if (h < 24) return `${h}h`;
+  const d = Math.round(ms / DAY);
+  return d === 1 ? "1 day" : `${d} days`;
 }
 
 /** "47m remaining", or "forever" for a grant with no end (hop-design.md 11.1) */

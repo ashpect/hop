@@ -1,4 +1,4 @@
-// Toast — a tiny global toast system. `toast(msg, kind)` can be called from
+// Toast: a tiny global toast system. `toast(msg, kind)` can be called from
 // anywhere (event handlers, mutations); <Toaster/> renders the stack.
 import { useSyncExternalStore } from "react";
 

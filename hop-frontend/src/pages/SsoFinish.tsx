@@ -1,6 +1,6 @@
 // SsoFinish: the waiting room Clerk drops us in after the OAuth handshake.
 // It holds no Clerk code at all: it just watches the two stores and resolves
-// to wherever the exchange landed. That makes the redirect race harmless —
+// to wherever the exchange landed. That makes the redirect race harmless:
 // if ClerkBridge navigated first we never render; if Clerk's own redirect
 // landed last, this page forwards to the same destination.
 import { useEffect, useState } from "react";
@@ -25,7 +25,7 @@ export function SsoFinish() {
   }, []);
 
   // Where the guard was taking them before Google intervened (peek, not
-  // consume — the protected route clears it once we actually land).
+  // consume: the protected route clears it once we actually land).
   if (session) return <Navigate to={peekNext()} replace />;
   if (clerk.hasSignupToken) return <Navigate to={CLAIM_USERNAME_PATH} replace />;
   if (clerk.status === "error") return <Navigate to="/signin" replace />;

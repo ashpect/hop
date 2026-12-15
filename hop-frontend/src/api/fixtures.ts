@@ -518,12 +518,14 @@ export function makeWorld(opts: { now?: () => number } = {}) {
       convo.messages.push({ id: convo.messages.length + 1, role: "owner", kind: "text", text: said });
       const low = said.toLowerCase();
       const who = connections.find((c) => c.state === "connected" && (low.includes(c.username) || low.includes(firstOf(c).toLowerCase())));
-      const res = resources.filter((r) => !r.gone).find((r) => low.includes(r.name.toLowerCase()) || low.includes(r.name.toLowerCase().replace(/[-.]/g, " ")));
+      // "project atlas" and "client notes" name project-atlas and client-notes.md
+      const spoken = (name: string) => name.toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[-_.]+/g, " ");
+      const res = resources.filter((r) => !r.gone).find((r) => low.includes(r.name.toLowerCase()) || low.includes(spoken(r.name)));
       if (!who) hop(convo, { kind: "text", text: "Which of your connections do you mean?" });
       else if (!res) hop(convo, { kind: "text", text: "Which of your resources do you mean?" });
       else {
         const action = res.actions.some((a) => a.name === "read") ? "read" : res.actions[0].name;
-        draft = { person: who.username, resource: res.id, action, until: iso(t0 + Math.ceil((clock() - t0) / 3_600_000 + 1) * 3_600_000) };
+        draft = { person: who.username, resource: res.id, action, until: iso(Math.ceil(clock() / 60_000) * 60_000 + 3_600_000) }; // an hour from now
         const [act, before] = ruleAction(action, res.actions.map((a) => a.name), false);
         hop(convo, { kind: "card", card: { id: `card-${++seq}`, kind: "add", showing: true, notes: [],
           sentences: [cardSentence(people[who.username], true, act, before, res.name, null, draft.until)] } });

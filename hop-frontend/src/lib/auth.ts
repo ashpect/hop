@@ -1,4 +1,4 @@
-// auth.ts — token + current-user store backed by localStorage, with a tiny
+// auth.ts: token + current-user store backed by localStorage, with a tiny
 // subscription so React components re-render on login/logout (via useSyncStore).
 import { useSyncExternalStore } from "react";
 import type { LoginResponse } from "../api/types";
@@ -19,7 +19,7 @@ function load(): Session | null {
     const raw = localStorage.getItem(LS_SESSION);
     if (!raw) return null;
     const s = JSON.parse(raw) as Session;
-    // Require a token to resume — a tokenless session would just 401.
+    // Require a token to resume: a tokenless session would just 401.
     return s && s.username && s.token ? s : null;
   } catch {
     return null;
@@ -69,7 +69,7 @@ function subscribe(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-// React hook — current session (or null), reactive to login/logout.
+// React hook: current session (or null), reactive to login/logout.
 export function useSession(): Session | null {
   return useSyncExternalStore(subscribe, getSession, getSession);
 }
