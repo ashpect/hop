@@ -52,8 +52,8 @@ type Runner struct {
 var needs = map[string]string{"read": "nothing", "ask": "question", "write": "instruction"}
 
 func failed(reason, detail string) wire.Result {
-	if len(detail) > 500 {
-		detail = detail[:500]
+	if r := []rune(detail); len(r) > 500 {
+		detail = string(r[:500])
 	}
 	return wire.Result{Outcome: "failed", Reason: reason, Detail: detail}
 }
