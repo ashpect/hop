@@ -1,6 +1,6 @@
 // Time left and its pie, when things happened, and the [[moment]] token.
 import { describe, expect, it } from "vitest";
-import { ago, iso, leftShort, momentWords, pie, plainText, remaining } from "./time";
+import { ago, iso, leftShort, momentWords, pie, plainText, remaining, timeLeft } from "./time";
 
 const NOW = Date.parse("2026-12-10T11:43:00Z");
 const at = (minutes: number) => iso(NOW + minutes * 60_000);
@@ -15,8 +15,11 @@ describe("time left (hop-design.md 3.2: N remaining)", () => {
     expect(remaining(at(24 * 60 + 5), NOW)).toBe("1 day remaining");
     expect(leftShort(20_000)).toBe("1m");
   });
-  it("says forever for a grant with no end (hop-design.md 11.1)", () => {
+  it("says forever for a grant with no end (hop-design.md 11.1), and once for a grant of one run", () => {
     expect(remaining(null, NOW)).toBe("forever");
+    expect(timeLeft({ period: "forever", ends_at: null }, NOW)).toBe("forever");
+    expect(timeLeft({ period: "once", ends_at: null }, NOW)).toBe("once");
+    expect(timeLeft({ period: "span", ends_at: at(47) }, NOW)).toBe("47m remaining");
   });
 });
 

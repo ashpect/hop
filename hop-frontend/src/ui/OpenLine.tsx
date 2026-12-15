@@ -2,7 +2,7 @@
 // can read event titles on your Calendar", the pie and the time left, Revoke.
 // One line per action a person holds. A revoked line dims and says so.
 import type { Grant } from "../api/types";
-import { pie, remaining } from "../lib/time";
+import { pie, timeLeft } from "../lib/time";
 import { openSentence } from "../lib/words";
 import { Pie } from "./marks";
 import { StopButton } from "./parts";
@@ -14,7 +14,7 @@ export function OpenLine({ g, now, gone, onRevoke }: { g: Grant; now: number; go
     <article className={"open" + (gone ? " dim" : "")}>
       <span className="open-text"><Sentence s={line} ruleId={g.rule?.id} /></span>
       <span className="open-left">
-        {gone ? <span className="revoked">Revoked</span> : <><Pie background={pie(g.created_at, g.ends_at, now)} />{remaining(g.ends_at, now)}</>}
+        {gone ? <span className="revoked">Revoked</span> : <><Pie background={g.period === "once" ? null : pie(g.created_at, g.ends_at, now)} />{timeLeft(g, now)}</>}
       </span>
       <span className="open-end">
         {!gone && (

@@ -6,7 +6,7 @@
 import { Link } from "react-router-dom";
 import type { ActivityItem } from "../api/types";
 import { useActivity, useRevokeGrant, useWaiting } from "../lib/queries";
-import { isLive, midnight, pie, remaining, when } from "../lib/time";
+import { isLive, midnight, pie, timeLeft, when } from "../lib/time";
 import { useNow } from "../lib/useTick";
 import { Pie } from "../ui/marks";
 import { Empty, Failed, Heading, StopButton } from "../ui/parts";
@@ -23,7 +23,7 @@ function Answered({ i, now, gone, onRevoke }: { i: ActivityItem; now: number; go
       <span className="answered-meta">
         {open ? (
           <>
-            <span className="with-pie"><Pie background={pie(at, g.ends_at, now)} />{remaining(g.ends_at, now)}</span>
+            <span className="with-pie"><Pie background={g.period === "once" ? null : pie(at, g.ends_at, now)} />{timeLeft(g, now)}</span>
             <StopButton aria-label={`Revoke ${i.person.name || i.person.username} on ${i.resource.name}`} onClick={onRevoke}>Revoke</StopButton>
           </>
         ) : gone ? (

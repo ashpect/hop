@@ -75,6 +75,11 @@ export function remaining(endsAt: string | null, now: number): string {
   return `${leftShort(Math.max(0, Date.parse(endsAt) - now))} remaining`;
 }
 
+/** what a grant has left: "47m remaining", "forever", or "once" for a grant
+    of one run that is not used yet */
+export const timeLeft = (g: { period: string; ends_at: string | null }, now: number): string =>
+  g.period === "once" ? "once" : remaining(g.ends_at, now);
+
 /** the pie's CSS background: the filled share is the time left. Amber under
     an hour, green otherwise. null for forever, which shows only its word */
 export function pie(createdAt: string, endsAt: string | null, now: number): string | null {

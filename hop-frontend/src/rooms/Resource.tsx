@@ -7,7 +7,7 @@ import { useParams } from "react-router-dom";
 import { api } from "../api";
 import type { Grant, Person, ResourceAction } from "../api/types";
 import { useActivity, useChange, useDevices, useGrants, useResources, useRevokeGrant, soonestFirst } from "../lib/queries";
-import { ago, pie, remaining } from "../lib/time";
+import { ago, pie, timeLeft } from "../lib/time";
 import { useNow } from "../lib/useTick";
 import { FILE_ACTION_WORDS, deviceState, nameOf, paramWords, reachable, upperFirst } from "../lib/words";
 import { Avatar, Dot, Pie, Thing } from "../ui/marks";
@@ -127,7 +127,7 @@ export function ResourcePage() {
                               <span className="revoked" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }}>Revoked</span>
                             ) : (
                               <>
-                                <span className="hold-left"><Pie background={pie(g.created_at, g.ends_at, now)} />{remaining(g.ends_at, now)}</span>
+                                <span className="hold-left"><Pie background={g.period === "once" ? null : pie(g.created_at, g.ends_at, now)} />{timeLeft(g, now)}</span>
                                 <StopButton small aria-label={`Revoke ${g.action} from ${nameOf(g.person)}`} onClick={() => revoke(g)}>Revoke</StopButton>
                               </>
                             )}
