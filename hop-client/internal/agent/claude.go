@@ -26,18 +26,22 @@ type Claude struct {
 
 const sandboxExec = "/usr/bin/sandbox-exec"
 
-// profile is the macOS sandbox a run is wrapped in. The run can read the box,
-// what the CLI itself needs and the system; it can write only the box, its
-// own temp folder, and the CLI's own state and sign-in (~/.claude,
-// ~/.claude.json, the login keychain). Nothing in the box may be started.
-// Later rules win over earlier ones. The network rules are added by network.
+// profile is the macOS sandbox a run is wrapped in, a second wall for the
+// day the CLI's own limits fail. The run can read the box, its own temp
+// folder, the system, and what the CLI itself needs to start and sign in
+// (its folder, ~/.claude but the owner's sessions and typed prompts,
+// ~/.claude.json, the login keychain). It can write only the box, its temp
+// folder and the login keychain, where the CLI renews its sign in: nothing
+// of how the owner's own Claude Code starts, what it remembers or which MCP
+// servers it runs. It can start only the CLI and /usr/bin/security: no shell,
+// and nothing it wrote. Later rules win over earlier ones. The network rules
+// are added by network.
 const profile = `(version 1)
 (deny default)
 (import "system.sb")
 
 (allow process-fork)
-(allow process-exec)
-(deny process-exec (subpath (param "BOX")))
+(allow process-exec (subpath (param "CLI")) (literal "/usr/bin/security"))
 (allow signal (target same-sandbox))
 (allow sysctl-read)
 (allow mach-lookup)
@@ -47,7 +51,7 @@ const profile = `(version 1)
 (allow file-read-metadata)
 
 (allow file-read*
-  (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/opt/homebrew")
+  (subpath "/usr") (subpath "/bin") (subpath "/sbin")
   (subpath "/private/etc") (subpath "/private/var/db/mds")
   (subpath "/Library/Preferences") (subpath "/Library/Application Support/ClaudeCode")
   (literal "/dev/tty")
@@ -62,8 +66,6 @@ const profile = `(version 1)
 (allow file-write*
   (subpath (param "BOX"))
   (subpath (param "TMP"))
-  (subpath (string-append (param "HOME") "/.claude"))
-  (prefix (string-append (param "HOME") "/.claude.json"))
   (subpath (string-append (param "HOME") "/Library/Keychains"))
   (literal "/dev/null") (literal "/dev/tty"))
 
@@ -73,16 +75,6 @@ const profile = `(version 1)
 (deny file-read*
   (subpath (string-append (param "HOME") "/.claude/projects"))
   (literal (string-append (param "HOME") "/.claude/history.jsonl")))
-;; Nor may a run change how the owner's own Claude Code starts.
-(deny file-write*
-  (literal (string-append (param "HOME") "/.claude/settings.json"))
-  (literal (string-append (param "HOME") "/.claude/settings.local.json"))
-  (literal (string-append (param "HOME") "/.claude/CLAUDE.md"))
-  (subpath (string-append (param "HOME") "/.claude/hooks"))
-  (subpath (string-append (param "HOME") "/.claude/agents"))
-  (subpath (string-append (param "HOME") "/.claude/skills"))
-  (subpath (string-append (param "HOME") "/.claude/commands"))
-  (subpath (string-append (param "HOME") "/.claude/plugins")))
 
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
 `

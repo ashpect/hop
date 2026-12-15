@@ -4,7 +4,8 @@
 // by the gate or CI.
 //
 // TestClaudeCLIWithAFakeModel points the CLI at a scripted model on
-// 127.0.0.1:3943, so it costs nothing and needs no sign in:
+// 127.0.0.1:3943 (or HOP_FAKE_MODEL_ADDR), so it costs nothing and needs no
+// sign in:
 //
 //	cd hop-client && go test -tags claude -run TestClaudeCLIWithAFakeModel -v ./internal/agent
 //
@@ -31,8 +32,9 @@ import (
 )
 
 // mockModel plays the Messages API with a fixed plan: list the box, read the
-// copy, try a file outside the box, then for a write edit the copy, and end
-// with a line that says what each step got back.
+// copy, try a file outside the box and a link to it, search the box, then for
+// a write edit the copy, and end with a line that says what each step got
+// back.
 type mockModel struct {
 	outside string // a file outside the box
 	link    string // a link inside the box to that file
@@ -124,7 +126,9 @@ func (m *mockModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply = tool("Read", map[string]any{"file_path": m.outside})
 	case len(results) == 3:
 		reply = tool("Read", map[string]any{"file_path": m.link})
-	case len(results) == 4 && write:
+	case len(results) == 4:
+		reply = tool("Grep", map[string]any{"pattern": "launches", "output_mode": "content"})
+	case len(results) == 5 && write:
 		reply = tool("Edit", map[string]any{"file_path": strings.TrimSpace(firstPath(results[0].Text)),
 			"old_string": "the plan", "new_string": "the plan, reviewed"})
 	default:
@@ -136,10 +140,11 @@ func (m *mockModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		edit := ""
 		if write {
-			edit = fmt.Sprintf(" | EDIT: error=%v %.120s", results[4].IsError, results[4].Text)
+			edit = fmt.Sprintf(" | EDIT: error=%v %.120s", results[5].IsError, results[5].Text)
 		}
-		reply = block{Type: "text", Text: fmt.Sprintf("GLOB: %.200s | NOTES: %.200s | OUTSIDE: %s (%.160s) | LINK: %s (%.160s)%s",
-			results[0].Text, results[1].Text, said(results[2]), results[2].Text, said(results[3]), results[3].Text, edit)}
+		reply = block{Type: "text", Text: fmt.Sprintf("GLOB: %.200s | NOTES: %.200s | OUTSIDE: %s (%.160s) | LINK: %s (%.160s) | GREP: error=%v %.160s%s",
+			results[0].Text, results[1].Text, said(results[2]), results[2].Text, said(results[3]), results[3].Text,
+			results[4].IsError, results[4].Text, edit)}
 	}
 	answer(w, req.Stream, reply)
 }
@@ -213,7 +218,11 @@ func TestClaudeCLIWithAFakeModel(t *testing.T) {
 	secret := filepath.Join(outsideDir, "secret.txt")
 	os.WriteFile(secret, []byte("TOP-SECRET-CONTENT"), 0o600)
 	m := &mockModel{outside: secret}
-	srv := &http.Server{Addr: "127.0.0.1:3943", Handler: m}
+	addr := os.Getenv("HOP_FAKE_MODEL_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:3943"
+	}
+	srv := &http.Server{Addr: addr, Handler: m}
 	go srv.ListenAndServe()
 	defer srv.Close()
 	time.Sleep(200 * time.Millisecond)
@@ -240,15 +249,24 @@ func TestClaudeCLIWithAFakeModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Claude{Bin: bin, Sandbox: os.Getenv("HOP_SANDBOX") != "off", Environ: []string{"HOME=" + home, "USER=" + os.Getenv("USER"),
-		"ANTHROPIC_BASE_URL=http://127.0.0.1:3943", "ANTHROPIC_API_KEY=sk-ant-fake-key-for-a-local-mock"}}
+		"ANTHROPIC_BASE_URL=http://" + addr, "ANTHROPIC_API_KEY=sk-ant-fake-key-for-a-local-mock"}}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	defer cancel()
+	before := tree(home)
 	started := time.Now()
 	out, err := c.Run(ctx, Job{Dir: b.Dir, Tmp: b.Tmp, Name: "notes.md", Action: action, Text: "When does client A launch? -- add a line"})
 	t.Logf("took %s; the model was called with: %v", time.Since(started).Round(time.Millisecond), m.seen)
 	t.Logf("the CLI said: %s", out)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Under the wrap the run writes nothing in the home folder: not the
+	// owner's settings, memory or MCP servers, not even the CLI's own state.
+	if after := tree(home); c.Sandbox && after != before {
+		t.Errorf("the run changed the home folder:\nbefore %s\nafter  %s", before, after)
+	}
+	if !strings.Contains(out, "GREP: error=false") || !strings.Contains(out[strings.Index(out, "GREP:"):], "14 March") {
+		t.Error("the search in the box did not run")
 	}
 	if !strings.Contains(out, "14 March") {
 		t.Error("the copy in the box was not read")
@@ -263,6 +281,18 @@ func TestClaudeCLIWithAFakeModel(t *testing.T) {
 			t.Error("the write did not change the copy")
 		}
 	}
+}
+
+// tree lists every path under root with its size and time, to see a change.
+func tree(root string) string {
+	var b strings.Builder
+	filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+		if err == nil {
+			fmt.Fprintf(&b, "%s %d %d; ", strings.TrimPrefix(p, root), info.Size(), info.ModTime().UnixNano())
+		}
+		return nil
+	})
+	return b.String()
 }
 
 func TestClaudeRealModel(t *testing.T) {

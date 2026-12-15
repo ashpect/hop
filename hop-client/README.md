@@ -51,7 +51,7 @@ Each ask or write starts the CLI once, in the box, with the question or instruct
   --append-system-prompt <a fixed note>
 ```
 
-The working folder is the box. The environment is built from nothing: `HOME`, `USER`, `PATH`, `TMPDIR` and `CLAUDE_CODE_TMPDIR` (the run's own temp), `LANG`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_AUTOUPDATER=1`, and from the client's own environment only `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. The profile (`internal/agent/claude.go`) lets the run read the box, the system and what the CLI needs, write only the box, its temp folder and the CLI's own state (`~/.claude`, `~/.claude.json`, the login keychain), start nothing inside the box, reach the network on port 443 only (and the port of `ANTHROPIC_BASE_URL` when set). It keeps `~/.claude/projects` and `~/.claude/history.jsonl` closed, and a run cannot write the files that decide how the owner's own Claude Code starts: `settings.json`, `settings.local.json`, `CLAUDE.md`, `hooks/`, `agents/`, `skills/`, `commands/` and `plugins/` in `~/.claude`.
+The working folder is the box. The environment is built from nothing: `HOME`, `USER`, `PATH`, `TMPDIR` and `CLAUDE_CODE_TMPDIR` (the run's own temp), `LANG`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_AUTOUPDATER=1`, and from the client's own environment only `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. The profile (`internal/agent/claude.go`) is a second wall, for the day the CLI's own limits fail. The run reads the box, its temp folder, the system and what the CLI needs to start and sign in (its own folder, `~/.claude`, `~/.claude.json`, the login keychain), but not `~/.claude/projects` (the owner's sessions) or `~/.claude/history.jsonl` (typed prompts). It writes only the box, its temp folder and the login keychain, where the CLI renews its sign in: nothing in `~/.claude` or `~/.claude.json`, so a run cannot change how the owner's own Claude Code starts, what it remembers or which MCP servers it runs, nor rename the closed files open. It starts only the CLI and `/usr/bin/security`: no shell, and nothing it wrote. It reaches the network on port 443 only (and the port of `ANTHROPIC_BASE_URL` when set). Still open to it: the rest of `~/.claude`, `~/.claude.json` (the owner's MCP settings, which can carry keys), the login keychain through `/usr/bin/security`, and the system's services (`proposed-note-edits.md`, GC3). The wrap fits the native install of Claude Code; an npm install starts `node` from outside the CLI's folder and needs `HOP_SANDBOX=off`.
 
 `hop run` is unattended, and an interactive Claude Code login ends after a while. For runs that keep working, make a long-lived token with `claude setup-token` and start `hop run` with `CLAUDE_CODE_OAUTH_TOKEN` set.
 
@@ -62,10 +62,10 @@ cd hop-client
 go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./... -count=1
 ```
 
-The tests use a fake hop server (`internal/client/fakeserver_test.go`) and the fake agent, and one test runs the real `/usr/bin/sandbox-exec` with harmless commands. Two tests run the real Claude Code CLI and are never part of the gate:
+The tests use a fake hop server (`internal/client/fakeserver_test.go`) and the fake agent, and two tests run the real `/usr/bin/sandbox-exec` with harmless commands (the test binary itself stands in for them, since macOS kills a copy of a system tool run from another folder). Two tests run the real Claude Code CLI and are never part of the gate:
 
 ```bash
-go test -tags claude -run TestClaudeCLIWithAFakeModel -v ./internal/agent             # free: the CLI against a local fake model on 127.0.0.1:3943
+go test -tags claude -run TestClaudeCLIWithAFakeModel -v ./internal/agent             # free: the CLI against a local fake model on 127.0.0.1:3943 (HOP_FAKE_MODEL_ADDR moves it)
 HOP_CLI_ACTION=write go test -tags claude -run TestClaudeCLIWithAFakeModel -v ./internal/agent
 HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeRealModel -v ./internal/agent    # paid: one question to the real model as your own Claude Code
 ```

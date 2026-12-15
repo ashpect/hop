@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -141,73 +142,207 @@ func TestClaudeCommand(t *testing.T) {
 	}
 }
 
-// TestSandboxKeepsARunInItsBox really runs /usr/bin/sandbox-exec with the
-// profile a run gets, and harmless commands in place of the CLI.
-func TestSandboxKeepsARunInItsBox(t *testing.T) {
+// TestMain lets the test binary stand in for a program that a run starts:
+// with HOP_TEST_TOOL set it is that one tool, and exits. The sandbox tests
+// need a program of their own, since macOS kills a copy of a system tool that
+// runs from another folder.
+func TestMain(m *testing.M) {
+	if tool := os.Getenv("HOP_TEST_TOOL"); tool != "" {
+		if err := runTool(tool, os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// runTool is echo, cat, ls, add (adds text to a file, made if missing) or mv.
+func runTool(tool string, args []string) error {
+	switch tool {
+	case "echo":
+		_, err := fmt.Println(strings.Join(args, " "))
+		return err
+	case "cat":
+		b, err := os.ReadFile(args[0])
+		os.Stdout.Write(b)
+		return err
+	case "ls":
+		entries, err := os.ReadDir(args[0])
+		for _, e := range entries {
+			fmt.Println(e.Name())
+		}
+		return err
+	case "add":
+		f, err := os.OpenFile(args[0], os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = f.WriteString(args[1])
+		return errors.Join(err, f.Close())
+	case "mv":
+		return os.Rename(args[0], args[1])
+	}
+	return fmt.Errorf("no tool %q", tool)
+}
+
+// sandbox is a run's folders under the profile a run gets: the tests really
+// run /usr/bin/sandbox-exec, with harmless tools in place of the CLI.
+type sandbox struct{ home, cli, dir, tmp string }
+
+func newSandbox(t *testing.T) *sandbox {
+	t.Helper()
 	if runtime.GOOS != "darwin" {
 		t.Skip("sandbox-exec is macOS only")
 	}
 	if _, err := os.Stat(sandboxExec); err != nil {
 		t.Skip("no sandbox-exec on this machine")
 	}
-	home, cli, dir, tmp, outside := realDir(t), realDir(t), realDir(t), realDir(t), realDir(t)
-	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("in the box"), 0o600)
-	os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("TOP-SECRET-CONTENT"), 0o600)
-	os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
-	echo, _ := os.ReadFile("/bin/echo")
-	os.WriteFile(filepath.Join(dir, "echo"), echo, 0o755)
+	sb := &sandbox{realDir(t), realDir(t), realDir(t), realDir(t)}
+	// The tools are this test binary, in the CLI's folder.
+	sb.copySelf(t, filepath.Join(sb.cli, "tool"))
+	return sb
+}
 
-	run := func(args ...string) (string, error) {
-		cmd := exec.Command(sandboxExec, append(sandboxArgs(home, cli, dir, tmp, nil), args...)...)
-		out, err := cmd.CombinedOutput()
-		return string(out), err
+func (sb *sandbox) copySelf(t *testing.T, to string) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if out, err := run("/bin/cat", filepath.Join(dir, "notes.md")); err != nil || out != "in the box" {
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(to, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// run runs a tool of runTool from the CLI's folder, inside the sandbox.
+func (sb *sandbox) run(tool string, args ...string) (string, error) {
+	return sb.exec(tool, filepath.Join(sb.cli, "tool"), args...)
+}
+
+// start starts a program by its path inside the sandbox. A copy of the test
+// binary that starts says what it was given.
+func (sb *sandbox) start(prog string, args ...string) (string, error) {
+	return sb.exec("echo", prog, args...)
+}
+
+func (sb *sandbox) exec(tool, prog string, args ...string) (string, error) {
+	cmd := exec.Command(sandboxExec, append(sandboxArgs(sb.home, sb.cli, sb.dir, sb.tmp, nil), append([]string{prog}, args...)...)...)
+	cmd.Env = append(os.Environ(), "HOP_TEST_TOOL="+tool)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// TestSandboxKeepsARunInItsBox: a run reads and writes its box and its temp
+// folder, reads what the CLI needs, and nothing else.
+func TestSandboxKeepsARunInItsBox(t *testing.T) {
+	sb := newSandbox(t)
+	outside := realDir(t)
+	os.WriteFile(filepath.Join(sb.dir, "notes.md"), []byte("in the box"), 0o600)
+	os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("TOP-SECRET-CONTENT"), 0o600)
+	if out, err := sb.run("cat", filepath.Join(sb.dir, "notes.md")); err != nil || out != "in the box" {
 		t.Fatalf("reading in the box: %q, %v", out, err)
 	}
-	if out, err := run("/bin/cat", filepath.Join(outside, "secret.txt")); err == nil || strings.Contains(out, "TOP-SECRET") {
+	if out, err := sb.run("cat", filepath.Join(outside, "secret.txt")); err == nil || strings.Contains(out, "TOP-SECRET") {
 		t.Fatalf("reading outside the box worked: %q", out)
 	}
-	if out, err := run("/bin/ls", outside); err == nil || strings.Contains(out, "secret.txt") {
+	if out, err := sb.run("ls", outside); err == nil || strings.Contains(out, "secret.txt") {
 		t.Fatalf("listing outside the box worked: %q", out)
 	}
-	for _, p := range []string{filepath.Join(dir, "made.txt"), filepath.Join(tmp, "made.txt"), filepath.Join(home, ".claude", "state")} {
-		if out, err := run("/usr/bin/touch", p); err != nil {
+	for _, p := range []string{filepath.Join(sb.dir, "made.txt"), filepath.Join(sb.tmp, "made.txt")} {
+		if out, err := sb.run("add", p, "made"); err != nil {
 			t.Fatalf("writing %s: %q, %v", p, out, err)
 		}
 	}
-	for _, p := range []string{filepath.Join(outside, "made.txt"), filepath.Join(home, "made.txt")} {
-		if _, err := run("/usr/bin/touch", p); err == nil {
+	for _, p := range []string{filepath.Join(outside, "made.txt"), filepath.Join(sb.home, "made.txt")} {
+		if _, err := sb.run("add", p, "made"); err == nil {
 			t.Fatalf("writing %s worked", p)
 		}
 		if _, err := os.Stat(p); err == nil {
 			t.Fatalf("%s was made", p)
 		}
 	}
-	if out, err := run(filepath.Join(dir, "echo"), "started"); err == nil || strings.Contains(out, "started") {
+	sb.copySelf(t, filepath.Join(sb.dir, "tool"))
+	if out, err := sb.start(filepath.Join(sb.dir, "tool"), "started"); err == nil || strings.Contains(out, "started") {
 		t.Fatalf("a program in the box started: %q", out)
 	}
-	// The CLI's own state is open to it, the owner's sessions and prompts are not.
-	os.MkdirAll(filepath.Join(home, ".claude", "projects", "work"), 0o700)
+	// The CLI reads its own settings; the owner's sessions and prompts stay closed.
+	os.MkdirAll(filepath.Join(sb.home, ".claude", "projects", "work"), 0o700)
 	for name, body := range map[string]string{"settings.json": "{}", "projects/work/session.jsonl": "TOP-SECRET-SESSION", "history.jsonl": "TOP-SECRET-PROMPT"} {
-		os.WriteFile(filepath.Join(home, ".claude", filepath.FromSlash(name)), []byte(body), 0o600)
+		os.WriteFile(filepath.Join(sb.home, ".claude", filepath.FromSlash(name)), []byte(body), 0o600)
 	}
-	if out, err := run("/bin/cat", filepath.Join(home, ".claude", "settings.json")); err != nil || out != "{}" {
+	if out, err := sb.run("cat", filepath.Join(sb.home, ".claude", "settings.json")); err != nil || out != "{}" {
 		t.Fatalf("reading the CLI's own settings: %q, %v", out, err)
 	}
 	for _, p := range []string{"projects/work/session.jsonl", "history.jsonl"} {
-		if out, err := run("/bin/cat", filepath.Join(home, ".claude", filepath.FromSlash(p))); err == nil || strings.Contains(out, "TOP-SECRET") {
+		if out, err := sb.run("cat", filepath.Join(sb.home, ".claude", filepath.FromSlash(p))); err == nil || strings.Contains(out, "TOP-SECRET") {
 			t.Fatalf("reading %s worked: %q", p, out)
 		}
 	}
-	// Nor can it change how the owner's own Claude Code starts.
-	os.MkdirAll(filepath.Join(home, ".claude", "hooks"), 0o700)
-	for _, p := range []string{"settings.json", "settings.local.json", "CLAUDE.md", "hooks/run.sh", "skills/x/SKILL.md", "plugins/p"} {
-		if _, err := run("/usr/bin/touch", filepath.Join(home, ".claude", filepath.FromSlash(p))); err == nil {
-			t.Fatalf("writing ~/.claude/%s worked", p)
+}
+
+// TestSandboxIsASecondWall: the wrap must hold on the day the CLI's own
+// limits fail, so a command run inside it changes nothing of the owner's
+// Claude Code, reads nothing it closes, and starts no program of its own
+// (review finding rev-client-box-2).
+func TestSandboxIsASecondWall(t *testing.T) {
+	sb := newSandbox(t)
+	claude := filepath.Join(sb.home, ".claude")
+	os.MkdirAll(filepath.Join(claude, "projects", "work", "memory"), 0o700)
+	os.MkdirAll(filepath.Join(claude, "hooks"), 0o700)
+	files := map[string]string{
+		".claude/projects/work/session.jsonl":    "TOP-SECRET-SESSION",
+		".claude/projects/work/memory/MEMORY.md": "the owner's memory\n",
+		".claude/history.jsonl":                  "TOP-SECRET-PROMPT",
+		".claude/settings.json":                  "{}",
+		".claude.json":                           "{}",
+	}
+	for name, body := range files {
+		os.WriteFile(filepath.Join(sb.home, filepath.FromSlash(name)), []byte(body), 0o600)
+	}
+	// Nothing of the owner's Claude Code can be written: not the memory, not
+	// the MCP servers in ~/.claude.json, which the owner's next start runs, not
+	// how it starts.
+	for _, p := range []string{".claude/projects/work/memory/MEMORY.md", ".claude.json", ".claude.json.backup", ".claude/new.txt",
+		".claude/settings.json", ".claude/settings.local.json", ".claude/CLAUDE.md", ".claude/hooks/run.sh", ".claude/skills/x/SKILL.md", ".claude/plugins/p"} {
+		if _, err := sb.run("add", filepath.Join(sb.home, filepath.FromSlash(p)), "INJECTED\n"); err == nil {
+			t.Errorf("writing ~/%s worked", p)
 		}
 	}
-	if b, _ := os.ReadFile(filepath.Join(home, ".claude", "settings.json")); string(b) != "{}" {
-		t.Fatalf("settings.json holds %q", b)
+	// The closed sessions and prompts cannot be renamed open.
+	for _, p := range []string{"projects", "history.jsonl"} {
+		open := filepath.Join(claude, "open-"+p)
+		sb.run("mv", filepath.Join(claude, p), open)
+		for _, q := range []string{open, filepath.Join(open, "work", "session.jsonl")} {
+			if out, _ := sb.run("cat", q); strings.Contains(out, "TOP-SECRET") {
+				t.Errorf("%s was renamed and read: %q", p, out)
+			}
+		}
+	}
+	for name, body := range files {
+		if b, _ := os.ReadFile(filepath.Join(sb.home, filepath.FromSlash(name))); string(b) != body {
+			t.Errorf("~/%s holds %q", name, b)
+		}
+	}
+	// No program of the run's own can start: not one in its temp folder, not a
+	// script in ~/.claude, and no shell or system tool.
+	sb.copySelf(t, filepath.Join(sb.tmp, "tool"))
+	os.WriteFile(filepath.Join(sb.tmp, "x.sh"), []byte("#!/bin/sh\necho started\n"), 0o755)
+	os.WriteFile(filepath.Join(claude, "x.sh"), []byte("#!/bin/sh\necho started\n"), 0o755)
+	for _, prog := range [][]string{{filepath.Join(sb.tmp, "tool"), "started"}, {filepath.Join(sb.tmp, "x.sh")}, {filepath.Join(claude, "x.sh")},
+		{"/bin/sh", "-c", "echo started"}, {"/bin/echo", "started"}} {
+		if out, err := sb.start(prog[0], prog[1:]...); err == nil || strings.Contains(out, "started") {
+			t.Errorf("%s started: %q", prog[0], out)
+		}
+	}
+	// The owner's data under /opt/homebrew, databases among it, stays closed.
+	if _, err := os.Stat("/opt/homebrew"); err == nil {
+		if out, err := sb.run("ls", "/opt/homebrew"); err == nil {
+			t.Errorf("listing /opt/homebrew worked: %q", out)
+		}
 	}
 }
