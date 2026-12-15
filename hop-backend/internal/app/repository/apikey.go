@@ -15,7 +15,7 @@ type ApiKeyRepository interface {
 	Create(key *db.APIKey) error
 	ListByUser(userID string) ([]*db.APIKey, error)
 	// GetActiveByKeyHash returns the non-revoked key with this hash, or
-	// ErrNotFound (unknown, revoked, or made by a device that was removed) —
+	// ErrNotFound (unknown, revoked, or made by a device that was removed):
 	// the /mcp authentication lookup.
 	GetActiveByKeyHash(keyHash string) (*db.APIKey, error)
 	// Revoke marks a key dead, scoped to userID so a caller can only revoke
