@@ -158,7 +158,6 @@ export function Rules() {
     } else qc.setQueryData(["conversation"], r);
   }
   const send = useChange((v: { text: string; replaces?: number }) => api.say(v.text, appTime(), v.replaces), (r) => {
-    setDraft("");
     setReplaces(undefined);
     reply(r);
   });
@@ -200,7 +199,12 @@ export function Rules() {
     if (!draft.trim() || working) return;
     setGaveUp(null);
     setAim(false);
-    send.mutate({ text: draft.trim(), replaces });
+    const text = draft.trim();
+    // the box is empty and focused at once, so the next answer can be typed
+    // while hop thinks; a send that failed puts its text back
+    setDraft("");
+    send.mutate({ text, replaces }, { onError: () => setDraft((d) => d || text) });
+    input.current?.focus();
   };
 
   return (
