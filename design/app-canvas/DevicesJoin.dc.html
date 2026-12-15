@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · Devices, one waiting to join</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26}a:hover{color:#8F3E1D}
+button{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<nav aria-label="Rooms" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 44px; border-bottom: 1px solid #E6DECD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A; text-decoration: none">hop<span style="color: #B04E26">.</span></a>
+<div style="display: flex; flex-wrap: wrap; gap: 0 24px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Home</a>
+<a href="Approvals.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Requests<span style="margin-left: 8px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #F8EDD3; border: 1px solid #EBDDBC; color: #7E5A10; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">6</span></a>
+<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Resources</a>
+<a href="People.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">People</a>
+<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Rules</a>
+<a href="Activity.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Activity</a>
+<a href="Devices.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; color: #27211A; font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 #B04E26">Devices</a>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2E5C3E; background: #E9F1E7; border-radius: 999px; padding: 7px 14px; white-space: nowrap; text-decoration: none"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #3E7A52"></span>2 devices</a>
+<span role="img" aria-label="Maya" style="width: 34px; height: 34px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: #6B5636">M</span>
+</div>
+</nav>
+<main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 40px 44px 52px; display: flex; flex-direction: column; gap: 26px">
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 34px; line-height: 1.2">Your devices.</h1>
+<p style="margin: 0; color: #55493A">Click a device to open it.</p>
+</div>
+<sc-if value="{{ waiting }}" hint-placeholder-val="{{ true }}">
+<section aria-label="A device waiting to join" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 22px; border-radius: 16px; background: #FBF4E3; border: 1px solid #EBDDBC">
+<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #FFFEFA; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5V16H4V6.5A1.5 1.5 0 0 1 5.5 5zM2.5 19h19"></path></svg></span><div style="flex: 1 1 320px; min-width: 0"><div style="font-size: 16.5px; line-height: 1.45; color: #55493A"><span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">Mac mini</span> is requesting to <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">join</em> <span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">your devices</span></div><div style="font-size: 13.5px; color: #756A5C">Signed in as Maya · just now</div></div>
+<div style="display: flex; align-items: center; gap: 8px"><button type="button" onClick="{{ allow }}" style="min-height: 44px; padding: 0 24px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Allow</button><button type="button" onClick="{{ deny }}" style="min-height: 44px; padding: 0 8px; border: 0; background: none; color: #A33D2E; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Deny</button></div>
+</section>
+</sc-if>
+<section aria-label="Your devices" style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; overflow: hidden">
+<div aria-hidden="true" style="display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; padding: 12px 22px 12px 82px; background: #F7F1E3"><span style="flex: 4 1 0; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #756A5C">Device</span><span style="flex: 3 1 0; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #756A5C">Agents</span><span style="flex: 2 1 0; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #756A5C">Resources</span><span style="flex: 2 1 0; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #756A5C">Last request</span><span style="flex: none; width: 16px"></span></div>
+<a href="Device.dc.html" style="display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; min-height: 76px; padding: 10px 22px; border-top: 1px solid #EFE8D8; color: #27211A; text-decoration: none">
+<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #F2EBDC; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5V16H4V6.5A1.5 1.5 0 0 1 5.5 5zM2.5 19h19"></path></svg></span><span style="flex: 4 1 0; min-width: 0"><span style="display: block; font-size: 16px; font-weight: 600; line-height: 1.3">MacBook</span><span style="display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; color: #2E5C3E; white-space: nowrap"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #3E7A52"></span>online</span></span>
+<span style="flex: 3 1 0; min-width: 0; color: #55493A">Claude Code, Hermes</span>
+<span style="flex: 2 1 0; min-width: 0; white-space: nowrap"><span style="font-weight: 600">19</span> <span style="color: #756A5C">· 7 on</span></span>
+<span style="flex: 2 1 0; min-width: 0; color: #55493A; white-space: nowrap">2m ago</span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg>
+</a>
+<a href="#" style="display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; min-height: 76px; padding: 10px 22px; border-top: 1px solid #EFE8D8; color: #27211A; text-decoration: none">
+<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #F2EBDC; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4h13A1.5 1.5 0 0 1 20 5.5v4a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 9.5v-4A1.5 1.5 0 0 1 5.5 4zM5.5 13h13a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-4A1.5 1.5 0 0 1 5.5 13zM7.5 7.5h.01M7.5 16.5h.01"></path></svg></span><span style="flex: 4 1 0; min-width: 0"><span style="display: block; font-size: 16px; font-weight: 600; line-height: 1.3">Home server</span><span style="display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; color: #55493A"><span aria-hidden="true" style="flex: none; width: 8px; height: 8px; box-sizing: border-box; border-radius: 999px; border: 1.5px solid #756A5C"></span>last seen 8h ago · requests halted</span></span>
+<span style="flex: 3 1 0; min-width: 0; color: #55493A">Claude Code</span>
+<span style="flex: 2 1 0; min-width: 0; white-space: nowrap"><span style="font-weight: 600">8</span> <span style="color: #756A5C">· 1 on</span></span>
+<span style="flex: 2 1 0; min-width: 0; color: #55493A; white-space: nowrap">yesterday</span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg>
+</a>
+<a href="#" style="display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; min-height: 76px; padding: 10px 22px; border-top: 1px solid #EFE8D8; color: #27211A; text-decoration: none">
+<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #F2EBDC; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3zM11 18h2"></path></svg></span><span style="flex: 4 1 0; min-width: 0"><span style="display: block; font-size: 16px; font-weight: 600; line-height: 1.3">iPhone</span><span style="display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; color: #2E5C3E; white-space: nowrap"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #3E7A52"></span>online</span></span>
+<span style="flex: 3 1 0; min-width: 0; color: #55493A"><span style="color: #756A5C">None</span></span>
+<span style="flex: 2 1 0; min-width: 0; white-space: nowrap"><span style="color: #756A5C">None</span></span>
+<span style="flex: 2 1 0; min-width: 0; color: #55493A; white-space: nowrap"><span style="color: #756A5C">None yet</span></span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg>
+</a>
+<sc-if value="{{ joined }}" hint-placeholder-val="{{ false }}">
+<a href="#" style="display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; min-height: 76px; padding: 10px 22px; border-top: 1px solid #EFE8D8; color: #27211A; text-decoration: none">
+<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #F2EBDC; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5V16H4V6.5A1.5 1.5 0 0 1 5.5 5zM2.5 19h19"></path></svg></span><span style="flex: 4 1 0; min-width: 0"><span style="display: block; font-size: 16px; font-weight: 600; line-height: 1.3">Mac mini</span><span style="display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; color: #2E5C3E; white-space: nowrap"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #3E7A52"></span>online</span></span>
+<span style="flex: 3 1 0; min-width: 0; color: #55493A"><span style="color: #756A5C">None</span></span>
+<span style="flex: 2 1 0; min-width: 0; white-space: nowrap"><span style="color: #756A5C">None</span></span>
+<span style="flex: 2 1 0; min-width: 0; color: #55493A; white-space: nowrap"><span style="color: #756A5C">None yet</span></span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg>
+</a>
+</sc-if>
+</section>
+<a href="DeviceAdd.dc.html" style="box-sizing: border-box; display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 14px 24px; border: 1px dashed #C9BEA8; border-radius: 16px; color: #27211A; text-decoration: none"><span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #FFFEFA; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg></span><span><span style="display: block; font-weight: 600">Add a device</span><span style="font-size: 13.5px; color: #756A5C">Install hop and sign in.</span></span></a>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const j = s.j || 'waiting';
+    return { waiting: j === 'waiting', joined: j === 'in', allow: () => this.setState({ j: 'in' }), deny: () => this.setState({ j: 'no' }) };
+  }
+}
+</script>
+</body>
+</html>

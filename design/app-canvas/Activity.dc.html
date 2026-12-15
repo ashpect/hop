@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · Activity</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26}a:hover{color:#8F3E1D}
+button,input{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+input::placeholder{color:#756A5C;opacity:1}
+@keyframes hopPulse{0%,100%{box-shadow:0 0 0 0 rgba(169,118,28,0.35)}50%{box-shadow:0 0 0 7px rgba(169,118,28,0)}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<nav aria-label="Rooms" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 44px; border-bottom: 1px solid #E6DECD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A; text-decoration: none">hop<span style="color: #B04E26">.</span></a>
+<div style="display: flex; flex-wrap: wrap; gap: 0 24px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Home</a>
+<a href="Approvals.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Requests<span style="margin-left: 8px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #F8EDD3; border: 1px solid #EBDDBC; color: #7E5A10; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">6</span></a>
+<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Resources</a>
+<a href="People.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">People</a>
+<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Rules</a>
+<a href="Activity.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; color: #27211A; font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 #B04E26">Activity</a>
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Devices</a>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2E5C3E; background: #E9F1E7; border-radius: 999px; padding: 7px 14px; white-space: nowrap; text-decoration: none"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #3E7A52"></span>2 devices</a>
+<span role="img" aria-label="Maya" style="width: 34px; height: 34px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: #6B5636">M</span>
+</div>
+</nav>
+<main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 40px 44px 52px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.15; color: #27211A">Activity.</h1>
+<p style="margin: 0; color: #55493A">{{ summary }}</p>
+</div>
+<div style="display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: space-between; gap: 24px; border-bottom: 1px solid #E6DECD">
+<div role="tablist" aria-label="Show" style="flex: none; display: flex; gap: 28px">
+<sc-for list="{{ tabs }}" as="t" hint-placeholder-count="2">
+<button type="button" role="tab" aria-selected="{{ t.pressed }}" onClick="{{ t.pick }}" style="display: inline-flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: -1px; padding: 0 2px; border: 0; background: none; font-size: 15px; font-weight: 600; color: {{ t.fg }}; box-shadow: {{ t.line }}; cursor: pointer; white-space: nowrap">{{ t.label }}<span style="font-weight: 500; color: #756A5C">{{ t.count }}</span></button>
+</sc-for>
+</div>
+<div style="position: relative; flex: 0 1 340px; min-width: 200px; padding-bottom: 10px">
+<label for="logq" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Search the activity</label>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2" stroke-linecap="round" style="position: absolute; left: 17px; top: 14px; pointer-events: none"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
+<input id="logq" type="search" value="{{ q }}" onChange="{{ setQ }}" placeholder="A person, a resource, a word" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 16px 0 44px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; font-size: 15px; color: #27211A">
+</div>
+</div>
+<section aria-label="{{ tabName }}" style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; overflow: hidden; font-size: 14.5px">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="3">
+<sc-if value="{{ r.head }}" hint-placeholder-val="{{ false }}">
+<h2 style="margin: 0; padding: 14px 24px 8px; border-top: {{ r.headLine }}; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">{{ r.dayLabel }}</h2>
+</sc-if>
+<div style="border-top: 1px solid #EFE8D8; background: {{ r.bg }}">
+<button type="button" aria-expanded="{{ r.expanded }}" onClick="{{ r.toggle }}" style="box-sizing: border-box; width: 100%; display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; min-height: 56px; padding: 6px 18px 6px 24px; border: 0; background: none; text-align: left; cursor: pointer; color: #27211A; font-size: 14.5px">
+<span style="flex: none; width: 68px; white-space: nowrap; font-size: 13.5px; color: #756A5C">{{ r.time }}</span>
+<span aria-hidden="true" style="flex: none; box-sizing: border-box; width: 30px; height: 30px; border-radius: {{ r.avR }}; border: {{ r.avLine }}; background: {{ r.avBg }}; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 14px; color: {{ r.avFg }}">{{ r.ini }}</span>
+<span style="flex: 0 1 140px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: {{ r.nameFg }}">{{ r.who }}</span>
+<span style="flex: 0 1 {{ r.whatW }}; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{ r.whatFg }}">{{ r.what }}</span>
+<span style="flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap">
+<span aria-hidden="true" style="flex: none; width: 8px; height: 8px; border-radius: 999px; background: {{ r.dot }}"></span>
+<span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: {{ r.previewFg }}">{{ r.back }}</span>
+</span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="{{ r.chev }}"></path></svg>
+</button>
+<sc-if value="{{ r.isOpen }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 4px 24px 22px 106px">
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
+<span style="font-size: 12px; font-weight: 600; color: #756A5C">{{ r.askedBy }}</span>
+<div style="box-sizing: border-box; max-width: 72%; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 4px 16px 16px 16px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px">
+<sc-if value="{{ r.hasQ }}" hint-placeholder-val="{{ true }}">
+<span style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 19px; line-height: 1.4; color: #27211A">“{{ r.q }}”</span>
+</sc-if>
+<sc-if value="{{ r.hasIns }}" hint-placeholder-val="{{ false }}">
+<span style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{ r.ins }}" as="c" hint-placeholder-count="2">
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: #F2EBDC; font-size: 14px; color: #27211A"><span style="color: #756A5C">{{ c.k }}</span>{{ c.v }}</span>
+</sc-for>
+</span>
+</sc-if>
+<sc-if value="{{ r.noAsk }}" hint-placeholder-val="{{ false }}">
+<span style="color: #55493A">{{ r.plain }}</span>
+</sc-if>
+<sc-if value="{{ r.hasNote }}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 13px; color: #756A5C">{{ r.note }}</span>
+</sc-if>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+<span style="font-size: 12px; font-weight: 600; color: #756A5C">{{ r.answeredBy }}</span>
+<div style="box-sizing: border-box; max-width: 72%; background: {{ r.boxBg }}; border: 1px solid {{ r.boxLine }}; border-radius: 16px 4px 16px 16px; padding: 14px 18px; display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 15px; line-height: 1.55; font-weight: {{ r.backW }}; color: {{ r.backFg }}">{{ r.back }}</span>
+<sc-if value="{{ r.hasFoot }}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 13px; color: #55493A">{{ r.foot }}</span>
+</sc-if>
+</div>
+</div>
+<sc-if value="{{ r.hasPage }}" hint-placeholder-val="{{ true }}">
+<a href="{{ r.page }}" style="align-self: flex-end; display: inline-flex; align-items: center; min-height: 44px; margin: -6px 0 -10px; font-size: 13.5px; font-weight: 600; color: #8F3E1D; text-decoration: none">See details</a>
+</sc-if>
+</div>
+</sc-if>
+</div>
+</sc-for>
+<sc-if value="{{ none }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 22px 24px; color: #55493A">Nothing matches “{{ q }}”.</p>
+</sc-if>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1160}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const set = (o) => this.setState(o);
+    const P = {
+      priya: ['Priya Nair', 'P', '#E9E0CE', '#6B5636', 'Priya'],
+      ashish: ['Ashish Gupta', 'A', '#D9E2D2', '#47603F', 'Ashish'],
+      aditya: ['Aditya Rao', 'A', '#E4D3B8', '#6B5636', 'Aditya'],
+      dev: ['Dev Mehta', 'D', '#DCD9E4', '#55506B', 'Dev'],
+      sana: ['Sana Kapoor', 'S', '#E7D6D2', '#7A4B40', 'Sana']
+    };
+    // asked of you: today's feed, unchanged
+    const IN = [
+      { p: 'priya', res: 'Uber', act: 'Get ride status', day: 0, time: '5:02 PM', q: '', ins: [], back: 'Your cab is 4 minutes away. White Swift Dzire, KA 05 MN 2231, driver Arjun.', st: 'ok', note: '', foot: '' },
+      { p: 'ashish', res: 'client-notes.md', act: 'Ask', day: 0, time: '4:47 PM', q: 'What is client A’s timeline?', ins: [], back: 'Client A’s launch is planned for 14 March. Design review is on 20 February and the content freeze is on 7 March.', st: 'ok', note: '4th of 10 questions this week', foot: 'The file itself never left.' },
+      { p: 'aditya', res: 'Calendar', act: 'Find a free slot', day: 0, time: '4:10 PM', q: '', ins: [['Day', 'Thursday'], ['Length', '30 minutes']], back: '2:00 PM to 2:30 PM, or 4:30 PM to 5:00 PM.', st: 'ok', note: '', foot: '' },
+      { p: 'aditya', res: 'Calendar', act: 'Read event titles', day: 0, time: '2:36 PM', q: '', ins: [['Day', 'Friday']], back: 'Standup, Design review, Lunch with Sana, Flight to Goa.', st: 'ok', note: '', foot: '' },
+      { p: 'dev', res: 'project-atlas', act: 'Write', day: 0, time: '11:02 AM', q: '', ins: [], back: 'Denied by the owner.', st: 'denied', note: '', foot: '' },
+      { p: 'sana', res: 'Uber', act: 'Get ride status', day: 0, time: '9:40 AM', q: '', ins: [], back: 'Access request not approved yet.', st: 'waiting', note: '', foot: '' },
+      { p: 'ashish', res: 'client-notes.md', act: 'Ask', day: 1, time: '6:15 PM', q: 'Who is the contact at client A?', ins: [], back: 'Riya Shah, head of product.', st: 'ok', note: '', foot: 'The file itself never left.' },
+      { p: 'priya', res: 'Uber', act: 'Get ride status', day: 1, time: '10:20 AM', q: '', ins: [], back: 'No ride in progress.', st: 'ok', note: '', foot: '' }
+    ];
+    // your agents asked: `a` is Maya's agent, `p` the person whose resource it asked
+    const OUT = [
+      { a: 'Hermes', p: 'priya', res: 'Calendar', act: 'Find a free slot', day: 0, time: '3:05 PM', q: '', ins: [['Day', 'Friday'], ['Length', '1 hour']], back: '11:00 AM to 12:00 PM.', st: 'ok' },
+      { a: 'Claude Code', p: 'ashish', res: 'design-notes.md', act: 'Ask', day: 0, time: '12:30 PM', q: 'What is the grid on the pricing page?', ins: [], back: 'A 12 column grid with 24px gutters.', st: 'ok' },
+      { a: 'Hermes', p: 'dev', res: 'Uber', act: 'Get ride status', day: 1, time: '4:45 PM', q: '', ins: [], back: 'Access request not approved yet.', st: 'waiting' }
+    ];
+    const DAYS = ['Today · Thursday 10 Dec', 'Yesterday · Wednesday 9 Dec'];
+    const ST = {
+      ok: { dot: 'transparent', fg: '#27211A', box: '#F0F5EC', line: '#D9E4D4', st: '#27211A' },
+      denied: { dot: '#A33D2E', fg: '#756A5C', box: '#FAF0ED', line: '#E8CCC4', st: '#A33D2E' },
+      waiting: { dot: '#C08A22', fg: '#756A5C', box: '#FBF4E3', line: '#EBDDBC', st: '#7E5A10' }
+    };
+    const view = s.view || 'in';
+    const out = view === 'out';
+    const q = s.q != null ? s.q : '';
+    const open = s.open != null ? s.open : 1;
+    const needle = q.trim().toLowerCase();
+    const hit = (x) => !needle || [x.a || '', P[x.p][0], x.res, x.act, x.q, x.back, x.time, DAYS[x.day]].concat(x.ins.map((c) => c.join(' '))).join(' ').toLowerCase().indexOf(needle) >= 0;
+    const tabs = [['in', 'Hop in', IN], ['out', 'Hop out', OUT]].map((k) => {
+      const on = view === k[0];
+      return { label: k[1], count: k[2].filter(hit).length, pressed: on ? 'true' : 'false', fg: on ? '#27211A' : '#756A5C', line: on ? 'inset 0 -2px 0 #B04E26' : 'none', pick: () => set({ view: k[0], open: -1 }) };
+    });
+    let lastDay = -1;
+    const rows = (out ? OUT : IN).map((x, i) => ({ x: x, i: i })).filter((o) => hit(o.x)).map((o, n) => {
+      const x = o.x, i = o.i, who = P[x.p], st = ST[x.st], ok = x.st === 'ok', isOpen = open === i;
+      const head = x.day !== lastDay;
+      lastDay = x.day;
+      return {
+        head: head, headLine: n === 0 ? '0' : '1px solid #EFE8D8', dayLabel: DAYS[x.day],
+        time: x.time,
+        who: out ? 'Your ' + x.a : who[0], ini: out ? x.a.charAt(0) : who[1],
+        avBg: out ? '#FFFEFA' : who[2], avFg: out ? '#55493A' : who[3],
+        avR: out ? '9px' : '999px', avLine: out ? '1px solid #E6DECD' : '0',
+        what: (out ? who[0] + '’s ' : '') + x.res + ' · ' + x.act, whatW: out ? '300px' : '240px',
+        nameFg: ok ? '#27211A' : '#756A5C', whatFg: ok ? '#55493A' : '#756A5C',
+        dot: st.dot, previewFg: st.fg, back: x.back,
+        bg: isOpen ? '#F7F1E3' : '#FFFEFA', expanded: isOpen ? 'true' : 'false',
+        chev: isOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6',
+        isOpen: isOpen,
+        hasPage: !out, page: (!out && i === 1) ? 'ActivityExchange.dc.html' : '#',
+        askedBy: out ? 'Your ' + x.a + ' asked' : who[4] + '’s agent asked',
+        answeredBy: !ok ? 'Did not go through' : (out ? who[4] + '’s ' + x.res + ' answered' : 'Your ' + x.res + ' answered'),
+        plain: x.act + '. No question with it.', backW: ok ? 400 : 600, backFg: st.st,
+        hasQ: !!x.q, q: x.q, hasIns: x.ins.length > 0, ins: x.ins.map((c) => ({ k: c[0], v: c[1] })),
+        noAsk: !x.q && x.ins.length === 0, hasNote: !!x.note, note: x.note || '',
+        hasFoot: out ? false : (ok ? !!x.foot : true), foot: ok ? (x.foot || '') : 'Nothing ran and nothing went back.',
+        boxBg: st.box, boxLine: st.line,
+        toggle: () => set({ open: isOpen ? -1 : i })
+      };
+    });
+    return {
+      summary: out ? 'Today, 2 answered.' : 'Today, 4 answered and 2 did not go through.',
+      tabName: out ? 'Hop out' : 'Hop in',
+      q: q, setQ: (e) => set({ q: e.target.value }),
+      tabs: tabs, rows: rows, none: rows.length === 0
+    };
+  }
+}
+</script>
+</body>
+</html>

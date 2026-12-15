@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · Requests</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26}a:hover{color:#8F3E1D}
+button{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+@keyframes hopPulse{0%,100%{box-shadow:0 0 0 0 rgba(169,118,28,0.35)}50%{box-shadow:0 0 0 7px rgba(169,118,28,0)}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<nav aria-label="Rooms" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 44px; border-bottom: 1px solid #E6DECD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A; text-decoration: none">hop<span style="color: #B04E26">.</span></a>
+<div style="display: flex; flex-wrap: wrap; gap: 0 24px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Home</a>
+<a href="Approvals.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; color: #27211A; font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 #B04E26">Requests<span style="margin-left: 8px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #F8EDD3; border: 1px solid #EBDDBC; color: #7E5A10; font-size: 12px; font-weight: 700; display: {{ badgeShow }}; align-items: center; justify-content: center">{{ waiting }}</span></a>
+<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Resources</a>
+<a href="People.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">People</a>
+<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Rules</a>
+<a href="Activity.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Activity</a>
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Devices</a>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2E5C3E; background: #E9F1E7; border-radius: 999px; padding: 7px 14px; white-space: nowrap; text-decoration: none"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #3E7A52"></span>2 devices</a>
+<span role="img" aria-label="Maya" style="width: 34px; height: 34px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: #6B5636">M</span>
+</div>
+</nav>
+<main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 40px 44px 52px; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 8px; max-width: 760px">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 34px; line-height: 1.2">Waiting on you.</h1>
+<p style="margin: 0; color: #55493A">Nothing runs until you answer.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px 40px">
+<div style="flex: 7 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">From people · {{ peopleN }}</h2>
+<sc-for list="{{ people }}" as="c" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; border-radius: 16px; background: #FBF4E3; border: 1px solid #EBDDBC">
+<div style="display: flex; align-items: center; gap: 14px">
+<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 999px; background: {{ c.bg }}; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 20px; color: {{ c.ink }}">{{ c.ini }}</span>
+<div style="min-width: 0">
+<div style="font-size: 17px; font-weight: 400; line-height: 1.45; color: #55493A"><span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">{{ c.who }}</span>’s agent is requesting to <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">{{ c.act }}</em> {{ c.join }}<span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">{{ c.res }}</span> {{ c.pre }}<span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">{{ c.time }}</span></div>
+<div style="font-size: 13.5px; color: #756A5C; margin-top: 2px">{{ c.where }}</div>
+</div>
+</div>
+<sc-if value="{{ c.hasQ }}" hint-placeholder-val="{{ false }}"><div style="padding-left: 58px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 18px; line-height: 1.4; color: #55493A">{{ c.q }}</div></sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><button type="button" onClick="{{ c.allow }}" style="display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 20px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Allow<span aria-hidden="true" style="width: 1px; height: 16px; background: #D8CDB6"></span><span style="font-weight: 500; color: #55493A">{{ c.time }}</span></button><button type="button" onClick="{{ c.deny }}" style="min-height: 44px; padding: 0 10px; border: 0; background: none; color: #A33D2E; font-size: 14.5px; font-weight: 600; cursor: pointer">Deny</button><a href="Rules.dc.html" style="margin-left: auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-size: 14px; font-weight: 600; color: #8F3E1D; text-decoration: none">Set a rule</a></div>
+</div>
+</sc-for>
+<sc-if value="{{ noPeople }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #756A5C">No one is waiting.</p></sc-if>
+<div style="height: 6px"></div>
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">From your agents · {{ agentsN }}</h2>
+<sc-for list="{{ agents }}" as="g" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; border-radius: 16px; background: #FBF4E3; border: 1px solid #EBDDBC">
+<div style="display: flex; align-items: center; gap: 14px">
+<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #FFFEFA; border: 1px solid #E6DECD; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; color: #55493A">{{ g.ini }}</span>
+<div style="min-width: 0">
+<div style="font-size: 17px; font-weight: 400; line-height: 1.45; color: #55493A"><span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">{{ g.who }}</span> is requesting to <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">{{ g.act }}</em> <span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">{{ g.res }}</span></div>
+<div style="font-size: 13.5px; color: #756A5C; margin-top: 2px">{{ g.where }}</div>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><button type="button" onClick="{{ g.approve }}" style="min-height: 44px; padding: 0 20px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer">Approve</button><button type="button" style="min-height: 44px; padding: 0 20px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer">Review</button></div>
+</div>
+</sc-for>
+<sc-if value="{{ noAgents }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #756A5C">Nothing from your agents.</p></sc-if>
+</div>
+<div style="flex: 4 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Answered today</h2>
+<ul style="list-style: none; margin: 0; padding: 0; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; overflow: hidden">
+<sc-for list="{{ answered }}" as="l" hint-placeholder-count="3">
+<li style="display: flex; flex-direction: column; gap: 2px; padding: 12px 18px 4px; border-top: {{ l.line }}">
+<span style="font-size: 15px; color: {{ l.fg }}"><sc-if value="{{ l.byRule }}" hint-placeholder-val="{{ false }}"><a href="Rules.dc.html" style="font-weight: 600">Your rule</a></sc-if>{{ l.lead }} <strong style="font-weight: 600">{{ l.who }}</strong> {{ l.mid }}<em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em">{{ l.act }}</em> {{ l.tail }}</span>
+<span style="display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; font-size: 13.5px; color: #55493A"><sc-if value="{{ l.live }}" hint-placeholder-val="{{ true }}"><span style="display: inline-flex; align-items: center; gap: 8px"><span aria-hidden="true" style="flex: none; width: 12px; height: 12px; border-radius: 999px; background: {{ l.pie }}"></span>{{ l.left }}</span><button type="button" onClick="{{ l.revoke }}" style="min-height: 44px; padding: 0 10px; border: 0; background: none; color: #A33D2E; font-size: 14.5px; font-weight: 600; cursor: pointer">Revoke</button></sc-if><sc-if value="{{ l.still }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 8px">{{ l.time }}</span></sc-if><sc-if value="{{ l.gone }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 8px; color: #756A5C">Revoked</span><button type="button" onClick="{{ l.undo }}" style="min-height: 44px; padding: 0 10px; border: 0; background: none; font-size: 14.5px; font-weight: 600; cursor: pointer; color: #55493A">Undo</button></sc-if></span>
+</li>
+</sc-for>
+</ul>
+<div style="border: 1px dashed #C9BEA8; border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 4px"><span style="font-style: italic"><font face="Newsreader, Georgia, serif"><span style="font-size: 18px">Repeated asks ? Set a rule<br>Hop take care of the security.<br></span></font><span style="color: rgb(85, 73, 58); font-family: &quot;Instrument Sans&quot;, system-ui, sans-serif; font-size: 13.5px">A rule answers for you. No hassle. </span><a href="Rules.dc.html" style="color: rgb(39, 33, 26); font-family: &quot;Instrument Sans&quot;, system-ui, sans-serif; font-size: 13.5px; font-weight: 600">Write a rule</a></span></div>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1320}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const set = (o) => this.setState(o);
+    const done = s.done || {};   // requests answered on this page
+    const added = s.added || []; // their lines in Answered today, newest first
+    const rv = s.rv || {};       // answered lines revoked here
+    const lines = (xs) => xs.map((x, i) => Object.assign(x, { line: i === 0 ? '0' : '1px solid #EFE8D8' }));
+    const answer = (id, l) => () => set({ done: Object.assign({}, done, { [id]: true }), added: [Object.assign({ id: 'n' + id }, l)].concat(added) });
+    const flip = (id, v) => () => set({ rv: Object.assign({}, rv, { [id]: v }) });
+    const FULL = 'conic-gradient(#3E7A52 100%, #D9E4D4 0)';
+
+    // join: word between action and resource on the card; left: time left once allowed ('' for once)
+    const PEOPLE = [
+      { id: 'p1', who: 'Dev Mehta', ini: 'D', bg: '#DCD9E4', ink: '#55506B', act: 'read', join: '', res: 'project-atlas', time: '1 hour', left: '1h remaining', where: 'Home server · asked 2m ago', q: '' },
+      { id: 'p2', who: 'Sana Kapoor', ini: 'S', bg: '#E7D6D2', ink: '#7A4B40', act: 'get ride status', join: 'on ', res: 'Uber', time: '2 hours', left: '2h remaining', where: 'MacBook · asked 14m ago', q: '' },
+      { id: 'p3', who: 'Priya Nair', ini: 'P', bg: '#E9E0CE', ink: '#6B5636', act: 'read event titles', join: 'on ', res: 'Calendar', time: 'once', left: '', where: 'MacBook · asked 31m ago', q: '' },
+      { id: 'p4', who: 'Aditya Rao', ini: 'A', bg: '#E4D3B8', ink: '#6B5636', act: 'ask', join: 'about ', res: 'client-notes.md', time: 'once', left: '', where: 'MacBook · asked 40m ago', q: '“What is client A’s timeline?”' }
+    ].filter((c) => !done[c.id]);
+    const people = PEOPLE.map((c) => Object.assign({}, c, {
+      pre: c.left ? 'for ' : '', hasQ: !!c.q,
+      allow: answer(c.id, c.left
+        ? { lead: 'You allowed', who: c.who, mid: 'to ', act: c.act, tail: (c.join || 'on ') + c.res, left: c.left, pie: FULL }
+        : { lead: 'You allowed', who: c.who, mid: 'to ', act: c.act, tail: (c.join || 'on ') + c.res, time: 'once · just now' }),
+      deny: answer(c.id, { lead: 'You denied', who: c.who, mid: '', act: c.act, tail: (c.join || 'on ') + c.res, time: 'just now' })
+    }));
+
+    const AGENTS = [
+      { id: 'g1', who: 'Hermes', ini: 'H', act: 'change', res: 'Uber', where: 'MacBook · 6 Dec' },
+      { id: 'g2', who: 'Claude Code', ini: 'C', act: 'add', res: 'Notion', where: 'MacBook · today' }
+    ].filter((g) => !done[g.id]);
+    const agents = AGENTS.map((g) => Object.assign({}, g, {
+      approve: answer(g.id, { lead: 'You approved', who: g.who, mid: 'to ', act: g.act, tail: g.res, time: 'just now' })
+    }));
+
+    // the three lines already answered today; lead follows the "Your rule" link when rule is set
+    const SEED = [
+      { id: 'a1', lead: 'You allowed', who: 'Priya Nair', mid: 'to ', act: 'get ride status', tail: 'on Uber', left: '23h remaining', pie: 'conic-gradient(#3E7A52 95%, #D9E4D4 0)' },
+      { id: 'a2', rule: true, lead: ' allowed', who: 'Aditya Rao', mid: 'to ', act: 'read event titles', tail: 'on Calendar', left: '47m remaining', pie: 'conic-gradient(#B07C1F 20%, #F2E7CC 0)' },
+      { id: 'a3', lead: 'You denied', who: 'Dev Mehta', mid: '', act: 'write', tail: 'on project-atlas', time: '11:02 AM' }
+    ];
+    const answered = lines(added.concat(SEED).map((l) => {
+      const gone = !!rv[l.id];
+      return {
+        byRule: !!l.rule, lead: l.lead, who: l.who, mid: l.mid, act: l.act, tail: l.tail,
+        fg: gone ? '#756A5C' : '#27211A', pie: l.pie || '', left: l.left || '', time: l.time || '',
+        live: !!l.left && !gone, still: !l.left, gone: gone,
+        revoke: flip(l.id, true), undo: flip(l.id, false)
+      };
+    }));
+
+    const waiting = people.length + agents.length;
+    return {
+      waiting: waiting, badgeShow: waiting ? 'inline-flex' : 'none',
+      people: people, peopleN: people.length, noPeople: !people.length,
+      agents: agents, agentsN: agents.length, noAgents: !agents.length,
+      answered: answered
+    };
+  }
+}
+</script>
+</body>
+</html>

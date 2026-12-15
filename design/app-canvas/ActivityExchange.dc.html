@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · Activity, one exchange</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26}a:hover{color:#8F3E1D}
+button,input{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+@keyframes hopPulse{0%,100%{box-shadow:0 0 0 0 rgba(169,118,28,0.35)}50%{box-shadow:0 0 0 7px rgba(169,118,28,0)}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<nav aria-label="Rooms" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 44px; border-bottom: 1px solid #E6DECD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A; text-decoration: none">hop<span style="color: #B04E26">.</span></a>
+<div style="display: flex; flex-wrap: wrap; gap: 0 24px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Home</a>
+<a href="Approvals.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Requests<span style="margin-left: 8px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #F8EDD3; border: 1px solid #EBDDBC; color: #7E5A10; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">6</span></a>
+<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Resources</a>
+<a href="People.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">People</a>
+<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Rules</a>
+<a href="Activity.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; color: #27211A; font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 #B04E26">Activity</a>
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Devices</a>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2E5C3E; background: #E9F1E7; border-radius: 999px; padding: 7px 14px; white-space: nowrap; text-decoration: none"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #3E7A52"></span>2 devices</a>
+<span role="img" aria-label="Maya" style="width: 34px; height: 34px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: #6B5636">M</span>
+</div>
+</nav>
+<main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 40px 44px 52px">
+<div style="max-width: 960px; display: flex; flex-direction: column; gap: 24px">
+<a href="Activity.dc.html" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13.5px; font-weight: 600; color: #8F3E1D; text-decoration: none"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="#8F3E1D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5l-5 5 5 5"></path></svg>Activity</a>
+<div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 16px">
+<span aria-hidden="true" style="flex: none; width: 56px; height: 56px; border-radius: 999px; background: #D9E2D2; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 26px; color: #47603F">A</span>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.15; color: #27211A">Ashish Gupta’s question.</h1>
+<span style="font-size: 14px; color: #55493A">client-notes.md · Today, 4:47 PM</span>
+</div>
+</div>
+<section aria-label="The exchange" style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 30px 34px 34px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px">
+<span style="font-size: 12.5px; font-weight: 600; color: #756A5C">Ashish’s agent asked</span>
+<div style="box-sizing: border-box; max-width: 78%; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 4px 18px 18px 18px; padding: 18px 24px; display: flex; flex-direction: column; gap: 8px">
+<span style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 25px; line-height: 1.35; color: #27211A">“What is client A’s timeline?”</span>
+<span style="font-size: 13px; color: #756A5C">4th of 10 questions this week</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px">
+<span style="font-size: 12.5px; font-weight: 600; color: #756A5C">Your client-notes.md answered</span>
+<div style="box-sizing: border-box; max-width: 78%; background: #F0F5EC; border: 1px solid #D9E4D4; border-radius: 18px 4px 18px 18px; padding: 18px 24px; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 18px; line-height: 1.55; color: #27211A">Client A’s launch is planned for 14 March. Design review is on 20 February and the content freeze is on 7 March.</span>
+<span style="font-size: 13px; color: #55493A">The file itself never left.</span>
+</div>
+</div>
+</section>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 6px 10px 6px 24px; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 14px">
+<span style="flex: 0 1 auto; min-width: 0; font-size: 16px; line-height: 1.45; color: #55493A"><span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">Ashish Gupta</span> {{ verb }} <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">ask</em> about <span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">client-notes.md</span></span>
+<span style="flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: {{ leftFg }}; white-space: nowrap"><sc-if value="{{ live }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="flex: none; width: 12px; height: 12px; border-radius: 999px; background: conic-gradient(#3E7A52 85%, #D9E4D4 0)"></span></sc-if>{{ left }}</span>
+<span style="margin-left: auto; display: flex; align-items: center; gap: 6px">
+<sc-if value="{{ live }}" hint-placeholder-val="{{ true }}">
+<button type="button" onClick="{{ revoke }}" aria-label="Revoke Ashish Gupta’s ask on client-notes.md" style="min-height: 44px; padding: 0 10px; border: 0; background: none; color: #A33D2E; font-size: 14.5px; font-weight: 600; cursor: pointer">Revoke</button>
+</sc-if>
+<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; font-size: 14px; font-weight: 600; color: #8F3E1D; text-decoration: none">Set a rule</a>
+</span>
+</div>
+<section aria-label="Earlier on client-notes.md" style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Earlier on client-notes.md</h2>
+<div style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; overflow: hidden; font-size: 14.5px">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="1">
+<sc-if value="{{ r.head }}" hint-placeholder-val="{{ true }}">
+<h3 style="margin: 0; padding: 14px 24px 8px; border-top: {{ r.headLine }}; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">{{ r.dayLabel }}</h3>
+</sc-if>
+<div style="border-top: 1px solid #EFE8D8; background: {{ r.bg }}">
+<button type="button" aria-expanded="{{ r.expanded }}" onClick="{{ r.toggle }}" style="box-sizing: border-box; width: 100%; display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; min-height: 56px; padding: 6px 18px 6px 24px; border: 0; background: none; text-align: left; cursor: pointer; color: #27211A; font-size: 14.5px">
+<span style="flex: none; width: 68px; white-space: nowrap; font-size: 13.5px; color: #756A5C">{{ r.time }}</span>
+<span aria-hidden="true" style="flex: none; width: 30px; height: 30px; border-radius: 999px; background: {{ r.avBg }}; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 14px; color: {{ r.avFg }}">{{ r.ini }}</span>
+<span style="flex: 0 1 140px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: #27211A">{{ r.who }}</span>
+<span style="flex: 0 1 240px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #55493A">{{ r.what }}</span>
+<span style="flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #27211A">{{ r.back }}</span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="{{ r.chev }}"></path></svg>
+</button>
+<sc-if value="{{ r.isOpen }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 4px 24px 22px 106px">
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
+<span style="font-size: 12px; font-weight: 600; color: #756A5C">{{ r.askedBy }}</span>
+<div style="box-sizing: border-box; max-width: 72%; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 4px 16px 16px 16px; padding: 14px 18px">
+<span style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 19px; line-height: 1.4; color: #27211A">“{{ r.q }}”</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+<span style="font-size: 12px; font-weight: 600; color: #756A5C">{{ r.answeredBy }}</span>
+<div style="box-sizing: border-box; max-width: 72%; background: #F0F5EC; border: 1px solid #D9E4D4; border-radius: 16px 4px 16px 16px; padding: 14px 18px; display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 15px; line-height: 1.55; color: #27211A">{{ r.back }}</span>
+<span style="font-size: 13px; color: #55493A">{{ r.foot }}</span>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const set = (o) => this.setState(o);
+    const revoked = !!s.revoked;
+    const open = s.open != null ? s.open : -1;
+    // the earlier exchanges on this resource, in the feed's row shape (only one so far)
+    const E = [
+      { day: 'Yesterday · Wednesday 9 Dec', time: '6:15 PM', q: 'Who is the contact at client A?', back: 'Riya Shah, head of product.' }
+    ];
+    const rows = E.map((x, i) => {
+      const isOpen = open === i;
+      return {
+        head: i === 0 || E[i - 1].day !== x.day, headLine: i === 0 ? '0' : '1px solid #EFE8D8', dayLabel: x.day,
+        time: x.time, who: 'Ashish Gupta', ini: 'A', avBg: '#D9E2D2', avFg: '#47603F',
+        what: 'client-notes.md · Ask', back: x.back, q: x.q,
+        askedBy: 'Ashish’s agent asked', answeredBy: 'Your client-notes.md answered', foot: 'The file itself never left.',
+        bg: isOpen ? '#F7F1E3' : '#FFFEFA', expanded: isOpen ? 'true' : 'false',
+        chev: isOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6', isOpen: isOpen,
+        toggle: () => set({ open: isOpen ? -1 : i })
+      };
+    });
+    return {
+      live: !revoked,
+      verb: revoked ? 'can no longer' : 'can',
+      left: revoked ? 'Revoked just now' : '6 days remaining',
+      leftFg: revoked ? '#A33D2E' : '#27211A',
+      revoke: () => set({ revoked: true }),
+      rows: rows
+    };
+  }
+}
+</script>
+</body>
+</html>

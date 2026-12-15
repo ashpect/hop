@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · People</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26}a:hover{color:#8F3E1D}
+button,input{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+input::placeholder{color:#756A5C;opacity:1}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<nav aria-label="Rooms" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 44px; border-bottom: 1px solid #E6DECD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A; text-decoration: none">hop<span style="color: #B04E26">.</span></a>
+<div style="display: flex; flex-wrap: wrap; gap: 0 24px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Home</a>
+<a href="Approvals.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Requests<span style="margin-left: 8px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #F8EDD3; border: 1px solid #EBDDBC; color: #7E5A10; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">6</span></a>
+<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Resources</a>
+<a href="People.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; color: #27211A; font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 #B04E26">People</a>
+<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Rules</a>
+<a href="Activity.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Activity</a>
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Devices</a>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2E5C3E; background: #E9F1E7; border-radius: 999px; padding: 7px 14px; white-space: nowrap; text-decoration: none"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #3E7A52"></span>2 devices</a>
+<span role="img" aria-label="Maya" style="width: 34px; height: 34px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: #6B5636">M</span>
+</div>
+</nav>
+<main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 40px 44px 52px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.15; color: #27211A">People.</h1>
+<p style="margin: 0; color: #55493A">{{ summary }}</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; border-bottom: 1px solid #E6DECD">
+<div role="tablist" aria-label="Show" style="display: flex; gap: 28px">
+<sc-for list="{{ tabs }}" as="c" hint-placeholder-count="3">
+<button type="button" role="tab" aria-selected="{{ c.pressed }}" onClick="{{ c.pick }}" style="display: inline-flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: -1px; padding: 0 2px; border: 0; background: none; font-size: 15px; font-weight: 600; color: {{ c.fg }}; box-shadow: {{ c.line }}; cursor: pointer">{{ c.label }}<span style="font-weight: 500; color: #756A5C">{{ c.count }}</span></button>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; padding-bottom: 10px">
+<div style="position: relative; flex: 0 1 260px; min-width: 180px">
+<label for="pq" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Find a person</label>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2" stroke-linecap="round" style="position: absolute; left: 17px; top: 14px; pointer-events: none"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
+<input id="pq" type="search" value="{{ q }}" onChange="{{ onQ }}" placeholder="Find a person" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 16px 0 44px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; font-size: 15px; color: #27211A">
+</div>
+<button type="button" style="flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px 0 14px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#27211A" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"></path></svg>Connect a person</button>
+</div>
+</div>
+<section aria-label="People" style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; overflow: hidden">
+<div aria-hidden="true" style="display: flex; flex-wrap: nowrap; align-items: center; gap: 0 16px; padding: 12px 22px 10px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #756A5C">
+<span style="flex: 0 1 210px; min-width: 0">Person</span>
+<span style="flex: 2 1 380px; min-width: 0">Holds now</span>
+<span style="flex: 1.5 1 330px; min-width: 0">Waiting on you</span>
+<span style="flex: 0 0 88px">Last asked</span>
+<span style="flex: 0 0 20px"></span>
+</div>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="5">
+<a href="Person.dc.html" style="display: flex; flex-wrap: nowrap; align-items: center; gap: 0 16px; min-height: 64px; box-sizing: border-box; padding: 6px 22px; border-top: 1px solid #EFE8D8; color: #27211A; text-decoration: none">
+<span style="flex: 0 1 210px; min-width: 0; display: flex; align-items: center; gap: 12px">
+<span aria-hidden="true" style="flex: none; width: 36px; height: 36px; border-radius: 999px; background: {{ r.bg }}; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 17px; color: {{ r.ink }}">{{ r.ini }}</span>
+<span style="min-width: 0; display: flex; flex-direction: column">
+<span style="font-size: 15px; font-weight: 600; color: #27211A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.name }}</span>
+<span style="font-size: 12.5px; color: #756A5C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.handle }}</span>
+</span>
+</span>
+<span style="flex: 2 1 380px; min-width: 0; display: flex; align-items: center; gap: 12px; font-size: 13.5px; white-space: nowrap">
+<span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: {{ r.holdFg }}">{{ r.holdText }}</span>
+<span style="flex: none; display: {{ r.leftShow }}; align-items: center; gap: 7px; font-weight: 600; color: #27211A"><span aria-hidden="true" style="flex: none; width: 12px; height: 12px; border-radius: 999px; background: conic-gradient({{ r.pieFg }} {{ r.pct }}, #E6DECD 0); display: {{ r.pieShow }}"></span>{{ r.left }}</span>
+<span style="flex: none; font-size: 12.5px; color: #756A5C">{{ r.more }}</span>
+</span>
+<span style="flex: 1.5 1 330px; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: #7E5A10; white-space: nowrap">
+<span aria-hidden="true" style="flex: none; width: 7px; height: 7px; border-radius: 999px; background: #C08A22; display: {{ r.waitShow }}"></span>
+<span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{ r.waitText }}</span>
+</span>
+<span style="flex: 0 0 88px; font-size: 13px; color: #55493A; white-space: nowrap">{{ r.last }}</span>
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#756A5C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 20px"><path d="M8 5l5 5-5 5"></path></svg>
+</a>
+</sc-for>
+<sc-if value="{{ hasMore }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; min-height: 48px; padding: 0 22px; border-top: 1px solid #EFE8D8">
+<button type="button" aria-expanded="{{ moreSay }}" onClick="{{ toggleMore }}" style="min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 13.5px; font-weight: 600; color: #8F3E1D; cursor: pointer">{{ moreText }}</button>
+</div>
+</sc-if>
+<sc-if value="{{ none }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; padding: 10px 22px; border-top: 1px solid #EFE8D8">
+<span style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 16px; color: #55493A">Nobody here by that name.</span>
+<sc-if value="{{ canWiden }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ lookAll }}" style="min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 13.5px; font-weight: 600; color: #8F3E1D; cursor: pointer">Look in All</button></sc-if>
+</div>
+</sc-if>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const set = (o) => this.setState(o);
+    const view = s.view || 'all';
+    const q = (s.q || '').trim().toLowerCase();
+    const CAP = 8;
+    // mins: minutes left, for "soonest first"; once and forever sort last
+    const P = [
+      { name: 'Aditya Rao', handle: '@aditya', ini: 'A', bg: '#E4D3B8', ink: '#6B5636', last: '40m ago', lastMin: 40,
+        holds: [
+          { act: 'Read event titles', join: 'on ', res: 'Calendar', left: '47m remaining', mins: 47, pct: 20 },
+          { act: 'Find a free slot', join: 'on ', res: 'Calendar', left: 'forever', mins: 1e9, pct: 100 }
+        ],
+        wait: { act: 'ask', join: 'about ', res: 'client-notes.md', pre: '', time: 'once' } },
+      { name: 'Ashish Gupta', handle: '@ashish', ini: 'A', bg: '#D9E2D2', ink: '#47603F', last: '26m ago', lastMin: 26,
+        holds: [{ act: 'Ask', join: 'about ', res: 'client-notes.md', left: '6 days remaining', mins: 8640, pct: 85 }],
+        wait: null },
+      { name: 'Priya Nair', handle: '@priya', ini: 'P', bg: '#E9E0CE', ink: '#6B5636', last: '11m ago', lastMin: 11,
+        holds: [{ act: 'Get ride status', join: 'on ', res: 'Uber', left: '23h remaining', mins: 1380, pct: 95 }],
+        wait: { act: 'read event titles', join: 'on ', res: 'Calendar', pre: '', time: 'once' } },
+      { name: 'Dev Mehta', handle: '@dev', ini: 'D', bg: '#DCD9E4', ink: '#55506B', last: '2m ago', lastMin: 2,
+        holds: [],
+        wait: { act: 'read', join: '', res: 'project-atlas', pre: 'for ', time: '1 hour' } },
+      { name: 'Sana Kapoor', handle: '@sana', ini: 'S', bg: '#E7D6D2', ink: '#7A4B40', last: '14m ago', lastMin: 14,
+        holds: [],
+        wait: { act: 'get ride status', join: 'on ', res: 'Uber', pre: 'for ', time: '2 hours' } }
+    ];
+    const has = (p) => p.holds.length > 0;
+    const hit = (p) => !q || [p.name, p.handle]
+      .concat(p.holds.map((h) => h.act + ' ' + h.res), p.wait ? [p.wait.act + ' ' + p.wait.res] : [])
+      .join(' ').toLowerCase().indexOf(q) >= 0;
+    const hits = P.filter(hit);
+    const list = hits.filter((p) => view === 'all' || (view === 'has') === has(p)).sort((a, b) => a.lastMin - b.lastMin);
+    const open = !!s.more;
+    const rows = (open ? list : list.slice(0, CAP)).map((p) => {
+      const hs = p.holds.slice().sort((a, b) => a.mins - b.mins);
+      const h = hs[0];
+      const w = p.wait;
+      const timed = !!h && h.left.indexOf('remaining') >= 0;
+      return {
+        name: p.name, handle: p.handle, ini: p.ini, bg: p.bg, ink: p.ink,
+        holdText: h ? h.act + ' ' + h.join + h.res : 'Nothing', holdFg: h ? '#55493A' : '#756A5C',
+        left: h ? h.left : '', leftShow: h ? 'inline-flex' : 'none',
+        pieShow: timed ? 'inline-block' : 'none', pieFg: h && h.pct < 25 ? '#B07C1F' : '#3E7A52', pct: (h ? h.pct : 0) + '%',
+        more: hs.length > 1 ? '+' + (hs.length - 1) + ' more' : '',
+        waitText: w ? 'Wants to ' + w.act + ' ' + w.join + w.res + ' ' + w.pre + w.time : '',
+        waitShow: w ? 'inline-block' : 'none',
+        last: p.last
+      };
+    });
+    const tab = (val, label, n) => {
+      const a = view === val;
+      return { label: label, count: n, pressed: a ? 'true' : 'false', fg: a ? '#27211A' : '#756A5C', line: a ? 'inset 0 -2px 0 #B04E26' : 'none', pick: () => set({ view: val }) };
+    };
+    return {
+      summary: P.length + ' connections. ' + P.filter(has).length + ' can reach something now.',
+      q: s.q || '', onQ: (e) => set({ q: e.target.value }),
+      tabs: [tab('has', 'Has access', hits.filter(has).length), tab('no', 'No access', hits.filter((p) => !has(p)).length), tab('all', 'All', hits.length)],
+      rows: rows,
+      hasMore: list.length > CAP, moreSay: open ? 'true' : 'false', moreText: open ? 'Show fewer' : 'Show all ' + list.length,
+      toggleMore: () => set({ more: !open }),
+      none: list.length === 0, canWiden: view !== 'all', lookAll: () => set({ view: 'all' })
+    };
+  }
+}
+</script>
+</body>
+</html>

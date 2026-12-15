@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · Rules, in a conversation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26;text-decoration:none}a:hover{color:#8F3E1D}
+button,input{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+input::placeholder{color:#756A5C;opacity:1}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<nav aria-label="Rooms" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 44px; border-bottom: 1px solid #E6DECD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A; text-decoration: none">hop<span style="color: #B04E26">.</span></a>
+<div style="display: flex; flex-wrap: wrap; gap: 0 24px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Home</a>
+<a href="Approvals.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Requests<span style="margin-left: 8px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #F8EDD3; border: 1px solid #EBDDBC; color: #7E5A10; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">6</span></a>
+<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Resources</a>
+<a href="People.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">People</a>
+<a href="Rules.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; color: #27211A; font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 #B04E26">Rules</a>
+<a href="Activity.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Activity</a>
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Devices</a>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2E5C3E; background: #E9F1E7; border-radius: 999px; padding: 7px 14px; white-space: nowrap; text-decoration: none"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #3E7A52"></span>2 devices</a>
+<span role="img" aria-label="Maya" style="width: 34px; height: 34px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: #6B5636">M</span>
+</div>
+</nav>
+<main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 40px 44px 56px">
+<div style="display: flex; flex-direction: column; gap: 28px">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.15; color: #27211A">Your rules.</h1>
+<div style="display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 44px">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 28px">
+<section aria-label="A new rule" style="display: flex; flex-direction: column; border: 1px solid {{ boxLine }}; border-radius: 16px; background: #FFFEFA">
+<sc-if value="{{ talking }}" hint-placeholder-val="{{ true }}">
+<div role="log" aria-label="Conversation with hop" tabindex="0" style="min-height: 300px; max-height: 640px; overflow-y: auto; display: flex; flex-direction: column-reverse; border-bottom: 1px solid #EFE8D8">
+<div style="flex: none; display: flex; flex-direction: column; gap: 16px; padding: 24px 24px 30px">
+<sc-for list="{{ msgs }}" as="m" hint-placeholder-count="3">
+<sc-if value="{{ m.me }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; justify-content: flex-end"><div style="max-width: 78%; box-sizing: border-box; background: #F2EBDC; border-radius: 16px 4px 16px 16px; padding: 10px 18px; font-family: 'Newsreader', Georgia, serif; font-size: 19px; line-height: 1.45; color: #27211A"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">You: </span>{{ m.t }}</div></div>
+</sc-if>
+<sc-if value="{{ m.hop }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: baseline; gap: 14px"><span style="flex: none; width: 40px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 17px; color: #27211A">hop<span style="color: #B04E26">.</span></span><p style="flex: 1 1 auto; min-width: 0; margin: 0; font-size: 15.5px; color: #27211A">{{ m.t }}</p></div>
+</sc-if>
+</sc-for>
+<sc-if value="{{ isCard }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; align-items: flex-start; gap: 14px">
+<span style="flex: none; width: 40px; padding-top: 20px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 17px; color: #27211A">hop<span style="color: #B04E26">.</span></span>
+<div style="flex: 1 1 auto; min-width: 0; background: #FFFEFA; border: 1px solid #D8CDB6; border-radius: 16px; box-shadow: 0 18px 40px -28px rgba(70,50,25,0.35); padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
+<span style="font-size: 12px; font-weight: 600; color: #756A5C">This is what will be saved</span>
+<span style="font-size: 19px; line-height: 1.55; color: #55493A">“<span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">Dev Mehta</span> (dev) <span style="font-weight: {{ verbW }}; color: {{ verbC }}">{{ verb }}</span> <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">{{ cAct }}</em> your <span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">project-atlas</span>{{ comma }} {{ pre }} <span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">{{ when }}</span>.”</span>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><button type="button" onClick="{{ accept }}" style="min-height: 44px; padding: 0 26px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer">Accept</button><button type="button" onClick="{{ edit }}" style="min-height: 44px; padding: 0 22px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer">Edit</button></div>
+</div>
+</div>
+</sc-if>
+</div>
+</div>
+</sc-if>
+<div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 8px 8px 8px 20px">
+<input type="text" aria-label="{{ ph }}" placeholder="{{ ph }}" value="{{ draft }}" onChange="{{ setDraft }}" autocomplete="off" style="flex: 1 1 auto; min-width: 0; min-height: 44px; border: 0; outline: none; background: transparent; padding: 0; font-family: 'Newsreader', Georgia, serif; font-size: 19px; color: #27211A; caret-color: #B04E26">
+<button type="button" onClick="{{ send }}" style="flex: none; min-height: 44px; padding: 0 24px; border: {{ sendBorder }}; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer">Send</button>
+</div>
+</section>
+<section aria-label="Active rules" style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Active · {{ activeN }}</h2>
+<sc-for list="{{ active }}" as="r" hint-placeholder-count="5">
+<article style="display: flex; flex-direction: column; gap: 4px; padding: 16px 14px 4px 22px; border-radius: 16px; background: #FFFEFA; border: 1px solid {{ r.cardLine }}">
+<div style="display: flex; align-items: flex-start; gap: 14px">
+<span role="img" aria-label="{{ r.kindSay }}" style="flex: none; box-sizing: border-box; width: 34px; height: 34px; border-radius: 999px; background: {{ r.markBg }}; border: 1px solid {{ r.markLine }}; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{ r.markFg }}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="{{ r.markPath }}"></path></svg></span>
+<a href="{{ r.href }}" style="flex: 1 1 auto; min-width: 0; padding-top: 3px; font-size: 17px; line-height: 1.45; color: {{ r.plainFg }}; text-decoration: none"><sc-for list="{{ r.parts }}" as="p" hint-placeholder-count="8"><span style="font-family: {{ p.ff }}; font-style: {{ p.fs }}; font-weight: {{ p.w }}; font-size: {{ p.sz }}; color: {{ p.c }}; text-decoration: {{ p.td }}; text-underline-offset: 4px">{{ p.t }}</span></sc-for></a>
+</div>
+<div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 22px; min-height: 44px; padding-left: 48px; font-size: 13.5px; color: {{ r.sideFg }}">
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.did }}</span>
+<span style="min-width: 0; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap"><span aria-hidden="true" style="flex: none; width: 12px; height: 12px; border-radius: 999px; background: {{ r.pie }}"></span>{{ r.endText }}</span>
+<span style="margin-left: auto; flex: none; display: flex">
+<sc-if value="{{ r.canRevoke }}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{ r.revokeSay }}" onClick="{{ r.revoke }}" style="min-height: 44px; padding: 0 10px; border: 0; background: none; color: #A33D2E; font-size: 14px; font-weight: 600; cursor: pointer">Revoke</button></sc-if>
+</span>
+</div>
+<sc-if value="{{ r.isNew }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 0 0 12px 48px; padding: 2px 8px 2px 16px; border-radius: 12px; background: #F0F5EC; font-size: 14px; color: #27211A"><span><span style="font-weight: 600">Added just now.</span> {{ r.addSay }}</span><button type="button" onClick="{{ r.undoAdd }}" style="min-height: 44px; padding: 0 10px; border: 0; background: none; color: #8F3E1D; font-size: 14px; font-weight: 600; cursor: pointer">Undo</button></div>
+</sc-if>
+<sc-if value="{{ r.isRev }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 0 0 12px 48px; padding: 2px 8px 2px 16px; border-radius: 12px; background: #F7F1E3; font-size: 14px; color: #27211A"><span><span style="font-weight: 600">Revoked.</span> {{ r.also }}</span><button type="button" onClick="{{ r.undo }}" style="min-height: 44px; padding: 0 10px; border: 0; background: none; color: #8F3E1D; font-size: 14px; font-weight: 600; cursor: pointer">Undo</button></div>
+</sc-if>
+</article>
+</sc-for>
+<sc-if value="{{ hasMore }}" hint-placeholder-val="{{ true }}">
+<button type="button" aria-expanded="{{ moreSay }}" onClick="{{ toggleMore }}" style="align-self: flex-start; min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 13.5px; font-weight: 600; color: #8F3E1D; cursor: pointer">{{ moreText }}</button>
+</sc-if>
+</section>
+<section aria-label="Ended rules" style="display: flex; flex-direction: column; gap: 12px; padding-top: 6px; border-top: 1px solid #E6DECD">
+<h2 style="margin: 0"><button type="button" aria-expanded="{{ openSay }}" onClick="{{ flip }}" style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer"><span style="font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Ended · {{ endedN }}</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ chev }}"></path></svg></button></h2>
+<sc-if value="{{ open }}" hint-placeholder-val="{{ false }}">
+<ul style="list-style: none; margin: 0; padding: 4px 18px; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px">
+<sc-for list="{{ ended }}" as="e" hint-placeholder-count="5">
+<li style="display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; border-top: 1px solid {{ e.line }}">
+<span role="img" aria-label="{{ e.kindSay }}" style="flex: none; box-sizing: border-box; width: 24px; height: 24px; border-radius: 999px; background: #F2EBDC; border: 1px solid #E6DECD; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ e.markPath }}"></path></svg></span>
+<a href="{{ e.href }}" style="flex: 1 1 auto; min-width: 0; min-height: 44px; display: flex; align-items: center; padding: 4px 0; box-sizing: border-box; font-size: 15px; line-height: 1.4; color: #756A5C; text-decoration: none"><span><sc-for list="{{ e.parts }}" as="ep" hint-placeholder-count="8"><span style="font-family: {{ ep.ff }}; font-style: {{ ep.fs }}; font-weight: {{ ep.w }}; font-size: {{ ep.sz }}; color: {{ ep.c }}; text-decoration: {{ ep.td }}; text-underline-offset: 4px">{{ ep.t }}</span></sc-for></span></a>
+<span style="flex: none; font-size: 13px; color: #756A5C; white-space: nowrap">{{ e.endText }}</span>
+</li>
+</sc-for>
+</ul>
+<sc-if value="{{ hasEndMore }}" hint-placeholder-val="{{ true }}">
+<button type="button" aria-expanded="{{ endMoreSay }}" onClick="{{ toggleEndMore }}" style="align-self: flex-start; min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 13.5px; font-weight: 600; color: #8F3E1D; cursor: pointer">{{ endMoreText }}</button>
+</sc-if>
+</sc-if>
+</section>
+</div>
+<aside aria-label="What your rules did" style="flex: 0 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
+<section aria-label="Lately" style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Lately</h2>
+<ul style="list-style: none; margin: 0; padding: 0">
+<li style="display: flex; flex-direction: column; gap: 2px; padding: 9px 0">
+<span style="font-size: 14px; color: #27211A"><a href="#" style="font-weight: 600">Your rule</a> allowed <strong style="font-weight: 600">Aditya Rao</strong> to <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em">read event titles</em> on Calendar</span>
+<span style="font-size: 12.5px; color: #756A5C">2:36 PM today</span>
+</li>
+<li style="display: flex; flex-direction: column; gap: 2px; padding: 9px 0; border-top: 1px solid #EFE8D8">
+<span style="font-size: 14px; color: #27211A"><a href="#" style="font-weight: 600">Your rule</a> denied <strong style="font-weight: 600">Sana Kapoor</strong> <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em">read</em> on project-atlas</span>
+<span style="font-size: 12.5px; color: #756A5C">8 Dec</span>
+</li>
+</ul>
+</section>
+<sc-if value="{{ soonOn }}" hint-placeholder-val="{{ true }}">
+<section aria-label="Ends soon" style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Ends soon</h2>
+<ul style="list-style: none; margin: 0; padding: 0">
+<sc-if value="{{ soonA }}" hint-placeholder-val="{{ true }}">
+<li style="display: flex; flex-direction: column; gap: 2px; padding: 9px 0">
+<span style="font-size: 14px; color: #27211A"><a href="#" style="font-weight: 600">Your rule</a> letting <strong style="font-weight: 600">Aditya Rao</strong> <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em">read event titles</em> on Calendar</span>
+<span style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #756A5C"><span aria-hidden="true" style="flex: none; width: 11px; height: 11px; border-radius: 999px; background: conic-gradient(#B07C1F 9%, #F2E7CC 0)"></span>47m remaining</span>
+</li>
+</sc-if>
+<sc-if value="{{ soonS }}" hint-placeholder-val="{{ true }}">
+<li style="display: flex; flex-direction: column; gap: 2px; padding: 9px 0; border-top: 1px solid {{ soonLine }}">
+<span style="font-size: 14px; color: #27211A"><a href="#" style="font-weight: 600">Your rule</a> letting <strong style="font-weight: 600">Sana Kapoor</strong> <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em">find a free slot</em> on Calendar</span>
+<span style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #756A5C"><span aria-hidden="true" style="flex: none; width: 11px; height: 11px; border-radius: 999px; background: conic-gradient(#3E7A52 30%, #D9E4D4 0)"></span>3 days remaining</span>
+</li>
+</sc-if>
+</ul>
+</section>
+</sc-if>
+</aside>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1460}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // what this frame shows when it loads
+    const DEF = { step: 'card', more: false, open: false, endMore: false };
+    const s = this.state || {};
+    const set = (o) => this.setState(o);
+    const g = (k, d) => (s[k] === undefined ? d : s[k]);
+    const CAP = 5;
+    const me = (x) => ({ me: true, hop: false, t: x });
+    const hopSays = (x) => ({ me: false, hop: true, t: x });
+    // the scripted exchange: each Send adds her next line and hop's reply; the fourth Send drops the card
+    const SCRIPT = [
+      me('let dev into project atlas till the launch'),
+      hopSays('I can’t track the launch. Can you give me a specific day?'),
+      me('mid march'),
+      hopSays('Which day in March?'),
+      me('14 March'),
+      hopSays('Read is given. Do you also want to give write?'),
+      me('no, only read')
+    ];
+    const step = g('step', DEF.step);
+    const v = g('v', 0), a = g('a', 0), t = g('t', 3), draft = g('draft', ''), aim = g('aim', false);
+    const made = g('made', []), count = g('count', 0), rev = g('rev', {});
+    const open = g('open', DEF.open), more = g('more', DEF.more), endMore = g('endMore', DEF.endMore);
+    const said = g('said', step === 'card' ? SCRIPT : []);
+    const talking = step === 'asking' || step === 'card';
+    // while she talks the chat leads and only three rules show under it
+    const capA = talking ? 3 : CAP;
+
+    const ACT = [
+      { allow: 'read', deny: 'read or write', did: 'read', didNo: 'read and write' },
+      { allow: 'ask about', deny: 'ask about', did: 'ask', didNo: 'ask' },
+      { allow: 'write to', deny: 'write to', did: 'write', didNo: 'write' }
+    ];
+    const FULL = 'conic-gradient(#3E7A52 100%, #D9E4D4 0)';
+    const TIME = [
+      { pill: 'for 24 hours', pre: 'until', comma: '', when: '5:13 PM tomorrow', left: '24h remaining', pie: FULL },
+      { pill: 'for 7 days', pre: 'until', comma: '', when: 'Thursday 17 Dec', left: '7 days remaining', pie: FULL },
+      { pill: 'until 31 Dec', pre: 'until', comma: '', when: '31 Dec', left: '21 days remaining', pie: FULL },
+      { pill: 'until 14 March', pre: 'until', comma: '', when: '14 March', left: '94 days remaining', pie: FULL },
+      { pill: 'with no end', pre: '', comma: ',', when: 'with no end', left: 'no end', pie: 'transparent' }
+    ];
+    const A = ACT[a], T = TIME[t];
+    // a tiny stand-in for hop's model: finds which parts the words change
+    const hear = (txt) => {
+      const x = ' ' + txt.toLowerCase().replace(/[’']/g, '') + ' ';
+      const c = {};
+      if (/\b(deny|block|dont|never|cannot|cant|stop)\b/.test(x)) c.v = 1; else if (/\b(allow|let|can|give)\b/.test(x)) c.v = 0;
+      if (/\bwrit/.test(x)) c.a = 2; else if (/\bask/.test(x)) c.a = 1; else if (/\b(read|see|view)\b/.test(x)) c.a = 0;
+      if (/no end|forever|always|for good/.test(x)) c.t = 4; else if (/march/.test(x)) c.t = 3; else if (/\b31\b|end of (the )?year/.test(x)) c.t = 2; else if (/7 days|week|17 dec/.test(x)) c.t = 1; else if (/24 hours|a day|tomorrow/.test(x)) c.t = 0;
+      return c;
+    };
+
+    const WHO = { aditya: 'Aditya Rao', dev: 'Dev Mehta', priya: 'Priya Nair', ashish: 'Ashish Gupta', sana: 'Sana Kapoor' };
+    const JOIN = { Calendar: ' on your ', Uber: ' on your ', 'project-atlas': ' your ', 'client-notes.md': ' your ' };
+    const pct = (p) => 'conic-gradient(#3E7A52 ' + p + '%, #D9E4D4 0)';
+    const NONE = 'transparent';
+    // Maya's rules, newest first: id, person, allow, action, resource, end, what it did, time left, pie
+    const ACTIVE = [
+      ['a1', 'aditya', 1, 'read event titles', 'Calendar', '6 PM today', 'answered 1 request', '47m remaining', 'conic-gradient(#B07C1F 9%, #F2E7CC 0)'],
+      ['a2', 'dev', 0, 'write to', 'project-atlas', 'no end', 'no requests yet', 'no end', NONE],
+      ['a3', 'priya', 1, 'find a free slot', 'Calendar', 'Sunday 31 Jan', 'answered 2 requests', '51 days remaining', pct(85)],
+      ['a4', 'ashish', 1, 'find a free slot', 'Calendar', 'Thursday 31 Dec', 'no requests yet', '21 days remaining', pct(70)],
+      ['a5', 'sana', 1, 'find a free slot', 'Calendar', 'Sunday 13 Dec', 'answered 1 request', '3 days remaining', pct(30)],
+      ['a6', 'aditya', 1, 'find a free slot', 'Calendar', 'no end', 'answered 6 requests', 'no end', NONE],
+      ['a7', 'sana', 0, 'read or write', 'project-atlas', 'no end', 'refused 2 requests', 'no end', NONE],
+      ['a8', 'ashish', 0, 'write to', 'client-notes.md', 'no end', 'refused 1 request', 'no end', NONE],
+      ['a9', 'priya', 0, 'book a cab', 'Uber', 'no end', 'no requests yet', 'no end', NONE],
+      ['a10', 'aditya', 1, 'ask about', 'project-atlas', 'Friday 18 Dec', 'no requests yet', '8 days remaining', pct(60)]
+    ].map((x) => ({ id: x[0], user: x[1], who: WHO[x[1]], allow: !!x[2], act: x[3], join: JOIN[x[4]], res: x[4], end: x[5], did: x[6], left: x[7], pie: x[8], ended: '', href: '#',
+      also: x[0] === 'a1' ? 'Aditya’s grant on Calendar ended with it.' : WHO[x[1]].split(' ')[0] + '’s requests will come to you again.' }));
+    // id, person, allow, action, resource, end, how it ended
+    const ENDED = [
+      ['e1', 'priya', 1, 'find a free slot', 'Calendar', '5 Dec', 'ran out on 5 Dec'],
+      ['e2', 'dev', 1, 'read', 'project-atlas', '1 Dec', 'revoked on 30 Nov'],
+      ['e3', 'ashish', 1, 'ask about', 'client-notes.md', '3 Dec', 'ran out on 3 Dec'],
+      ['e4', 'sana', 1, 'get ride status', 'Uber', '2 Dec', 'ran out on 2 Dec'],
+      ['e5', 'aditya', 1, 'read event titles', 'Calendar', '30 Nov', 'ran out on 30 Nov'],
+      ['e6', 'dev', 1, 'ask about', 'project-atlas', '15 Dec', 'revoked on 29 Nov'],
+      ['e7', 'priya', 1, 'get ride status', 'Uber', '28 Nov', 'ran out on 28 Nov'],
+      ['e8', 'ashish', 1, 'read', 'client-notes.md', '27 Nov', 'ran out on 27 Nov'],
+      ['e9', 'sana', 0, 'find a free slot', 'Calendar', 'no end', 'revoked on 26 Nov'],
+      ['e10', 'aditya', 1, 'find a free slot', 'Calendar', '25 Nov', 'ran out on 25 Nov'],
+      ['e11', 'dev', 1, 'find a free slot', 'Calendar', '24 Nov', 'ran out on 24 Nov'],
+      ['e12', 'priya', 1, 'read event titles', 'Calendar', '23 Nov', 'ran out on 23 Nov'],
+      ['e13', 'ashish', 0, 'read or write', 'project-atlas', 'no end', 'revoked on 22 Nov'],
+      ['e14', 'sana', 1, 'read event titles', 'Calendar', '21 Nov', 'ran out on 21 Nov'],
+      ['e15', 'aditya', 1, 'get ride status', 'Uber', '20 Nov', 'ran out on 20 Nov']
+    ].map((x) => ({ id: x[0], user: x[1], who: WHO[x[1]], allow: !!x[2], act: x[3], join: JOIN[x[4]], res: x[4], end: x[5], ended: x[6], href: '#' }));
+    // a rule she accepted on this page, newest first
+    const fresh = (m, i) => {
+      const MA = ACT[m.a], MT = TIME[m.t];
+      return { id: 'new' + m.n, allow: !m.v, who: 'Dev Mehta', user: 'dev', act: m.v ? MA.deny : MA.allow, join: ' your ', res: 'project-atlas', end: m.t === 4 ? 'no end' : MT.when, did: 'no requests yet', left: MT.left, pie: MT.pie, ended: '', also: 'Dev’s requests will come to you again.', href: '#',
+        isNew: step === 'added' && i === 0, addSay: 'hop will ' + (m.v ? 'deny' : 'approve') + ' Dev’s ' + (m.v ? MA.didNo : MA.did) + ' requests on project-atlas for you.' };
+    };
+    const parts = (r, dim) => {
+      const ink = dim ? '#55493A' : '#27211A';
+      const line = 'underline 1px ' + (dim ? '#C9BEA8' : '#8C8171');
+      const mk = (x, k) => ({ t: x,
+        ff: k === 'act' ? "'Newsreader', Georgia, serif" : 'inherit', fs: k === 'act' ? 'italic' : 'normal',
+        w: k === 'plain' ? '400' : (k === 'act' ? '500' : '600'), sz: k === 'act' ? '1.1em' : '1em',
+        c: k === 'plain' ? 'inherit' : ink, td: k === 'plain' ? 'none' : line });
+      return [mk(r.who, 'who'), mk(' (' + r.user + ') ' + (r.allow ? 'can ' : 'cannot '), 'plain'), mk(r.act, 'act'), mk(r.join, 'plain'), mk(r.res, 'res'), mk(r.end === 'no end' ? ', with ' : ' until ', 'plain'), mk(r.end, 'time'), mk('.', 'plain')];
+    };
+    const card = (r) => {
+      const isRev = !!rev[r.id];
+      const dim = isRev;
+      return {
+        parts: parts(r, dim), href: r.href, plainFg: dim ? '#756A5C' : '#55493A', sideFg: dim ? '#756A5C' : '#55493A',
+        kindSay: r.allow ? 'Allow rule' : 'Deny rule',
+        markPath: r.allow ? 'M6.5 12.5l3.5 3.5 7.5-8' : 'M7 12h10',
+        markFg: dim ? '#756A5C' : (r.allow ? '#3E7A52' : '#A33D2E'),
+        markBg: dim ? '#F2EBDC' : (r.allow ? '#F0F5EC' : '#FAF0ED'),
+        markLine: dim ? '#E6DECD' : (r.allow ? '#D9E4D4' : '#E8CCC4'),
+        cardLine: r.isNew ? '#D9E4D4' : '#E6DECD',
+        did: r.did, endText: isRev ? 'revoked just now' : r.left, pie: dim ? '#E6DECD' : r.pie,
+        isRev: isRev, canRevoke: !dim && !r.isNew, revokeSay: 'Revoke the rule about ' + r.who, also: r.also,
+        isNew: !!r.isNew, addSay: r.addSay || '',
+        undoAdd: () => set({ step: 'card', made: made.slice(1) }),
+        revoke: () => set({ rev: Object.assign({}, rev, { [r.id]: true }) }),
+        undo: () => set({ rev: Object.assign({}, rev, { [r.id]: false }) })
+      };
+    };
+    // an ended rule is one quiet line
+    const row = (r, i) => ({ parts: parts(r, true), href: r.href, kindSay: r.allow ? 'Allow rule, ended' : 'Deny rule, ended',
+      markPath: r.allow ? 'M6.5 12.5l3.5 3.5 7.5-8' : 'M7 12h10', endText: r.ended, line: i ? '#EFE8D8' : 'transparent' });
+    // a rule revoked here keeps its card until she leaves, so its Undo stays where she clicked
+    const act = made.map(fresh).concat(ACTIVE);
+    return {
+      talking: talking, isCard: step === 'card', msgs: said,
+      ph: step === 'card' ? 'Say what to change' : (step === 'asking' ? 'Your answer' : 'Say it the way you’d say it'),
+      boxLine: aim && step === 'card' ? '#27211A' : '#D8CDB6',
+      sendBorder: step === 'card' ? '1px solid #D8CDB6' : '1.5px solid #27211A',
+      verb: v ? 'cannot' : 'can', verbC: v ? '#A33D2E' : '#55493A', verbW: v ? '600' : '400',
+      cAct: v ? A.deny : A.allow, comma: T.comma, pre: T.pre, when: T.when,
+      accept: () => set({ step: 'added', made: [{ v: v, a: a, t: t, n: count }].concat(made), count: count + 1, draft: '', aim: false }),
+      edit: (ev) => {
+        // Edit only sends her back to the line under the card
+        const box = ev && ev.currentTarget && ev.currentTarget.closest ? ev.currentTarget.closest('section') : null;
+        const field = box ? box.querySelector('input') : null;
+        set({ aim: true });
+        if (field) field.focus();
+      },
+      draft: draft, setDraft: (ev) => set({ draft: ev.target.value }),
+      send: () => {
+        const txt = draft.trim();
+        if (!talking) return set({ step: 'asking', said: SCRIPT.slice(0, 2), v: 0, a: 0, t: 3, draft: '', aim: false });
+        if (step === 'asking') {
+          const next = SCRIPT.slice(0, said.length + 2);
+          return set({ step: next.length === SCRIPT.length ? 'card' : 'asking', said: next, draft: '' });
+        }
+        if (!txt) return;
+        const c = hear(txt);
+        const nv = c.v === undefined ? v : c.v;
+        const bits = [];
+        if (c.v !== undefined) bits.push(nv ? 'deny' : 'allow');
+        if (c.a !== undefined) bits.push(ACT[c.a].did);
+        if (c.t !== undefined) bits.push(TIME[c.t].pill);
+        const back = bits.length ? 'Changed: ' + bits.join(', ') + '.' : 'Which part should change?';
+        set(Object.assign({}, c, { draft: '', aim: false, said: said.concat([me(txt), hopSays(back)]) }));
+      },
+      activeN: act.filter((r) => !rev[r.id]).length,
+      active: (more ? act : act.slice(0, capA)).map(card),
+      hasMore: act.length > capA, moreText: more ? 'Show fewer' : 'Show all ' + act.length, moreSay: more ? 'true' : 'false',
+      toggleMore: () => set({ more: !more }),
+      endedN: ENDED.length, ended: (endMore ? ENDED : ENDED.slice(0, CAP)).map(row),
+      hasEndMore: ENDED.length > CAP, endMoreText: endMore ? 'Show fewer' : 'Show all ' + ENDED.length, endMoreSay: endMore ? 'true' : 'false',
+      toggleEndMore: () => set({ endMore: !endMore }),
+      open: open, openSay: open ? 'true' : 'false', flip: () => set({ open: !open }),
+      chev: open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6',
+      soonA: !rev.a1, soonS: !rev.a5, soonOn: !rev.a1 || !rev.a5, soonLine: rev.a1 ? 'transparent' : '#EFE8D8'
+    };
+  }
+}
+</script>
+</body>
+</html>

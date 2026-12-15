@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · Calendar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26}a:hover{color:#8F3E1D}
+button,input{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+input::placeholder{color:#756A5C;opacity:1}
+.list{container-type:inline-size}
+@media(max-width:860px){.side{position:absolute;top:0;right:0;bottom:0;width:min(384px,100%);box-shadow:-28px 0 56px -28px rgba(50,35,15,.45);z-index:6}}
+@container(max-width:700px){.cols{display:none!important}.row{flex-wrap:wrap}}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+
+<nav aria-label="Rooms" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 44px; border-bottom: 1px solid #E6DECD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A; text-decoration: none">hop<span style="color: #B04E26">.</span></a>
+<div style="display: flex; flex-wrap: wrap; gap: 0 24px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Home</a>
+<a href="Approvals.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Requests<span style="margin-left: 8px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #F8EDD3; border: 1px solid #EBDDBC; color: #7E5A10; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">6</span></a>
+<a href="Resources.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; color: #27211A; font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 #B04E26">Resources</a>
+<a href="People.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">People</a>
+<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Rules</a>
+<a href="Activity.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Activity</a>
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Devices</a>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2E5C3E; background: #E9F1E7; border-radius: 999px; padding: 7px 14px; white-space: nowrap; text-decoration: none"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #3E7A52"></span>2 devices</a>
+<span role="img" aria-label="Maya" style="width: 34px; height: 34px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: #6B5636">M</span>
+</div>
+</nav>
+
+<div style="position: relative; flex: 1 1 auto; display: flex; align-items: stretch">
+<main style="flex: 1 1 0; min-width: 0; box-sizing: border-box; padding: 40px 44px 56px">
+<div style="max-width: 1240px; display: flex; flex-direction: column; gap: 24px">
+
+
+
+<a href="Resources.dc.html" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13.5px; font-weight: 600; color: #8F3E1D; text-decoration: none"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="#8F3E1D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5l-5 5 5 5"></path></svg>Resources</a>
+<div style="display: flex; flex-direction: column; gap: 26px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px">
+<span aria-hidden="true" style="flex: none; width: 56px; height: 56px; border-radius: 14px; background: {{ panel.iconBg }}; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{ panel.isFolder }}" hint-placeholder-val="{{ false }}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.6" stroke-linejoin="round"><path d="M3 6.5h6l2 2.5h10v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"></path></svg></sc-if>
+<sc-if value="{{ panel.isFile }}" hint-placeholder-val="{{ false }}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.6" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v4h4"></path></svg></sc-if>
+<sc-if value="{{ panel.isAgent }}" hint-placeholder-val="{{ true }}"><span style="font-family: 'Newsreader', Georgia, serif; font-weight: 500; font-size: 28px; line-height: 1; color: {{ panel.monoInk }}">{{ panel.init }}</span></sc-if>
+</span>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.15; color: #27211A">{{ panel.name }}</h1>
+<span style="font-size: 14px; color: #55493A">{{ panel.kindLine }}</span>
+</div>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: {{ panel.pillFg }}; background: {{ panel.pillBg }}; border-radius: 999px; padding: 5px 12px"><span aria-hidden="true" style="flex: none; box-sizing: border-box; width: 8px; height: 8px; border-radius: 999px; background: {{ panel.dot }}; border: 1.5px solid {{ panel.ring }}"></span>{{ panel.devText }}</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px">
+<div style="flex: 3 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">What others may do</h3>
+<div style="border: 1px solid #E6DECD; border-radius: 14px; background: #FFFEFA">
+<sc-for list="{{ panel.acts }}" as="a" hint-placeholder-count="2">
+<div style="border-top: {{ a.line }}; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 6px; padding: 2px 14px 2px 12px">
+<button type="button" role="switch" aria-checked="{{ a.aria }}" aria-label="{{ a.sayIt }}" onClick="{{ a.flip }}" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; border: 0; background: none; cursor: pointer"><span aria-hidden="true" style="position: relative; display: inline-block; flex: none; width: 34px; height: 20px; border-radius: 999px; background: {{ a.track }}"><span style="position: absolute; top: 2px; left: {{ a.knob }}; width: 16px; height: 16px; border-radius: 999px; background: #FFFEFA"></span></span></button>
+<button type="button" aria-expanded="{{ a.openSay }}" onClick="{{ a.pick }}" style="flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 15px; font-weight: 600; color: #27211A; text-align: left; cursor: pointer">{{ a.label }}</button>
+<span style="flex: none; font-size: 12.5px; font-weight: 600; color: {{ a.stateFg }}">{{ a.state }}</span>
+</div>
+<div style="padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px">
+<sc-if value="{{ a.isFileAct }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 13.5px; line-height: 1.55; color: #55493A">{{ a.desc }}</p>
+</sc-if>
+<sc-if value="{{ a.isAgentAct }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<sc-if value="{{ a.needsYes }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 10px 12px; border: 1px solid #EBDDBC; background: #FBF4E3; border-radius: 10px; font-size: 13px; line-height: 1.5; color: #7E5A10"><span style="font-weight: 700">Hermes changed this prompt on 6 Dec.</span> It stays off until you approve it.</p>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; font-size: 12px; font-weight: 600; color: #756A5C"><span>Agent’s internal prompt</span><span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 500"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8C8171" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12c2.2-3.6 5.3-5.5 9-5.5s6.8 1.9 9 5.5c-2.2 3.6-5.3 5.5-9 5.5S5.2 15.6 3 12z"></path><circle cx="12" cy="12" r="2.6"></circle><path d="M5 4.5l14 15"></path></svg>visible only to you</span></span>
+<span style="display: block; border: 1px solid #E6DECD; background: #F7F1E3; border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; line-height: 1.55; color: #27211A; overflow-wrap: anywhere">{{ a.prompt }}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; font-weight: 600; color: #756A5C">Required parameters for agent</span>
+<sc-if value="{{ a.noParams }}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; color: #55493A">None. It takes no input.</span></sc-if>
+<sc-for list="{{ a.params }}" as="pm" hint-placeholder-count="2">
+<span style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; color: #55493A"><span style="font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; font-weight: 600; color: #27211A">{{ pm.name }}</span>{{ pm.rule }}</span>
+</sc-for>
+</div>
+<sc-if value="{{ a.hasResp }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; font-weight: 600; color: #756A5C">Agent responds with</span>
+<sc-if value="{{ a.showLine }}" hint-placeholder-val="{{ true }}"><span style="font-size: 13px; color: #55493A">{{ a.respLine }}</span></sc-if>
+<sc-if value="{{ a.showExample }}" hint-placeholder-val="{{ false }}"><span style="display: flex; flex-direction: column; gap: 6px"><span style="display: block; border: 1px dashed #D8CDB6; background: #FFFEFA; border-radius: 10px; padding: 10px 12px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 15px; line-height: 1.45; color: #27211A">{{ a.respExample }}</span><span style="font-size: 12px; color: #756A5C">An example. The real answer differs each time.</span></span></sc-if>
+<sc-if value="{{ a.showFields }}" hint-placeholder-val="{{ false }}"><span style="display: flex; flex-direction: column; gap: 6px"><sc-for list="{{ a.respFields }}" as="rf" hint-placeholder-count="2"><span style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; color: #55493A"><span style="font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; font-weight: 600; color: #27211A">{{ rf.name }}</span>{{ rf.rule }}</span></sc-for></span></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ a.needsYes }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px">
+<button type="button" onClick="{{ a.approve }}" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: #27211A; color: #FBF7EF; font-size: 14px; font-weight: 600; cursor: pointer">Approve</button>
+<a href="Approvals.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-size: 13.5px; font-weight: 600; color: #B04E26; text-decoration: none">See what changed →</a>
+</div>
+</sc-if>
+</div>
+</sc-if>
+</div>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{ panel.isFolder }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 13px; color: #756A5C">A folder is one thing. Whatever is inside comes with it.</p></sc-if>
+<p style="margin: 0; font-size: 12.5px; color: #756A5C">{{ panel.stays }}</p>
+</div>
+<div style="flex: 2 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Shared with</h3>
+<sc-if value="{{ panel.none }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 12px 16px; border: 1px dashed #D8CDB6; border-radius: 12px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 15px; color: #756A5C">Nobody yet. Switching an action on only makes it requestable.</p></sc-if>
+<sc-if value="{{ panel.hasWho }}" hint-placeholder-val="{{ true }}">
+<div style="border: 1px solid #E6DECD; border-radius: 14px; background: #FFFEFA">
+<sc-for list="{{ panel.who }}" as="h" hint-placeholder-count="1">
+<div style="display: flex; align-items: flex-start; gap: 12px; padding: 10px 6px 4px 14px; border-top: {{ h.line }}">
+<span aria-hidden="true" style="flex: none; width: 32px; height: 32px; border-radius: 999px; background: {{ h.bg }}; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 15px; color: {{ h.ink }}">{{ h.init }}</span>
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column">
+<span style="display: flex; align-items: center; min-height: 32px; font-size: 14.5px; font-weight: 600; color: #27211A">{{ h.full }}</span>
+<sc-for list="{{ h.holds }}" as="t" hint-placeholder-count="1">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 13px; color: #55493A">
+<span style="flex: 1 1 120px; min-width: 0">{{ t.what }}</span>
+<span style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: #27211A; white-space: nowrap"><sc-if value="{{ t.timed }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="flex: none; width: 12px; height: 12px; border-radius: 999px; background: conic-gradient({{ t.pieFg }} {{ t.pct }}, #E6DECD 0)"></span></sc-if>{{ t.left }}</span>
+<button type="button" aria-label="{{ t.revokeSay }}" style="flex: none; min-height: 44px; padding: 0 8px; border: 0; background: none; color: #A33D2E; font-size: 13px; font-weight: 600; cursor: pointer">Revoke</button>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+<sc-if value="{{ panel.hasLately }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Lately</h3>
+<div style="border: 1px solid #E6DECD; border-radius: 14px; background: #FFFEFA">
+<sc-for list="{{ panel.lately }}" as="l" hint-placeholder-count="2">
+<div style="display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; border-top: {{ l.line }}; font-size: 13.5px; color: #27211A"><span style="flex: 1 1 auto; min-width: 0">{{ l.text }}</span><span style="flex: none; font-size: 12.5px; color: #756A5C">{{ l.when }}</span></div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+</div>
+</div>
+</div>
+
+</div>
+</main>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const set = (o) => this.setState(o);
+
+    const RED = '#A33D2E';
+    const CAP = 4;
+    const view = s.view || 'on';
+    const q = (s.q || '').toLowerCase();
+    const more = s.more || {};
+    const openF = s.openF || {};
+    const onMap = s.on || {};
+    const sel = s.sel != null ? s.sel : 'c';
+    const act = s.act != null ? s.act : 'c.titles';
+    const approved = !!s.approved;
+    const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    const match = (r) => !q || r.name.toLowerCase().indexOf(q) !== -1;
+
+    const FILE = [
+      { k: 'read', label: 'Read', desc: 'Hands over the file itself, to keep.' },
+      { k: 'ask', label: 'Ask', desc: 'Sends back only an answer. It passes by you first, and each person has a weekly budget of questions.' },
+      { k: 'write', label: 'Write', desc: 'Saves a new version. Yours is never touched.' }
+    ];
+    const PEOPLE = {
+      ashish: { full: 'Ashish Gupta', init: 'A', bg: '#D9E2D2', ink: '#47603F' },
+      aditya: { full: 'Aditya Rao', init: 'A', bg: '#E4D3B8', ink: '#6B5636' },
+      priya: { full: 'Priya Nair', init: 'P', bg: '#E9E0CE', ink: '#6B5636' },
+      family: { full: 'Family', init: 'F', bg: '#E7D6D2', ink: '#7A4B40' },
+      friends: { full: 'Close friends', init: 'C', bg: '#DCD9E4', ink: '#55506B' }
+    };
+    const DEVS = {
+      mac: { name: 'MacBook', live: 'online', dot: '#3E7A52', ring: '#3E7A52', edge: 'solid #E6DECD', pillFg: '#2E5C3E', pillBg: '#E9F1E7' },
+      srv: { name: 'Home server', live: 'last seen 8h ago · requests halted', dot: '#FFFEFA', ring: '#756A5C', edge: 'dashed #C9BEA8', pillFg: '#55493A', pillBg: '#F2EBDC' }
+    };
+    // a file or folder: `on` maps an action that is switched on to how many people hold it
+    const file = (id, name, meta, dev, on, used, n, who) => ({
+      id: id, kind: meta.indexOf('Folder') === 0 ? 'folder' : 'file', name: name, meta: meta, dev: dev, used: used || '', n: n || 0, who: who || [], full: 'File.dc.html',
+      acts: FILE.map((a) => Object.assign({}, a, { on: !!on && a.k in on, held: (on && on[a.k]) || 0 }))
+    });
+    const off = (id, name, meta, dev) => file(id, name, meta, dev, null, '', 0, []);
+    const RES = [
+      { id: 'c', kind: 'agent', name: 'Calendar', meta: 'Set up by Claude Code', dev: 'mac', tint: '#E7D6D2', ink: '#7A4B40', used: '12m ago', n: 7, full: 'Action.dc.html',
+        acts: [
+          { k: 'titles', label: 'Read event titles', on: true, held: 1, prompt: 'List the events on the calendar for {day}. Return the titles and the times only.', params: [['{day}', 'a date']] },
+          { k: 'slot', label: 'Find a free slot', on: true, held: 6, prompt: 'Look at the calendar for {day}. Return the free times that are at least {length} long. Never return titles.', params: [['{day}', 'a date'], ['{length}', 'one of 15, 30 or 60 minutes']] }
+        ],
+        who: [['aditya', [['Read event titles', '47m', 0.2], ['Find a free slot', 'forever', 1]]], ['family', [['Find a free slot', 'forever', 1]]], ['friends', [['Find a free slot', '5 days', 0.7]]]] },
+      { id: 'u', kind: 'agent', name: 'Uber', meta: 'Set up by Hermes', dev: 'mac', tint: '#DCD9E4', ink: '#55506B', used: 'yesterday', n: 1, full: 'Action.dc.html',
+        acts: [
+          { k: 'status', label: 'Get ride status', on: true, held: 1, prompt: 'Open Uber. Read the status of the current ride. Report it in one line.', params: [] },
+          { k: 'book', label: 'Book a cab', review: true, prompt: 'Open Uber. Book a ride from {pickup} to {drop}. Stop at the confirmation screen and report the fare and driver.', params: [['{pickup}', 'one of Home, Office, Airport'], ['{drop}', 'one of Home, Office, Airport']] }
+        ],
+        who: [['priya', [['Get ride status', '23h', 0.95]]]] },
+      { id: 'm', kind: 'agent', name: 'Reminders', meta: 'Set up by Claude Code', dev: 'mac', tint: '#E9E0CE', ink: '#6B5636', used: '', n: 0, full: 'Action.dc.html',
+        acts: [
+          { k: 'see', label: 'See my reminders', prompt: 'List the reminders that are due on {day}. Return the titles only.', params: [['{day}', 'a date']] },
+          { k: 'done', label: 'Mark one as done', prompt: 'Mark the reminder {which} as done.', params: [['{which}', 'one of the reminders due today']] }
+        ],
+        who: [] },
+      file('n', 'client-notes.md', 'File · 14 KB', 'mac', { ask: 1 }, '2h ago', 1, [['ashish', [['Ask', '6 days', 0.85]]]]),
+      file('d', 'design-drafts', 'Folder · 128 files', 'mac', { read: 0 }),
+      file('r', 'resume-2026.pdf', 'File · 220 KB', 'mac', { read: 0 }),
+      file('k', 'pitch-deck.key', 'File · 8 MB', 'mac', { read: 0 }),
+      file('b', 'book-notes.md', 'File · 22 KB', 'mac', { ask: 0 }),
+      off('p', 'trip-photos', 'Folder · 86 images', 'mac'), off('f1', 'bank-statements', 'Folder · 36 files', 'mac'),
+      off('f2', 'car-papers', 'Folder · 9 files', 'mac'), off('f3', 'drafts', 'Folder · 47 files', 'mac'),
+      off('f4', 'gym-plan.md', 'File · 3 KB', 'mac'), off('f5', 'insurance.pdf', 'File · 410 KB', 'mac'),
+      off('f6', 'invoices-2026', 'Folder · 54 files', 'mac'), off('f7', 'lease.pdf', 'File · 1 MB', 'mac'),
+      off('f8', 'notes-private.md', 'File · 6 KB', 'mac'), off('f9', 'passport-scan.pdf', 'File · 2 MB', 'mac'),
+      off('f10', 'taxes-2024', 'Folder · 41 files', 'mac'),
+      file('a', 'project-atlas', 'Folder · 212 files', 'srv', { read: 0, ask: 0 }),
+      off('g1', 'archive-2023', 'Folder · 310 files', 'srv'), off('g2', 'backups', 'Folder · 12 files', 'srv'),
+      off('g3', 'ebooks', 'Folder · 96 files', 'srv'), off('g4', 'home-videos', 'Folder · 58 files', 'srv'),
+      off('g5', 'media-library', 'Folder · 1,204 files', 'srv'), off('g6', 'music', 'Folder · 870 files', 'srv'),
+      off('g7', 'tax-2025', 'Folder · 63 files', 'srv')
+    ];
+
+    const VARIANT = 'fields';
+    const RESP = {
+      'u.status': ['One line of text: where the ride is and when it arrives.', '“Your ride is 4 minutes away. Driver Ravi, white Swift.”', [['status', 'one line of text'], ['eta', 'minutes']]],
+      'u.book': ['The fare and the driver. It stops at the confirmation screen.', '“Ready to confirm: 240 rupees, driver Ravi, 6 minutes away.”', [['fare', 'an amount'], ['driver', 'a name'], ['eta', 'minutes']]],
+      'c.titles': ['The titles and times of that day’s events.', '“10:00 Standup. 14:30 Design review.”', [['events', 'a list of title and time']]],
+      'c.slot': ['Free times only. Never titles.', '“Free from 11:00 to 12:30, and from 16:00 to 17:00.”', [['slots', 'a list of start and end times']]],
+      'm.see': ['The titles of the reminders due that day.', '“Pay rent. Call the bank.”', [['reminders', 'a list of titles']]],
+      'm.done': ['One word: done, or not found.', '“Done.”', [['result', 'done or not found']]]
+    };
+    const mkAct = (r, a, i) => {
+      const key = r.id + '.' + a.k;
+      const rp = RESP[key];
+      const needs = !!a.review && !approved;
+      const isOn = !needs && (key in onMap ? onMap[key] : !!a.on);
+      const held = isOn && (a.held || 0) > 0;
+      const opened = sel === r.id && act === key;
+      const params = (a.params || []).map((p) => ({ name: p[0], rule: p[1] }));
+      return {
+        label: a.label, isOn: isOn, needs: needs, held: held,
+        fg: needs ? RED : '#27211A',
+        dotBg: needs ? RED : (held ? '#3E7A52' : 'transparent'),
+        dotRing: needs ? RED : (held ? '#3E7A52' : '#8C8171'),
+        pick: () => set({ sel: r.id, act: key }),
+        aria: isOn ? 'true' : 'false',
+        sayIt: needs ? a.label + ', off until you approve its prompt' : a.label,
+        track: needs ? RED : (isOn ? '#27211A' : '#9A8F7E'),
+        knob: isOn ? '16px' : '2px',
+        state: needs ? '' : (isOn ? 'on' : 'off'),
+        stateFg: needs ? RED : '#756A5C',
+        flip: needs ? () => set({ sel: r.id, act: key }) : () => set({ on: Object.assign({}, onMap, { [key]: !isOn }) }),
+        open: opened, openSay: opened ? 'true' : 'false',
+        line: i === 0 ? '0' : '1px solid #EFE8D8',
+        isFileAct: r.kind !== 'agent', isAgentAct: r.kind === 'agent',
+        desc: a.desc || '', prompt: a.prompt || '',
+        params: params, noParams: r.kind === 'agent' && params.length === 0,
+        needsYes: needs, approve: () => set({ approved: true }),
+        hasResp: !!rp, showLine: !!rp && VARIANT === 'line', showExample: !!rp && VARIANT === 'example', showFields: !!rp && VARIANT === 'fields',
+        respLine: rp ? rp[0] : '', respExample: rp ? rp[1] : '', respFields: rp ? rp[2].map((x) => ({ name: x[0], rule: x[1] })) : []
+      };
+    };
+    const mkRow = (r) => {
+      const d = DEVS[r.dev];
+      const acts = r.acts.map((a, i) => mkAct(r, a, i));
+      const onActs = acts.filter((a) => a.isOn || a.needs);
+      const offN = acts.length - onActs.length;
+      const isOff = onActs.length === 0;
+      const shared = acts.some((a) => a.held);
+      const who = r.who.map((w) => {
+        const p = PEOPLE[w[0]];
+        const left = (g) => g[1] === 'forever' ? 'forever' : g[1] + ' remaining';
+        return { full: p.full, init: p.init, bg: p.bg, ink: p.ink,
+          holds: w[1].map((g) => ({ what: g[0], left: left(g), timed: g[1] !== 'forever', pct: Math.round(g[2] * 100) + '%', pieFg: g[2] < 0.25 ? '#B07C1F' : '#3E7A52', revokeSay: 'Revoke ' + g[0] + ' from ' + p.full })),
+          holdsText: w[1].map((g) => g[0].toLowerCase() + ', ' + left(g)).join(' · ') };
+      });
+      return {
+        id: r.id, name: r.name, meta: r.meta, metaShort: r.meta, dev: r.dev,
+        isFile: r.kind === 'file', isFolder: r.kind === 'folder', isAgent: r.kind === 'agent',
+        init: r.name.charAt(0).toUpperCase(), iconBg: r.tint || '#F2EBDC', monoInk: r.ink || '#55493A',
+        couldText: r.acts.map((a) => a.label).join(', '),
+        acts: acts, onActs: onActs, nothingOn: isOff, hasOff: offN > 0 && !isOff, offText: '+' + offN + ' off',
+        shared: shared, live: !isOff, people: r.n, peopleSay: 'Shared with ' + plural(r.n, 'person').replace('persons', 'people'),
+        used: r.used, usedShort: r.used || (isOff ? '' : 'Not yet'), usedFg: r.used ? '#55493A' : '#756A5C',
+        hasAsk: false, ask: '',
+        nameFg: isOff ? '#55493A' : '#27211A', nameW: isOff ? '500' : '600',
+        bg: sel === r.id ? '#F7F1E3' : 'transparent', line: '1px solid #EFE8D8', isSel: sel === r.id,
+        stBg: acts.some((a) => a.needs) ? RED : (shared ? '#3E7A52' : 'transparent'), stRing: acts.some((a) => a.needs) ? RED : (shared ? '#3E7A52' : (isOff ? 'transparent' : '#8C8171')),
+        devText: d.name + (r.dev === 'srv' ? ' · last seen 8h ago' : ' · online'), dot: d.dot, ring: d.ring, pillFg: d.pillFg, pillBg: d.pillBg,
+        open: () => set({ sel: r.id, act: r.id + '.' + r.acts[0].k }),
+        who: who, none: who.length === 0, full: r.full, onDev: 'on your ' + d.name
+      };
+    };
+    const all = RES.map(mkRow);
+    const LATELY = {
+      u: [['Priya’s agent got the ride status', 'yesterday'], ['Hermes changed the prompt of Book a cab', '6 Dec'], ['You turned on Get ride status', '2 Dec']],
+      n: [['Ashish’s agent asked a question. You sent the answer', '2h ago'], ['Ashish’s agent asked a question. You did not send it', '3 days ago'], ['You allowed Ashish to ask, for 7 days', '8 Dec']],
+      c: [['Aditya’s agent read the event titles', '12m ago'], ['Sana’s agent found a free slot', 'yesterday'], ['You allowed Aditya to read event titles, for 1 hour', '13m ago']]
+    };
+    const lines = (xs) => xs.map((x, i) => Object.assign({}, x, { line: i === 0 ? '0' : '1px solid #EFE8D8' }));
+    all.forEach((r) => {
+      const late = lines((LATELY[r.id] || []).map((x) => ({ text: x[0], when: x[1] })));
+      r.detail = {
+        name: r.name, kindLine: r.meta, meta: r.meta + ' · ' + r.onDev,
+        isFile: r.isFile, isFolder: r.isFolder, isAgent: r.isAgent, init: r.init, iconBg: r.iconBg, monoInk: r.monoInk,
+        devText: r.devText, dot: r.dot, ring: r.ring, pillFg: r.pillFg, pillBg: r.pillBg,
+        acts: r.acts, who: lines(r.who), none: r.none, hasWho: !r.none,
+        lately: late, hasLately: late.length > 0,
+        full: ({ c: 'ResourceCalendar.dc.html', u: 'Action.dc.html' })[r.id] || (r.isAgent ? 'Action.dc.html' : 'File.dc.html'),
+        stays: r.isAgent ? 'Prompts stay on this device.' : 'Its path stays on this device.',
+        close: () => set({ sel: 'none' })
+      };
+    });
+    const usedFirst = (xs) => xs.slice().sort((x, y) => (x.used ? 0 : 1) - (y.used ? 0 : 1));
+    const inView = (xs) => view === 'on' ? xs.filter((r) => r.live) : (view === 'off' ? xs.filter((r) => !r.live) : xs.filter((r) => r.live).concat(xs.filter((r) => !r.live)));
+    const vgAll = ['mac', 'srv'].map((id) => {
+      const d = DEVS[id];
+      const mine = all.filter((r) => r.dev === id);
+      const filesAll = usedFirst(mine.filter((r) => !r.isAgent));
+      const liveFiles = filesAll.filter((r) => r.live);
+      const total = filesAll.length, onCount = liveFiles.length;
+      const ag = inView(mine.filter((r) => r.isAgent)).filter(match);
+      const fl = inView(filesAll).filter(match);
+      const open = !!more[id] || !!q;
+      const fold = openF[id] !== false || !!q;
+      const people = liveFiles.reduce((n, r) => n + (r.shared ? r.people : 0), 0);
+      const lastUsed = liveFiles.filter((r) => r.used).map((r) => r.used)[0] || '';
+      return {
+        id: id, name: d.name, liveText: d.live, dot: d.dot, ring: d.ring, edge: d.edge, pillFg: d.pillFg, pillBg: d.pillBg, anchor: 'dev-' + id,
+        agents: ag, files: open ? fl : fl.slice(0, CAP), n: ag.length + fl.length,
+        hasFiles: total > 0 && (!q || fl.length > 0), show: !q || ag.length + fl.length > 0,
+        isOff: view === 'off', notOff: view !== 'off',
+        col2: view === 'off' ? 'Actions available' : 'Actions enabled', col3: view === 'off' ? '' : 'Shared', col4: view === 'off' ? '' : 'Last accessed',
+        itemsText: plural(q ? fl.length : (view === 'on' ? onCount : (view === 'off' ? total - onCount : total)), 'item'),
+        filesText: q ? plural(fl.length, 'match').replace('matchs', 'matches') : (view === 'all' ? onCount + '/' + total + ' accessible' : ''),
+        hasMore: fl.length > CAP && !q,
+        moreLeft: open ? 'Showing all ' + fl.length : 'Showing ' + CAP + ' of ' + fl.length,
+        moreText: open ? 'Show fewer' : 'Show all', moreSay: open ? 'true' : 'false',
+        toggleMore: () => set({ more: Object.assign({}, more, { [id]: !open }) }),
+        open: fold, closed: !fold, openSay: fold ? 'true' : 'false', flipSay: (fold ? 'Close' : 'Open') + ' Files on ' + d.name,
+        flip: () => set({ openF: Object.assign({}, openF, { [id]: !fold }) }),
+        peekOn: !fold && view !== 'off',
+        peek: liveFiles.slice(0, 2).map((r) => r.name).join(', ') + (onCount > 2 ? ' and ' + (onCount - 2) + ' more' : ''),
+        hasPeople: view !== 'off' && people > 0, people: people, peopleSay: 'Shared with ' + plural(people, 'person').replace('persons', 'people'),
+        used: view === 'off' ? '' : lastUsed,
+        hasNeed: false, needText: '',
+        rowBg: fold ? '#F7F1E3' : 'transparent', stackBg: fold ? '#FFFEFA' : '#F2EBDC'
+      };
+    });
+    const vg = vgAll.filter((g) => g.show);
+    const mk = (val, label, n) => {
+      const a = view === val;
+      return { label: label, count: n, pressed: a ? 'true' : 'false', fg: a ? '#27211A' : '#756A5C', line: a ? 'inset 0 -2px 0 #B04E26' : 'none', pick: () => set({ view: val }) };
+    };
+    const hits = all.filter(match);
+    const cur = all.filter((r) => r.id === sel)[0];
+    const panel = cur ? {
+      name: cur.name, meta: cur.meta + ' · ' + cur.onDev,
+      isFile: cur.isFile, isFolder: cur.isFolder, isAgent: cur.isAgent, init: cur.init, iconBg: cur.iconBg, monoInk: cur.monoInk,
+      acts: cur.acts, who: cur.who, none: cur.none, full: cur.full,
+      stays: cur.isAgent ? 'Prompts stay on this device.' : 'Its path stays on this device.'
+    } : { name: '', meta: '', isFile: false, isFolder: false, isAgent: false, init: '', iconBg: '#F2EBDC', monoInk: '#55493A', acts: [], who: [], none: false, full: 'Resources.dc.html', stays: '' };
+    return {
+      q: s.q || '', onQ: (e) => set({ q: e.target.value }),
+      tabs: [mk('on', 'On', hits.filter((r) => r.live).length), mk('off', 'Off', hits.filter((r) => !r.live).length), mk('all', 'All', hits.length)],
+      devLine: 'Your devices:', devs: vgAll.map((g) => ({ name: g.name, dot: g.dot, ring: g.ring, href: '#dev-' + g.id, count: g.n })),
+      groups: vg, empty: vg.length === 0, canWiden: view !== 'all', lookAll: () => set({ view: 'all' }),
+      panelOpen: !!cur, panel: cur ? cur.detail : panel, closePanel: () => set({ sel: 'none' })
+    };
+  }
+}
+</script>
+</body>
+</html>

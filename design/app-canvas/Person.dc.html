@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · A person</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26}a:hover{color:#8F3E1D}
+button,input{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+@keyframes hopPulse{0%,100%{box-shadow:0 0 0 0 rgba(169,118,28,0.35)}50%{box-shadow:0 0 0 7px rgba(169,118,28,0)}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<nav aria-label="Rooms" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 44px; border-bottom: 1px solid #E6DECD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A; text-decoration: none">hop<span style="color: #B04E26">.</span></a>
+<div style="display: flex; flex-wrap: wrap; gap: 0 24px">
+<a href="Home.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Home</a>
+<a href="Approvals.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Requests<span style="margin-left: 8px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #F8EDD3; border: 1px solid #EBDDBC; color: #7E5A10; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">{{ reqCount }}</span></a>
+<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Resources</a>
+<a href="People.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; color: #27211A; font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 #B04E26">People</a>
+<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Rules</a>
+<a href="Activity.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Activity</a>
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Devices</a>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<a href="Devices.dc.html" style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2E5C3E; background: #E9F1E7; border-radius: 999px; padding: 7px 14px; white-space: nowrap; text-decoration: none"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #3E7A52"></span>2 devices</a>
+<span role="img" aria-label="Maya" style="width: 34px; height: 34px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: #6B5636">M</span>
+</div>
+</nav>
+<main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 28px 44px 56px; display: flex; flex-direction: column; gap: 20px">
+<a href="People.dc.html" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13.5px; font-weight: 600; color: #8F3E1D; text-decoration: none"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="#8F3E1D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5l-5 5 5 5"></path></svg>People</a>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px">
+<span aria-hidden="true" style="flex: none; width: 56px; height: 56px; border-radius: 999px; background: #D9E2D2; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 26px; color: #47603F">A</span>
+<div style="flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.15; color: #27211A">Ashish Gupta</h1>
+<span style="font-size: 14px; color: #55493A">@ashish</span>
+</div>
+<div style="display: flex; align-items: center; gap: 8px 18px">
+<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-size: 14px; font-weight: 600; color: #8F3E1D; text-decoration: none">Set a rule</a>
+<sc-if value="{{ anyLive }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ revokeAll }}" style="flex: none; min-height: 44px; padding: 0 10px; border: 0; background: none; font-size: 14.5px; font-weight: 600; cursor: pointer; color: #A33D2E; white-space: nowrap">Revoke everything</button></sc-if>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 56px; margin-top: 20px">
+<div style="flex: 7 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 40px">
+<sc-if value="{{ reqWait }}" hint-placeholder-val="{{ true }}">
+<section aria-label="Waiting on you" style="display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Waiting on you · 1</h2>
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; border-radius: 16px; background: #FBF4E3; border: 1px solid #EBDDBC">
+<div style="display: flex; align-items: center; gap: 14px">
+<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 999px; background: #D9E2D2; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 20px; color: #47603F">A</span>
+<div style="min-width: 0">
+<div style="font-size: 17px; font-weight: 400; line-height: 1.45; color: #55493A"><span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">Ashish Gupta</span>’s agent is requesting to <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">read</em> <span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">client-notes.md</span> for <span style="font-weight: 600; color: #27211A; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8C8171">1 hour</span></div>
+<div style="font-size: 13.5px; color: #756A5C; margin-top: 2px">MacBook · asked 5m ago</div>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><button type="button" onClick="{{ allow }}" style="display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 20px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Allow<span aria-hidden="true" style="width: 1px; height: 16px; background: #D8CDB6"></span><span style="font-weight: 500; color: #55493A">1 hour</span></button><button type="button" onClick="{{ deny }}" style="min-height: 44px; padding: 0 10px; border: 0; background: none; color: #A33D2E; font-size: 14.5px; font-weight: 600; cursor: pointer">Deny</button><a href="Rules.dc.html" style="margin-left: auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-size: 14px; font-weight: 600; color: #8F3E1D; text-decoration: none">Set a rule</a></div>
+</div>
+</section>
+</sc-if>
+<section aria-label="What Ashish holds on you" style="display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">{{ holdsLabel }}</h2>
+<div style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; overflow: hidden">
+<sc-for list="{{ holds }}" as="g" hint-placeholder-count="2">
+<div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; min-height: 56px; box-sizing: border-box; padding: 2px 10px 2px 20px; border-top: {{ g.line }}">
+<span style="flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; color: {{ g.fg }}"><em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em">{{ g.act }}</em> {{ g.join }} <strong style="font-weight: 600">{{ g.res }}</strong></span>
+<span style="flex: 0 1 104px; min-width: 0; white-space: nowrap; font-size: 13.5px; color: #756A5C"><sc-if value="{{ g.byRule }}" hint-placeholder-val="{{ false }}">by <a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">Your rule</a></sc-if></span>
+<sc-if value="{{ g.live }}" hint-placeholder-val="{{ true }}">
+<span style="flex: 0 0 132px; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13.5px; color: #55493A"><span aria-hidden="true" style="flex: none; width: 12px; height: 12px; border-radius: 999px; background: {{ g.pie }}"></span>{{ g.left }}</span>
+<button type="button" aria-label="{{ g.say }}" onClick="{{ g.revoke }}" style="flex: none; min-height: 44px; padding: 0 10px; border: 0; background: none; font-size: 14.5px; font-weight: 600; cursor: pointer; color: #A33D2E">Revoke</button>
+</sc-if>
+<sc-if value="{{ g.gone }}" hint-placeholder-val="{{ false }}">
+<span style="flex: 0 0 132px; white-space: nowrap; font-size: 13.5px; color: #756A5C">Revoked</span>
+<button type="button" onClick="{{ g.undo }}" style="flex: none; min-height: 44px; padding: 0 10px; border: 0; background: none; font-size: 14.5px; font-weight: 600; cursor: pointer; color: #55493A">Undo</button>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+<section aria-label="What you hold of Ashish" style="display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">{{ mineLabel }}</h2>
+<div style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; overflow: hidden">
+<sc-for list="{{ mine }}" as="y" hint-placeholder-count="3">
+<div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; min-height: 56px; box-sizing: border-box; padding: 2px 20px; border-top: {{ y.line }}">
+<span style="flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; color: #27211A"><em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em">{{ y.act }}</em> {{ y.join }} <strong style="font-weight: 600">{{ y.res }}</strong></span>
+<span style="flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13.5px; font-weight: {{ y.w }}; color: {{ y.fg }}"><span aria-hidden="true" style="flex: none; width: {{ y.size }}; height: {{ y.size }}; border-radius: 999px; background: {{ y.pie }}"></span>{{ y.left }}</span>
+</div>
+</sc-for>
+</div>
+</section>
+<section aria-label="Hops" style="display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">Hops</h2>
+<div style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 4px 24px">
+<sc-for list="{{ lately }}" as="l" hint-placeholder-count="5">
+<a href="Activity.dc.html" style="display: flex; flex-wrap: nowrap; align-items: baseline; gap: 14px; padding: 12px 0; border-top: {{ l.line }}; color: #27211A; text-decoration: none">
+<span style="flex: none; width: 48px; white-space: nowrap; font-size: 14px; font-weight: 700; color: {{ l.tagFg }}">{{ l.tag }}</span>
+<span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; color: #27211A"><strong style="font-weight: 600">{{ l.who }}</strong>{{ l.text }}</span>
+<span style="font-size: 13px; font-weight: 600; color: {{ l.stFg }}">{{ l.st }}</span>
+</span>
+<span style="flex: none; width: 40px; text-align: right; white-space: nowrap; font-size: 13.5px; color: #756A5C">{{ l.time }}</span>
+</a>
+</sc-for>
+</div>
+<a href="Activity.dc.html" style="align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; margin-top: -6px; font-size: 13.5px; font-weight: 600; color: #8F3E1D; text-decoration: none">See all in Activity</a>
+</section>
+</div>
+<aside aria-label="Your rules for Ashish" style="flex: 4 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A">{{ rulesLabel }}</h2>
+<div style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 4px 22px">
+<sc-for list="{{ rules }}" as="k" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 16px 0 6px; border-top: {{ k.line }}">
+<span style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 17px; line-height: 1.45; color: {{ k.fg }}">{{ k.text }}</span>
+<span style="font-size: 12.5px; color: #756A5C">{{ k.note }}</span>
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: -10px">
+<sc-if value="{{ k.live }}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{ k.editSay }}" style="flex: none; min-height: 44px; padding: 0 10px; border: 0; background: none; font-size: 14.5px; font-weight: 600; cursor: pointer; color: #8F3E1D">Edit</button><button type="button" aria-label="{{ k.say }}" onClick="{{ k.revoke }}" style="flex: none; min-height: 44px; padding: 0 10px; border: 0; background: none; font-size: 14.5px; font-weight: 600; cursor: pointer; color: #A33D2E">Revoke</button></sc-if>
+<sc-if value="{{ k.gone }}" hint-placeholder-val="{{ false }}"><span style="padding: 0 10px; font-size: 13.5px; color: #756A5C">Revoked</span><button type="button" onClick="{{ k.undo }}" style="flex: none; min-height: 44px; padding: 0 10px; border: 0; background: none; font-size: 14.5px; font-weight: 600; cursor: pointer; color: #55493A">Undo</button></sc-if>
+</span>
+</div>
+</sc-for>
+</div>
+<a href="Rules.dc.html" style="align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 600; color: #8F3E1D; text-decoration: none">Set a rule</a>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1380}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const set = (o) => this.setState(o);
+    const rv = s.rv || {};
+    const req = s.req || 'wait';
+    const flip = (id, v) => () => set({ rv: Object.assign({}, rv, { [id]: v }) });
+    const lines = (xs) => xs.map((x, i) => Object.assign(x, { line: i === 0 ? '0' : '1px solid #EFE8D8' }));
+    const G = '#3E7A52';
+
+    // what Ashish holds on you; a 1 hour read appears after Allow
+    const H = [
+      { id: 'a', act: 'Ask', join: 'about', res: 'client-notes.md', sAct: 'ask', sJoin: 'about your', forText: '6 more days', rule: false, left: '6 days remaining', pie: 'conic-gradient(#3E7A52 86%, #D9E4D4 0)' },
+      { id: 'f', act: 'Find a free slot', join: 'on', res: 'Calendar', sAct: 'find a free slot', sJoin: 'on your', forText: '', rule: true, left: 'forever', pie: G }
+    ];
+    if (req === 'allowed') H.unshift({ id: 'r', act: 'Read', join: '', res: 'client-notes.md', sAct: 'read', sJoin: 'your', forText: '1 more hour', rule: false, left: '1h remaining', pie: G });
+    const holds = lines(H.map((g) => ({
+      act: g.act, join: g.join, res: g.res, byRule: g.rule, left: g.left, pie: g.pie,
+      live: !rv[g.id], gone: !!rv[g.id], fg: rv[g.id] ? '#756A5C' : '#27211A',
+      say: 'Revoke ' + g.act.toLowerCase() + ' ' + (g.join ? g.join + ' ' : '') + g.res,
+      revoke: flip(g.id, true), undo: flip(g.id, false)
+    })));
+    const liveH = H.filter((g) => !rv[g.id]);
+
+    // what you hold of Ashish; his to revoke, so no Revoke here
+    const mine = lines([
+      { act: 'Find a free slot', join: 'on his', res: 'Calendar', left: '5 days remaining', pie: 'conic-gradient(#3E7A52 71%, #D9E4D4 0)', wait: false },
+      { act: 'Read', join: 'his', res: 'Recipes', left: 'forever', pie: G, wait: false },
+      { act: 'Ask', join: 'about his', res: 'launch-plan.md', left: 'waiting for his approval', pie: '#C08A22', wait: true }
+    ].map((x) => ({ act: x.act, join: x.join, res: x.res, left: x.left, pie: x.pie, size: x.wait ? '8px' : '12px', fg: x.wait ? '#7E5A10' : '#55493A', w: x.wait ? 600 : 400 })));
+
+    const first = req === 'wait' ? ['waiting on you', '#7E5A10'] : (req === 'allowed' ? ['you allowed 1 hour', '#55493A'] : ['you denied', '#A33D2E']);
+    const IN = ['↘ in', '#2E5C3E'], OUT = ['↗ out', '#8F3E1D'];
+    const lately = lines([
+      [IN, 'Ashish', ' asked to read your client-notes.md', first[0], first[1], '5m'],
+      [IN, 'Ashish', ' asked about your client-notes.md', 'answered', '#2E5C3E', '26m'],
+      [OUT, '', 'You asked for a free slot on his Calendar', 'answered', '#2E5C3E', '1h'],
+      [OUT, '', 'You asked to ask about his launch-plan.md', 'waiting for his approval', '#7E5A10', '3h'],
+      [IN, 'Ashish', ' asked about your client-notes.md', 'answered', '#2E5C3E', '1d']
+    ].map((x) => ({ tag: x[0][0], tagFg: x[0][1], who: x[1], text: x[2], st: x[3], stFg: x[4], time: x[5] })));
+
+    const R = [
+      { id: 'k1', text: '“Ashish Gupta (ashish) can find a free slot on your Calendar.”', note: 'forever · made 1 grant' },
+      { id: 'k2', text: '“Ashish Gupta (ashish) cannot read or write your trip-photos.”', note: 'forever · nothing refused yet' }
+    ];
+    const rules = lines(R.map((k, i) => ({
+      text: k.text, note: k.note, live: !rv[k.id], gone: !!rv[k.id], fg: rv[k.id] ? '#756A5C' : '#27211A',
+      say: 'Revoke rule ' + (i + 1), editSay: 'Edit rule ' + (i + 1),
+      revoke: flip(k.id, true), undo: flip(k.id, false)
+    })));
+    const liveR = R.filter((k) => !rv[k.id]).length;
+    // Revoke everything ends his access: his grants and the rule that gives access, not the rule that keeps him out
+    const anyLive = liveH.length > 0 || !rv.k1;
+    return {
+      reqCount: req === 'wait' ? 6 : 5,
+      anyLive: anyLive,
+      revokeAll: () => set({ rv: Object.assign({}, rv, { a: true, f: true, r: true, k1: true }) }),
+      reqWait: req === 'wait',
+      allow: () => set({ req: 'allowed' }), deny: () => set({ req: 'denied' }),
+      holds: holds, holdsLabel: 'What Ashish holds on you · ' + liveH.length,
+      mine: mine, mineLabel: 'What you hold of Ashish · 2',
+      lately: lately,
+      rules: rules, rulesLabel: 'Your rules for Ashish · ' + liveR
+    };
+  }
+}
+</script>
+</body>
+</html>
