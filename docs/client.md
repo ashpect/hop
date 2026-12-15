@@ -18,7 +18,7 @@ Call the binary by its path. On a Mac that still has the old daemon installed, `
 
 | Command | What it does |
 |---|---|
-| `hop init --server <url> [--name <name>] [--no-browser]` | Signs this device in and sets it up (below). `--server` is required, `http` or `https`. `--name` defaults to the Mac's computer name, at most 60 characters. `--no-browser` prints the sign in address and does not open it |
+| `hop init --server <url> [--name <name>] [--no-browser] [--use-folder]` | Signs this device in and sets it up (below). `--server` is required, `http` or `https`. `--name` defaults to the Mac's computer name, at most 60 characters. `--no-browser` prints the sign in address and does not open it |
 | `hop run [--door 127.0.0.1:<port>] [--app <folder>]` | Registers the hop folder, runs requests, serves the app. Runs until Ctrl-C |
 | `hop open [--door 127.0.0.1:<port>]` | Opens the app through the running `hop run`, in the browser |
 | `hop help` | The commands |
@@ -26,6 +26,8 @@ Call the binary by its path. On a Mac that still has the old daemon installed, `
 Every command takes `--home` (`HOP_CLIENT_HOME`) and `--folder` (`HOP_FOLDER`). The other settings are in `docs/startup.md`, "The client's settings". Before `hop init`, `hop run` says `This device is not set up yet. Run hop init first.`
 
 ### `hop init`
+
+First it looks at the hop folder. If one is already there and holds things, it stops before anything else: `<folder> already holds 13 things, such as client-ai. Everything in the hop folder becomes a resource.` Choose another place with `--folder`, or take it as it is with `--use-folder`. Then:
 
 1. It starts the device sign in at the server (`POST /api/v1/device/start`).
 2. It prints `To sign in, open <address>` and `and approve the code HOP-XXXXXX.`, and opens the address (unless `--no-browser`). The address is the app's page `/device?code=HOP-XXXXXX`. The owner signs in there, if needed, and clicks Approve. Nothing is typed: the code is in the address.
@@ -41,11 +43,11 @@ In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mod
 
 | File | What |
 |---|---|
-| `config.json` | `{"server", "device_id", "ident", "name", "token", "username"}`. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password |
+| `config.json` | `{"server", "device_id", "ident", "name", "token", "username", "folder"}`. `folder` is the hop folder `hop init` set up. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password |
 | `door-secret` | The secret `hop open` puts in the address. A new one after each use. Removed when `hop run` ends |
 | `agents.json` | `{"claude-code": {"key_id": "..."}}`: the id of the API key made when Claude Code was connected. Missing before the first Connect, `{}` after Disconnect |
 
-The hop folder (`HOP_FOLDER`, default `~/Desktop/hop`) holds what the owner shares. `hop init` and `hop run` make it when it is missing. An existing folder is used as it is.
+The hop folder holds what the owner shares. It is `~/Desktop/hop` unless `--folder` or `HOP_FOLDER` says otherwise at `hop init`, which makes it and keeps its place, so `hop run` needs no `--folder`. While the hop folder is missing (moved, renamed, or on a disk that is not connected), the client sends nothing: every resource, switch and grant stays as it is until the folder is back. An empty hop folder is different: its resources have left, and go.
 
 ## What `hop run` does
 

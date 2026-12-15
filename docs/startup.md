@@ -228,7 +228,7 @@ At every start the server logs `msg=settings rules_enabled=<true|false> ask_budg
 | Setting | Flag | Default |
 |---|---|---|
 | `HOP_CLIENT_HOME` | `--home` | `~/.hop-client`: the client's own files |
-| `HOP_FOLDER` | `--folder` | `~/Desktop/hop`: the hop folder |
+| `HOP_FOLDER` | `--folder` | the hop folder: the one `hop init` kept, else `~/Desktop/hop` |
 | `HOP_DOOR_ADDR` | `--door` | `127.0.0.1:3941`: the local door. 127.0.0.1 only |
 | `HOP_APP_DIR` | `--app` | the folder `app` next to the binary |
 | `HOP_CLAUDE_BIN` | | `claude` on the PATH, else `~/.local/bin/claude` |

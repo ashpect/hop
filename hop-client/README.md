@@ -26,7 +26,7 @@ Call the binary by its full path. The command name `hop` on this Mac's PATH belo
 | Setting | Flag | Default |
 |---|---|---|
 | `HOP_CLIENT_HOME` | `--home` | `~/.hop-client` |
-| `HOP_FOLDER` | `--folder` | `~/Desktop/hop` |
+| `HOP_FOLDER` | `--folder` | the one `hop init` kept, else `~/Desktop/hop` |
 | `HOP_DOOR_ADDR` | `--door` | `127.0.0.1:3941` (127.0.0.1 only) |
 | `HOP_APP_DIR` | `--app` | the folder `app` next to the binary |
 | `HOP_CLAUDE_BIN` | | `claude` on the PATH, else `~/.local/bin/claude` |

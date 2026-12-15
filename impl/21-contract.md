@@ -744,7 +744,7 @@ A device calls the server; the server never calls a device (03, "The idea"). Eve
 
 The token is shown this once. `online` is false until the first call with the new credential (online is "last seen within 60 seconds"); Hop's client calls `GET /api/v1/client/me` right after, so it is online at once. Errors: 400 `Invalid JSON payload`, 400 `name must be 1-60 characters`, 403 `sign in with a web session to add a device` (a device credential), 409 `you have 20 devices; remove one first`.
 
-5. The client keeps the server address, the device id, identifier, name and the token in `<client home>/config.json` with mode 0600 (`{"server", "device_id", "ident", "name", "token", "username"}`, written whole through a temp file), and makes the hop folder. The client home also holds `door-secret` (the door's secret and a newline, 0600, replaced each time the door takes it, removed when `hop run` ends) and `agents.json` (`{"claude-code": {"key_id": "..."}}`, the id of Claude Code's key, to revoke it on disconnect).
+5. The client keeps the server address, the device id, identifier, name and the token in `<client home>/config.json` with mode 0600 (`{"server", "device_id", "ident", "name", "token", "username", "folder"}`, written whole through a temp file), and makes the hop folder. The client home also holds `door-secret` (the door's secret and a newline, 0600, replaced each time the door takes it, removed when `hop run` ends) and `agents.json` (`{"claude-code": {"key_id": "..."}}`, the id of Claude Code's key, to revoke it on disconnect).
 
 ### 4.2 The one extra thing: the device credential as the owner
 
@@ -891,7 +891,7 @@ Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent
 | Setting | Flag | Default |
 |---|---|---|
 | `HOP_CLIENT_HOME` | `--home` | `~/.hop-client` |
-| `HOP_FOLDER` | `--folder` | `~/Desktop/hop` |
+| `HOP_FOLDER` | `--folder` | the one `hop init` kept, else `~/Desktop/hop` |
 | `HOP_DOOR_ADDR` | `--door` | `127.0.0.1:3941` |
 | `HOP_APP_DIR` | `--app` | the folder `app` next to the binary |
 | `HOP_CLAUDE_BIN` | | `claude` |

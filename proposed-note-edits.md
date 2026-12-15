@@ -74,7 +74,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A02-4. A resource that goes away.**
 - Note: `02-resources.md` line 265, open point 4.
 - As it is: "Proposed: the resource leaves the list, the grants on it end, and the rules about it stay as history and answer nothing."
-- The build: as proposed. The Rules room shows such a rule under Ended (PJ1). A hop folder that is missing counts as empty, so every resource of that device goes (GR7).
+- The build: as proposed. The Rules room shows such a rule under Ended (PJ1). While the hop folder itself is missing nothing goes (GR7, fixed).
 - Proposed: settle it as written, with PJ1.
 - Why: a rule names a resource by id; a resource that comes back is a new one.
 
@@ -109,7 +109,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A02-9. The hop folder on the desktop.** Changes the code.
 - Note: `02-resources.md` line 270, open point 9; and `05-onboarding.md` line 119, open point 6.
 - As it is: "Proposed: yes."
-- The build: `~/Desktop/hop` by default (`--folder` or `HOP_FOLDER` to change it), made when missing. A folder that is already there is used as it is (PR2).
+- The build: `~/Desktop/hop` by default (`--folder` or `HOP_FOLDER` to change it), made when missing. If a folder is already there and holds things, `hop init` stops and asks for another place, or for `--use-folder` (PR2, built).
 - Proposed: PR2.
 - Why: on Ashish's Mac `~/Desktop/hop` already holds 13 code projects.
 
@@ -433,12 +433,11 @@ The build followed the proposed answer of most open points. Where it did not, or
 - Proposed: fix the filter, and change the line to "The person is never told whether a rule or the owner answered."
 - Why: reviews rev-notes F4 and rev-server-access ("Notes, not findings").
 
-**GR7. A missing hop folder takes every resource away for good.** Changes the code.
+**GR7. A missing hop folder took every resource away for good.** Fixed on 2026-12-16, after the reviews.
 - Note: `02-resources.md` line 265, open point 4.
 - As it is: "A resource that goes away: a file taken out of the hop folder, a device removed, an agent disconnected."
-- The build: when the hop folder itself is missing (renamed, moved, or gone with iCloud Desktop sync switched off), the client sends an empty list: every grant ends, every switch is lost, and every rule about those resources answers nothing from then on. When the folder comes back each item is a new resource, all off.
-- Proposed: no change to the note; when the hop folder itself is missing, the client should send nothing and say so.
-- Why: review rev-notes, F9. The client's own test asserts the present behaviour.
+- The build: while the hop folder itself is missing, the client sends nothing. Resources, switches and grants stay until it is back.
+- Proposed: no change to the note.
 
 **GR8. Connect fails when Claude Code already has an MCP server named hop, and Disconnect removes any.** Changes the code.
 - Note: `05-onboarding.md` line 33 ("One click each. Nothing to copy, nothing to install.") and line 97 ("Disconnects an agent").
@@ -682,11 +681,11 @@ The build followed the proposed answer of most open points. Where it did not, or
 - Proposed: either add to decision 30 "except that a second resource of the same name carries its device's name", or number the second name with no device ("design-drafts 2").
 - Why: review rev-notes, F6. The two notes disagree.
 
-**PR2. The default hop folder may already exist.** Changes the code.
+**PR2. The default hop folder may already exist.** The code already does this.
 - Note: `02-resources.md` line 270, open point 9.
 - As it is: "I read it as a folder named hop on the desktop, made at init. Proposed: yes."
 - Proposed: "A folder named hop on the desktop, made at init. If one is already there and holds things, `hop init` asks for another place."
-- Why: on Ashish's Mac `~/Desktop/hop` holds 13 code projects, this repo among them. `hop init` adopts it without a word, and `hop run` registers each one as a resource, so their names and sizes go to the server (every action off) (review rev-client-box, finding 6).
+- Why: on Ashish's Mac `~/Desktop/hop` holds 13 code projects, this repo among them. Without the question, `hop run` would register each one as a resource, so their names and sizes would go to the server (review rev-client-box, finding 6). `hop init` now stops there, and takes the folder only with `--use-folder`.
 
 **PR3. Revoke everything and an allow rule that already ran out.** Changes the code if yes.
 - Note: `04-grants.md` line 166, and decision 25.
