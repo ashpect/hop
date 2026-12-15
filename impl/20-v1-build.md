@@ -122,7 +122,7 @@ Build:
 ```bash
 cd hop-backend && GOFLAGS=-mod=readonly go build -o <bin>/hop-server ./cmd/server
 cd hop-client && GOFLAGS=-mod=readonly go build -o bin/hop ./cmd/hop
-cd hop-frontend && npm ci && npm run build && cp -R dist ../hop-client/bin/app   # or set HOP_APP_DIR
+cd hop-frontend && npm ci && npm run build && rm -rf ../hop-client/bin/app && cp -R dist ../hop-client/bin/app   # or set HOP_APP_DIR
 ```
 
 The gates:
@@ -145,5 +145,7 @@ cd hop-frontend && npm run build && npx vitest run
 # end to end (needs the app built, and MySQL as root with no password)
 cd e2e && E2E=1 go test -count=1 -v -timeout 40m .            # about 6 minutes
 ```
+
+The end to end run is one test, `TestE2E`, with 38 subtests: the 17 rows of the examples table of `04-grants.md` in order, and the scenarios `impl/21-contract.md` 9.3 lists. Each subtest's name carries the decision (`D<nn>`) or row (`Ex<nn>`) it proves. It uses the fake model and the fake agent: the real model for the screen and the rule conversation, and Claude Code in a box against the real model, are not part of it.
 
 CI (`.github/workflows/ci.yml`) runs the server's, the client's and the app's gates. The end to end run is not in CI.

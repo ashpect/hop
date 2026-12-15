@@ -14,7 +14,7 @@ dump.md
 build/
 dist/
 
-# hop-frontend (Node) — deps + build output
+# hop-frontend (Node): deps and build output
 node_modules/
 hop-frontend/dist/
 
