@@ -852,7 +852,7 @@ type hopClient struct {
 	port                   int
 	log                    string
 	proc                   *proc
-	cookie                 string
+	key                    string // the door's key, from hop open's page
 	ident, deviceID, token string
 }
 
@@ -936,7 +936,7 @@ func (c *hopClient) run() {
 		since := readFile(t, c.log)[from:]
 		return strings.Contains(since, "registered the hop folder") && strings.Contains(since, "hop is running")
 	})
-	c.cookie = ""
+	c.key = ""
 }
 
 func (c *hopClient) stop() { c.proc.stop() }
@@ -948,36 +948,37 @@ func (c *hopClient) runs(id string) int {
 
 func (c *hopClient) base() string { return fmt.Sprintf("http://127.0.0.1:%d", c.port) }
 
+// keyIn finds the door's key in the page that hop open's address answers.
+var keyIn = regexp.MustCompile(`localStorage\.setItem\("hop_door", "([0-9a-f]{64})"\)`)
+
 // open is what hop open hands the browser: the address with the door's
-// secret, which sets the cookie.
+// secret, which works once. Its page holds the door's key, which the app
+// keeps in its origin's storage and sends in the X-Hop-Door header.
 func (c *hopClient) open() {
 	t := c.w.t
 	t.Helper()
 	secret := strings.TrimSpace(readFile(t, filepath.Join(c.home, "door-secret")))
 	r := send(t, newRequest(t, "GET", c.base()+"/open?k="+secret, nil))
-	if r.status != http.StatusSeeOther {
+	m := keyIn.FindStringSubmatch(r.text)
+	if r.status != http.StatusOK || m == nil {
 		t.Fatalf("open: %d %s", r.status, r.text)
 	}
-	for _, ck := range (&http.Response{Header: r.header}).Cookies() {
-		if ck.Name == "hop_door" {
-			c.cookie = ck.Value
-		}
+	if r.header.Get("Set-Cookie") != "" {
+		t.Fatalf("open set a cookie: %v", r.header)
 	}
-	if c.cookie == "" {
-		t.Fatalf("open set no hop_door cookie: %v", r.header)
-	}
+	c.key = m[1]
 }
 
-// door is a call through the local door as the app makes it: the cookie,
+// door is a call through the local door as the app makes it: the door's key,
 // and for a change the app's own origin.
 func (c *hopClient) door(method, path string, body any) reply {
 	t := c.w.t
 	t.Helper()
-	if c.cookie == "" {
+	if c.key == "" {
 		c.open()
 	}
 	req := newRequest(t, method, c.base()+path, body)
-	req.AddCookie(&http.Cookie{Name: "hop_door", Value: c.cookie})
+	req.Header.Set("X-Hop-Door", c.key)
 	if method != "GET" {
 		req.Header.Set("Origin", c.base())
 	}

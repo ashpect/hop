@@ -164,7 +164,7 @@ func TestShapesFit(t *testing.T) {
 
 // walkApp fetches every room's page and every read of the rooms through base,
 // and checks each answer against the app's types. auth adds the credential:
-// the door's cookie, or a web session through the dev server.
+// the door's key, or a web session through the dev server.
 func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 	t.Helper()
 	doorMode := base != fmt.Sprintf("http://127.0.0.1:%d", devPort)

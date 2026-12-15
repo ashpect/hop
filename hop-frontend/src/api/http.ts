@@ -16,8 +16,21 @@ export class ApiError extends Error {
   }
 }
 
+/** The client's door wants its key on every call (contract 4.9). The page that
+    hop open's address answers keeps it in this origin's storage, which no page
+    on another port can read. It is never a cookie: a browser sends a cookie of
+    127.0.0.1 to every port of it. */
+export function doorHeaders(): Record<string, string> {
+  try {
+    const key = localStorage.getItem("hop_door");
+    return key ? { "X-Hop-Door": key } : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function call<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", ...doorHeaders() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   // A session exists only when the app runs on its own. Through the door
   // there is none, and the door would drop it anyway (contract 4.9).

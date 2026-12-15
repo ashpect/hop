@@ -52,7 +52,8 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	}
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	secretFile := filepath.Join(s.Home, "door-secret")
-	door := &Door{Port: port, Secret: randomHex(32), Settings: s, Config: cfg, API: api, Open: openOnMac, Exec: runCLI,
+	door := &Door{Port: port, Secret: randomHex(32), SecretFile: secretFile, Key: randomHex(32),
+		Settings: s, Config: cfg, API: api, Open: openOnMac, Exec: runCLI,
 		Agents: func(ctx context.Context, list []wire.Agent) error {
 			_, err := api.Call(ctx, "PUT", "/api/v1/client/agents", wire.AgentsRequest{Agents: list}, nil)
 			return err

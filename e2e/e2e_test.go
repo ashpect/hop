@@ -942,25 +942,35 @@ func TestE2E(t *testing.T) {
 
 		// Strangers are refused.
 		req := newRequest(t, "GET", c.base()+"/api/v1/me", nil)
-		req.AddCookie(&http.Cookie{Name: "hop_door", Value: c.cookie})
+		req.Header.Set("X-Hop-Door", c.key)
 		req.Host = fmt.Sprintf("localhost:%d", doorMac)
 		refused(t, "a wrong Host", send(t, req), 403, "wrong host")
 		req = newRequest(t, "POST", c.base()+"/api/v1/getUserByUsername", map[string]string{"username": "dev"})
-		req.AddCookie(&http.Cookie{Name: "hop_door", Value: c.cookie})
+		req.Header.Set("X-Hop-Door", c.key)
 		req.Header.Set("Origin", "http://127.0.0.1:9999")
 		refused(t, "another Origin", send(t, req), 403, "wrong origin")
 		req = newRequest(t, "POST", c.base()+"/api/v1/getUserByUsername", map[string]string{"username": "dev"})
-		req.AddCookie(&http.Cookie{Name: "hop_door", Value: c.cookie})
+		req.Header.Set("X-Hop-Door", c.key)
 		refused(t, "a POST with no Origin", send(t, req), 403, "wrong origin")
 		req = newRequest(t, "GET", c.base()+"/api/v1/me", nil)
 		req.Header.Set("Origin", "https://evil.example")
-		req.AddCookie(&http.Cookie{Name: "hop_door", Value: c.cookie})
+		req.Header.Set("X-Hop-Door", c.key)
 		refused(t, "a read from another Origin", send(t, req), 403, "wrong origin")
-		refused(t, "no cookie", send(t, newRequest(t, "GET", c.base()+"/api/v1/me", nil)), 401, "run hop open to open hop")
+		refused(t, "no key", send(t, newRequest(t, "GET", c.base()+"/api/v1/me", nil)), 401, "run hop open to open hop")
 		req = newRequest(t, "GET", c.base()+"/api/v1/me", nil)
-		req.AddCookie(&http.Cookie{Name: "hop_door", Value: "not-the-secret"})
-		refused(t, "a wrong cookie", send(t, req), 401, "run hop open to open hop")
+		req.Header.Set("X-Hop-Door", "not-the-key")
+		refused(t, "a wrong key", send(t, req), 401, "run hop open to open hop")
+		// The key is never a cookie: a browser sends a cookie of 127.0.0.1 to
+		// every other server on 127.0.0.1 too (review finding rev-client-box-1).
+		req = newRequest(t, "GET", c.base()+"/api/v1/me", nil)
+		req.AddCookie(&http.Cookie{Name: "hop_door", Value: c.key})
+		refused(t, "the key as a cookie", send(t, req), 401, "run hop open to open hop")
 		refused(t, "a wrong secret", send(t, newRequest(t, "GET", c.base()+"/open?k=nope", nil)), 403, "run hop open to open hop")
+		// hop open's address works once: one left in the browser's history opens nothing.
+		used := strings.TrimSpace(readFile(t, filepath.Join(c.home, "door-secret")))
+		c.open()
+		refused(t, "hop open's address a second time", send(t, newRequest(t, "GET", c.base()+"/open?k="+used, nil)), 403, "run hop open to open hop")
+		c.door("GET", "/api/v1/me", nil).decode(t, &me)
 		refused(t, "the client's own routes", c.door("GET", "/api/v1/client/work?wait=0", nil), 404, "404 page not found")
 		// The door listens on 127.0.0.1 only.
 		if _, err := (&http.Client{Timeout: 2 * time.Second}).Get(fmt.Sprintf("http://[::1]:%d/", doorMac)); err == nil {
@@ -970,7 +980,7 @@ func TestE2E(t *testing.T) {
 
 	step("AppCalls_FitTheTypes_ThroughTheDoor_6b", func(t *testing.T) {
 		walkApp(t, w, w.mac.base(), func(req *http.Request) {
-			req.AddCookie(&http.Cookie{Name: "hop_door", Value: w.mac.cookie})
+			req.Header.Set("X-Hop-Door", w.mac.key)
 		})
 	})
 

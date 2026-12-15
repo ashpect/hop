@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,30 +53,36 @@ func TestHopRun(t *testing.T) {
 		return slices.Equal(keys(f.lastSync()), []string{"client-notes.md", "client-notes.v2.md"})
 	})
 
-	// The door: the app opens through hop open's address, and then talks to the server.
+	// The door: hop open's address hands the app the door's key, and with it
+	// the app talks to the server.
+	get := func(path, key string) (int, string) {
+		req, _ := http.NewRequest("GET", door+path, nil)
+		req.Header.Set("X-Hop-Door", key)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
 	secret, err := os.ReadFile(filepath.Join(s.Home, "door-secret"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
-	resp, err := client.Get(door + "/open?k=" + strings.TrimSpace(string(secret)))
-	if err != nil {
-		t.Fatal(err)
+	code, page := get("/open?k="+strings.TrimSpace(string(secret)), "")
+	m := keyIn.FindStringSubmatch(page)
+	if code != 200 || m == nil {
+		t.Fatalf("hop open: %d %q", code, page)
 	}
-	page, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 || string(page) != "<title>hop</title>" {
-		t.Fatalf("hop open: %d %q", resp.StatusCode, page)
+	if code, status := get("/local/v1/status", m[1]); code != 200 || !strings.Contains(status, `"username":"maya"`) {
+		t.Fatalf("status: %d %s", code, status)
 	}
-	resp, err = client.Get(door + "/local/v1/status")
-	if err != nil {
-		t.Fatal(err)
-	}
-	status, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 || !strings.Contains(string(status), `"username":"maya"`) {
-		t.Fatalf("status: %d %s", resp.StatusCode, status)
+	// hop open's next address is a new one, kept for it in door-secret.
+	if next, _ := os.ReadFile(filepath.Join(s.Home, "door-secret")); string(next) == string(secret) {
+		t.Fatal("door-secret still holds the secret the browser used")
+	} else if code, _ := get("/open?k="+strings.TrimSpace(string(next)), ""); code != 200 {
+		t.Fatalf("the next hop open: %d", code)
 	}
 
 	cancel()

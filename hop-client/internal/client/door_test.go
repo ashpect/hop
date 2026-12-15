@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,10 @@ import (
 	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
-const secret = "6b1f0e8d2c4a59371e0f6d8c2b4a6e8f0d2c4b6a8e0f2d4c6b8a0e2f4d6c8b0a"
+const (
+	secret  = "6b1f0e8d2c4a59371e0f6d8c2b4a6e8f0d2c4b6a8e0f2d4c6b8a0e2f4d6c8b0a" // what hop open hands the browser
+	doorKey = "0a8b6c4d2e0f8a6b4c2d0e8f6a4b2c0d8e6f4a2b0c8d6e4f2a0b8c6d4e2f0a8b" // what the app sends
+)
 
 type doorTest struct {
 	f       *fakeServer
@@ -39,7 +43,7 @@ func newDoorTest(t *testing.T) *doorTest {
 	os.WriteFile(claude, []byte("#!/bin/sh\n"), 0o755)
 	dt := &doorTest{f: f}
 	api := &API{Base: f.URL, Token: deviceToken}
-	dt.d = &Door{Secret: secret, API: api,
+	dt.d = &Door{Secret: secret, Key: doorKey, API: api,
 		Settings: Settings{Home: t.TempDir(), Folder: "/Users/maya/Desktop/hop", App: app, ClaudeBin: claude},
 		Config:   Config{Server: f.URL, DeviceID: "c4e8a2f6", Ident: "hop@maya-macbook", Name: "MacBook", Username: "maya"},
 		Open:     func(target string) error { dt.opened = append(dt.opened, target); return nil },
@@ -57,11 +61,11 @@ func newDoorTest(t *testing.T) *doorTest {
 	return dt
 }
 
-// call makes one call to the door; with a cookie and the app's origin unless told otherwise.
+// call makes one call to the door; with the key and the app's origin unless told otherwise.
 func (dt *doorTest) call(t *testing.T, method, path, body string, edit func(*http.Request)) (int, string, http.Header) {
 	t.Helper()
 	req, _ := http.NewRequest(method, dt.srv.URL+path, strings.NewReader(body))
-	req.AddCookie(&http.Cookie{Name: "hop_door", Value: secret})
+	req.Header.Set("X-Hop-Door", doorKey)
 	if method != "GET" && method != "HEAD" {
 		req.Header.Set("Origin", dt.origin)
 	}
@@ -116,45 +120,76 @@ func TestDoorRefusesAnotherOrigin(t *testing.T) {
 	}
 }
 
-func TestDoorNeedsTheCookie(t *testing.T) {
+func TestDoorNeedsTheKey(t *testing.T) {
 	dt := newDoorTest(t)
 	for _, path := range []string{"/api/v1/requests", "/local/v1/status", "/api/v1/client/work"} {
-		for _, cookie := range []string{"", "wrong", secret[:len(secret)-1]} {
-			code, body, _ := dt.call(t, "GET", path, "", func(r *http.Request) {
-				r.Header.Del("Cookie")
-				if cookie != "" {
-					r.AddCookie(&http.Cookie{Name: "hop_door", Value: cookie})
-				}
-			})
+		for _, key := range []string{"", "wrong", doorKey[:len(doorKey)-1], secret} {
+			code, body, _ := dt.call(t, "GET", path, "", func(r *http.Request) { r.Header.Set("X-Hop-Door", key) })
 			if code != http.StatusUnauthorized || body != "run hop open to open hop\n" {
-				t.Fatalf("%s with cookie %q: %d %q", path, cookie, code, body)
+				t.Fatalf("%s with key %q: %d %q", path, key, code, body)
 			}
 		}
 	}
 	if len(dt.f.ownerCalls) != 0 {
-		t.Fatal("a call without the cookie reached the server")
+		t.Fatal("a call without the key reached the server")
 	}
-	// The app's own files need no cookie: they hold nothing of the owner's.
-	if code, body, _ := dt.call(t, "GET", "/", "", func(r *http.Request) { r.Header.Del("Cookie") }); code != 200 || !strings.Contains(body, "<title>hop</title>") {
+	// The app's own files need no key: they hold nothing of the owner's.
+	if code, body, _ := dt.call(t, "GET", "/", "", func(r *http.Request) { r.Header.Del("X-Hop-Door") }); code != 200 || !strings.Contains(body, "<title>hop</title>") {
 		t.Fatalf("the app: %d %q", code, body)
 	}
 }
 
-func TestDoorOpenSetsTheCookie(t *testing.T) {
+// keyIn finds the door's key in the page that hop open's address answers.
+var keyIn = regexp.MustCompile(`localStorage\.setItem\("hop_door", "([0-9a-f]{64})"\)`)
+
+// TestDoorKeyIsNeverACookie: a browser sends a cookie of 127.0.0.1 to every
+// port of 127.0.0.1, so a cookie would hand the door's key to any other server
+// there (review finding rev-client-box-1). The app sends the key in a header,
+// from its own origin's storage, and hop open's address works once.
+func TestDoorKeyIsNeverACookie(t *testing.T) {
 	dt := newDoorTest(t)
-	code, body, h := dt.call(t, "GET", "/open?k=wrong", "", func(r *http.Request) { r.Header.Del("Cookie") })
-	if code != http.StatusForbidden || body != "run hop open to open hop\n" || h.Get("Set-Cookie") != "" {
-		t.Fatalf("a wrong secret: %d %q %q", code, body, h.Get("Set-Cookie"))
+	dt.d.SecretFile = filepath.Join(dt.d.Settings.Home, "door-secret")
+	bare := func(r *http.Request) { r.Header.Del("Cookie"); r.Header.Del("X-Hop-Door") }
+	for _, try := range []struct{ method, k string }{{"GET", "wrong"}, {"GET", ""}, {"HEAD", secret}} {
+		if code, _, h := dt.call(t, try.method, "/open?k="+try.k, "", bare); code != http.StatusForbidden || h.Get("Set-Cookie") != "" {
+			t.Fatalf("%s /open?k=%s: %d", try.method, try.k, code)
+		}
 	}
-	code, _, h = dt.call(t, "GET", "/open?k="+secret, "", func(r *http.Request) { r.Header.Del("Cookie") })
-	if code != http.StatusSeeOther || h.Get("Location") != "/" {
-		t.Fatalf("the right secret: %d, Location %q", code, h.Get("Location"))
+	code, page, h := dt.call(t, "GET", "/open?k="+secret, "", bare)
+	if c := h.Get("Set-Cookie"); c != "" {
+		t.Fatalf("hop open's address set a cookie: %q", c)
 	}
-	if c := h.Get("Set-Cookie"); c != "hop_door="+secret+"; Path=/; HttpOnly; SameSite=Strict" {
-		t.Fatalf("Set-Cookie %q", c)
+	m := keyIn.FindStringSubmatch(page)
+	if code != 200 || m == nil || m[1] != doorKey || h.Get("Cache-Control") != "no-store" || h.Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("hop open's address: %d %q, Cache-Control %q", code, page, h.Get("Cache-Control"))
 	}
-	if h.Get("X-Frame-Options") != "DENY" {
-		t.Fatal("the door may not be framed by another page")
+	key := m[1]
+	// A cookie is what the browser would also send to every other server on
+	// 127.0.0.1: it opens nothing.
+	for _, v := range []string{key, secret} {
+		code, _, _ := dt.call(t, "GET", "/local/v1/status", "", func(r *http.Request) {
+			bare(r)
+			r.AddCookie(&http.Cookie{Name: "hop_door", Value: v})
+		})
+		if code != http.StatusUnauthorized {
+			t.Fatalf("a cookie opened the door: %d", code)
+		}
+	}
+	code, body, _ := dt.call(t, "GET", "/local/v1/status", "", func(r *http.Request) { bare(r); r.Header.Set("X-Hop-Door", key) })
+	if code != 200 || !strings.Contains(body, `"username":"maya"`) {
+		t.Fatalf("the key in the header: %d %q", code, body)
+	}
+	// The address works once, so one left in the browser's history opens nothing.
+	if code, body, _ := dt.call(t, "GET", "/open?k="+secret, "", bare); code != http.StatusForbidden || body != "run hop open to open hop\n" {
+		t.Fatalf("hop open's address a second time: %d %q", code, body)
+	}
+	// The next hop open reads the new secret, and it works.
+	next, _ := os.ReadFile(dt.d.SecretFile)
+	if s := strings.TrimSpace(string(next)); s == secret || len(s) != 64 {
+		t.Fatalf("door-secret holds %q after a use", next)
+	}
+	if code, page, _ := dt.call(t, "GET", "/open?k="+strings.TrimSpace(string(next)), "", bare); code != 200 || !strings.Contains(page, doorKey) {
+		t.Fatalf("the next hop open: %d %q", code, page)
 	}
 }
 
@@ -180,8 +215,9 @@ func TestDoorPassesCallsOnAsTheDevice(t *testing.T) {
 		t.Fatalf("%d calls reached the server", len(calls))
 	}
 	for _, r := range calls {
-		if r.Header.Get("Authorization") != "Bearer "+deviceToken || r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" {
-			t.Fatalf("passed on with Authorization %q, Cookie %q, Origin %q", r.Header.Get("Authorization"), r.Header.Get("Cookie"), r.Header.Get("Origin"))
+		if r.Header.Get("Authorization") != "Bearer "+deviceToken || r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" || r.Header.Get("X-Hop-Door") != "" {
+			t.Fatalf("passed on with Authorization %q, Cookie %q, Origin %q, the door's key %q", r.Header.Get("Authorization"),
+				r.Header.Get("Cookie"), r.Header.Get("Origin"), r.Header.Get("X-Hop-Door"))
 		}
 	}
 	if calls[1].Method != "POST" || calls[1].URL.Path != "/api/v1/requests/decide" || bodies[1] != `{"request_id":"6f1c","answer":"allow"}` {

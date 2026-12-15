@@ -3,14 +3,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, query } from "./index";
 
-type Call = { url: string; method: string; body: unknown; auth: string | null };
+type Call = { url: string; method: string; body: unknown; auth: string | null; door: string | null };
 let calls: Call[] = [];
 
 function answer(status = 200, body = "{}") {
   calls = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const headers = init.headers as Record<string, string>;
-    calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(init.body as string) : undefined, auth: headers.Authorization ?? null });
+    calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(init.body as string) : undefined,
+      auth: headers.Authorization ?? null, door: headers["X-Hop-Door"] ?? null });
     return new Response(body, { status });
   });
 }
@@ -115,6 +116,16 @@ describe("the paths of contract part 3", () => {
     expect(last()).toMatchObject({ url: "/api/v1/devices", method: "GET" });
     await api.removeDevice("a7d2");
     expect(last()).toMatchObject({ url: "/api/v1/devices/remove", method: "POST", body: { id: "a7d2" } });
+  });
+  it("sends the door's key, which hop open's page left in this origin's storage (4.9)", async () => {
+    answer();
+    await api.waiting();
+    expect(last().door).toBeNull();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "hop_door" ? "0a8b6c4d" : null) });
+    await api.decide("6f1c", "allow");
+    expect(last()).toMatchObject({ url: "/api/v1/requests/decide", door: "0a8b6c4d", auth: null });
+    await api.localStatus();
+    expect(last()).toMatchObject({ url: "/local/v1/status", door: "0a8b6c4d" });
   });
   it("uses the local door only on /local (4.9)", async () => {
     answer();

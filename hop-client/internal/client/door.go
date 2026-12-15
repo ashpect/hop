@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -25,21 +26,30 @@ import (
 // on 127.0.0.1 and passes the app's calls on to the server as this device's
 // owner, so the app needs no second sign in. Every call must come to
 // 127.0.0.1:<port> by name, from the app's own origin, and every /api/ and
-// /local/ call must carry the cookie that only `hop open` sets.
+// /local/ call must carry the door's key in the X-Hop-Door header. The key is
+// never a cookie: a browser sends a cookie of 127.0.0.1 to every port of it,
+// so every other server there would get it.
 type Door struct {
-	Port     string // the port it listens on
-	Secret   string // made at hop run's start; hop open hands it to the browser
-	Settings Settings
-	Config   Config
-	API      *API                                               // the server, and this device's credential
-	Open     func(target string) error                          // opens a folder or an address on this Mac
-	Exec     func(ctx context.Context, args ...string) error    // runs the Claude Code CLI
-	Agents   func(ctx context.Context, list []wire.Agent) error // reports the agents to the server
+	Port       string // the port it listens on
+	Secret     string // what hop open hands the browser; it works once, then the door makes a new one
+	SecretFile string // where hop open reads Secret; "" keeps it in memory only
+	Key        string // the app's key: made at hop run's start, held only in memory, handed out by /open
+	Settings   Settings
+	Config     Config
+	API        *API                                               // the server, and this device's credential
+	Open       func(target string) error                          // opens a folder or an address on this Mac
+	Exec       func(ctx context.Context, args ...string) error    // runs the Claude Code CLI
+	Agents     func(ctx context.Context, list []wire.Agent) error // reports the agents to the server
 
-	mu sync.Mutex // agents.json
+	mu sync.Mutex // agents.json, and Secret
 }
 
-const cookieName = "hop_door"
+const keyHeader = "X-Hop-Door"
+
+// openPage hands the app the door's key and goes on to the app. The app keeps
+// the key in its own origin's storage, which no page on another port can read.
+const openPage = `<!doctype html><meta charset="utf-8"><title>hop</title>` +
+	`<script>localStorage.setItem("hop_door", %q); location.replace("/");</script>` + "\n"
 
 // Handler answers every call to the door.
 func (d *Door) Handler() http.Handler {
@@ -63,14 +73,15 @@ func (d *Door) Handler() http.Handler {
 		p := r.URL.Path
 		switch {
 		case p == "/open":
-			if !same(r.URL.Query().Get("k"), d.Secret) {
+			if r.Method != http.MethodGet || !d.useSecret(r.URL.Query().Get("k")) {
 				http.Error(w, "run hop open to open hop", http.StatusForbidden)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: d.Secret, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprintf(w, openPage, d.Key)
 		case strings.HasPrefix(p, "/api/"), strings.HasPrefix(p, "/local/"):
-			if c, err := r.Cookie(cookieName); err != nil || !same(c.Value, d.Secret) {
+			if !same(r.Header.Get(keyHeader), d.Key) {
 				http.Error(w, "run hop open to open hop", http.StatusUnauthorized)
 				return
 			}
@@ -94,16 +105,34 @@ func same(a, b string) bool {
 	return b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
+// useSecret checks what hop open handed the browser. A right secret works
+// once: the door makes a new one at once for the next hop open, so an address
+// left in the browser's history opens nothing.
+func (d *Door) useSecret(k string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !same(k, d.Secret) {
+		return false
+	}
+	d.Secret = randomHex(32)
+	if d.SecretFile != "" {
+		if err := writePrivate(d.SecretFile, []byte(d.Secret+"\n")); err != nil {
+			slog.Warn("the door's new secret could not be kept, so hop open works again after a new hop run", "err", err)
+		}
+	}
+	return true
+}
+
 // proxy passes a call on to the server with the same method, path, query and
-// body, as this device's owner. The browser's own credentials and cookies
-// never leave this Mac, and the server's reply comes back as it is, without
-// the server's CORS headers.
+// body, as this device's owner. The browser's own credentials and cookies, and
+// the door's key, never leave this Mac, and the server's reply comes back as
+// it is, without the server's CORS headers.
 func (d *Door) proxy() *httputil.ReverseProxy {
 	target, _ := url.Parse(d.API.Base)
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
-			for _, h := range []string{"Authorization", "Cookie", "Origin", "Referer"} {
+			for _, h := range []string{"Authorization", "Cookie", "Origin", "Referer", keyHeader} {
 				pr.Out.Header.Del(h)
 			}
 			pr.Out.Header.Set("Authorization", "Bearer "+d.API.Token)

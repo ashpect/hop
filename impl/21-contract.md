@@ -701,7 +701,7 @@ Anyone with the token: it is the credential, made when the asker's agent is told
 How the app calls (no wire change):
 
 - Every read but `me`, `/local/v1/status` and `device/info` is read again every 5 seconds while the page is in view, and all of them after any change, so what waits shows without a reload and an answer given on another device shows here. The rule conversation is the exception (3.10).
-- Every call sends `Accept: application/json`, and a body goes with `Content-Type: application/json`. On its own the app sends `Authorization: Bearer <jwt>`; through the door it sends no `Authorization` and relies on the `hop_door` cookie.
+- Every call sends `Accept: application/json`, and a body goes with `Content-Type: application/json`. On its own the app sends `Authorization: Bearer <jwt>`; through the door it sends no `Authorization`, and sends the door's key in `X-Hop-Door`, read from `localStorage` (`hop_door`) when it is there (4.9).
 - The app's own addresses: `/`, `/welcome`, `/requests`, `/resources`, `/resources/:id`, `/people`, `/people/:username`, `/rules` (`?rule=<id>` opens and marks a rule; "Your rule" in a sentence links there), `/activity` (`?side=out`, `?open=<id>`, `?q=<words>`), `/activity/:id`, `/devices`, `/devices/:id`, `/devices/add`, `/device?code=` (the device sign in), and the sign in pages.
 - The dev server listens on `127.0.0.1:5191` and passes `/api` on to `VITE_API_BASE` (default `http://127.0.0.1:3931`), so the app never calls the server's origin itself and needs no CORS. `APP_BASE_URL=http://127.0.0.1:5191` makes the device sign in page work through it.
 
@@ -743,7 +743,7 @@ A device calls the server; the server never calls a device (03, "The idea"). Eve
 
 The token is shown this once. `online` is false until the first call with the new credential (online is "last seen within 60 seconds"); Hop's client calls `GET /api/v1/client/me` right after, so it is online at once. Errors: 400 `Invalid JSON payload`, 400 `name must be 1-60 characters`, 403 `sign in with a web session to add a device` (a device credential), 409 `you have 20 devices; remove one first`.
 
-5. The client keeps the server address, the device id, identifier, name and the token in `<client home>/config.json` with mode 0600 (`{"server", "device_id", "ident", "name", "token", "username"}`, written whole through a temp file), and makes the hop folder. The client home also holds `door-secret` (the door's secret and a newline, 0600, removed when `hop run` ends) and `agents.json` (`{"claude-code": {"key_id": "..."}}`, the id of Claude Code's key, to revoke it on disconnect).
+5. The client keeps the server address, the device id, identifier, name and the token in `<client home>/config.json` with mode 0600 (`{"server", "device_id", "ident", "name", "token", "username"}`, written whole through a temp file), and makes the hop folder. The client home also holds `door-secret` (the door's secret and a newline, 0600, replaced each time the door takes it, removed when `hop run` ends) and `agents.json` (`{"claude-code": {"key_id": "..."}}`, the id of Claude Code's key, to revoke it on disconnect).
 
 ### 4.2 The one extra thing: the device credential as the owner
 
@@ -854,14 +854,15 @@ Body up to 70 MB; the route sets its own read deadline of 5 minutes. One of:
 |---|---|
 | Address | `127.0.0.1:3941` only (`--door`, `HOP_DOOR_ADDR`). Never another interface |
 | Host | Every request must have `Host: 127.0.0.1:<port>`, or it gets 403 `wrong host` |
-| The secret | `hop run` makes 32 random bytes at start, kept in `<client home>/door-secret` (0600). `hop open` opens `http://127.0.0.1:<port>/open?k=<secret>` in the browser |
-| `GET /open?k=<secret>` | A right secret sets the cookie `hop_door=<secret>; HttpOnly; SameSite=Strict; Path=/` and answers 303 to `/`. A wrong one is 403 `run hop open to open hop` |
-| Cookie | Every `/api/` and `/local/` request needs the cookie (compared in constant time), or 401 `run hop open to open hop` |
+| The secret | `hop run` makes 32 random bytes at start, kept in `<client home>/door-secret` (0600). `hop open` opens `http://127.0.0.1:<port>/open?k=<secret>` in the browser. A secret works once: when `/open` takes it, the door makes a new one and writes it to `door-secret` for the next `hop open`, so an address left in the browser's history opens nothing |
+| The key | `hop run` also makes the door's key: 32 random bytes, held only in memory, the same for the whole run. It is never a cookie: a browser sends a cookie of 127.0.0.1 to every port of 127.0.0.1, whatever `SameSite` says, so every other server there would get it (review finding rev-client-box-1) |
+| `GET /open?k=<secret>` | A right secret answers 200 with a small page (`Cache-Control: no-store`) whose script keeps the key in the origin's `localStorage` as `hop_door` and goes on to `/`. A wrong or used secret, or a method other than GET, is 403 `run hop open to open hop`. It sets no cookie |
+| Key | Every `/api/` and `/local/` request needs the header `X-Hop-Door: <key>` (compared in constant time), or 401 `run hop open to open hop`. A page of another origin, another port of 127.0.0.1 among them, can neither read the key from the app's `localStorage` nor send the header: the door answers no CORS preflight |
 | Origin | Every request other than GET and HEAD needs `Origin: http://127.0.0.1:<port>`, or 403 `wrong origin`. A GET or HEAD whose `Origin` is present and is another origin is refused the same way; a GET with no `Origin` passes |
-| Static files | `/` and the app's files, from `HOP_APP_DIR` (default: the folder `app` next to the binary), without the cookie. A path that is not a file gets `index.html`, always with `Cache-Control: no-cache`, so a browser asks again and an updated app shows at once (the other files carry a hash in their names). With no app folder: a one-line page "The app is not installed." |
-| `/api/v1/*` | Passed on to the server with the same method, path, query and body, the browser's `Authorization`, `Cookie`, `Origin` and `Referer` headers dropped and `Authorization: Bearer <device credential>` added. The reply comes back with its status and body unchanged, without the server's `Access-Control-*` and `Set-Cookie` headers. `/api/v1/client/*` is not passed on (404). A server that cannot be reached is 502 `the hop server cannot be reached` |
-| Paths | An `/api/` or `/local/` path that is not clean (`..`, `//`, or a `/` at the end) answers 404, after the cookie check |
-| Framing | Every reply of the door carries `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: no-referrer`: a page on another port of 127.0.0.1 counts as the same site for the `SameSite=Strict` cookie, so the door must not be framed or read across origins |
+| Static files | `/` and the app's files, from `HOP_APP_DIR` (default: the folder `app` next to the binary), without the key. A path that is not a file gets `index.html`, always with `Cache-Control: no-cache`, so a browser asks again and an updated app shows at once (the other files carry a hash in their names). With no app folder: a one-line page "The app is not installed." |
+| `/api/v1/*` | Passed on to the server with the same method, path, query and body, the browser's `Authorization`, `Cookie`, `Origin` and `Referer` headers and the door's `X-Hop-Door` dropped, and `Authorization: Bearer <device credential>` added. The reply comes back with its status and body unchanged, without the server's `Access-Control-*` and `Set-Cookie` headers. `/api/v1/client/*` is not passed on (404). A server that cannot be reached is 502 `the hop server cannot be reached` |
+| Paths | An `/api/` or `/local/` path that is not clean (`..`, `//`, or a `/` at the end) answers 404, after the key check |
+| Framing | Every reply of the door carries `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: no-referrer`, so no other page can frame the door, and its addresses never travel as a referrer |
 
 The door's own routes, JSON:
 
