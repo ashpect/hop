@@ -167,6 +167,14 @@ export function ruleName(username: string, resource: string, action: string | nu
 export const comeAgain = (p: Person): string => `${firstOf(p)}'s requests will come to you again.`;
 export const grantEndedWithIt = (p: Person, resource: string): string => `${firstOf(p)}'s grant on ${resource} ended with it.`;
 
+/** said before the card when a rule names an action that is off (01, "The checks") */
+export const actionOff = (action: string, resource: string): string =>
+  `${upperFirst(action)} is off on ${resource}, so nobody can request it yet. Save the rule anyway?`;
+
+/** a card note of a new deny rule, for each live grant it covers (decision 12) */
+export const grantEndsNow = (holder: Person, action: string, resource: string, leftMs: number | null): string =>
+  `This rule ends ${firstOf(holder)}'s grant to ${actPhrase(action)} ${resource} now. It had ${leftMs === null ? "no end" : leftWords(leftMs) + " left"}.`;
+
 /** the lines of a file's actions on its page (contract part 7, FileActionWords;
     the Ask line as impl/20-v1-build.md "The app" sets it) */
 export const FILE_ACTION_WORDS: Record<string, string> = {

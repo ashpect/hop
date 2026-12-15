@@ -1,0 +1,120 @@
+// Activity as pure logic (hop-design.md 6.6, 04-grants.md "What the owner
+// sees"): what an exchange came to, its words, the day it sits under, the
+// search, and the summary line. Every function takes `now` where the clock
+// matters, so tests can fix it. Words made here are curled already.
+import type { ActivityItem, StoredResult } from "../api/types";
+import { clock } from "./time";
+import { firstOf, nameOf, upperFirst } from "./words";
+
+/** ok: it ran. wait: it waits on someone. run: allowed, on its way. stop: it did not go through */
+export type Outcome = "ok" | "wait" | "run" | "stop";
+
+export function outcome(i: Pick<ActivityItem, "state">): Outcome {
+  if (i.state === "ran") return "ok";
+  if (i.state === "waiting") return "wait";
+  if (i.state === "allowed") return "run";
+  return "stop";
+}
+
+/** what came back, in the owner's words */
+export function resultWords(r: StoredResult | null): string {
+  if (!r) return "";
+  if (r.kind === "text") return r.text;
+  if (r.kind === "version") return `A new version was saved as ${r.name}.`;
+  if (r.kind === "file") return `Handed over ${r.name}.`;
+  const fs = Object.entries(r.fields);
+  return fs.length === 1 ? fs[0][1] : fs.map(([k, v]) => `${k}: ${v}`.replace(/\.$/, "")).join(". ");
+}
+
+/** the answer, or what the asker was told when it did not go through. Server
+    words keep the straight apostrophe; <Words> curls it. */
+export function preview(i: ActivityItem): string {
+  switch (i.state) {
+    case "ran": return resultWords(i.result);
+    case "waiting": return "Access request not approved yet.";
+    case "allowed": return i.device ? `Running on ${i.device.name}.` : "Running.";
+    case "lapsed": return "Nobody answered it within 24 hours.";
+  }
+  return i.told ?? "Denied by the owner.";
+}
+
+/** over the question: "Ashish’s agent asked", "Your Claude Code asked" */
+export const askedBy = (i: ActivityItem): string =>
+  i.side === "out" ? `Your ${i.agent || "agent"} asked` : `${firstOf(i.person)}’s agent asked`;
+
+/** over the answer: "Your client-notes.md answered", "Ashish’s design-notes.md answered", "Did not go through" */
+export function answeredBy(i: ActivityItem): string {
+  const o = outcome(i);
+  if (o === "run") return "Not answered yet";
+  if (o !== "ok") return "Did not go through";
+  return i.side === "out" ? `${firstOf(i.person)}’s ${i.resource.name} answered` : `Your ${i.resource.name} answered`;
+}
+
+const ordinal = (n: number): string => {
+  const t = n % 100, u = n % 10;
+  return n + (t >= 11 && t <= 13 ? "th" : u === 1 ? "st" : u === 2 ? "nd" : u === 3 ? "rd" : "th");
+};
+
+/** "4th of 10 questions this week" (02-resources.md, "Actions") */
+export const questionNo = (n: number, budget: number): string => `${ordinal(n)} of ${budget} questions this week`;
+
+/** the plain line under a request that carries nothing: "Get ride status. No question with it." */
+export const noQuestion = (action: string): string => `${upperFirst(action)}. No question with it.`;
+
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+/** the day an exchange sits under: "Today · Thursday 10 Dec", "Yesterday · …", "Tuesday 8 Dec" */
+export function dayLabel(at: string, now: number): string {
+  const d = new Date(at);
+  const date = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
+  const today = new Date(now);
+  if (sameDay(d, today)) return `Today · ${date}`;
+  if (sameDay(d, new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1))) return `Yesterday · ${date}`;
+  return date;
+}
+
+/** who a row is about: the person who asked, or the owner's own agent */
+export const rowWho = (i: ActivityItem): string => (i.side === "out" ? `Your ${i.agent || "agent"}` : nameOf(i.person));
+
+/** what a row is about: "client-notes.md · Ask", "Ashish Gupta’s design-notes.md · Ask" */
+export const rowWhat = (i: ActivityItem): string =>
+  `${i.side === "out" ? `${nameOf(i.person)}’s ` : ""}${i.resource.name} · ${upperFirst(i.action)}`;
+
+/** search looks at people, resources and words: who, the resource, the action, what was asked and answered, the time */
+export function itemMatches(i: ActivityItem, q: string, now: number): boolean {
+  const needle = q.trim().toLowerCase().replace(/’/g, "'");
+  if (!needle) return true;
+  const hay = [
+    i.person.name, i.person.username, i.agent, i.resource.name, i.action,
+    i.inputs.question ?? "", i.inputs.instruction ?? "", ...Object.values(i.inputs.params ?? {}),
+    preview(i), clock(i.created_at), dayLabel(i.created_at, now),
+  ];
+  return hay.join(" ").toLowerCase().includes(needle);
+}
+
+/** the line under the heading: "Today, 4 answered and 2 did not go through." */
+export function activitySummary(items: ActivityItem[], now: number): string {
+  const today = items.filter((i) => sameDay(new Date(i.created_at), new Date(now)));
+  const answered = today.filter((i) => outcome(i) === "ok").length;
+  const not = today.filter((i) => outcome(i) === "stop" || outcome(i) === "wait").length;
+  const parts = [answered ? `${answered} answered` : "", not ? `${not} did not go through` : ""].filter(Boolean);
+  return parts.length ? `Today, ${parts.join(" and ")}.` : "Nothing today yet.";
+}
+
+/** a short time for a narrow column: "now", "5m", "3h", "2d" */
+export function agoShort(at: string, now: number): string {
+  const m = Math.floor(Math.max(0, now - Date.parse(at)) / 60_000);
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  if (m < 24 * 60) return `${Math.floor(m / 60)}h`;
+  return `${Math.floor(m / (24 * 60))}d`;
+}
+
+/** the status word of a line in a person's Hops, and its tone */
+export function hopStatus(i: ActivityItem): [string, Outcome] {
+  const o = outcome(i);
+  if (o === "ok") return ["answered", o];
+  if (o === "run") return ["running", o];
+  if (o === "wait") return [i.side === "in" ? "waiting on you" : `waiting on ${firstOf(i.person)}`, o];
+  return ["did not go through", o];
+}

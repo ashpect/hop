@@ -111,11 +111,20 @@ describe("Revoke (decisions 14, 25)", () => {
     });
     expect((await api.grants({ person: "aditya" })).grants.map((g) => g.id)).toEqual([39]);
   });
-  it("Revoke everything ends every grant and every allow rule, deny rules stay", async () => {
+  it("Revoke everything ends every grant and every allow rule, deny rules stay (decision 25)", async () => {
     const api = world();
-    expect(await api.revokeEverything("aditya")).toEqual({ grants_ended: 2, rules_revoked: 2 });
-    expect(await api.revokeEverything("sana")).toEqual({ grants_ended: 0, rules_revoked: 0 });
-    expect((await api.rules()).rules.find((r) => r.id === 3)!.status).toBe("active");
+    expect(await api.revokeEverything("aditya")).toEqual({ grants_ended: 2, rules_revoked: 3 });
+    expect((await api.grants({ person: "aditya" })).grants).toEqual([]);
+    const aditya = (await api.rules()).rules.filter((r) => r.person.username === "aditya");
+    expect(aditya.filter((r) => r.status === "active" && !r.ended)).toEqual([]);
+    // what others hold is untouched, and so is what waits from him
+    expect((await api.grants()).grants.map((g) => g.person.username)).toEqual(["priya", "ashish"]);
+    expect((await api.waiting()).requests.map((r) => r.person.username)).toContain("aditya");
+    // Sana: one allow rule ends, the rule that blocks her stays
+    expect(await api.revokeEverything("sana")).toEqual({ grants_ended: 0, rules_revoked: 1 });
+    const sana = (await api.rules()).rules.filter((r) => r.person.username === "sana" && r.status === "active" && !r.ended);
+    expect(sana.map((r) => [r.id, r.access])).toEqual([[3, "deny"]]);
+    await expect(api.revokeEverything("nobody")).rejects.toMatchObject({ status: 404, message: "user not found" });
   });
 });
 
@@ -151,17 +160,65 @@ describe("the local door in fixtures", () => {
 });
 
 describe("for the rooms of step 2", () => {
+  it("has the sample world's rules: 10 active and 15 ended", async () => {
+    const { rules } = await world().rules();
+    expect(rules.filter((r) => r.status === "active" && !r.ended)).toHaveLength(10);
+    expect(rules).toHaveLength(25);
+    expect(rules.map((r) => r.id)).toEqual([...rules.map((r) => r.id)].sort((a, b) => b - a)); // newest first
+  });
   it("makes a rule in a short scripted conversation, saved only on Accept", async () => {
     const api = world();
-    const { conversation } = await api.say("let dev read project atlas", "2026-12-10T17:13:00+05:30");
-    const card = conversation!.messages[1].card!;
+    const first = (await api.say("let dev read project atlas", "2026-12-10T17:13:00+05:30")).conversation!;
+    expect(first).toMatchObject({ state: "waiting_for_owner" });
+    expect(first.messages.at(-1)).toMatchObject({ role: "hop", kind: "text", text: "For how long?" });
+    const { conversation } = await api.say("for 1 hour", "2026-12-10T17:13:00+05:30");
+    const card = conversation!.messages.at(-1)!.card!;
+    expect(conversation!.state).toBe("waiting_for_decision");
+    expect(card).toMatchObject({ kind: "add", showing: true, notes: [] });
     expect(card.sentences[0].text).toBe("Dev Mehta (dev) can read your project-atlas until [[2026-12-10T12:43:00Z]].");
-    expect((await api.rules()).rules).toHaveLength(5);
+    expect((await api.rules()).rules).toHaveLength(25);
     const saved = await api.acceptCard(card.id);
     expect(saved.conversation!.state).toBe("saved");
     expect(saved.conversation!.messages.at(-1)).toMatchObject({ kind: "done", text: "hop will approve Dev's read requests on project-atlas for you." });
     expect((await api.rules()).rules[0]).toMatchObject({ access: "allow", action: "read", status: "active", person: { username: "dev" } });
+    // like the server, a saved conversation is not open any more
+    expect((await api.conversation()).conversation).toBeNull();
     await expect(api.acceptCard(card.id)).rejects.toMatchObject({ status: 409, message: "not the card now showing" });
+  });
+  it("says on the card what a deny rule does to a grant, and ends it on Accept (decision 12, Ex12)", async () => {
+    const api = world();
+    const { conversation } = await api.say("don't let ashish ask about my client notes for 3 hours", "2026-12-10T17:13:00+05:30");
+    const card = conversation!.messages.at(-1)!.card!;
+    expect(card.sentences[0].text).toBe("Ashish Gupta (ashish) cannot ask about your client-notes.md until [[2026-12-10T14:43:00Z]].");
+    expect(card.notes).toEqual(["This rule ends Ashish's grant to ask about client-notes.md now. It had 6 days left."]);
+    expect((await api.grants({ person: "ashish" })).grants).toHaveLength(1);
+    const saved = await api.acceptCard(card.id);
+    expect(saved.conversation!.messages.at(-1)!.text).toBe("hop will refuse Ashish's ask requests on client-notes.md for you.");
+    expect((await api.grants({ person: "ashish" })).grants).toEqual([]);
+  });
+  it("warns before the card when the action is off, and Edit asks what to change", async () => {
+    const api = world();
+    const { conversation } = await api.say("let dev write to project atlas for 2 hours", "2026-12-10T17:13:00+05:30");
+    const [warn, card] = conversation!.messages.slice(-2);
+    expect(warn).toMatchObject({ role: "hop", kind: "text", text: "Write is off on project-atlas, so nobody can request it yet. Save the rule anyway?" });
+    expect(card.card!.sentences[0].text).toBe("Dev Mehta (dev) can write to your project-atlas until [[2026-12-10T13:43:00Z]].");
+    const edited = (await api.editCard(card.card!.id)).conversation!;
+    expect(edited.messages.at(-1)).toMatchObject({ role: "hop", text: "What should change?" });
+    expect(edited.messages.some((m) => m.card?.showing)).toBe(false);
+  });
+  it("revokes rules from a remove card, all or none (01, remove_rule)", async () => {
+    const api = world();
+    const { conversation } = await api.say("remove my rules about sana", "2026-12-10T17:13:00+05:30");
+    const card = conversation!.messages.at(-1)!.card!;
+    expect(card.kind).toBe("remove");
+    expect(card.sentences.map((s) => s.text)).toEqual([
+      "Sana Kapoor (sana) can find a free slot on your Calendar until [[2026-12-13T11:43:00Z]].",
+      "Sana Kapoor (sana) cannot read or write your project-atlas, with no end.",
+    ]);
+    expect(card.notes).toEqual(["Sana's requests will come to you again."]);
+    await api.acceptCard(card.id);
+    const sana = (await api.rules()).rules.filter((r) => r.person.username === "sana" && r.status === "active" && !r.ended);
+    expect(sana).toEqual([]);
   });
   it("accepts a wish to connect (05 open point 4)", async () => {
     const api = world();

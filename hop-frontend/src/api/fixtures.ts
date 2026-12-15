@@ -4,7 +4,8 @@
 // rest change it as the server would, in short. It is for looking at every
 // room with no server, and for tests: makeWorld({ now }) fixes the clock.
 // ponytail: no deny-rule caps on grants, no question budget, no rule
-// stretches; the server does those. Upgrade only if a room needs them here.
+// stretches, and the rule conversation is a short script of regexes in place
+// of the model; the server does those. Upgrade only if a room needs them here.
 import type { ActivityQuery, Api, GrantsQuery } from "./index";
 import { ApiError } from "./http";
 import type {
@@ -13,8 +14,8 @@ import type {
 } from "./types";
 import { iso } from "../lib/time";
 import {
-  actPhrase, allowWords, cardSentence, comeAgain, firstOf, givesWords, grantEndedWithIt, lineFor, needsWords,
-  openSentence, requestSentence, ruleAction, ruleName, timeWords,
+  actPhrase, actionOff, allowWords, cardSentence, comeAgain, firstOf, givesWords, grantEndedWithIt, grantEndsNow, lineFor,
+  listWith, needsWords, openSentence, requestSentence, ruleAction, ruleName, timeWords,
 } from "../lib/words";
 
 interface FAction { name: string; needs: Needs; gives: Gives; on: boolean }
@@ -65,6 +66,9 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     priya: { username: "priya", name: "Priya Nair" },
     sana: { username: "sana", name: "Sana Kapoor" },
     zara: { username: "zara", name: "Zara Ali" },
+    // on hop, not connected: for trying "Connect a person"
+    nora: { username: "nora", name: "Nora Sen" },
+    zed: { username: "zed", name: "" },
   };
 
   const devices: FDevice[] = [
@@ -119,12 +123,39 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     file("res-tax25", "tax-2025", "Folder · 63 files", "dev-home"),
   ];
 
+  // The sample world's rules (hop-design.md 9): 10 active and 15 ended.
+  // Times are minutes from now; null is no end.
+  const rule = (id: number, person: string, resource: string, action: string | null, access: "allow" | "deny",
+    start: number, end: number | null, revoked: number | null = null, typed = ""): FRule => ({
+    id, person, resource, action, access, starts_at: at(start), ends_at: end === null ? null : at(end),
+    revoked_at: revoked === null ? null : at(revoked), typed, created_at: at(start),
+  });
   const rules: FRule[] = [
-    { id: 1, person: "dev", resource: "res-notes", action: "ask", access: "allow", starts_at: at(-6 * D), ends_at: at(-5 * D), revoked_at: at(-5.5 * D), typed: "let dev ask about my client notes for a day", created_at: at(-6 * D) },
-    { id: 2, person: "priya", resource: "res-uber", action: "get ride status", access: "allow", starts_at: at(-5 * D), ends_at: at(-4 * D), revoked_at: null, typed: "priya can see my ride status today", created_at: at(-5 * D) },
-    { id: 3, person: "sana", resource: "res-atlas", action: "read", access: "deny", starts_at: at(-2 * D), ends_at: null, revoked_at: null, typed: "never let sana see project atlas", created_at: at(-2 * D) },
-    { id: 7, person: "aditya", resource: "res-calendar", action: "read event titles", access: "allow", starts_at: at(-200), ends_at: at(47), revoked_at: null, typed: "aditya can read my calendar titles until 6pm", created_at: at(-200) },
-    { id: 8, person: "aditya", resource: "res-calendar", action: "find a free slot", access: "allow", starts_at: at(-3 * D), ends_at: null, revoked_at: null, typed: "aditya can always find a free slot on my calendar", created_at: at(-3 * D) },
+    rule(1, "dev", "res-notes", "ask", "allow", -6 * D, -5 * D, -5.5 * D, "let dev ask about my client notes for a day"),
+    rule(2, "priya", "res-uber", "get ride status", "allow", -5 * D, -4 * D, null, "priya can see my ride status today"),
+    rule(3, "sana", "res-atlas", "read", "deny", -2 * D, null, null, "never let sana see project atlas"),
+    rule(7, "aditya", "res-calendar", "read event titles", "allow", -200, 47, null, "aditya can read my calendar titles until 6pm"),
+    rule(8, "aditya", "res-calendar", "find a free slot", "allow", -3 * D, null, null, "aditya can always find a free slot on my calendar"),
+    rule(9, "dev", "res-atlas", "write", "deny", -4 * D, null, null, "dev must never write to project atlas"),
+    rule(10, "priya", "res-calendar", "find a free slot", "allow", -9 * D, 51 * D, null, "priya can find a free slot until the end of january"),
+    rule(11, "ashish", "res-calendar", "find a free slot", "allow", -1 * D, 21 * D, null, "ashish can find a free slot until 31 december"),
+    rule(12, "sana", "res-calendar", "find a free slot", "allow", -4 * D, 3 * D, null, "sana can find a free slot for a week"),
+    rule(13, "ashish", "res-notes", "write", "deny", -6 * D, null, null, "never let ashish write to my client notes"),
+    rule(14, "priya", "res-uber", "book a cab", "deny", -2 * D, null, null, "priya can never book a cab"),
+    rule(15, "aditya", "res-atlas", "ask", "allow", -1 * D, 8 * D, null, "aditya can ask about project atlas until friday 18 dec"),
+    rule(16, "priya", "res-calendar", "find a free slot", "allow", -7 * D, -5 * D),
+    rule(17, "dev", "res-atlas", "read", "allow", -12 * D, -9 * D, -10 * D),
+    rule(18, "ashish", "res-notes", "ask", "allow", -9 * D, -7 * D),
+    rule(19, "sana", "res-uber", "get ride status", "allow", -10 * D, -8 * D),
+    rule(20, "aditya", "res-calendar", "read event titles", "allow", -12 * D, -10 * D),
+    rule(21, "dev", "res-atlas", "ask", "allow", -13 * D, 5 * D, -11 * D),
+    rule(22, "priya", "res-uber", "get ride status", "allow", -14 * D, -12 * D),
+    rule(23, "ashish", "res-notes", "read", "allow", -15 * D, -13 * D),
+    rule(24, "sana", "res-calendar", "find a free slot", "deny", -16 * D, null, -14 * D),
+    rule(25, "aditya", "res-calendar", "find a free slot", "allow", -17 * D, -15 * D),
+    rule(26, "dev", "res-calendar", "find a free slot", "allow", -18 * D, -16 * D),
+    rule(27, "priya", "res-calendar", "read event titles", "allow", -19 * D, -17 * D),
+    rule(28, "ashish", "res-atlas", "read", "deny", -20 * D, null, -18 * D),
   ];
 
   const grants: FGrant[] = [
@@ -137,6 +168,8 @@ export function makeWorld(opts: { now?: () => number } = {}) {
   const held: Grant[] = [
     { id: 52, person: people.ashish, resource: { id: null, name: "Calendar" }, action: "find a free slot", act_phrase: actPhrase("find a free slot"),
       period: "span", created_at: at(-5 * D), ends_at: at(5 * D) },
+    { id: 53, person: people.ashish, resource: { id: null, name: "Recipes" }, action: "read", act_phrase: actPhrase("read"),
+      period: "forever", created_at: at(-20 * D), ends_at: null },
   ];
 
   const req = (x: Partial<FRequest> & Pick<FRequest, "id" | "person" | "resource_name" | "action" | "state" | "created_at">): FRequest => ({
@@ -156,12 +189,21 @@ export function makeWorld(opts: { now?: () => number } = {}) {
       created_at: at(-61), decided_at: at(-60), done_at: at(-60), result: { kind: "fields", fields: { status: "Your ride is 12 minutes away.", eta: "12" } } }),
     req({ id: "a-aditya-cal", person: "aditya", resource: "res-calendar", resource_name: "Calendar", action: "read event titles", inputs: { params: { day: at(0).slice(0, 10) } }, period: "span", period_seconds: 2 * 3600,
       state: "ran", basis: "rule", rule: 7, grant: 38, created_at: at(-157), decided_at: at(-157), done_at: at(-157), result: { kind: "fields", fields: { events: "10:00 Standup. 14:30 Design review." } } }),
+    req({ id: "h-aditya-slot", person: "aditya", resource: "res-calendar", resource_name: "Calendar", action: "find a free slot", inputs: { params: { day: at(0).slice(0, 10), length: "30 minutes" } },
+      state: "ran", basis: "grant", grant: 39, created_at: at(-63), decided_at: at(-63), done_at: at(-63), result: { kind: "fields", fields: { slots: "2:00 PM to 2:30 PM, or 4:30 PM to 5:00 PM." } } }),
     req({ id: "a-dev-atlas", person: "dev", resource: "res-atlas", resource_name: "project-atlas", action: "write", inputs: { instruction: "Add the March numbers to the plan." }, state: "denied", reason: "owner", basis: "owner",
       created_at: at(-372), decided_at: at(-371) }),
     req({ id: "e-sana-atlas", person: "sana", resource: "res-atlas", resource_name: "project-atlas", action: "read", state: "denied", reason: "rule", basis: "rule", rule: 3, created_at: at(-26 * H), decided_at: at(-26 * H) }),
     req({ id: "o-ashish-design", side: "out", person: "ashish", agent: "Claude Code", resource_name: "design-notes.md", action: "ask", inputs: { question: "Which fonts did we pick?" }, state: "ran",
       created_at: at(-90), decided_at: at(-90), done_at: at(-89), result: { kind: "text", text: "Newsreader for headings and Instrument Sans for the rest." } }),
-    req({ id: "o-dev-roadmap", side: "out", person: "dev", agent: "Claude Code", resource_name: "roadmap.md", action: "read", period: "span", period_seconds: 3600, state: "waiting", created_at: at(-20) }),
+    req({ id: "y-ashish-notes", person: "ashish", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "Who is the contact at client A?" }, state: "ran", basis: "grant", grant: 30, question_no: 3,
+      created_at: at(-23 * H), decided_at: at(-23 * H), done_at: at(-23 * H), result: { kind: "text", text: "Riya Shah, head of product." } }),
+    req({ id: "y-priya-uber", person: "priya", resource: "res-uber", resource_name: "Uber", action: "get ride status", state: "ran", basis: "owner",
+      created_at: at(-31 * H), decided_at: at(-31 * H), done_at: at(-31 * H), result: { kind: "fields", fields: { status: "No ride in progress." } } }),
+    req({ id: "o-priya-slot", side: "out", person: "priya", agent: "Hermes", resource_name: "Calendar", action: "find a free slot", inputs: { params: { day: at(D).slice(0, 10), length: "60 minutes" } }, state: "ran",
+      created_at: at(-128), decided_at: at(-128), done_at: at(-127), result: { kind: "fields", fields: { slots: "11:00 AM to 12:00 PM." } } }),
+    req({ id: "o-ashish-launch", side: "out", person: "ashish", agent: "Claude Code", resource_name: "launch-plan.md", action: "ask", inputs: { question: "When does the beta start?" },
+      state: "waiting", created_at: at(-180) }),
   ];
 
   const connections: ConnectionRow[] = ["aditya", "ashish", "dev", "priya", "sana"].map((u) => ({
@@ -176,7 +218,10 @@ export function makeWorld(opts: { now?: () => number } = {}) {
   };
 
   let convo: Conversation | null = null;
-  let draft: { person: string; resource: string; action: string; until: string } | null = null;
+  let draft:
+    | { kind: "add"; person: string; resource: string; action: string | null; access: "allow" | "deny"; until: string | null }
+    | { kind: "remove"; person: string; ids: number[] }
+    | null = null;
   let seq = 100;
 
   /* ---- reading the world ---- */
@@ -319,6 +364,64 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     if (!card) throw new ApiError("not the card now showing", 409);
     card.showing = false;
     return card;
+  }
+  const ended = (c: Conversation | null) => !c || ["saved", "given_up", "closed"].includes(c.state);
+  const activeRule = (r: FRule) => !r.revoked_at && (!r.ends_at || r.ends_at > now());
+
+  // Reads every owner message of the conversation as one text, the way the
+  // model keeps the whole exchange in mind, and answers with a question, a
+  // refusal, or a card (01-policy-addition.md, "The flow").
+  function listen(c: Conversation) {
+    const low = c.messages.filter((m) => m.role === "owner").map((m) => m.text).join(" ").toLowerCase().replace(/[’']/g, "");
+    const said = (w: string) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(low);
+    const ask = (text: string) => hop(c, { kind: "text", text });
+    const who = connections.find((x) => x.state === "connected" && (said(x.username) || said(firstOf(x).toLowerCase())));
+    if (/every (night|day|week)|weekdays|weekends/.test(low))
+      return ask("Sorry, I can't do that yet. I can make a rule about one person, one resource and one action, until a time you name.");
+    if (!who) return ask("Which of your connections do you mean?");
+    const p = people[who.username];
+
+    if (/\b(remove|revoke|delete)\b/.test(low) && /\brules?\b/.test(low)) {
+      const theirs = rules.filter((r) => r.person === who.username && activeRule(r)).sort((a, b) => b.id - a.id);
+      if (!theirs.length) return ask(`You have no rule about ${firstOf(p)} that still answers.`);
+      draft = { kind: "remove", person: who.username, ids: theirs.map((r) => r.id) };
+      const follows = theirs.map((r) => grants.some((g) => live(g) && g.rule === r.id)
+        ? `${firstOf(p)}'s grant on ${resources.find((x) => x.id === r.resource)!.name} ends with it.` : comeAgain(p));
+      return hop(c, { kind: "card", card: { id: `card-${++seq}`, kind: "remove", showing: true, sentences: theirs.map(ruleSentence),
+        notes: [...new Set(follows)] } });
+    }
+
+    // "project atlas" and "client notes" name project-atlas and client-notes.md
+    const spoken = (name: string) => name.toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[-_.]+/g, " ");
+    const res = resources.filter((r) => !r.gone).find((r) => low.includes(r.name.toLowerCase()) || low.includes(spoken(r.name)));
+    if (!res) return ask("Which of your resources do you mean?");
+    const every = res.actions.map((a) => a.name);
+    const deny = /\b(dont|do not|never|cannot|cant|block|deny|stop)\b/.test(low);
+    let action: string | null =
+      every.find((a) => !["read", "ask", "write"].includes(a) && low.includes(a)) ??
+      (every.includes("write") && /\b(writ\w*|edit\w*)\b/.test(low) ? "write"
+        : every.includes("ask") && said("ask") ? "ask"
+        : every.includes("read") && /\b(read|see|view|look)\b/.test(low) ? "read" : null);
+    if (deny && /\bread or write\b/.test(low)) action = "read"; // a deny on read blocks write too
+    if (!action && !deny) {
+      if (!every.includes("read")) return ask(`Which action do you mean: ${listWith(every, " or ")}?`);
+      action = "read"; // least access: an allow with no action gives read (01)
+    }
+    const span = low.match(/\bfor (an?|\d+) (minute|hour|day|week)s?\b/);
+    const forever = /\b(forever|always|never|no end)\b/.test(low);
+    if (!span && !forever) return ask("For how long?");
+    const unit = { minute: 60_000, hour: 3_600_000, day: 86_400_000, week: 604_800_000 }[span?.[2] ?? "hour"]!;
+    const until = forever ? null : iso(Math.ceil(clock() / 60_000) * 60_000 + (span![1].startsWith("a") ? 1 : Number(span![1])) * unit);
+
+    const off = action && !res.actions.find((a) => a.name === action)!.on;
+    if (off) ask(actionOff(action!, res.name));
+    const covered = !deny ? [] : action ? (action === "read" ? ["read", "write"] : [action]) : every;
+    const notes = grants.filter((g) => live(g) && g.holder === who.username && g.resource === res.id && covered.includes(g.action))
+      .map((g) => grantEndsNow(p, g.action, res.name, g.ends_at ? Date.parse(g.ends_at) - clock() : null));
+    const [act, before] = ruleAction(action ?? "", every, deny && action === "read" && every.includes("write"));
+    draft = { kind: "add", person: who.username, resource: res.id, action, access: deny ? "deny" : "allow", until };
+    hop(c, { kind: "card", card: { id: `card-${++seq}`, kind: "add", showing: true, notes,
+      sentences: [cardSentence(p, !deny, act, before, res.name, null, until)] } });
   }
 
   /* ---- the API ---- */
@@ -486,7 +589,7 @@ export function makeWorld(opts: { now?: () => number } = {}) {
       const grants_ended = endGrants((g) => g.holder === username);
       let rules_revoked = 0;
       for (const r of rules)
-        if (r.person === username && r.access === "allow" && !r.revoked_at) { r.revoked_at = now(); rules_revoked++; }
+        if (r.person === username && r.access === "allow" && activeRule(r)) { r.revoked_at = now(); rules_revoked++; }
       return { grants_ended, rules_revoked };
     },
 
@@ -508,50 +611,53 @@ export function makeWorld(opts: { now?: () => number } = {}) {
       return { status: "revoked" as const, sentence: (ended ? grantEndedWithIt(p, res.name) + " " : "") + comeAgain(p) };
     },
 
-    conversation: async () => ({ conversation: convo }),
+    // Like the server, only an open conversation is read back (contract 3.10).
+    conversation: async () => ({ conversation: ended(convo) ? null : convo }),
 
     say: async (text) => {
       const said = text.trim();
       if (!said) throw new ApiError("text is required", 400);
-      if (!convo || ["saved", "given_up", "closed"].includes(convo.state)) convo = { id: `c-${++seq}`, state: "waiting_for_owner", messages: [] };
-      for (const m of convo.messages) if (m.card) m.card.showing = false;
-      convo.messages.push({ id: convo.messages.length + 1, role: "owner", kind: "text", text: said });
-      const low = said.toLowerCase();
-      const who = connections.find((c) => c.state === "connected" && (low.includes(c.username) || low.includes(firstOf(c).toLowerCase())));
-      // "project atlas" and "client notes" name project-atlas and client-notes.md
-      const spoken = (name: string) => name.toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[-_.]+/g, " ");
-      const res = resources.filter((r) => !r.gone).find((r) => low.includes(r.name.toLowerCase()) || low.includes(spoken(r.name)));
-      if (!who) hop(convo, { kind: "text", text: "Which of your connections do you mean?" });
-      else if (!res) hop(convo, { kind: "text", text: "Which of your resources do you mean?" });
-      else {
-        const action = res.actions.some((a) => a.name === "read") ? "read" : res.actions[0].name;
-        draft = { person: who.username, resource: res.id, action, until: iso(Math.ceil(clock() / 60_000) * 60_000 + 3_600_000) }; // an hour from now
-        const [act, before] = ruleAction(action, res.actions.map((a) => a.name), false);
-        hop(convo, { kind: "card", card: { id: `card-${++seq}`, kind: "add", showing: true, notes: [],
-          sentences: [cardSentence(people[who.username], true, act, before, res.name, null, draft.until)] } });
-        convo.state = "waiting_for_decision";
-        return { conversation: convo };
-      }
-      convo.state = "waiting_for_owner";
-      return { conversation: convo };
+      if (ended(convo)) convo = { id: `c-${++seq}`, state: "waiting_for_owner", messages: [] };
+      const c = convo!;
+      // a message while a card shows counts as Edit, with the text as what to change
+      for (const m of c.messages) if (m.card) m.card.showing = false;
+      c.messages.push({ id: c.messages.length + 1, role: "owner", kind: "text", text: said });
+      draft = null;
+      listen(c);
+      c.state = c.messages.at(-1)?.card ? "waiting_for_decision" : "waiting_for_owner";
+      return { conversation: structuredClone(c) };
     },
 
     acceptCard: async (card_id) => {
       showingCard(card_id);
-      const d = draft!;
-      rules.push({ id: ++seq, person: d.person, resource: d.resource, action: d.action, access: "allow", starts_at: now(), ends_at: d.until,
-        revoked_at: null, typed: convo!.messages.filter((m) => m.role === "owner").map((m) => m.text).join(" "), created_at: now() });
-      const res = resources.find((r) => r.id === d.resource)!;
-      hop(convo!, { kind: "done", text: `hop will approve ${firstOf(people[d.person])}'s ${d.action} requests on ${res.name} for you.` });
-      convo!.state = "saved";
-      return { conversation: convo };
+      const c = convo!, d = draft!;
+      const p = people[d.person];
+      if (d.kind === "remove") {
+        const ends: string[] = [];
+        for (const id of d.ids) {
+          const r = rules.find((x) => x.id === id)!;
+          r.revoked_at = now();
+          if (endGrants((g) => g.rule === id)) ends.push(grantEndedWithIt(p, resources.find((x) => x.id === r.resource)!.name));
+        }
+        hop(c, { kind: "done", text: [...ends, comeAgain(p)].join(" ") });
+      } else {
+        const res = resources.find((r) => r.id === d.resource)!;
+        const every = res.actions.map((a) => a.name);
+        rules.push({ id: ++seq, person: d.person, resource: d.resource, action: d.action, access: d.access, starts_at: now(), ends_at: d.until,
+          revoked_at: null, typed: c.messages.filter((m) => m.role === "owner").map((m) => m.text).join("\n"), created_at: now() });
+        const covered = d.access === "allow" ? [d.action!] : d.action ? (d.action === "read" && every.includes("write") ? ["read", "write"] : [d.action]) : every;
+        if (d.access === "deny") endGrants((g) => g.holder === d.person && g.resource === d.resource && covered.includes(g.action));
+        hop(c, { kind: "done", text: `hop will ${d.access === "allow" ? "approve" : "refuse"} ${firstOf(p)}'s ${listWith(covered, " and ")} requests on ${res.name} for you.` });
+      }
+      c.state = "saved";
+      return { conversation: structuredClone(c) };
     },
 
     editCard: async (card_id) => {
       showingCard(card_id);
       hop(convo!, { kind: "text", text: "What should change?" });
       convo!.state = "waiting_for_owner";
-      return { conversation: convo };
+      return { conversation: structuredClone(convo!) };
     },
 
     closeConversation: async () => {
