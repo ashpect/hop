@@ -107,6 +107,13 @@ The build followed the proposed answer of each open point in the notes. The full
 - The build: the room reads the newest 200 of Hop in and the newest 200 of Hop out, and searches those. A person's page and an exchange's page read their own exchanges, older ones too.
 - Why: 200 is the most one read returns (`impl/21-contract.md` 3.9). Paging comes when a log outgrows it.
 
+### From the server fixes (`build/join`)
+
+**GF1. A rule that starts later does not answer the requests that wait when it starts.**
+- `04-grants.md`, open point 3, as proposed: "the new rule answers the waiting request at once." And "What the owner is asked": "The owner is asked only when a grant is requested and no rule answers."
+- The build: a rule answers the waiting requests when it is accepted, if it covers that moment. A rule accepted to start later ("from 3 PM to 5 PM") does not settle the requests that still wait when it starts: they stay in Requests, and the asker's agent, sending the same request again, is still told "Access request not approved yet." When the owner clicks Allow on one while a deny rule answers, the rule answers it: no grant is made, nothing runs, and the log says "Your rule denied Dev Mehta read on project-atlas". Deny refuses it as the owner's Deny.
+- Why: the review found that Allow during such a deny ran the request on a grant that ended at once (RSA-3), and the fix keeps to what Allow touches. Settling every waiting request when a rule starts needs a sweep that the build does not have yet. Say if you want it.
+
 ## 3. Proposed changes to a line of a note
 
 (Each entry: the note, the line as it is, the line as proposed, and why.)
@@ -253,3 +260,15 @@ The build followed the proposed answer of each open point in the notes. The full
 - `02-resources.md`, open point 4, as proposed: "the rules about it stay as history and answer nothing."
 - Proposed, added: "In the Rules room such a rule moves to Ended and reads 'its resource is gone'. It no longer shows under Active, under Ends soon, or on the person's page."
 - Why: the join found the app listing a rule about a removed file as active, with time left, though it can never answer again. The words are the app's; the notes have none for this.
+
+### From the server fixes (`build/join`)
+
+**PF1. Removing a device stops the agents connected on it.**
+- `05-onboarding.md`, "Leaving", as it is: "Removes a device | Its resources leave the list. Nothing on the device is deleted"
+- Proposed: "Removes a device | Its resources leave the list, and the agents connected on it can no longer send requests through Hop. Nothing on the device is deleted"
+- Why: the client connects Claude Code with an API key that the device's own credential makes. That key kept working after the device was removed, so Claude Code on a lost or stolen Mac went on acting as the owner (review findings RSA-1 and F1). The build now revokes such a key with its device, which also makes the app's line "hop stops working here until you sign in on it again" true for the agent.
+
+**PF2. A request that waits for its device is stopped with its grant.**
+- `04-grants.md`, "Rules and grants that already exist", as it is: "A rule change does not stop a request that is already running. It finishes."
+- Proposed: "A rule change does not stop a request that is already running on its device. It finishes. A request that was allowed but that its device has not taken yet is refused when its grant is revoked or a deny rule ends it, a once grant too."
+- Why: the build already refused such a request when a time span or no-end grant ended (`impl/21-contract.md`, part 2). A once grant counts as used as soon as its request is allowed, so a deny rule skipped it: the run still ran after Accept, and when it failed as unreachable the grant came back live inside the deny (review finding RSA-2). Now a deny rule ends every open grant it covers.
