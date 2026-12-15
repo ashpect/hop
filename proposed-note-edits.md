@@ -37,6 +37,18 @@ The build followed the proposed answer of each open point in the notes. The full
 - The build: the bytes stay on the server until one hour after the asker's agent is given a download link, and at most 24 hours when it never comes back. The agent gets a link in the reply, not the file inside it.
 - Why: with no push, the agent gets the result of a request that had to wait the next time it sends it (decision 31), so the file has to wait somewhere. A link keeps a 50 MB package out of the agent's context.
 
+### From the app (`hop-frontend/`)
+
+**GA1. The first run connects Claude Code only, and the other agents show as coming later.**
+- `05-onboarding.md`, step 4: "It lists Claude Code, Hermes, Codex and OpenClaw, each with Connect. Version 1 connects Claude Code." and "Under "Other agents": "Not found on this Mac. hop looks again each time you open it.""
+- The build: Claude Code has Connect when the client found it on the Mac ("found on this Mac", or "not found on this Mac" with no button). Hermes, Codex and OpenClaw are listed with "coming later" and no Connect. The "Other agents" row is left out, and so is "hop looked on this Mac and found four".
+- Why: Version 1 connects Claude Code only (`00-overview.md`, scope), and the client looks only for Claude Code, so a Connect or a "found" on the others would promise what does not happen yet. When the app runs on its own, with no client, the row says "install hop on this Mac to connect it".
+
+**GA2. No invite link on the first run.**
+- `05-onboarding.md`, open point 1: "The first-run screen also says "Invite a friend with a link.""
+- The build: the card says "Connect a person by their username" and its button "Connect a person" opens People.
+- Why: connecting is by username (decision 27), and the proposed answer makes the link a later shortcut for someone with no account.
+
 ## 3. Proposed changes to a line of a note
 
 (Each entry: the note, the line as it is, the line as proposed, and why.)
@@ -87,3 +99,10 @@ The build followed the proposed answer of each open point in the notes. The full
 - `04-grants.md`, "How each request is decided": "The action must be switched on. A request for an action that is off is refused, and the owner is not asked."
 - Proposed: "A request for an action that is off, or for a resource or action the owner does not have, is refused with 'Denied by the owner.', and the owner is not asked."
 - Why: the asker sees only what is on (decision 30), so a name it was never offered looks the same as an action that is off, and the refusal tells it nothing more.
+
+### From the app (`hop-frontend/`)
+
+**PA1. The first run's words for connecting an agent.**
+- `05-onboarding.md`, step 4, as it is: "Connect your agent. One connection does both jobs: sending your asks, and answering your friends'. hop looked on this Mac and found four. One click each. Nothing to copy, nothing to install."
+- Proposed: "Connect your agent. One connection does both jobs: sending your requests, and answering your connections'. One click. Nothing to copy, nothing to install."
+- Why: the words of open point 2 ("connections", "requests"), and Version 1 finds and connects one agent (GA1). The app already says it this way.
