@@ -58,7 +58,8 @@ type mem struct {
 func newMem(t *testing.T, now time.Time) *mem {
 	f := &fake{}
 	sara := &repository.ConnectionWithUser{UserID: "u-sara", Username: "sara_k", Name: "Sara Khan", Status: db.ConnectionStatusAccepted}
-	c := &Conversations{conns: connList{list: []*repository.ConnectionWithUser{sara}}, resources: testLister{}, model: f, hash: promptHash,
+	c := &Conversations{conns: connList{list: []*repository.ConnectionWithUser{sara}}, resources: testLister{}, rules: ruleList{}, grants: grantList{},
+		model: f, hash: promptHash,
 		now: func() time.Time { return now }, callLimit: time.Second, turnLimit: 5 * time.Second}
 	return &mem{t: t, c: c, f: f, id: uuid.NewString()}
 }

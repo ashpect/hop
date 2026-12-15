@@ -53,15 +53,17 @@ func (s *Server) registerRoutes() {
 		s.cfg.JWTSecret,
 	))
 
-	// The free-text screen (decisions 1 and 23): Claude, or the fake model's
-	// script with HOP_FAKE_MODEL (main.go checked that it loads).
+	// The free-text screen (decisions 1 and 23) and the rule conversation's
+	// model (RULES_MODEL): Claude, or both from the fake model's script with
+	// HOP_FAKE_MODEL (main.go checked that it loads).
 	var scr screen.Screener = llm.NewAnthropicScreener(s.cfg.AnthropicAPIKey, s.cfg.AnthropicModel)
+	var ruleModel rules.Model = llm.NewAnthropicRuleModel(s.cfg.AnthropicAPIKey, s.cfg.RulesModel)
 	if s.cfg.FakeModel != "" {
 		fake, err := fakemodel.Load(s.cfg.FakeModel)
 		if err != nil {
 			panic(err)
 		}
-		scr = fake
+		scr, ruleModel = fake, fake
 	}
 
 	// Requests: every decision, Allow and Deny, the log, the run hand-off.
@@ -78,10 +80,11 @@ func (s *Server) registerRoutes() {
 	clientHandler := client.NewHandler(userRepo, deviceRepo, resourceRepo, requestRepo, requestService.Hub)
 
 	// Rules: the owner's answers given in advance, and the conversation that
-	// creates them (RULES_MODEL). RULES_ENABLED=false turns these off and
-	// skips the rule step of every request.
-	ruleModel := llm.NewAnthropicRuleModel(s.cfg.AnthropicAPIKey, s.cfg.RulesModel)
-	ruleConversations := rules.NewConversations(repository.NewRuleConversationRepository(s.DB), connectionRepo, resourceRepo, ruleModel)
+	// creates them. Accept answers the requests that wait at once (04 open
+	// point 3). RULES_ENABLED=false turns these off and skips the rule step
+	// of every request.
+	ruleConversations := rules.NewConversations(repository.NewRuleConversationRepository(s.DB), connectionRepo, resourceRepo,
+		ruleRepo, grantRepo, requestService, ruleModel)
 	rulesHandler := rules.NewHandler(rules.NewService(ruleRepo), ruleConversations, s.cfg.RulesEnabled)
 
 	// Per-user API keys for /mcp. The client makes Claude Code's with its

@@ -19,6 +19,7 @@ type fakeRules struct {
 	rules  map[int64]*repository.RuleWithNames
 	owners map[int64]string
 	asked  []string
+	ended  int64 // live grants a revoke ends
 }
 
 func (f *fakeRules) List(ownerID string) ([]*repository.RuleWithNames, error) {
@@ -40,14 +41,14 @@ func (f *fakeRules) Get(id int64, ownerID string) (*repository.RuleWithNames, er
 	return nil, repository.ErrNotFound
 }
 
-func (f *fakeRules) Revoke(id int64, ownerID string) (bool, error) {
+func (f *fakeRules) Revoke(id int64, ownerID string) (bool, int64, error) {
 	f.asked = append(f.asked, ownerID)
 	r, ok := f.rules[id]
 	if !ok || f.owners[id] != ownerID || r.Status != "active" {
-		return false, nil
+		return false, 0, nil
 	}
 	r.Status = "revoked"
-	return true, nil
+	return true, f.ended, nil
 }
 
 var at = time.Date(2026, 11, 20, 4, 30, 0, 0, time.UTC)
@@ -56,10 +57,11 @@ var at = time.Date(2026, 11, 20, 4, 30, 0, 0, time.UTC)
 func aliceAndMallory() *fakeRules {
 	ends := at.Add(8 * time.Hour)
 	rule := func(id int64, status string) *repository.RuleWithNames {
-		r := &repository.RuleWithNames{ID: id, Username: "sara_k", Name: "Sara Khan", ResourceID: "calendar", Resource: "calendar", Actions: permissions(Resources, "calendar"),
-			Action: "read", Access: "deny", StartsAt: at, EndsAt: &ends, Status: status,
-			CardSentence:  "Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-20T12:30:00Z]]",
-			TypedSentence: "Don't let Sara see my calendar until 6pm", CreatedAt: at}
+		r := &repository.RuleWithNames{ID: id, Username: "sara_k", Name: "Sara Khan", ResourceID: "calendar", Resource: "calendar", Actions: actionsOf("calendar"),
+			Action: "read", Access: "deny", StartsAt: at, EndsAt: &ends, Status: status, Ended: true,
+			CardSentence:  "Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-20T12:30:00Z]].",
+			CardParts:     `[{"t":"Sara Khan","m":"who"},{"t":" (sara_k) cannot "},{"t":"read or write","m":"act"},{"t":" your "},{"t":"calendar","m":"res"},{"t":" until "},{"t":"[[2026-11-20T12:30:00Z]]","m":"time"},{"t":"."}]`,
+			TypedSentence: "Don't let Sara see my calendar until 6pm", Refused: 2, CreatedAt: at}
 		if status == "revoked" {
 			r.RevokedAt = &ends
 		}
@@ -104,8 +106,8 @@ func TestRuleEndpointsAnswerAndRefuse(t *testing.T) {
 		{"detail, unknown id", detail, "GET", "/api/v1/rules/detail?id=99", "", 404, "rule not found"},
 		{"detail, someone else's rule", detail, "GET", "/api/v1/rules/detail?id=3", "", 404, "rule not found"},
 		// Alice's two rules ended on 2026-11-20, so no rule answers any more.
-		{"revoke", revoke, "POST", "/api/v1/rules/revoke", `{"id":1}`, 200, `{"sentence":"Done. From now on I will ask you about Sara Khan's calendar requests.","status":"revoked"}`},
-		{"revoke, already revoked", revoke, "POST", "/api/v1/rules/revoke", `{"id":2}`, 200, `{"sentence":"Done. From now on I will ask you about Sara Khan's calendar requests.","status":"revoked"}`},
+		{"revoke", revoke, "POST", "/api/v1/rules/revoke", `{"id":1}`, 200, `{"sentence":"Sara's requests will come to you again.","status":"revoked"}`},
+		{"revoke, already revoked", revoke, "POST", "/api/v1/rules/revoke", `{"id":2}`, 200, `{"sentence":"Sara's requests will come to you again.","status":"revoked"}`},
 		{"revoke, unknown id", revoke, "POST", "/api/v1/rules/revoke", `{"id":99}`, 404, "rule not found"},
 		{"revoke, someone else's rule", revoke, "POST", "/api/v1/rules/revoke", `{"id":3}`, 404, "rule not found"},
 		{"revoke, no id", revoke, "POST", "/api/v1/rules/revoke", `{}`, 400, "id is required"},
@@ -136,49 +138,66 @@ func list(h *Handler) http.HandlerFunc   { return h.List }
 func detail(h *Handler) http.HandlerFunc { return h.Detail }
 func revoke(h *Handler) http.HandlerFunc { return h.Revoke }
 
-// The revoke reply carries Hop's sentence about what it will answer from now
-// on, made by the same function as after Accept (14:20), with each moment as
-// a token in UTC (D1). Revoking the newer allow of the overlap example lets
-// the older deny answer again (01:159). The sentence is about the revoked
-// rule's person and resource only, so Dana's rule is not in it (my pick).
-// The body needs no time, and a time an older app still sends is ignored.
+// The revoke reply carries Hop's line about what follows (3.10; 04,
+// "Revoking"), made by the same function as after Accept, with each moment
+// as a token in UTC (D1): the grant that ended with the rule, then what the
+// rules answer from now on. Revoking the newer allow of the overlap example
+// lets the older deny answer again (01, "After Accept"). The line is about
+// the revoked rule's person and resource only, so Dana's rule is not in it
+// (my pick). The body needs no time, and a time an older app still sends is
+// ignored.
 func TestRevokeSaysWhatHopAnswersFromNowOn(t *testing.T) {
 	now := time.Now()
 	started, oneHour, twoHours := now.Add(-time.Hour), now.Add(time.Hour), now.Add(2*time.Hour)
-	want := "Done. Until [[" + twoHours.UTC().Format("2006-01-02T15:04:05Z") + "]] I will refuse Ashish's calendar read and write requests for you."
-	for _, body := range []string{`{"id":2}`, `{"id":2,"time":"2026-11-24T10:00:00+05:30"}`} {
+	for _, tc := range []struct {
+		body  string
+		ended int64
+		want  string
+	}{
+		{`{"id":2}`, 0, "hop will refuse Ashish's read and write requests on calendar for you."},
+		{`{"id":2,"time":"2026-11-24T10:00:00+05:30"}`, 0, "hop will refuse Ashish's read and write requests on calendar for you."},
+		{`{"id":2}`, 1, "Ashish's grant on calendar ended with it. hop will refuse Ashish's read and write requests on calendar for you."},
+	} {
 		rules := &fakeRules{
 			rules: map[int64]*repository.RuleWithNames{
-				1: {ID: 1, Username: "ashish", Name: "Ashish", ResourceID: "calendar", Resource: "calendar", Actions: permissions(Resources, "calendar"), Action: "read", Access: "deny",
+				1: {ID: 1, Username: "ashish", Name: "Ashish", ResourceID: "calendar", Resource: "calendar", Actions: actionsOf("calendar"), Action: "read", Access: "deny",
 					StartsAt: started, EndsAt: &twoHours, Status: "active"},
-				2: {ID: 2, Username: "ashish", Name: "Ashish", ResourceID: "calendar", Resource: "calendar", Actions: permissions(Resources, "calendar"), Action: "read", Access: "allow",
+				2: {ID: 2, Username: "ashish", Name: "Ashish", ResourceID: "calendar", Resource: "calendar", Actions: actionsOf("calendar"), Action: "read", Access: "allow",
 					StartsAt: started, EndsAt: &oneHour, Status: "active"},
-				3: {ID: 3, Username: "dana_m", Name: "Dana Mehta", ResourceID: "notes", Resource: "notes", Actions: permissions(Resources, "notes"), Action: "read", Access: "allow",
+				3: {ID: 3, Username: "dana_m", Name: "Dana Mehta", ResourceID: "notes", Resource: "notes", Actions: actionsOf("notes"), Action: "read", Access: "allow",
 					StartsAt: started, Status: "active"},
 			},
 			owners: map[int64]string{1: "alice-id", 2: "alice-id", 3: "alice-id"},
+			ended:  tc.ended,
 		}
-		rec := call(NewHandler(NewService(rules), nil, true).Revoke, "POST", "/api/v1/rules/revoke", body, true)
+		rec := call(NewHandler(NewService(rules), nil, true).Revoke, "POST", "/api/v1/rules/revoke", tc.body, true)
 		var reply struct{ Status, Sentence string }
 		if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil {
-			t.Fatalf("%s: %d %q %v", body, rec.Code, rec.Body, err)
+			t.Fatalf("%s: %d %q %v", tc.body, rec.Code, rec.Body, err)
 		}
-		if reply.Status != "revoked" || reply.Sentence != want || rules.rules[2].Status != "revoked" {
-			t.Errorf("%s:\n got  %+v\n want %q", body, reply, want)
+		if reply.Status != "revoked" || reply.Sentence != tc.want || rules.rules[2].Status != "revoked" {
+			t.Errorf("%s:\n got  %+v\n want %q", tc.body, reply, tc.want)
 		}
 		timesAreTokens(t, reply.Sentence)
 	}
 }
 
 // The list is the owner's rules only, newest first, active and revoked, in
-// the contract's shape: times in UTC, no ids or emails of people.
+// the contract's rule object (3.10): its name in English words, the person,
+// the resource, the action (null for every action), times in UTC, ended, the
+// card's sentence with its parts, what was typed, and the counts. No ids or
+// emails of people.
 func TestRuleListIsTheOwnersRulesInTheContractsShape(t *testing.T) {
 	rec := call(NewHandler(NewService(aliceAndMallory()), nil, true).List, "GET", "/api/v1/rules", "", true)
 	rule := func(id, status, revokedAt string) string {
-		return `{"id":` + id + `,"username":"sara_k","name":"Sara Khan","resource_id":"calendar","resource":"calendar","resource_gone":false,"action":"read",` +
-			`"access":"deny","starts_at":"2026-11-20T04:30:00Z","ends_at":"2026-11-20T12:30:00Z","status":"` + status + `",` +
-			`"card_sentence":"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-20T12:30:00Z]]",` +
-			`"typed_sentence":"Don't let Sara see my calendar until 6pm","created_at":"2026-11-20T04:30:00Z","revoked_at":` + revokedAt + `}`
+		return `{"id":` + id + `,"name":"sara_k-calendar-read-deny-` + id + `","person":{"username":"sara_k","name":"Sara Khan"},` +
+			`"resource":{"id":"calendar","name":"calendar","gone":false},"action":"read","access":"deny",` +
+			`"starts_at":"2026-11-20T04:30:00Z","ends_at":"2026-11-20T12:30:00Z","status":"` + status + `","ended":true,` +
+			`"sentence":{"text":"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-20T12:30:00Z]].",` +
+			`"parts":[{"t":"Sara Khan","m":"who"},{"t":" (sara_k) cannot "},{"t":"read or write","m":"act"},{"t":" your "},{"t":"calendar","m":"res"},` +
+			`{"t":" until "},{"t":"[[2026-11-20T12:30:00Z]]","m":"time"},{"t":"."}]},` +
+			`"typed":"Don't let Sara see my calendar until 6pm","answered":0,"refused":2,"grants_made":0,` +
+			`"created_at":"2026-11-20T04:30:00Z","revoked_at":` + revokedAt + `}`
 	}
 	want := `{"rules":[` + rule("2", "revoked", `"2026-11-20T12:30:00Z"`) + `,` + rule("1", "active", "null") + `]}`
 	if got := strings.TrimSpace(rec.Body.String()); got != want {
@@ -188,6 +207,13 @@ func TestRuleListIsTheOwnersRulesInTheContractsShape(t *testing.T) {
 	rec = call(NewHandler(NewService(aliceAndMallory()), nil, true).Detail, "GET", "/api/v1/rules/detail?id=1", "", true)
 	if got := strings.TrimSpace(rec.Body.String()); got != rule("1", "active", "null") {
 		t.Errorf("detail: %s", got)
+	}
+	// A rule about every action has a null action and "all" in its name.
+	every := aliceAndMallory()
+	every.rules[1].Action = ""
+	rec = call(NewHandler(NewService(every), nil, true).Detail, "GET", "/api/v1/rules/detail?id=1", "", true)
+	if got := strings.TrimSpace(rec.Body.String()); !strings.Contains(got, `"name":"sara_k-calendar-all-deny-1"`) || !strings.Contains(got, `"action":null`) {
+		t.Errorf("every action: %s", got)
 	}
 
 	empty := call(NewHandler(NewService(&fakeRules{}), nil, true).List, "GET", "/api/v1/rules", "", true)

@@ -149,7 +149,7 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		}
 		if r := it.Rule; r != nil {
 			out.Rule = &RuleRef{ID: r.ID, Name: words.RuleName(it.Asker.Username, it.ResourceName, r.Action, r.Access, r.ID),
-				Sentence: SentenceOf(r.Sentence, r.Parts), CreatedAt: Stamp(r.CreatedAt)}
+				Sentence: words.SentenceOf(r.Sentence, r.Parts), CreatedAt: Stamp(r.CreatedAt)}
 		}
 	}
 	if it.State == "denied" || it.State == "failed" {
@@ -160,16 +160,6 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		out.Result = resultOf(&it.Request)
 	}
 	return out
-}
-
-// SentenceOf is a stored sentence and its parts. A rule saved before its
-// parts were kept shows as one plain part.
-func SentenceOf(text, parts string) words.Sentence {
-	s := words.Sentence{Text: text}
-	if json.Unmarshal([]byte(parts), &s.Parts) != nil || len(s.Parts) == 0 {
-		s.Parts = []words.Part{{T: text}}
-	}
-	return s
 }
 
 // resultOf is a stored result as the owner sees it. A file shows its name

@@ -267,7 +267,7 @@ func TestRemoveConnectionAndARuleRevokeAtOnceBothSucceed(t *testing.T) {
 		start := make(chan struct{})
 		wg.Add(2)
 		go func() { defer wg.Done(); <-start; removeErr = repo.Remove(a, b) }()
-		go func() { defer wg.Done(); <-start; _, revokeErr = rules.Revoke(ab, a) }()
+		go func() { defer wg.Done(); <-start; _, _, revokeErr = rules.Revoke(ab, a) }()
 		close(start)
 		wg.Wait()
 		if removeErr != nil || revokeErr != nil {

@@ -36,6 +36,9 @@ type Conversations struct {
 	convs     repository.RuleConversationRepository
 	conns     repository.ConnectionRepository
 	resources ResourceLister
+	rules     RuleLister
+	grants    GrantLister
+	settle    Settler // nil: nothing waits (tests)
 	model     Model
 	// Set by NewConversations; tests change them.
 	hash      string           // prompt_hash of this server
@@ -49,8 +52,27 @@ type ResourceLister interface {
 	List(ownerID string) ([]*repository.Resource, error)
 }
 
-func NewConversations(convs repository.RuleConversationRepository, conns repository.ConnectionRepository, resources ResourceLister, model Model) *Conversations {
-	return &Conversations{convs: convs, conns: conns, resources: resources, model: model,
+// RuleLister lists an owner's rules, newest first (repository.RuleRepository).
+type RuleLister interface {
+	List(ownerID string) ([]*repository.RuleWithNames, error)
+}
+
+// GrantLister lists live grants (repository.GrantRepository).
+type GrantLister interface {
+	List(userID string, f repository.GrantFilter) ([]*repository.Grant, error)
+}
+
+// Settler answers the requests that wait on the owner again (steps 9 to 11
+// of impl/21-contract.md, 5.4), after a rule is accepted: a rule accepted
+// while a request waits answers it at once (04 open point 3).
+// requests.Service is the one.
+type Settler interface {
+	SettleWaiting(ownerID, askerID, resourceID, action string)
+}
+
+func NewConversations(convs repository.RuleConversationRepository, conns repository.ConnectionRepository, resources ResourceLister,
+	rules RuleLister, grants GrantLister, settle Settler, model Model) *Conversations {
+	return &Conversations{convs: convs, conns: conns, resources: resources, rules: rules, grants: grants, settle: settle, model: model,
 		hash: promptHash, now: time.Now, callLimit: 30 * time.Second, turnLimit: 100 * time.Second}
 }
 
@@ -189,6 +211,7 @@ func (c *Conversations) run(ctx context.Context, ownerID string, row *repository
 	}
 	// once runs the graph from the row's pause and writes what the turn made
 	// in its one transaction. A failed try writes nothing.
+	var saved []repository.NewRule
 	once := func() error {
 		t := &turn{c: c, typed: typed, loc: loc, store: rowStore{blob: row.State}}
 		pause, err := t.invoke(ctx, ownerID, row, in)
@@ -202,17 +225,26 @@ func (c *Conversations) run(ctx context.Context, ownerID string, row *repository
 				end.CardID = t.cardID
 			}
 		} else {
-			end.Status, end.Rules, end.Done = t.final, t.rules, t.done
+			end.Status, end.Rules, end.Revoke, end.Done = t.final, t.rules, t.revoke, t.done
 		}
-		return c.convs.Finish(end)
+		if err := c.convs.Finish(end); err != nil {
+			return err
+		}
+		saved = t.rules
+		return nil
 	}
 	err := once()
-	if errors.Is(err, repository.ErrNotConnected) {
-		// A Remove connection got in after Accept read the connections, and
+	if errors.Is(err, repository.ErrNotConnected) || errors.Is(err, repository.ErrRuleChanged) {
+		// A Remove connection got in after Accept read the connections, or a
+		// rule of a remove card was revoked after Accept read the rules, and
 		// nothing was saved. The click runs once more: it reads them again, so
-		// the re-check fails as for any person who is no longer a connection.
-		slog.Info("rule save found no connection, running Accept again", "user_id", ownerID, "conversation_id", row.ID)
+		// the re-check fails as for any person who is no longer a connection,
+		// or any rule that is no longer active.
+		slog.Info("rule save found the card out of date, running Accept again", "user_id", ownerID, "conversation_id", row.ID, "err", err)
 		err = once()
+	}
+	if err == nil {
+		c.settleFor(ownerID, saved)
 	}
 	if errors.Is(err, repository.ErrNotFound) {
 		// Closed while the turn ran (a dead turn, or another prompt): it
@@ -238,19 +270,37 @@ func (c *Conversations) run(ctx context.Context, ownerID string, row *repository
 	return c.viewOf(row.ID, ownerID)
 }
 
+// settleFor answers again the waiting requests that newly saved rules cover
+// (impl/21-contract.md, part 2, "A rule is accepted"): the person's requests
+// on the rule's resource for the rule's action, write too for a deny on
+// read, and every action for a rule with none. It runs after the commit.
+func (c *Conversations) settleFor(ownerID string, saved []repository.NewRule) {
+	if c.settle == nil {
+		return
+	}
+	for _, r := range saved {
+		for _, a := range covered(r.Action, r.Access, []string{""}) { // "" is SettleWaiting's every action
+			c.settle.SettleWaiting(ownerID, r.SenderID, r.ResourceID, a)
+		}
+	}
+}
+
 // turn is one owner action: what the nodes need, and what they make for the
 // turn's one transaction. The nodes write nothing to the database.
 type turn struct {
-	c         *Conversations
-	conns     []*repository.ConnectionWithUser // the owner's, read once per turn
-	resources []Resource                       // the owner's live resources, read once per turn
-	typed     time.Time                        // message turns: when the message reached the server
-	loc       *time.Location                   // message turns: the owner's UTC offset
-	store     rowStore
-	calls     int // model calls in this turn
+	c          *Conversations
+	conns      []*repository.ConnectionWithUser // the owner's, read once per turn
+	resources  []Resource                       // the owner's live resources, read once per turn
+	ownerRules []*repository.RuleWithNames      // the owner's rules, newest first, read once per turn
+	grants     []*repository.Grant              // the live grants on the owner's resources, read once per turn
+	typed      time.Time                        // message turns: when the message reached the server
+	loc        *time.Location                   // message turns: the owner's UTC offset
+	store      rowStore
+	calls      int // model calls in this turn
 
 	msgs    []repository.RuleMessage // what Hop says, in order
 	rules   []repository.NewRule     // what Accept saves, in the card's order
+	revoke  []int64                  // what Accept revokes, on a remove card
 	waiting string                   // reply | decision, at a pause
 	cardID  string                   // at a pause for a decision: the card showing
 	final   string                   // saved | given_up, when the graph ended
@@ -275,6 +325,12 @@ func (t *turn) invoke(ctx context.Context, ownerID string, row *repository.RuleC
 		return "", err
 	}
 	t.resources = ResourcesOf(list)
+	if t.ownerRules, err = t.c.rules.List(ownerID); err != nil {
+		return "", err
+	}
+	if t.grants, err = t.c.grants.List(ownerID, repository.GrantFilter{}); err != nil {
+		return "", err
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.c.turnLimit)
 	defer cancel()
 	flow, err := t.graph(ctx)
@@ -301,18 +357,19 @@ func (t *turn) invoke(ctx context.Context, ownerID string, row *repository.RuleC
 	return "", err
 }
 
-// done is Hop's reply after a save: Done about the saved rows, with a "now"
-// not earlier than the start of a row that starts at Accept. That start is
-// the database's NOW(), which can be a second ahead of Go's clock, and an
-// earlier "now" would say "From [[T]] ..." for a rule that starts at once.
-func (t *turn) done(all, saved []*repository.RuleWithNames) string {
+// done is Hop's reply after a save: Done about the rules the card touched,
+// with a "now" not earlier than the start of a row that starts at Accept.
+// That start is the database's NOW(), which can be a second ahead of Go's
+// clock, and an earlier "now" would say "From [[T]] ..." for a rule that
+// starts at once.
+func (t *turn) done(all, touched []*repository.RuleWithNames, ended []int64) string {
 	now := t.c.now()
-	for i, r := range saved {
-		if t.rules[i].StartsAt == nil && r.StartsAt.After(now) {
+	for i, r := range touched {
+		if i < len(t.rules) && t.rules[i].StartsAt == nil && r.StartsAt.After(now) {
 			now = r.StartsAt
 		}
 	}
-	return Done(all, saved, now)
+	return Done(all, touched, ended, now)
 }
 
 // rowStore is Eino's checkpoint store for one turn. It starts from the row's
@@ -352,6 +409,9 @@ func (c *Conversations) view(row *repository.RuleConversation) (*ConversationVie
 				return nil, fmt.Errorf("rules.Conversations.view: card %d: %w", m.ID, err)
 			}
 			card.Showing = v.State == "waiting_for_decision" && card.ID == row.CardID
+			if card.Notes == nil {
+				card.Notes = []string{}
+			}
 			mv.Card = &card
 		} else {
 			mv.Text = m.Body

@@ -179,7 +179,7 @@ func held(release chan struct{}, then step) step {
 }
 
 func deny(name, resource, until string) preset.Preset {
-	return preset.Preset{Name: name, Resource: resource, Permission: "read", Access: "deny", Until: until}
+	return preset.Preset{Name: name, Resource: resource, Action: "read", Access: "deny", Until: until}
 }
 
 // ahead is a moment h hours from now, kept to the minute as the card keeps it.
@@ -236,7 +236,7 @@ func newWorld(t *testing.T) *world {
 	}
 	w.register()
 	w.c = NewConversations(repository.NewRuleConversationRepository(database), repository.NewConnectionRepository(database),
-		repository.NewResourceRepository(database), w.fake)
+		repository.NewResourceRepository(database), repository.NewRuleRepository(database), repository.NewGrantRepository(database), nil, w.fake)
 	now := time.Now() // the server's clock, held still so a test never crosses a minute
 	w.c.now = func() time.Time { return now }
 	w.c.callLimit, w.c.turnLimit = 100*time.Millisecond, 5*time.Second
@@ -249,7 +249,8 @@ func newWorld(t *testing.T) *world {
 }
 
 // register gives the owner a device that registered the test resources
-// (Resources) as custom resources, each action needing nothing.
+// (Resources) as custom resources, each action needing nothing, and switches
+// every action on.
 func (w *world) register() {
 	w.t.Helper()
 	conn := w.db.Conn()
@@ -266,13 +267,22 @@ func (w *world) register() {
 	var list []wire.ClientResource
 	for _, r := range Resources {
 		c := wire.ClientResource{Key: r.Name, Name: r.Name, Kind: "custom"}
-		for _, p := range r.Permissions {
-			c.Actions = append(c.Actions, wire.Action{Name: p.Name, Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}})
+		for _, a := range r.Actions {
+			c.Actions = append(c.Actions, wire.Action{Name: a.Name, Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}})
 		}
 		list = append(list, c)
 	}
-	if _, err := repository.NewResourceRepository(w.db).Sync(w.owner, d.ID, d.Name, list); err != nil {
+	resources := repository.NewResourceRepository(w.db)
+	synced, err := resources.Sync(w.owner, d.ID, d.Name, list)
+	if err != nil {
 		w.t.Fatal(err)
+	}
+	for _, r := range synced {
+		for _, a := range r.Actions {
+			if err := resources.Switch(w.owner, r.ID, a.Name, true); err != nil {
+				w.t.Fatal(err)
+			}
+		}
 	}
 }
 
@@ -328,6 +338,15 @@ func (w *world) expect(v *ConversationView, state, kind, text string) {
 	if v.State != state || m.Kind != kind || m.Role != "hop" || m.Text != text {
 		w.t.Fatalf("got state %q and last message %+v, want %q, hop %s %q", v.State, m, state, kind, text)
 	}
+}
+
+// cardTexts is a card's sentences as text.
+func cardTexts(card *CardView) []string {
+	var out []string
+	for _, s := range card.Sentences {
+		out = append(out, s.Text)
+	}
+	return out
 }
 
 // showing is the card now showing, or nil.
@@ -485,7 +504,7 @@ func TestRuleConversationWalksEveryRoute(t *testing.T) {
 	}
 	card := showing(v)
 	if v.State != "waiting_for_decision" || card == nil || v.Messages[len(v.Messages)-1].Card != card ||
-		!slices.Equal(card.Sentences, []string{sara + " cannot read or write your calendar until " + tok(until)}) {
+		!slices.Equal(cardTexts(card), []string{sara + " cannot read or write your calendar until " + tok(until) + "."}) || card.Kind != "add" {
 		t.Fatalf("no card: %+v", v)
 	}
 	if row := w.conv(v.ID); row.WaitingFor != "decision" || row.CardID != card.ID || row.PauseID == "" {
@@ -516,7 +535,7 @@ func TestRuleConversationWalksEveryRoute(t *testing.T) {
 	until = ahead(4)
 	v = w.msg("My notes, not my calendar", submit(deny("Sara", "notes", until)))
 	third := showing(v)
-	if third == nil || third.ID == second.ID || third.Sentences[0] != sara+" cannot read or write your notes until "+tok(until) {
+	if third == nil || third.ID == second.ID || third.Sentences[0].Text != sara+" cannot read or write your notes until "+tok(until)+"." {
 		t.Fatalf("no new card: %+v", v)
 	}
 	if got := w.fake.lastTexts(); len(got) != 2 || !strings.HasSuffix(got[0], "\n\nMy notes, not my calendar") ||
@@ -527,13 +546,13 @@ func TestRuleConversationWalksEveryRoute(t *testing.T) {
 	// wait_decision -accept-> save: exactly the card, and no model call.
 	calls := w.fake.calls()
 	v = w.decide("accept", third.ID)
-	w.expect(v, "saved", "done", "Done. Until "+tok(until)+" I will refuse Sara Khan's notes read and write requests for you.")
+	w.expect(v, "saved", "done", "hop will refuse Sara's read and write requests on notes for you.")
 	if w.fake.calls() != calls || showing(v) != nil {
 		t.Error("Accept called the model, or a card still shows")
 	}
 	rules := w.saved()
 	if len(rules) != 1 || rules[0].Username != w.user["sara"] || rules[0].Resource != "notes" || rules[0].Action != "read" ||
-		rules[0].Access != "deny" || rules[0].EndsAt.Format(time.RFC3339) != until || rules[0].CardSentence != third.Sentences[0] ||
+		rules[0].Access != "deny" || rules[0].EndsAt.Format(time.RFC3339) != until || rules[0].CardSentence != third.Sentences[0].Text || rules[0].CardParts != partsJSON(third.Sentences[0]) ||
 		rules[0].TypedSentence != strings.Join([]string{first, "6pm", "Make it 4 hours", "My notes, not my calendar"}, "\n") {
 		t.Fatalf("saved %+v", rules)
 	}
@@ -895,7 +914,7 @@ func TestRuleConversationGuards(t *testing.T) {
 		// Another process: its own connection, repositories and model, nothing in memory.
 		database, f := testDB(t), &fake{}
 		c := NewConversations(repository.NewRuleConversationRepository(database), repository.NewConnectionRepository(database),
-			repository.NewResourceRepository(database), f)
+			repository.NewResourceRepository(database), repository.NewRuleRepository(database), repository.NewGrantRepository(database), nil, f)
 		c.now = w.c.now
 		f.push(submit(deny("Sara", "calendar", ahead(3))))
 		v2, err := c.Message(ctx, w.owner, "For 3 hours", appOffset)
@@ -1079,18 +1098,18 @@ func TestRuleConversationAcceptSavesTheCard(t *testing.T) {
 		sara, until := "Sara Khan ("+w.user["sara"]+")", ahead(5)
 		typed := "Sara can read my documents for 5 hours but never edit them"
 		v := w.msg(typed, submit(
-			preset.Preset{Name: "Sara", Resource: "documents", Permission: "read", Access: "allow", Until: until},
-			preset.Preset{Name: "Sara", Resource: "documents", Permission: "write", Access: "deny", Until: preset.Forever}))
+			preset.Preset{Name: "Sara", Resource: "documents", Action: "read", Access: "allow", Until: until},
+			preset.Preset{Name: "Sara", Resource: "documents", Action: "write", Access: "deny", Until: preset.Forever}))
 		card := showing(v)
-		want := []string{sara + " can read your documents until " + tok(until), sara + " can never write your documents"}
-		if !slices.Equal(card.Sentences, want) {
-			t.Fatalf("card %q", card.Sentences)
+		want := []string{sara + " can read your documents until " + tok(until) + ".", sara + " cannot write to your documents, with no end."}
+		if !slices.Equal(cardTexts(card), want) {
+			t.Fatalf("card %q", cardTexts(card))
 		}
 		v = w.decide("accept", card.ID)
-		w.expect(v, "saved", "done", "Done. Until "+tok(until)+" I will approve Sara Khan's documents read requests for you and refuse Sara Khan's write requests. From "+tok(until)+" on I will refuse Sara Khan's write requests.")
+		w.expect(v, "saved", "done", "Until "+tok(until)+" hop will approve Sara's read requests on documents for you and refuse Sara's write requests. From "+tok(until)+" on hop will refuse Sara's write requests.")
 		r := w.saved()
 		if len(r) != 2 || r[0].ID > r[1].ID || r[0].Action != "read" || r[0].Access != "allow" || r[1].Action != "write" ||
-			r[1].Access != "deny" || r[1].EndsAt != nil || r[0].CardSentence != want[0] || r[1].CardSentence != want[1] ||
+			r[1].Access != "deny" || r[1].EndsAt != nil || r[0].CardSentence != want[0] || r[1].CardSentence != want[1] || r[0].CardParts != partsJSON(card.Sentences[0]) ||
 			r[0].TypedSentence != typed || r[1].TypedSentence != typed {
 			t.Errorf("saved %+v %+v", r[0], r[1])
 		}
@@ -1106,11 +1125,11 @@ func TestRuleConversationAcceptSavesTheCard(t *testing.T) {
 		w := newWorld(t)
 		maya, until := "Maya Rao ("+w.user["maya"]+")", ahead(5)
 		v := w.msg("Maya can add reminders but cannot read them, for 5 hours", submit(
-			preset.Preset{Name: "Maya", Resource: "reminder", Permission: "write", Access: "allow", Until: until},
-			preset.Preset{Name: "Maya", Resource: "reminder", Permission: "read", Access: "deny", Until: until}))
+			preset.Preset{Name: "Maya", Resource: "reminder", Action: "write", Access: "allow", Until: until},
+			preset.Preset{Name: "Maya", Resource: "reminder", Action: "read", Access: "deny", Until: until}))
 		card := showing(v)
-		if want := []string{maya + " cannot read your reminders until " + tok(until), maya + " can write your reminders until " + tok(until)}; !slices.Equal(card.Sentences, want) {
-			t.Fatalf("card %q", card.Sentences)
+		if want := []string{maya + " cannot read your reminder until " + tok(until) + ".", maya + " can write to your reminder until " + tok(until) + "."}; !slices.Equal(cardTexts(card), want) {
+			t.Fatalf("card %q", cardTexts(card))
 		}
 		w.decide("accept", card.ID)
 		r := w.saved()
@@ -1137,34 +1156,34 @@ func TestRuleConversationAcceptSavesTheCard(t *testing.T) {
 		w.c.now = func() time.Time { return behind }
 		// A from in the minute the owner typed counts as empty.
 		typed := w.c.now().UTC().Truncate(time.Minute).Format(time.RFC3339)
-		v := w.msg("Block Dana from my notes for 5 hours", submit(preset.Preset{Name: "Dana", Resource: "notes", Permission: "read", Access: "deny", From: typed, Until: until}))
+		v := w.msg("Block Dana from my notes for 5 hours", submit(preset.Preset{Name: "Dana", Resource: "notes", Action: "read", Access: "deny", From: typed, Until: until}))
 		card := showing(v)
-		if card.Sentences[0] != dana+" cannot read or write your notes until "+tok(until) {
-			t.Fatalf("card %q", card.Sentences)
+		if card.Sentences[0].Text != dana+" cannot read or write your notes until "+tok(until)+"." {
+			t.Fatalf("card %q", cardTexts(card))
 		}
 		v = w.decide("accept", card.ID)
-		w.expect(v, "saved", "done", "Done. Until "+tok(until)+" I will refuse Dana Mehta's notes read and write requests for you.")
+		w.expect(v, "saved", "done", "hop will refuse Dana's read and write requests on notes for you.")
 		if r := w.saved()[0]; time.Since(r.StartsAt).Abs() > time.Minute {
 			t.Errorf("starts at %v, not at Accept", r.StartsAt)
 		}
 
 		from, to := ahead(2), ahead(3)
-		v = w.msg("Let Sara write my calendar from 2 to 3 hours from now", submit(preset.Preset{Name: "Sara", Resource: "calendar", Permission: "write", Access: "allow", From: from, Until: to}))
-		if card = showing(v); card.Sentences[0] != "Sara Khan ("+w.user["sara"]+") can write your calendar from "+tok(from)+" to "+tok(to) {
-			t.Fatalf("card %q", card.Sentences)
+		v = w.msg("Let Sara write my calendar from 2 to 3 hours from now", submit(preset.Preset{Name: "Sara", Resource: "calendar", Action: "write", Access: "allow", From: from, Until: to}))
+		if card = showing(v); card.Sentences[0].Text != "Sara Khan ("+w.user["sara"]+") can write to your calendar from "+tok(from)+" until "+tok(to)+"." {
+			t.Fatalf("card %q", cardTexts(card))
 		}
 		v = w.decide("accept", card.ID)
-		w.expect(v, "saved", "done", "Done. From "+tok(from)+" to "+tok(to)+" I will approve Sara Khan's calendar write requests for you.")
+		w.expect(v, "saved", "done", "From "+tok(from)+" to "+tok(to)+" hop will approve Sara's write requests on calendar for you.")
 		if r := w.saved()[1]; r.StartsAt.Format(time.RFC3339) != from {
 			t.Errorf("starts at %v", r.StartsAt)
 		}
 
-		v = w.msg("Always let Ravi Patel read my notes", submit(preset.Preset{Name: "Ravi Patel", Resource: "notes", Permission: "read", Access: "allow", Until: preset.Forever}))
-		if card = showing(v); card.Sentences[0] != "Ravi Patel ("+w.user["ravi_p"]+") can always read your notes" {
-			t.Fatalf("card %q", card.Sentences)
+		v = w.msg("Always let Ravi Patel read my notes", submit(preset.Preset{Name: "Ravi Patel", Resource: "notes", Action: "read", Access: "allow", Until: preset.Forever}))
+		if card = showing(v); card.Sentences[0].Text != "Ravi Patel ("+w.user["ravi_p"]+") can read your notes, with no end." {
+			t.Fatalf("card %q", cardTexts(card))
 		}
 		v = w.decide("accept", card.ID)
-		w.expect(v, "saved", "done", "Done. From now on I will approve Ravi Patel's notes read requests for you.")
+		w.expect(v, "saved", "done", "hop will approve Ravi's read requests on notes for you.")
 		if r := w.saved()[2]; r.EndsAt != nil || r.Username != w.user["ravi_p"] {
 			t.Errorf("saved %+v", r)
 		}
@@ -1236,7 +1255,7 @@ func TestRuleConversationAcceptSavesTheCard(t *testing.T) {
 	t.Run("a start in the past never shows on a card, and one that passed while the card sat still saves", func(t *testing.T) {
 		w := newWorld(t)
 		write := func(from, until string) preset.Preset {
-			return preset.Preset{Name: "Sara", Resource: "calendar", Permission: "write", Access: "allow", From: from, Until: until}
+			return preset.Preset{Name: "Sara", Resource: "calendar", Action: "write", Access: "allow", From: from, Until: until}
 		}
 		// The combiner sends a start two hours ago back to Claude (01:94).
 		v := w.msg("Let Sara write my calendar from two hours ago", submit(write(ahead(-2), ahead(3))), ask("A start can't be in the past. From when?"))
@@ -1250,7 +1269,7 @@ func TestRuleConversationAcceptSavesTheCard(t *testing.T) {
 		shown := w.c.now()
 		w.c.now = func() time.Time { return shown.Add(2 * time.Hour) }
 		v = w.decide("accept", card.ID)
-		w.expect(v, "saved", "done", "Done. Until "+tok(to)+" I will approve Sara Khan's calendar write requests for you.")
+		w.expect(v, "saved", "done", "hop will approve Sara's write requests on calendar for you.")
 		if r := w.saved(); len(r) != 1 || r[0].StartsAt.Format(time.RFC3339) != from {
 			t.Errorf("saved %+v", r)
 		}
@@ -1338,10 +1357,13 @@ func TestRuleConversationEndpoints(t *testing.T) {
 		t.Fatal(body)
 	}
 	v = &got.Conversation
-	sentence := "Sara Khan (" + w.user["sara"] + ") cannot read or write your calendar until " + tok(until)
+	sentence := `{"text":` + js("Sara Khan ("+w.user["sara"]+") cannot read or write your calendar until "+tok(until)+".") + `,"parts":[` +
+		`{"t":"Sara Khan","m":"who"},{"t":` + js(" ("+w.user["sara"]+") cannot ") + `},{"t":"read or write","m":"act"},{"t":" your "},` +
+		`{"t":"calendar","m":"res"},{"t":" until "},{"t":` + js(tok(until)) + `,"m":"time"},{"t":"."}]}`
 	if want := `{"conversation":{"id":` + js(v.ID) + `,"state":"waiting_for_decision","messages":[` +
 		`{"id":` + fmt.Sprint(v.Messages[0].ID) + `,"role":"owner","kind":"text","text":"Don't let Sara see my calendar for 3 hours"},` +
-		`{"id":` + fmt.Sprint(v.Messages[1].ID) + `,"role":"hop","kind":"card","card":{"id":` + js(v.Messages[1].Card.ID) + `,"sentences":[` + js(sentence) + `],"showing":true}}]}}`; body != want {
+		`{"id":` + fmt.Sprint(v.Messages[1].ID) + `,"role":"hop","kind":"card","card":{"id":` + js(v.Messages[1].Card.ID) + `,"kind":"add","sentences":[` + sentence +
+		`],"notes":[],"showing":true}}]}}`; body != want {
 		t.Errorf("a card showing:\n got  %s\n want %s", body, want)
 	}
 	if typed := w.fake.lastTexts()[0]; typed != "Owner's current time: "+w.c.now().In(time.FixedZone("", 19800)).Format(time.RFC3339)+"\n\nDon't let Sara see my calendar for 3 hours" {

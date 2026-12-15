@@ -82,7 +82,7 @@ func TestRuleAnswerQueryPicksTheNewestCoveringRule(t *testing.T) {
 				}
 				ids[i] = addRule(t, conn, owner, about, r.resource, r.permission, r.access, r.starts, r.ends)
 				if r.revoked {
-					if changed, err := rules.Revoke(ids[i], owner); err != nil || !changed {
+					if changed, _, err := rules.Revoke(ids[i], owner); err != nil || !changed {
 						t.Fatalf("revoke: %v %v", changed, err)
 					}
 				}
@@ -169,14 +169,14 @@ func TestRuleListDetailAndRevoke(t *testing.T) {
 		addGrant(t, database, a, e, file, "read", 0)
 
 	// Someone else's revoke changes nothing.
-	if changed, err := rules.Revoke(r2, c); err != nil || changed {
-		t.Errorf("revoke by someone else: %v %v", changed, err)
+	if changed, ended, err := rules.Revoke(r2, c); err != nil || changed || ended != 0 {
+		t.Errorf("revoke by someone else: %v %d %v", changed, ended, err)
 	}
 	if !isLive(t, conn, gb) {
 		t.Error("someone else's revoke ended a grant")
 	}
-	if changed, err := rules.Revoke(r2, a); err != nil || !changed {
-		t.Fatalf("revoke: %v %v", changed, err)
+	if changed, ended, err := rules.Revoke(r2, a); err != nil || !changed || ended != 1 {
+		t.Fatalf("revoke: %v %d %v", changed, ended, err)
 	}
 	one, err := rules.Get(r2, a)
 	if err != nil || one.Status != "revoked" || one.RevokedAt == nil {
@@ -194,8 +194,8 @@ func TestRuleListDetailAndRevoke(t *testing.T) {
 	if _, err := conn.Exec(`UPDATE rules SET revoked_at = FROM_UNIXTIME(?) WHERE id = ?`, now-3600, r2); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := rules.Revoke(r2, a); err != nil || changed {
-		t.Errorf("a second revoke: %v %v", changed, err)
+	if changed, ended, err := rules.Revoke(r2, a); err != nil || changed || ended != 0 {
+		t.Errorf("a second revoke: %v %d %v", changed, ended, err)
 	}
 	if one, _ := rules.Get(r2, a); one.RevokedAt == nil || one.RevokedAt.Unix() != now-3600 {
 		t.Errorf("a second revoke moved revoked_at: %v", one.RevokedAt)

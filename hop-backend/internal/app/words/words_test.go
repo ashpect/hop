@@ -1,6 +1,7 @@
 package words
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -92,5 +93,84 @@ func TestLine(t *testing.T) {
 		if got := Line(c.side, c.state, c.basis, dev, "Claude Code", "read", "project-atlas", "span", 3600).Text; got != c.want {
 			t.Errorf("%s %s %s: %q, want %q", c.side, c.state, c.basis, got, c.want)
 		}
+	}
+}
+
+// Stretches writes what the rules answer from now on (impl/21-contract.md,
+// part 7): the contract's two examples, a group with no stretch left, a
+// stretch that starts later, a stretch with no end, and a time with no rule
+// that is not spoken.
+func TestStretches(t *testing.T) {
+	now := time.Date(2026, 11, 20, 4, 30, 0, 0, time.UTC) // 10:00 in India
+	h := func(n float64) time.Time { return now.Add(time.Duration(n * float64(time.Hour))) }
+	dev, ashish := wire.Person{Username: "dev", Name: "Dev Mehta"}, wire.Person{Username: "ashish", Name: "Ashish Gupta"}
+	// answers is each action's answer from each cut on, as rules would give it.
+	type span struct {
+		from    float64
+		answers map[string]string
+	}
+	at := func(spans []span) func(string, time.Time) string {
+		return func(action string, t time.Time) string {
+			out := ""
+			for _, s := range spans {
+				if !t.Before(h(s.from)) {
+					out = s.answers[action]
+				}
+			}
+			return out
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		p       wire.Person
+		actions []string
+		cuts    []float64
+		spans   []span
+		want    string
+	}{
+		{"01 one allow, read: no lead", dev, []string{"read", "ask", "write"}, []float64{0, 24 * 90},
+			[]span{{0, map[string]string{"read": "allow"}}, {24 * 90, nil}},
+			"hop will approve Dev's read requests on project-atlas for you."},
+		{"01 the overlap example", ashish, []string{"read", "write"}, []float64{0, 1, 3},
+			[]span{{0, map[string]string{"read": "allow", "write": "deny"}}, {1, map[string]string{"read": "deny", "write": "deny"}}, {3, nil}},
+			"Until [[2026-11-20T05:30:00Z]] hop will approve Ashish's read requests on project-atlas for you and refuse Ashish's write requests. " +
+				"From [[2026-11-20T05:30:00Z]] to [[2026-11-20T07:30:00Z]] hop will refuse Ashish's read and write requests."},
+		{"a group with no stretch left: the requests come to the owner", dev, []string{"read", "ask", "write"}, []float64{0}, nil,
+			"Dev's requests will come to you again."},
+		{"a rule that starts later", dev, []string{"read", "ask", "write"}, []float64{0, 11, 20},
+			[]span{{11, map[string]string{"write": "allow"}}, {20, nil}},
+			"From [[2026-11-20T15:30:00Z]] to [[2026-11-21T00:30:00Z]] hop will approve Dev's write requests on project-atlas for you."},
+		{"a stretch with no end after one that ends", ashish, []string{"read", "ask", "write"}, []float64{0, 1},
+			[]span{{0, map[string]string{"read": "allow", "write": "deny"}}, {1, map[string]string{"read": "deny", "ask": "deny", "write": "deny"}}},
+			"Until [[2026-11-20T05:30:00Z]] hop will approve Ashish's read requests on project-atlas for you and refuse Ashish's write requests. " +
+				"From [[2026-11-20T05:30:00Z]] on hop will refuse Ashish's read, ask and write requests."},
+		{"from now on, with no end", dev, []string{"read", "ask", "write"}, []float64{0},
+			[]span{{0, map[string]string{"read": "deny", "write": "deny"}}},
+			"hop will refuse Dev's read and write requests on project-atlas for you."},
+		{"a time with no rule is not spoken, and neighbours with the same answers merge", dev, []string{"read", "ask", "write"}, []float64{0, 1, 2, 3, 4},
+			[]span{{0, map[string]string{"read": "allow"}}, {1, nil}, {2, map[string]string{"read": "deny"}}, {3, map[string]string{"read": "deny"}}, {4, nil}},
+			"Until [[2026-11-20T05:30:00Z]] hop will approve Dev's read requests on project-atlas for you. " +
+				"From [[2026-11-20T06:30:00Z]] to [[2026-11-20T08:30:00Z]] hop will refuse Dev's read requests."},
+	} {
+		var cuts []time.Time
+		for _, c := range tc.cuts {
+			cuts = append(cuts, h(c))
+		}
+		if got := Stretches(now, tc.p, "project-atlas", tc.actions, cuts, at(tc.spans)); got != tc.want {
+			t.Errorf("%s:\n got  %q\n want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A stored sentence comes back with its parts, or as one plain part when it
+// has none.
+func TestSentenceOf(t *testing.T) {
+	s := Card(wire.Person{Username: "sana", Name: "Sana Kapoor"}, false, "read or write", " your ", "project-atlas", nil, nil)
+	b, _ := json.Marshal(s.Parts)
+	if got := SentenceOf(s.Text, string(b)); got.Text != s.Text || len(got.Parts) != len(s.Parts) || got.Parts[0] != s.Parts[0] {
+		t.Errorf("with parts: %+v", got)
+	}
+	if got := SentenceOf("card", "[]"); len(got.Parts) != 1 || got.Parts[0] != (Part{T: "card"}) {
+		t.Errorf("no parts: %+v", got)
 	}
 }

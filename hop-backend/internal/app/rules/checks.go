@@ -11,10 +11,12 @@ import (
 	"github.com/conscience-ai/netlayer/internal/app/repository"
 	"github.com/conscience-ai/netlayer/internal/app/rules/preset"
 	"github.com/conscience-ai/netlayer/internal/app/user"
+	sentences "github.com/conscience-ai/netlayer/internal/app/words"
 )
 
-// Env is what the checks need besides the preset. The caller fills it from
-// the login and the conversation; nothing in it comes from the model.
+// Env is what the checks and the card need besides the preset. The caller
+// fills it from the login and the conversation; nothing in it comes from the
+// model.
 type Env struct {
 	OwnerWords  []string                         // every message the owner typed in this conversation
 	Connections []*repository.ConnectionWithUser // the owner's rows from ConnectionRepository.List; only accepted ones count
@@ -22,13 +24,15 @@ type Env struct {
 	Typed       time.Time                        // when the owner's latest message reached the server
 	AtAccept    bool                             // the re-check at Accept: a From that has passed is fine
 	Resources   []Resource                       // the owner's live resources, read once per turn
+	Rules       []*repository.RuleWithNames      // the owner's rules, newest first, read once per turn
+	Grants      []*repository.Grant              // the live grants on the owner's resources, read once per turn
 }
 
 // Failure is one check that did not pass: which part, why, and the valid
 // choices when there are some, so the model can list them to the owner. The
 // reason is for the model, not for the owner.
 type Failure struct {
-	Part    string   `json:"part"` // person | resource | permission | time | access | left_over | presets
+	Part    string   `json:"part"` // person | resource | action | time | access | left_over | rule | presets
 	Reason  string   `json:"reason"`
 	Choices []string `json:"choices,omitempty"`
 }
@@ -39,13 +43,18 @@ type Failure struct {
 const maxEnd = 2147483647
 
 // Check is the one list of checks that valid_preset and the combiner both run
-// (01-policy-addition.md, "The checks"). It returns the preset as it will be
+// (01-policy-addition.md, "The checks"). A preset with Rule set is a remove
+// preset (checkRemove). For an add preset it returns the preset as it will be
 // shown and saved: Username filled when exactly one connection matches,
-// Permission read when the owner left it out (least access), From and Until
-// kept to the minute, and From cleared when it counts as empty. The preset
-// passes when there is no failure. Every check runs, so one call reports
-// every problem, in the order of the note's table.
+// Resource and Action in the owner's own spelling, Action read when an allow
+// left it out (least access), From and Until kept to the minute, and From
+// cleared when it counts as empty. The preset passes when there is no
+// failure. Every check runs, so one call reports every problem, in the order
+// of the note's table.
 func Check(p preset.Preset, env Env) (preset.Preset, []Failure) {
+	if p.Rule != "" {
+		return checkRemove(p, env)
+	}
 	var fails []Failure
 	fail := func(part, reason string, choices ...string) {
 		fails = append(fails, Failure{Part: part, Reason: reason, Choices: choices})
@@ -56,7 +65,7 @@ func Check(p preset.Preset, env Env) (preset.Preset, []Failure) {
 	// connection matches, compared in the same words: its username, its full
 	// display name, or one word of it (12-rule-flow.md). The name rule keeps
 	// "_" out of display names, so the answer "sara_k" to "Which Sara do you
-	// mean: sarahhh or sara_k?" (01 line 120) settles it.
+	// mean: sarahhh or sara_k?" (01, "What Hop says") settles it.
 	p.Username = ""
 	typed := words(strings.Join(env.OwnerWords, " "))
 	if nameWords := words(p.Name); len(nameWords) == 0 ||
@@ -78,16 +87,25 @@ func Check(p preset.Preset, env Env) (preset.Preset, []Failure) {
 		}
 	}
 
-	// Least access (01-policy-addition.md line 110): a permission left out is
-	// read. In a deny that blocks write too; in an allow the model asks about
-	// write.
-	if p.Permission == "" {
-		p.Permission = "read"
-	}
+	// Resource and action. Least access (01, "When something is left out"):
+	// an action left out of a deny is every action of the resource; left out
+	// of an allow it is read, and on a resource with no read Hop asks which
+	// action is meant. An unclear access keeps no action: it fails anyway.
 	if r := findResource(env.Resources, p.Resource); r == nil {
-		fail("resource", fmt.Sprintf("%q is not one of the owner's resources", p.Resource), resourceNames(env.Resources)...)
-	} else if p.Resource = r.Name; !slices.Contains(permissions(env.Resources, r.Name), p.Permission) {
-		fail("permission", fmt.Sprintf("%s does not have %q", p.Resource, p.Permission), permissions(env.Resources, r.Name)...)
+		fail("resource", fmt.Sprintf("%q is not one of the owner's resources", p.Resource), similar(env.Resources, p.Resource)...)
+	} else {
+		p.Resource = r.Name
+		switch a := r.find(p.Action); {
+		case p.Action == "" && p.Access == "allow" && r.find("read") != nil:
+			p.Action = "read"
+		case p.Action == "" && p.Access == "allow":
+			fail("action", fmt.Sprintf("%s has no read, so an allow must name its action. Ask the owner which one is meant", r.Name), r.actionNames()...)
+		case p.Action == "":
+		case a == nil:
+			fail("action", fmt.Sprintf("%s does not have %q", r.Name, p.Action), r.actionNames()...)
+		default:
+			p.Action = a.Name
+		}
 	}
 
 	// Time. From and Until are kept to the minute, as the card and the Done
@@ -144,6 +162,40 @@ func Check(p preset.Preset, env Env) (preset.Preset, []Failure) {
 		fail("left_over", fmt.Sprintf("%q fits no field", left))
 	}
 	return p, fails
+}
+
+// checkRemove passes a remove preset when its rule is the name of an active
+// rule of this owner that has not ended (01, "Intents come first"). Only the
+// rule counts: the preset comes back as the rule's name and its person's
+// username.
+func checkRemove(p preset.Preset, env Env) (preset.Preset, []Failure) {
+	name := strings.ToLower(strings.TrimSpace(p.Rule))
+	if r := ruleNamed(env.Rules, name, env.Now); r != nil {
+		return preset.Preset{Rule: name, Username: r.Username}, nil
+	}
+	return preset.Preset{Rule: name}, []Failure{{Part: "rule",
+		Reason: fmt.Sprintf("no active rule of the owner is named %q. Call fetch_rule and copy a name from it", p.Rule)}}
+}
+
+// ruleNamed is the owner's active rule with this name that has not ended at
+// now, or nil.
+func ruleNamed(rules []*repository.RuleWithNames, name string, now time.Time) *repository.RuleWithNames {
+	for _, r := range rules {
+		if live(r, now) && ruleName(r) == name {
+			return r
+		}
+	}
+	return nil
+}
+
+// live is whether a rule is active and has not ended at now.
+func live(r *repository.RuleWithNames, now time.Time) bool {
+	return r.Status == "active" && (r.EndsAt == nil || r.EndsAt.After(now))
+}
+
+// ruleName is a rule's name in English words (01, remove_rule).
+func ruleName(r *repository.RuleWithNames) string {
+	return sentences.RuleName(r.Username, r.Resource, r.Action, r.Access, r.ID)
 }
 
 // matches returns the accepted connections a name matches, compared in

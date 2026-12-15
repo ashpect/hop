@@ -16,23 +16,27 @@ import (
 // it is about by username and name only, and its resource by name. No owner,
 // sender or conversation id, no email.
 type RuleWithNames struct {
-	ID            int64      `json:"id"`
-	Username      string     `json:"username"`
-	Name          string     `json:"name"`
-	ResourceID    string     `json:"resource_id"`
-	Resource      string     `json:"resource"`      // the resource's name
-	ResourceGone  bool       `json:"resource_gone"` // the resource left the list
-	Actions       []string   `json:"-"`             // the resource's actions, in order
-	Action        string     `json:"action"`        // "" is every action of the resource
-	Access        string     `json:"access"`        // allow | deny
-	StartsAt      time.Time  `json:"starts_at"`
-	EndsAt        *time.Time `json:"ends_at"` // nil = forever
-	Status        string     `json:"status"`  // active | revoked
-	CardSentence  string     `json:"card_sentence"`
-	CardParts     string     `json:"-"` // JSON []words.Part
-	TypedSentence string     `json:"typed_sentence"`
-	CreatedAt     time.Time  `json:"created_at"`
-	RevokedAt     *time.Time `json:"revoked_at"`
+	ID            int64
+	Username      string
+	Name          string // the person's stored display name
+	ResourceID    string
+	Resource      string   // the resource's name
+	ResourceGone  bool     // the resource left the list
+	Actions       []string // the resource's actions, in order
+	Action        string   // "" is every action of the resource
+	Access        string   // allow | deny
+	StartsAt      time.Time
+	EndsAt        *time.Time // nil = forever
+	Status        string     // active | revoked
+	Ended         bool       // ends_at has passed, by the database's clock
+	CardSentence  string
+	CardParts     string // JSON []words.Part
+	TypedSentence string
+	Answered      int // requests the rule allowed
+	Refused       int // requests the rule denied
+	GrantsMade    int // grants with its rule_id
+	CreatedAt     time.Time
+	RevokedAt     *time.Time
 }
 
 // RuleAnswer is the rule that answers a grant request.
@@ -55,9 +59,10 @@ type RuleRepository interface {
 	// else's rule, so nobody can probe whether a rule exists.
 	Get(id int64, ownerID string) (*RuleWithNames, error)
 	// Revoke revokes one of the owner's active rules and ends the grants it
-	// made (decision 14). changed is false, with nothing touched, when the
-	// rule is already revoked or is not the owner's.
-	Revoke(id int64, ownerID string) (changed bool, err error)
+	// made (decision 14); ended is how many of them were live. changed is
+	// false, with nothing touched, when the rule is already revoked or is not
+	// the owner's.
+	Revoke(id int64, ownerID string) (changed bool, ended int64, err error)
 }
 
 type ruleRepository struct {
@@ -175,13 +180,18 @@ func ruleSpans(ctx context.Context, ex execer, ownerID, senderID, resourceID str
 }
 
 // ruleSelect is the row shape scanRule reads. Rule times go through
-// UNIX_TIMESTAMP: read raw, they come back in the session's time zone.
+// UNIX_TIMESTAMP: read raw, they come back in the session's time zone. The
+// counts read the owner's requests by idx_requests_owner.
 const ruleSelect = `SELECT r.id, COALESCE(u.username, '(unknown)'), COALESCE(u.name, ''),
 		        r.resource_id, COALESCE(x.name, ''), (x.id IS NULL OR x.gone_at IS NOT NULL),
 		        COALESCE((SELECT GROUP_CONCAT(a.name ORDER BY a.position, a.id SEPARATOR '\n') FROM actions a WHERE a.resource_id = r.resource_id), ''),
 		        COALESCE(r.action, ''), r.access,
-		        UNIX_TIMESTAMP(r.starts_at), UNIX_TIMESTAMP(r.ends_at), r.status,
+		        UNIX_TIMESTAMP(r.starts_at), UNIX_TIMESTAMP(r.ends_at), r.status, (r.ends_at IS NOT NULL AND r.ends_at <= NOW()),
 		        r.card_sentence, r.card_parts, r.typed_sentence,
+		        (SELECT COUNT(*) FROM requests q WHERE q.owner_id = r.owner_id AND q.rule_id = r.id AND q.basis = 'rule'
+		           AND NOT (q.state = 'denied' AND q.reason = 'rule')),
+		        (SELECT COUNT(*) FROM requests q WHERE q.owner_id = r.owner_id AND q.rule_id = r.id AND q.state = 'denied' AND q.reason = 'rule'),
+		        (SELECT COUNT(*) FROM grants g WHERE g.rule_id = r.id),
 		        UNIX_TIMESTAMP(r.created_at), UNIX_TIMESTAMP(r.revoked_at)
 		 FROM rules r LEFT JOIN users u ON u.id = r.sender_id LEFT JOIN resources x ON x.id = r.resource_id`
 
@@ -240,28 +250,40 @@ func (r *ruleRepository) Get(id int64, ownerID string) (*RuleWithNames, error) {
 // Revoke runs the revoke transaction, up to three times in all while MySQL
 // reports a deadlock: a revoke can deadlock with a connection remove of the
 // same pair.
-func (r *ruleRepository) Revoke(id int64, ownerID string) (bool, error) {
-	changed := false
+func (r *ruleRepository) Revoke(id int64, ownerID string) (bool, int64, error) {
+	changed, ended := false, int64(0)
 	err := inTx(r.conn, "repository.RuleRepository.Revoke", func(ctx context.Context, tx *sql.Tx) error {
-		changed = false
-		res, err := tx.ExecContext(ctx,
-			`UPDATE rules SET status = 'revoked', revoked_at = NOW()
-			 WHERE id = ? AND owner_id = ? AND status = 'active';`, id, ownerID)
-		if err := oneRow("repository.RuleRepository.Revoke: rule", res, err); err != nil {
-			if errors.Is(err, ErrNotFound) {
-				return nil
-			}
-			return err
+		changed, ended = false, 0
+		n, err := revokeRule(ctx, tx, ownerID, id)
+		if errors.Is(err, ErrNotFound) {
+			return nil
 		}
-		// Its grants end only when this update changed the rule, so a second
-		// revoke, or one by someone else, ends nothing.
-		if _, err := endGrantsDenying(ctx, tx, "rule_revoked", `g.rule_id = ?`, id); err != nil {
-			return fmt.Errorf("repository.RuleRepository.Revoke: grants: %w", err)
+		if err != nil {
+			return fmt.Errorf("repository.RuleRepository.Revoke: %w", err)
 		}
-		changed = true
+		changed, ended = true, n
 		return nil
 	})
-	return changed, err
+	return changed, ended, err
+}
+
+// revokeRule revokes one active rule of the owner and ends the grants it
+// made, first denying the requests allowed on them that their device has not
+// taken (decision 14). It returns how many of those grants were live, and
+// ErrNotFound, with nothing touched, when the rule is not an active rule of
+// the owner: a second revoke, or one by someone else, ends nothing.
+func revokeRule(ctx context.Context, tx *sql.Tx, ownerID string, id int64) (int64, error) {
+	res, err := tx.ExecContext(ctx,
+		`UPDATE rules SET status = 'revoked', revoked_at = NOW()
+		 WHERE id = ? AND owner_id = ? AND status = 'active';`, id, ownerID)
+	if err := oneRow("rule", res, err); err != nil {
+		return 0, err
+	}
+	n, err := endGrantsDenying(ctx, tx, "rule_revoked", `g.rule_id = ?`, id)
+	if err != nil {
+		return 0, fmt.Errorf("grants: %w", err)
+	}
+	return n, nil
 }
 
 func scanRule(s scanner) (*RuleWithNames, error) {
@@ -272,8 +294,9 @@ func scanRule(s scanner) (*RuleWithNames, error) {
 	if err := s.Scan(&rule.ID, &rule.Username, &rule.Name,
 		&rule.ResourceID, &rule.Resource, &rule.ResourceGone, &actions,
 		&rule.Action, &rule.Access,
-		&startsAt, &endsAt, &rule.Status,
+		&startsAt, &endsAt, &rule.Status, &rule.Ended,
 		&rule.CardSentence, &rule.CardParts, &rule.TypedSentence,
+		&rule.Answered, &rule.Refused, &rule.GrantsMade,
 		&createdAt, &revokedAt); err != nil {
 		return nil, err
 	}

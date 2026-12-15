@@ -27,20 +27,22 @@ func NewService(rules repository.RuleRepository) *Service {
 	return &Service{rules: rules}
 }
 
-// List returns the owner's rules, newest first, active and revoked.
-func (s *Service) List(ownerID string) ([]*repository.RuleWithNames, error) {
+// List returns the owner's rules, newest first, active and revoked, as the
+// screens show them (impl/21-contract.md, 3.10).
+func (s *Service) List(ownerID string) ([]RuleView, error) {
 	list, err := s.rules.List(ownerID)
 	if err != nil {
 		return nil, fmt.Errorf("rules.Service.List: %w", err)
 	}
-	if list == nil {
-		list = []*repository.RuleWithNames{}
+	out := []RuleView{}
+	for _, r := range list {
+		out = append(out, viewOfRule(r))
 	}
-	return list, nil
+	return out, nil
 }
 
 // Get returns one of the owner's rules.
-func (s *Service) Get(ownerID string, id int64) (*repository.RuleWithNames, error) {
+func (s *Service) Get(ownerID string, id int64) (*RuleView, error) {
 	rule, err := s.rules.Get(id, ownerID)
 	if errors.Is(err, repository.ErrNotFound) {
 		return nil, ErrRuleNotFound
@@ -48,16 +50,19 @@ func (s *Service) Get(ownerID string, id int64) (*repository.RuleWithNames, erro
 	if err != nil {
 		return nil, fmt.Errorf("rules.Service.Get: %w", err)
 	}
-	return rule, nil
+	v := viewOfRule(rule)
+	return &v, nil
 }
 
-// Revoke revokes one of the owner's rules, and the grants it made with it,
-// and returns Hop's sentence about what it will answer from now on about that
-// person and resource: an older rule may answer again (01-policy-addition.md,
-// "After Accept"). A rule the owner already revoked answers the same and
-// changes nothing.
+// Revoke revokes one of the owner's rules, and the grants it made with it
+// (decision 14), and returns Hop's line about what follows: the grant that
+// ended with it, and what the rules answer from now on about that person and
+// resource, since an older rule may answer again (01-policy-addition.md,
+// "After Accept"; 04, "Revoking"). A rule the owner already revoked answers
+// the same and changes nothing.
 func (s *Service) Revoke(ownerID string, id int64) (string, error) {
-	if _, err := s.rules.Revoke(id, ownerID); err != nil {
+	_, ended, err := s.rules.Revoke(id, ownerID)
+	if err != nil {
 		return "", fmt.Errorf("rules.Service.Revoke: %w", err)
 	}
 	// Read after the revoke. An id that is not among the owner's rules is
@@ -68,7 +73,7 @@ func (s *Service) Revoke(ownerID string, id int64) (string, error) {
 	}
 	for _, r := range list {
 		if r.ID == id {
-			return Done(list, []*repository.RuleWithNames{r}, time.Now()), nil
+			return Done(list, []*repository.RuleWithNames{r}, []int64{ended}, time.Now()), nil
 		}
 	}
 	return "", ErrRuleNotFound

@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -38,17 +39,14 @@ func fails(part, reason string, choices ...string) Failure {
 	return Failure{Part: part, Reason: reason, Choices: choices}
 }
 
-var (
-	five       = []string{"calendar", "documents", "reminder", "notes", "contacts"}
-	forHowLong = fails("time", `until is empty, so no time was given. Ask the owner "For how long?". Write "forever" only when the owner said always, never or forever`)
-)
+var forHowLong = fails("time", `until is empty, so no time was given. Ask the owner "For how long?". Write "forever" only when the owner said always, never or forever`)
 
 // Every row of the checks table (01:89-96) and of the least-access table
 // (01:108-113). Each row changes the note's own preset (01:24-34), said as
 // "Don't let Sara see my calendar until 6pm" (01:52), and expects the preset
 // Check returns and exactly the failures, in the note's order.
 func TestCheck(t *testing.T) {
-	base := preset.Preset{Name: "Sara", Resource: "calendar", Permission: "read", Access: "deny", Until: "2026-11-19T12:30:00Z"}
+	base := preset.Preset{Name: "Sara", Resource: "calendar", Action: "read", Access: "deny", Until: "2026-11-19T12:30:00Z"}
 	said := []string{"Don't let Sara see my calendar until 6pm"}
 	// conns plus one more accepted connection.
 	plus := func(username, name string) []*repository.ConnectionWithUser {
@@ -133,21 +131,27 @@ func TestCheck(t *testing.T) {
 			fails: []Failure{fails("person", `"" is not a name the owner typed`)}},
 		{name: "01:38 person: code fills Username, never the model", change: func(p *preset.Preset) { p.Username = "dana_m" }, username: "sara_k"},
 
-		// Resource (01:92). Every resource passes in TestEveryBuiltInPermissionPasses.
-		// The follow-up, a similar resource, is the model's judgment (01:100).
-		{name: "01:92 resource no: no such resource (01:122)", change: func(p *preset.Preset) { p.Resource = "meetings" },
+		// Resource (01, "The checks"). Every resource passes in TestEveryActionPasses.
+		// The follow-up, a similar resource, is the model's judgment.
+		{name: "01 resource no: no such resource, and no name shares a word with it: every name", change: func(p *preset.Preset) { p.Resource = "meetings" },
 			words: []string{"Don't let Sara see my meetings until 6pm"}, username: "sara_k",
-			fails: []Failure{fails("resource", `"meetings" is not one of the owner's resources`, five...)}},
+			fails: []Failure{fails("resource", `"meetings" is not one of the owner's resources`, resourceNamesOfAll...)}},
+		{name: "01 resource no: the names that share a word with it (6.3)", change: func(p *preset.Preset) { p.Resource = "my notes" },
+			username: "sara_k", fails: []Failure{fails("resource", `"my notes" is not one of the owner's resources`, "notes")}},
 		{name: "00:24 resource no: remoteQuery is not a resource", change: func(p *preset.Preset) { p.Resource = "remoteQuery" }, username: "sara_k",
-			fails: []Failure{fails("resource", `"remoteQuery" is not one of the owner's resources`, five...)}},
+			fails: []Failure{fails("resource", `"remoteQuery" is not one of the owner's resources`, resourceNamesOfAll...)}},
+		{name: "02 resource yes: a name in another case is the owner's spelling (my pick)", change: func(p *preset.Preset) { p.Resource = "uber"; p.Action = "get ride status" },
+			username: "sara_k", out: func(p *preset.Preset) { p.Resource = "Uber" }},
 
-		// Permission (01:93).
-		{name: "01:93 permission yes: the resource has it", change: func(p *preset.Preset) { p.Permission = "write" }, username: "sara_k"},
-		{name: "01:93 permission no: the resource does not have it (01:123)",
-			change: func(p *preset.Preset) { p.Resource, p.Permission = "contacts", "write" }, username: "sara_k",
-			fails: []Failure{fails("permission", `contacts does not have "write"`, "read")}},
-		{name: "01:93 permission follow-up: unclear which one", change: func(p *preset.Preset) { p.Permission = "edit" }, username: "sara_k",
-			fails: []Failure{fails("permission", `calendar does not have "edit"`, "read", "write")}},
+		// Action (01, "The checks").
+		{name: "01 action yes: the resource has it", change: func(p *preset.Preset) { p.Action = "write" }, username: "sara_k"},
+		{name: "01 action yes: an action of a custom resource", change: func(p *preset.Preset) { p.Resource, p.Action = "Uber", "book a cab" }, username: "sara_k"},
+		{name: "01 action yes: in another case, the owner's spelling (my pick)", change: func(p *preset.Preset) { p.Action = "READ" },
+			username: "sara_k", out: func(p *preset.Preset) { p.Action = "read" }},
+		{name: "01 action no: the resource does not have it", change: func(p *preset.Preset) { p.Resource, p.Action = "contacts", "write" }, username: "sara_k",
+			fails: []Failure{fails("action", `contacts does not have "write"`, "read")}},
+		{name: "01 action follow-up: unclear which one", change: func(p *preset.Preset) { p.Action = "edit" }, username: "sara_k",
+			fails: []Failure{fails("action", `calendar does not have "edit"`, "read", "write")}},
 
 		// Time (01:94; 12:171).
 		{name: "01:94 time yes: a real moment that is not in the past", username: "sara_k"},
@@ -224,24 +228,30 @@ func TestCheck(t *testing.T) {
 			words:  []string{"Never let Sara see my calendar every night"}, username: "sara_k",
 			fails: []Failure{fails("left_over", `"every night" fits no field`)}},
 
-		// Least access (01:108-113).
-		{name: "01:110 least access, deny with the permission left out: read, which blocks write too",
-			change: func(p *preset.Preset) { p.Permission = "" }, username: "sara_k", out: func(p *preset.Preset) { p.Permission = "read" }},
-		{name: "01:110 least access, allow with the permission left out: read only",
-			change: func(p *preset.Preset) { p.Permission, p.Access = "", "allow" }, words: []string{"Let Sara see my calendar until 6pm"},
-			username: "sara_k", out: func(p *preset.Preset) { p.Permission = "read" }},
-		{name: `01:111 least access, deny with the time left out: "For how long?" (01:113)`, change: func(p *preset.Preset) { p.Until = "" },
+		// Least access (01, "When something is left out: least access").
+		{name: "01 least access, deny with the action left out: every action of the resource",
+			change: func(p *preset.Preset) { p.Action = "" }, username: "sara_k"},
+		{name: "01 least access, allow with the action left out: read only",
+			change: func(p *preset.Preset) { p.Action, p.Access = "", "allow" }, words: []string{"Let Sara see my calendar until 6pm"},
+			username: "sara_k", out: func(p *preset.Preset) { p.Action = "read" }},
+		{name: "01 least access, allow with the action left out, on a resource that has no read: Hop asks which action",
+			change: func(p *preset.Preset) { p.Resource, p.Action, p.Access = "Uber", "", "allow" }, words: []string{"Let Sara use my Uber until 6pm"},
+			username: "sara_k", fails: []Failure{fails("action", "Uber has no read, so an allow must name its action. Ask the owner which one is meant",
+				"get ride status", "book a cab")}},
+		{name: "01 least access, deny with the action left out, on a resource that has no read: every action",
+			change: func(p *preset.Preset) { p.Resource, p.Action = "Uber", "" }, username: "sara_k", out: func(p *preset.Preset) { p.Resource = "Uber" }},
+		{name: `01 least access, deny with the time left out: "For how long?"`, change: func(p *preset.Preset) { p.Until = "" },
 			words: []string{"Don't let Sara see my calendar"}, username: "sara_k", fails: []Failure{forHowLong}},
-		{name: `01:111 least access, allow with the time left out: "For how long?" (01:113)`, change: func(p *preset.Preset) { p.Until, p.Access = "", "allow" },
+		{name: `01 least access, allow with the time left out: "For how long?"`, change: func(p *preset.Preset) { p.Until, p.Access = "", "allow" },
 			words: []string{"Let Sara read my calendar"}, username: "sara_k", fails: []Failure{forHowLong}},
 
 		// One list (01:87): every check runs, and one call reports every problem.
 		{name: "01:87 every failing check is reported, in the note's order",
 			change: func(p *preset.Preset) {
-				*p = preset.Preset{Name: "Sarah", Resource: "meetings", Permission: "read", Access: "unclear", LeftOver: "every night"}
+				*p = preset.Preset{Name: "Sarah", Resource: "meetings", Action: "read", Access: "unclear", LeftOver: "every night"}
 			},
 			words: []string{"Don't let Sarah see my meetings every night"},
-			fails: []Failure{fails("person", `no connection is named "Sarah"`), fails("resource", `"meetings" is not one of the owner's resources`, five...),
+			fails: []Failure{fails("person", `no connection is named "Sarah"`), fails("resource", `"meetings" is not one of the owner's resources`, resourceNamesOfAll...),
 				forHowLong, fails("access", `access must be allow or deny, not "unclear". Ask the owner`, "allow", "deny"),
 				fails("left_over", `"every night" fits no field`)}},
 	} {
@@ -276,15 +286,61 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// Every resource and permission of 02-onboarding.md lines 5-15 passes.
-func TestEveryBuiltInPermissionPasses(t *testing.T) {
+// Every action of every resource passes, and so does a deny on every action.
+func TestEveryActionPasses(t *testing.T) {
 	env := Env{Resources: Resources, OwnerWords: []string{"Always let Dana in"}, Connections: conns, Now: nov19, Typed: typedAt}
 	for _, r := range Resources {
-		for _, perm := range r.Permissions {
-			p := preset.Preset{Name: "Dana", Resource: r.Name, Permission: perm.Name, Access: "allow", Until: preset.Forever}
-			if got, f := Check(p, env); f != nil || got.Username != "dana_m" {
-				t.Errorf("%s %s: %+v %v", r.Name, perm.Name, got, f)
+		for _, a := range append(r.actionNames(), "") {
+			p := preset.Preset{Name: "Dana", Resource: r.Name, Action: a, Access: "deny", Until: preset.Forever}
+			if a != "" {
+				p.Access = "allow"
+			}
+			if got, f := Check(p, env); f != nil || got.Username != "dana_m" || got.Action != a {
+				t.Errorf("%s %q: %+v %v", r.Name, a, got, f)
 			}
 		}
+	}
+}
+
+// A remove preset passes when its rule is the name of an active rule of this
+// owner that has not ended (01, "Intents come first"; 6.3): the name in
+// English words, copied from fetch_rule, in any case. Only the rule counts.
+func TestCheckRemove(t *testing.T) {
+	end, past := nov19.Add(3*time.Hour), nov19.Add(-time.Hour)
+	rules := []*repository.RuleWithNames{
+		{ID: 12, Username: "sara_k", Name: "Sara Khan", ResourceID: "calendar", Resource: "calendar", Action: "read", Access: "deny", StartsAt: nov19, EndsAt: &end, Status: "active"},
+		{ID: 13, Username: "sara_k", Name: "Sara Khan", ResourceID: "notes", Resource: "notes", Access: "deny", StartsAt: nov19, Status: "active"},
+		{ID: 14, Username: "sara_k", Name: "Sara Khan", ResourceID: "notes", Resource: "notes", Action: "read", Access: "allow", StartsAt: nov19, Status: "revoked"},
+		{ID: 15, Username: "dana_m", Name: "Dana Mehta", ResourceID: "notes", Resource: "notes", Action: "write", Access: "allow", StartsAt: nov19.Add(-3 * time.Hour), EndsAt: &past, Status: "active"},
+	}
+	env := Env{Resources: Resources, Connections: conns, Now: nov19, Typed: typedAt, Rules: rules}
+	noRule := func(name string) []Failure {
+		return []Failure{fails("rule", fmt.Sprintf("no active rule of the owner is named %q. Call fetch_rule and copy a name from it", name))}
+	}
+	for _, tc := range []struct {
+		name, rule string
+		want       preset.Preset
+		fails      []Failure
+	}{
+		{"01 the note's name: username, resource, action, access, number", "sara_k-calendar-read-deny-12", preset.Preset{Rule: "sara_k-calendar-read-deny-12", Username: "sara_k"}, nil},
+		{"a rule about every action is named all", "sara_k-notes-all-deny-13", preset.Preset{Rule: "sara_k-notes-all-deny-13", Username: "sara_k"}, nil},
+		{"case and spaces do not matter (my pick)", "  SARA_K-Calendar-read-deny-12 ", preset.Preset{Rule: "sara_k-calendar-read-deny-12", Username: "sara_k"}, nil},
+		{"a revoked rule", "sara_k-notes-read-allow-14", preset.Preset{Rule: "sara_k-notes-read-allow-14"}, noRule("sara_k-notes-read-allow-14")},
+		{"a rule that has ended", "dana_m-notes-write-allow-15", preset.Preset{Rule: "dana_m-notes-write-allow-15"}, noRule("dana_m-notes-write-allow-15")},
+		{"a name the model wrote itself", "sara-calendar-deny", preset.Preset{Rule: "sara-calendar-deny"}, noRule("sara-calendar-deny")},
+		{"the other fields do not count", "sara_k-calendar-read-deny-12", preset.Preset{Rule: "sara_k-calendar-read-deny-12", Username: "sara_k"}, nil},
+	} {
+		in := preset.Preset{Rule: tc.rule}
+		if tc.name == "the other fields do not count" {
+			in.Name, in.Resource, in.Access = "Dana", "meetings", "allow"
+		}
+		got, f := Check(in, env)
+		if got != tc.want || !reflect.DeepEqual(f, tc.fails) {
+			t.Errorf("%s:\n got  %+v %q\n want %+v %q", tc.name, got, f, tc.want, tc.fails)
+		}
+	}
+	// Another owner's rule list holds none of them.
+	if _, f := Check(preset.Preset{Rule: "sara_k-calendar-read-deny-12"}, Env{Now: nov19}); f == nil {
+		t.Error("a rule of another owner passed")
 	}
 }
