@@ -1,0 +1,197 @@
+name: ci
+
+# Hygiene checks on every PR (including the main → deploy release PRs)
+# and every push to main. Deploys stay in deploy.yml — this workflow
+# never touches prod. Model calls stay network-free (recorded outputs); the
+# backend job starts an isolated MySQL service for its lifecycle/race tests.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    name: backend (gofmt · vet · build · test)
+    runs-on: ubuntu-latest
+    env:
+      # MySQL-backed lifecycle tests deliberately skip when this is absent.
+      # Keeping it at job scope makes every Go test invocation use the real
+      # state machine rather than silently falling back to the unit-only set.
+      TEST_DSN: root@tcp(127.0.0.1:3306)/hoptest?parseTime=false
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: hoptest
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot --silent"
+          --health-interval=2s
+          --health-timeout=5s
+          --health-retries=20
+    defaults:
+      run:
+        working-directory: hop-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hop-backend/go.mod
+          cache-dependency-path: hop-backend/go.sum
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed on:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test (MySQL lifecycle, zero skips)
+        shell: bash
+        run: |
+          set -euo pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+
+          # -count=1 prevents the Go cache from masquerading as an executed DB
+          # suite; -v gives the guard below the individual test outcomes.
+          go test ./... -count=1 -v 2>&1 | tee "$log"
+
+          # ' *' also catches a skipped subtest: the 03-grants table tests
+          # pass at the top level while every case inside skips.
+          if grep -q '^ *--- SKIP:' "$log"; then
+            echo "::error::backend tests skipped; the MySQL lifecycle suite must run in full"
+            grep '^ *--- SKIP:' "$log"
+            exit 1
+          fi
+
+          # Every MySQL-backed test. This catches an empty or
+          # ignored TEST_DSN even if the Go command itself exits successfully.
+          required=(
+            TestACallbackLongerThanTheColumnIsStoredCut
+            TestAConnectionBeatsAStrangersUsername
+            TestAGoogleEmailThatIsTakenSaysSo
+            TestAJobGoesOutBeforeAnAskAndAWaitingRequestNever
+            TestAPollParkedBeforeANewRegistrationGetsNothing
+            TestAPullResultLongerThanTheColumnIsStoredCut
+            TestAPushAnswerLongerThanTheColumnIsStoredCut
+            TestAQueuedRequestDoesNotGoOutAfterItsAccessEnded
+            TestARegistrationLogsTheAddressMasked
+            TestARegistrationRefusesTooLongValuesWithA400
+            TestARegistrationReplacesASecretSealedWithAnotherKey
+            TestARepeatJoinsTheWaitingAskAndARejectRefusesBoth
+            TestARepeatLinkedAfterTheAnswerGetsTheAnswer
+            TestARepeatLinkedAfterTheAnswerIsToldTheAnswer
+            TestARequestWithNoGrantWaitsAndTheOwnerIsNotifiedOnce
+            TestASecondGoogleSignUpWithNoEmailGetsAnAccount
+            TestAStrangersRuleDoesNotOpenTheDoor
+            TestAccountsWithNoEmailFitTheUniqueKey
+            TestAnAllowRuleRequestStillPassesTheInjectionScreen
+            TestAnApproveRunsNothingAndTellsTheSenderToSendAgain
+            TestAnAskFiledWhileTheConnectionIsRemovedNeverWaitsAlone
+            TestAnAskIsFiledAndApprovedOnlyWhileConnected
+            TestApproveAndARemoveAtOnce
+            TestClaimsOfOnePairingCodeAtOnceMakeOneKey
+            TestConcurrentInitDBSerializesSchemaMigrations
+            TestConnectionRequestAcceptAndDecline
+            TestCountSentLastDayCountsOnlyTheLastDay
+            TestDaemonDecideRouteOverHTTP
+            TestDeviceInfoNeedsASignedInAccount
+            TestEachWaitingAskIsHandedOutOnce
+            TestFailDispatchedLeavesAnAnswerThatLandedFirst
+            TestGrantAccessRequestDedupAndQueue
+            TestGrantUserAndDaemonQueriesMatchTheSchema
+            TestHopSetupGivesAGenericAgentItsSecret
+            TestMCPGateAnswers401ForACredentialThatIsNoGood
+            TestMCPGateAnswers500WhenItCannotCheck
+            TestMCPGateTakesTheDevHeaderWhenSwitchedOn
+            TestNoDatabaseTextLeavesTheServer
+            TestOAuthSendsSignInsOnlyToKnownPlaces
+            TestOnlyAWaitingAskIsHandedOut
+            TestRejectMarksTheWaitingRequestDenied
+            TestRemoveConnectionAndARejectAtOnceBothSucceed
+            TestRemoveConnectionAndARuleRevokeAtOnceBothSucceed
+            TestRemoveConnectionClearsBothDirections
+            TestRuleAnswerQueryPicksTheNewestCoveringRule
+            TestRuleConversationAcceptSavesTheCard
+            TestRuleConversationBudgets
+            TestRuleConversationClicksCountForTheDailyLimit
+            TestRuleConversationEndpoints
+            TestRuleConversationFailedTurnsGiveTheTurnBack
+            TestRuleConversationFinishAndARemoveAtOnce
+            TestRuleConversationFinishSavesBothOrNeither
+            TestRuleConversationFinishTriesADeadlockOnceMore
+            TestRuleConversationGivesUp
+            TestRuleConversationGuards
+            TestRuleConversationWalksEveryRoute
+            TestRuleExamplesFrom03Grants
+            TestRuleGrantComesOnlyFromAnActiveRule
+            TestRuleListDetailAndRevoke
+            TestRulesOffPromptsUnlessAGrantIsLive
+            TestServerCutsABodyOverTheCap
+            TestSweepsPartitionTheRestingStates
+            TestSyncCapabilitiesSavesCutDescriptionsAndCaseTwins
+            TestTextLongerThanItsColumnIsRefusedPlainly
+            TestTooManyWrongPasswordsAreRefusedAtLoginAndConsent
+            TestTwoFirstRequestsAtOnceFileOneAsk
+          )
+          for name in "${required[@]}"; do
+            if ! grep -q -- "--- PASS: ${name} " "$log"; then
+              echo "::error::required MySQL lifecycle test did not execute: ${name}"
+              exit 1
+            fi
+          done
+
+      - name: repository race tests (MySQL)
+        run: go test -race ./internal/app/repository -count=1
+
+  daemon:
+    name: daemon (python unittest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hop-daemon
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: unit tests
+        run: python3 -m unittest discover -s tests -v
+
+  frontend:
+    name: frontend (tsc · vite build · oxlint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hop-frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hop-frontend/package-lock.json
+
+      - name: install
+        run: npm ci
+
+      - name: build (tsc + vite)
+        run: npm run build
+
+      - name: lint
+        run: npm run lint

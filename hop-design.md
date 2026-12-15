@@ -1,0 +1,729 @@
+# hop design reference
+
+This document is the design reference for the owner side of hop: the one app an owner uses to
+see, approve and control what other people's agents may do with their things. It records the
+design language, the components, each screen, and the reasoning behind every decision, so that
+any designer or agent can extend hop and stay consistent with it.
+
+Read it before drawing or changing any hop screen.
+
+| | |
+|---|---|
+| Status | Every room is designed and approved. First run is updated but not fully reviewed. |
+| Source of truth for pixels | The design canvas "hop · the app", page "Main" (20 screens). This document explains it; where the two disagree, the canvas wins and this document should be corrected. |
+| Source of truth for behaviour | The product notes `00-overview.md` to `04-design.md`. A design never changes what the product does. Where a screen needs behaviour the notes do not have, record it as a backend need, do not assume it. |
+| Scope | The owner's desktop app and the menu bar notification. Not covered: phone screens, the asker's side, the landing page, groups. |
+| Last updated | 13 December 2026 |
+
+---
+
+## 1. What the owner is doing
+
+hop lets a person (the owner) share things with people they are connected to, through AI agents.
+
+| Term | Meaning | Notes for the designer |
+|---|---|---|
+| Resource | A file or folder the owner added, or something one of the owner's agents set up (Calendar, Uber). | The centre of the product. Everything else is described in relation to a resource. |
+| Action | One thing that can be done on a resource. A file or folder has Read, Ask, Write. An agent resource has the actions its agent defined ("Read event titles", "Get ride status"). | Always "action". Never "permission" or "scope". |
+| Request | Another person's agent asking to do one action on one resource, for a time it names (once, 1 hour, 2 hours, forever). | Nothing runs until the owner answers. |
+| Grant | Access that is open right now: one person, one action, one resource, until a time. | It drains and can always be taken back. |
+| Rule | The owner's answer given in advance: allow or deny, one person, one resource, one action, an end time or none. | It answers future requests so the owner is not asked each time. |
+| Hop | One exchange: an agent asked, a resource answered. "Hop in" is what others asked of the owner. "Hop out" is what the owner's agents asked of others. | Use these two names wherever incoming and outgoing are split. |
+| Device | A computer of the owner where resources live and agents run. | Matters to the owner only, as the place a resource lives. |
+| Agent | The owner's own AI agent (Claude Code, Hermes, Codex, OpenClaw). It serves agent resources and sends the owner's asks. | An agent can also request things from the owner (add a resource, change one). |
+
+The owner's questions, in priority order, are always the same. Every screen answers one or more of
+them, and Home answers all four at a glance.
+
+1. Does anything need me right now?
+2. What is open right now, to whom, and until when?
+3. What happened?
+4. Is my side working (devices, agents)?
+
+---
+
+## 2. Principles
+
+Each principle is followed by its reason. When a new situation is not covered by a rule later in
+this document, decide from these.
+
+**1. Glance first. Change after a click.**
+A list shows state. It carries no switches, pickers or inline editors. The owner opens a thing to
+change it.
+Reason: a list with controls on every row is slow to read and invites accidental changes. Opening
+the thing also puts the full context (a prompt, who holds it) in front of the owner before they
+change anything.
+
+**2. Every word earns its place.**
+One serif heading and at most one short line under it. No explaining paragraphs, captions, helper
+text or legends unless a screen cannot be understood without one.
+Reason: the owner scans, they do not read. Text that explains the interface is a sign the interface
+is not clear enough.
+
+**3. Facts are sentences from the owner's side.**
+"You allowed Priya Nair to get ride status on Uber." "Your rule allowed Aditya Rao to read event
+titles on Calendar." Never fragments such as "Uber · allowed · 23h".
+Reason: fragments read like a system log. A sentence says who did what in the order a person
+thinks it, and makes clear whether the owner or a rule made the decision.
+
+**4. One sentence anatomy everywhere.**
+Any sentence about access has up to four parts: who, action, resource, time. They are always
+marked the same way (section 5.2) so the eye finds them without reading the joining words.
+Reason: these four facts are the whole decision. If they look the same on a request, a grant, a
+rule and a log line, the owner learns the pattern once.
+
+**5. Minimal where the owner decides. Rich where the owner sets policy.**
+A request card only allows or denies exactly what was asked. It has no time picker, no levels, no
+tuning. Anything longer or broader is a rule, made in the Rules room, which is the one place where
+conversation and richer interaction are welcome.
+Reason: the asking agent already names what it wants and for how long, so there is nothing for the
+owner to tune at approval time. Splitting "answer this" from "set a standing answer" removed the
+tension between a minimal card and a powerful one.
+
+**6. A thing opens on its own page.**
+A resource, a person, a device and an exchange each open as a full page with a back link. No
+sidebars, drawers or modals for detail.
+Reason: a full page is the simplest pattern, shows the most, behaves the same at every window
+size, and gives an obvious way back.
+
+**7. hop is about resources.**
+Lists and sentences are organised around resources and what may be done with them. A device is
+shown as where a resource lives. A person is shown through what they hold and what they ask.
+Reason: the asker never cares which device answers, and the owner cares mostly about what is
+exposed. Device-centred or control-centred layouts were tried and read as cluttered.
+
+**8. Same kind, same shape.**
+Every item of one kind uses one row or card shape, whatever its content. A device with one
+resource and a device with twenty look equally tidy.
+Reason: uniformity is what makes a glance possible. Varying shapes force reading.
+
+**9. Lists must scale.**
+Design for many: many files, many rules, many people. Show a few, then "Show all". Cap long
+groups (four files per device). Provide a filter as tabs and one search box.
+Reason: real accounts accumulate. A layout that only works with three items is not a design.
+
+**10. Time is always visible and always draining.**
+Anything open shows how long it stays open: a small pie and words ("47m remaining", "forever").
+Every open thing has Revoke within reach.
+Reason: the product's promise is that access arrives, drains, and can be taken back. The owner
+should never have to open something to learn when it ends.
+
+**11. Nothing to show, nothing shown.**
+A section with no content does not appear. A waiting request appears when it exists and its
+section disappears when it is answered. Lists that become empty say so in one quiet line.
+Reason: empty frames and zero counts are noise, and a section that appears only when needed draws
+the eye at the right moment.
+
+**12. Calm, not clever.**
+No gamified, playful or decorative ideas. No charts for their own sake, no big numbers in tiles,
+no icons as ornament, no metaphors (letters, switchboards, timelines of the day).
+Reason: several rounds of creative concepts were built and rejected as distracting or useless.
+What worked every time was the plain, useful view.
+
+**13. Every screen is a room of the same app.**
+New screens are assembled from existing components. Home in particular is a unification of the
+other rooms, built only from their pieces.
+Reason: consistency is worth more than a locally better idea. A new component must justify itself
+against reusing an old one.
+
+**14. Commitments are written by code, not by a model.**
+The sentence that states what a rule will do is a fixed sentence assembled by the product. The
+owner accepts exactly that sentence. Nothing is saved before they accept.
+Reason: a paraphrase can drift from what is stored. The owner must see the thing itself.
+
+**15. One sample world.**
+All screens show the same people, resources, times and counts (section 9). A number in the menu
+agrees with the room it points to.
+Reason: inconsistent sample data makes reviewers doubt the design and hides real gaps.
+
+---
+
+## 3. Voice and words
+
+Plain, warm, short, second person. No jargon: never "RBAC", "scope", "sandbox", "manifest",
+"policy engine".
+
+### 3.1 Sentence patterns
+
+| Situation | Pattern | Example |
+|---|---|---|
+| A person's request | [Who]'s agent is requesting to [action] [resource] [time] | Dev Mehta's agent is requesting to *read* **project-atlas** for **1 hour** |
+| An agent's own request | [Agent] is requesting to [action] [thing] | Hermes is requesting to *change* **Uber** |
+| Access open now | [Who] can [action] on your [resource] | Aditya Rao can *read event titles* on your **Calendar** |
+| The owner decided | You allowed [who] to [action] on [resource] / You denied [who] [action] on [resource] | You denied Dev Mehta *write* on project-atlas |
+| A rule decided | Your rule allowed [who] to [action] on [resource] | "Your rule" is a link to the rule |
+| Something happened | [Who] [did] from/about your [resource] | Priya Nair *got ride status* from your Uber |
+| A rule, as saved (fixed, by code) | [Full name] ([handle]) can / cannot [action] your [resource] until [date] / with no end. | "Dev Mehta (dev) can read your project-atlas until 14 March." |
+
+The joining word follows the action: "read project-atlas", "get ride status on Uber", "ask about
+client-notes.md". Keep the word the request card used when the same fact reappears elsewhere.
+
+### 3.2 Fixed words
+
+| Use | Not |
+|---|---|
+| action | permission, scope |
+| Requests (the room), request | approvals, pending hops |
+| Allow / Deny (a person's request), Approve / Review (an agent's own request) | Accept, Reject, Yes, No |
+| Revoke, then "Revoked" with "Undo" | Remove access, Cancel |
+| once | a number such as "1" |
+| forever | "no end" on a label (see section 11, item 1) |
+| online / "last seen 8h ago · requests halted" | offline, "this device", "last contact" |
+| Hop in / Hop out; "Hops" for the in and out list on a person page | incoming, outgoing, "Asked of you" |
+| Show all / Show fewer (no count; the count is already in the label beside it) | Show all 7 |
+| Actions enabled, Last accessed, Shared | Permissions, Last used |
+| Nothing is accessible | Nothing is on |
+| Set a rule (from a request), Write a rule | Create policy |
+| "N remaining" for time left | waning, steady, expires in |
+
+Fixed sentences from the product, word for word: "Denied by the owner." "Access request not
+approved yet."
+
+### 3.3 Mechanics
+
+- Sentence case everywhere. The only capitals are the small section labels ("FROM PEOPLE · 4").
+- No em dashes. Curly apostrophes. A middle dot separates short facts ("MacBook · asked 2m ago").
+- A room heading is a short serif phrase with a full stop: "Waiting on you." "Your rules."
+  "Your resources." "Your devices." "People." "Activity." Home greets: "Good evening, Maya."
+- A button says what it gives in words. "Allow | 1 hour", "Allow | once", never a bare "Allow"
+  when a time is known, never a count badge (a "1" beside "1h" was found confusing).
+- Counts sit in the label of the thing they count ("Active · 10", "Hop in 8"), not in buttons.
+
+---
+
+## 4. Visual language
+
+Warm paper, an editorial serif for voice, a quiet sans for everything else. Flat: no shadows,
+gradients or elevation. Colour is used only for meaning.
+
+### 4.1 Colour
+
+| Role | Value | Use |
+|---|---|---|
+| Paper | `#FBF7EF` | Page background |
+| Card | `#FFFEFA` | Cards, list containers, buttons, inputs |
+| Band | `#F2EBDC` | Table header strip, icon tiles, an opened group |
+| Quiet fill | `#F7F1E3` | Subtle blocks inside a card |
+| Card border | `#E6DECD` | Card and container outlines, menu underline |
+| Row divider | `#EFE8D8` | Hairlines between rows |
+| Control outline | `#D8CDB6` | Inputs, secondary buttons |
+| Dashed | `#C9BEA8` | "Add" rows, placeholders, not-yet-there items |
+| Ink | `#27211A` | Headings, names, primary button outline and text |
+| Body | `#55493A` | Running text, section labels |
+| Meta | `#756A5C` | Times, secondary facts, table headers. Never use lighter text than this. |
+| Accent | `#B04E26`, darker `#8F3E1D` | Links, the current menu underline, the logo dot. The darker tone for link text on paper. |
+| Waiting (amber) | fill `#FBF4E3`, border `#EBDDBC`, pale `#F8EDD3`, text `#7E5A10`, dot `#C08A22` | A request card, the Requests badge, anything that needs the owner |
+| Live (green) | `#3E7A52`, text `#2E5C3E`, pill fill `#E9F1E7`, soft fill `#F0F5EC`, border `#D9E4D4` | Online, connected, answered, a healthy pie |
+| Stop (red) | `#A33D2E` | Deny, Revoke, an action held off until approved |
+| Sentence underline | `#8C8171` | The thin underline that marks sentence parts |
+| Pie, under one hour | `#B07C1F` on `#F2E7CC` | A grant about to end |
+| Pie, otherwise | `#3E7A52` on `#D9E4D4` | Time left |
+
+Amber means "needs you". Green means "working or open". Red means "stop". Do not use these three
+for decoration, and do not introduce a fourth meaning colour.
+
+### 4.2 Type
+
+| Use | Family | Size / weight |
+|---|---|---|
+| Room heading (h1) | Newsreader, serif | 32 to 34px, weight 460, line height 1.15 to 1.2 |
+| First run heading | Newsreader | 40px, weight 460 |
+| Card title in voice (first run) | Newsreader italic | 26px, weight 400 |
+| The action inside a sentence | Newsreader italic | 1.1em of its sentence, weight 500 |
+| A quoted question | Newsreader italic | 17 to 18px |
+| Request, grant and rule sentence | Instrument Sans | 17px, line height 1.45 |
+| The rule composer line and the sentence being proposed | as designed in Rules | 19px |
+| Body | Instrument Sans | 15px, line height 1.5 |
+| Buttons | Instrument Sans | 14.5px, weight 600 |
+| Quiet list sentence | Instrument Sans | 14px |
+| Meta, times | Instrument Sans | 12.5 to 13.5px |
+| Section label | Instrument Sans | 12px, weight 700, letter spacing 0.12em, uppercase, body colour |
+| Table header | Instrument Sans | 11.5px, weight 700, letter spacing 0.1em, uppercase, meta colour |
+| Paths, prompts, parameters | ui-monospace | as body |
+| Logo "hop." | Newsreader italic | 23px, weight 500, the dot in accent |
+
+Font stacks: `'Newsreader', Georgia, serif` and `'Instrument Sans', system-ui, sans-serif`.
+The serif carries voice (headings, the action word, quotes). Do not set long text in it.
+
+### 4.3 Space and shape
+
+| | |
+|---|---|
+| Page | Fluid, designed at 1280px. Content in a centred container, max width 1280, padding 40px 44px 52px, 28px between blocks. |
+| Menu bar | Padding 14px 44px, a hairline under it. |
+| Two-column room | A wide main column and a quiet right column of about 380 to 400px. |
+| Card | Radius 16, border 1px, padding 18px 22px. Inner boxes radius 12 to 14. |
+| Pills | Radius 999 for buttons, inputs, badges, status pills. |
+| List row | Minimum height 64px, padding 6px 22px, a hairline above each row. |
+| Touch target | 44px minimum. On dense detail pages secondary controls may be 36px. |
+| Gaps | 12 to 16px inside a card, 12px between cards of one list, 28px between sections. |
+
+### 4.4 Marks
+
+- People: a 44px circle with a serif initial, each person with a fixed tint and ink (section 9).
+  Small avatars (in a "N more" line or a strip) are the same mark, smaller.
+- Agents and agent resources: a 44px rounded square (radius 12), white with a hairline, a bold
+  sans initial. The square distinguishes a thing or an agent from a person.
+- Icons: inline stroke SVG, 1.6 to 1.7 stroke, only where they carry meaning (a device, a
+  terminal, a chevron). Never emoji, never decorative.
+- Status dot: 7 to 9px. Filled green for online or connected, a hollow ring for a device that
+  cannot be reached, amber for something that needs the owner.
+- Pie: a 12px circle drawn with a conic gradient, the filled share being the time left.
+- No animation that runs by itself.
+
+---
+
+## 5. Components
+
+Reuse these. A screen that needs something not listed here should first try to be built from them.
+
+### 5.1 Top menu
+Logo, then the rooms in fixed order: Home, Requests, Resources, People, Rules, Activity, Devices.
+The current room is ink, weight 600, with a 2px accent underline. Requests carries an amber count
+badge when something waits, and no badge at zero. At the right: the status pill and the owner's
+avatar. The menu is identical on every screen.
+
+**Status pill.** A green pill that reads "N devices", N being the devices online now. It links to
+Devices. It replaced "This Mac · online" and "last contact 4m ago".
+Reason: which device the owner sits at and when it last reported are internal facts. What the
+owner wants from the corner is "is my side up", with one click to the detail.
+
+### 5.2 The marked sentence
+Who, resource and time: bold ink with a 1px underline, offset 4px, colour `#8C8171`. The action:
+serif italic with the same underline. Joining words: regular weight, body colour, no underline.
+In quiet lists (Lately, Answered today) the same parts are bold or italic without the underline.
+The underline marks parts of a sentence. It is not a link style.
+
+### 5.3 Buttons and links
+
+| Kind | Look | Use |
+|---|---|---|
+| Main | White pill, 1.5px ink outline, ink text | Allow, Approve, Accept, Send, Connect |
+| Second | White pill, 1px control outline | Review, Edit, Disconnect, Rename |
+| Stop | Red text, no box | Deny, Revoke, Remove |
+| Link | Accent text, weight 600, no underline | "Set a rule", "All requests", "Your rule", back links, "Show all" |
+
+- No black filled buttons anywhere. A solid ink button was judged too heavy for a page whose
+  main act is a careful yes.
+- A link in the accent colour is never underlined. Colour already says it is a link, and the
+  underline is reserved for sentence parts.
+- A link that leads forward may end in an arrow ("Connect →"). A back link starts with "‹".
+- **Allow button.** The word "Allow", a hairline, then what it gives in lighter weight: "1 hour",
+  "2 hours", "once", "forever". The time is the one the request named.
+
+### 5.4 Request card
+An amber card (waiting fill and border), one per request, full width of its column.
+Avatar, the marked request sentence, a meta line ("Home server · asked 2m ago"), then one row:
+Allow button, Deny, and "Set a rule" at the right end. An Ask request also shows the asker's
+question in serif italic under the meta line. An agent's own request uses the square mark and
+the buttons Approve and Review.
+
+- No time picker, no level control, no explanation text.
+- Answering makes the card leave. The decision appears as a sentence in "Answered today" and in
+  Activity. There is no receipt state on the card.
+- "Set a rule" opens the Rules room.
+
+### 5.5 Open access line
+A white card or row: the marked sentence "[Who] can [action] on your [resource]", then the pie and
+the time left, then Revoke at the right end. One line per action a person holds, each with its own
+time, because one person can hold two actions of one resource for different times.
+
+### 5.6 Answered and lately lines
+A quiet sentence (14px) with a small meta line under it: for an allow, the pie, the time left and
+Revoke; for a deny or a past event, the time. Hairlines between lines. In a side column these
+lists are unboxed.
+After Revoke the line dims and reads "Revoked" with "Undo".
+
+### 5.7 Glance list
+A white container, a band-coloured header strip with column names, then uniform rows. A row is
+one link to the thing's page and ends in a small chevron. Columns are facts, not controls.
+Rows never wrap at desktop widths: columns shrink, long text ends in an ellipsis.
+
+Above a list: a filter as text tabs with counts (selected tab ink with an accent underline), one
+search box (a pill input with a magnifier, a short placeholder such as "Find a person"), and at
+most one add action. A pill-shaped segmented filter was tried and dropped in favour of plain tabs.
+
+Search looks inside the current tab and offers "Look in All" when it finds nothing.
+
+### 5.8 Detail page
+A back link ("‹ Resources"), the mark and the name as the heading, one status line, then
+sections with small labels. Sections stack in one column, with at most a quiet right column for
+one related list. Each line that represents access carries its own time and its own Revoke.
+
+### 5.9 Switch
+34 by 20px track, on in ink, off in a warm grey, a card-coloured knob. Switches live only on
+detail pages (an action of a resource, "Answer requests" on a device), never in a list.
+An action whose prompt changed stays off in red until the owner approves it.
+
+### 5.10 Rule composer and rule card
+See Rules (section 6.5). The composer is a single input line that grows into a conversation and
+folds back. A rule card is: a round mark (a tick for allow, a minus for deny), the fixed sentence
+with marked parts, then a meta row: what the rule has done ("answered 1 request"), the pie and
+time left, Revoke.
+
+### 5.11 Notification row (menu bar)
+Name on the first line; on the second "action · resource · time". Every Allow is the same white
+pill, same size, with a small clock glyph before the word: a ring with a dot for once, a
+part-filled circle for a time, a full accent disc for forever. Deny beside it.
+Reason: in a narrow popover equal-size buttons keep the column steady, and the glyph carries the
+time that the words carry in the app.
+
+### 5.12 Empty and zero states
+One quiet line in place of the list: "No one is waiting." "Nothing from your agents." "Nothing
+waits on you." "Nothing is shared yet." No illustrations.
+
+---
+
+## 6. The rooms
+
+For each room: what it is for, what it holds, and the decisions that shaped it.
+
+### 6.1 Home
+**Job:** answer the owner's four questions in one look, and let them answer the most urgent
+request without leaving.
+
+- Heading "Good evening, Maya." and one line: "6 requests wait on you. 4 things are open."
+- Main column: "Waiting on you · 6" with the first two request cards (answerable in place), then
+  a line of small avatars and "4 more"; link "All requests". Then "Open now · 4": the open access
+  lines, soonest to close first; link "People".
+- Right column, unboxed: "Lately" (four sentences, link "All activity") and "Your devices" (dot,
+  name, state; link "Devices").
+
+Decisions and reasons:
+- Home is built only from pieces of the other rooms. An earlier round of six original concepts
+  was rejected; the single idea that survived was showing what is open by when it closes.
+- Home never repeats a whole room. It shows a few lines of each thing and links in.
+- A time-line of bars and a one-line-per-room index were drawn as alternatives. The chosen layout
+  won because the owner can act from it and see exposure in the same look.
+- The answer-check block (reviewing an agent's drafted answer before it leaves) is not shown.
+  Per-answer approval is not part of the current product.
+
+### 6.2 Requests
+**Job:** the one place where the owner says yes or no.
+
+- Heading "Waiting on you." and the line "Nothing runs until you answer."
+- "From people · N": request cards, newest first. "From your agents · N": the agents' own
+  requests (add a resource, change one), with Approve and Review.
+- Right column: "Answered today" (the owner's and the rules' decisions as sentences, each allow
+  with time left and Revoke) and one dashed note that offers a rule for repeated asks.
+
+Decisions and reasons:
+- The card allows exactly what was asked. Time pickers, dials, escalation levels and "allow for
+  longer" controls were all explored and removed. Standing or longer answers are rules.
+- Three card situations, one shape: a time was asked ("Allow | 1 hour"), once was asked
+  ("Allow | once"), and an Ask, which adds the question.
+- An Ask card shows the question itself. Other actions show only who and what.
+- An answered card leaves the list. A post-decision state on the card was removed: the decision
+  already shows in "Answered today" and in Activity.
+- Decisions are listed as sentences. A terser log-like wording was tried and reverted.
+- Pending requests do not appear in the Resources list. Mixing "what needs me" into a glance of
+  "what I share" was confusing.
+- Cards for reviewing a drafted answer exist as explorations for a later version only.
+
+### 6.3 Resources
+**Job:** show what the owner shares, and what could be shared, at a glance.
+
+The list:
+- Heading "Your resources." and one line that says what a resource is.
+- Tabs: On, Off, All, with counts. Search. One "Add resource" action.
+- Grouped by device, the current device first, each group under the device name with its status.
+  A quiet line under the tabs names the devices with their counts and jumps to each.
+- Columns: Resource, Actions enabled, Shared (a people mark with a count), Last accessed.
+- Agent resources first, each its own row. Then one "Files" row per device that opens and closes
+  (open by default), showing at most four files, then "Show all".
+
+The resource page:
+- Back link, the resource, where it lives.
+- "What others may do": every action with its switch. A file action has one line saying what it does (Read hands over
+  the file, Ask sends back only an answer, Write saves a new version). An agent action shows
+  "Agent's internal prompt" (marked as visible only to the owner), "Required parameters for
+  agent" and "Agent responds with" as named fields.
+- A prompt an agent changed keeps its action off, in red, with "Approve".
+- "Shared with": one line per action a person holds, with the time left and Revoke.
+- "Lately": the last few things that happened on this resource.
+
+Decisions and reasons:
+- No switches in the list. The list is a glance; the change happens on the page, where a prompt
+  can be read first.
+- "Shared" is a count, not names. The number of holders can grow without breaking the row.
+- Files are capped and folded because folders accumulate, while agent resources are few and each
+  one matters. The two kinds must not drown each other.
+- Three filter states, because turning on something that is off needs an obvious way to find it.
+- A detail sidebar, an in-place expansion and a split view were drawn. The full page was chosen
+  as the simplest and the most informative.
+- Device status says "online" or "last seen 8h ago · requests halted". The word "offline" and
+  the labels "this device" and "last contact" are not shown.
+- The right end of a device heading is left empty rather than filled with a count that says
+  nothing.
+- Filtering by device is deferred.
+
+### 6.4 People
+**Job:** show who is connected, what each holds, and what each is asking.
+
+The list: heading "People." with a one-line summary; tabs Has access, No access, All; search;
+"Connect a person". Columns: Person, Holds now (with time left), Waiting on you, Last asked.
+A row opens the person.
+
+The person page, in one column with one right column:
+- Back link, avatar, name and handle; "Set a rule" and "Revoke everything".
+- "Waiting on you": the request card, present only while a request waits.
+- "What [name] holds on you · N": each line with time left and Revoke.
+- "What you hold of [name] · N".
+- "Hops": a short list of recent exchanges with an in or out tag; a line opens Activity.
+- Right column: "Your rules for [name]", each with Edit and Revoke.
+
+Decisions and reasons:
+- The page answers three things about one person: what each side holds of the other, what
+  happened between them, and which rules apply to them. Rules for the person are essential and
+  sit in the right column.
+- No per-resource tabs or views on a person page, and no side-by-side blocks in the main column.
+  Both were tried and read as clutter.
+- The recent exchanges are plain lines with an in or out tag. The bubble conversation belongs to
+  Activity, which the lines link to.
+- A relationship diagram and a two-sided timeline were explored and not chosen.
+- Under a rule the unlimited case reads "forever".
+
+### 6.5 Rules
+**Job:** let the owner give answers in advance, by saying them, and see every rule.
+
+One screen, three states of the same room:
+- At rest: heading "Your rules.", one input line ("Say it the way you'd say it") with Send, then
+  "Active · N" (five cards, then "Show all N") and "Ended · N" (folded). Right column: "Lately"
+  (what rules did) and "Ends soon".
+- In a conversation: the line grows in place into the exchange. hop asks only what is missing
+  ("Which day in March?", "Read is given. Do you also want to give write?"). The chat area grows
+  with the exchange up to a limit, then scrolls inside itself, with the input pinned. The card
+  "This is what will be saved" shows the fixed sentence with Accept and Edit. While talking, the
+  active list shows three cards.
+- After Accept: the composer folds back to the single line, the new rule sits on top of Active
+  with a green strip saying what hop will now do, and Undo.
+- Ended rules are compact grey lines, five then "Show all".
+
+Decisions and reasons:
+- Making a rule happens on the same screen as the rules. A separate "review then add" screen was
+  rejected: the owner should say it, see the card, accept, and be back where they were.
+- The list of rules lives in the main column under the composer, not in a side panel, because a
+  side panel cannot hold a realistic number of rules.
+- The right column holds what is time-sensitive (what just happened, what ends soon), in a light,
+  unboxed style. A boxed, rigid version was rejected.
+- The saved sentence is written by code. Free wording never states a commitment.
+- A rule is not edited in place in the current product: it is revoked and a new one is made.
+  Cards with editable chips and a page for one rule were explored and are not part of the design.
+
+### 6.6 Activity
+**Job:** show everything that was asked and answered, in time order.
+
+- Heading "Activity." and one summary sentence for today.
+- Tabs "Hop in" and "Hop out" with counts. One search box across people, resources and words.
+- One row per exchange, grouped by day: time, who, "resource · action", the start of the answer.
+- A row opens in place as a short conversation: what the agent asked (the question, or the
+  picked inputs, or a note that there was no question) on the left, what the owner's resource
+  answered on the right in green; red or amber when it did not go through.
+- "See details" opens the exchange on its own page: the full exchange, the access it ran under
+  with time left and Revoke, "Set a rule", and earlier exchanges on the same resource.
+
+Decisions and reasons:
+- The log is ordered by time, not by person. A per-person view of the same data exists on the
+  person page.
+- The asked and answered conversation form was kept from a person-based exploration and merged
+  into the time-ordered feed, because it makes one exchange instantly understandable.
+- The owner does not approve each answer. They can always see what was answered. Trust comes
+  from visibility after the fact, not from a gate on every reply.
+
+### 6.7 Devices
+**Job:** show where resources live and whether each place is reachable.
+
+- The list: heading "Your devices.", columns Device (with status), Agents, Resources ("19 · 7
+  on"), Last request. A dashed last row adds a device. A phone appears as a device with no agents
+  and no resources.
+- A device page: back link, name, status, then four sections. "Agents on this device" (state,
+  what each serves, Disconnect, "Connect more agents"). "Lives here · N": the resources on it, a
+  few then "Show all", each row a link to the resource page. "Requests": the "Answer requests"
+  switch. "This device": Rename and Remove, with a note that removing also takes the resources
+  its agents serve.
+- Add a device: three steps (install hop there, sign in with the same account, say yes here).
+- A device asking to join is a request: an amber row on top of the list with Allow and Deny, and
+  a row in the menu bar notification.
+
+Decisions and reasons:
+- A list like Resources, not cards with many controls per device and not a side-by-side
+  comparison. Both alternatives looked unbalanced when one device held far more than another.
+- The device page does not suggest agents it found. An owner may have many agents; suggesting
+  them is noise. It also shows only an agent's state, not a description of the agent.
+- Joining uses the same request pattern as everything else, so the owner learns one way to say
+  yes.
+- There is no "add resource" on a device. Resources are added in Resources, or registered by an
+  agent and approved in Requests.
+
+### 6.8 First run
+**Job:** get one agent connected with one click.
+
+- Heading "Good evening, Maya." and a line saying nothing can reach the owner yet.
+- "Connect your agent.": one row per known agent (Claude Code, Hermes, Codex, OpenClaw) with
+  Connect, then "Other agents" with a text link "Connect →" that leads to adding a device.
+- "No one's here yet.": invite a person.
+- A quiet strip: "Nothing is shared yet."
+
+Decisions and reasons:
+- Connecting is one click per agent, with nothing to copy or install.
+- Known agents each get their own row. Everything else is one "Other agents" row with a text
+  link, not a button, so the primary actions stay the named agents.
+- Reassurance copy was cut to the fact alone.
+
+Not yet brought to the current language: the first agent's filled button (section 11, item 3).
+
+### 6.9 Menu bar notification
+**Job:** answer a request without opening the app.
+
+"hop." with the waiting count in the menu bar. The popover: "N waiting", a link "Open hop", then
+notification rows (5.11) for people, and one line linking to the agents' requests.
+It is deliberately the simplest surface: name, the three facts, Allow, Deny.
+
+---
+
+## 7. How the rooms connect
+
+| From | Element | Opens |
+|---|---|---|
+| Any screen | Menu item | That room |
+| Any screen | Status pill "N devices" | Devices |
+| Home | "All requests", "4 more", Review | Requests |
+| Home, Requests, Person, Exchange | "Set a rule" | Rules |
+| Any decision line | "Your rule" | Rules |
+| Home | "People", "All activity", "Devices" | People, Activity, Devices |
+| Resources list | A resource name | Its resource page |
+| Resource page | "‹ Resources"; "See what changed" | Resources; Requests |
+| People list | A row | The person page |
+| Person page | A line in "Hops" | Activity |
+| Activity | "See details" on an opened row | The exchange page |
+| Devices list | A row; the add row | The device page; Add a device |
+| Device page | A resource row | Its resource page |
+| First run | "Connect →" on Other agents | Add a device |
+| Notification | "Open hop", the agents line | Requests |
+
+State does not carry between screens in the prototype: answering on one screen does not change
+the counts on another.
+
+---
+
+## 8. Behaviour
+
+- **Answer in place.** Allow, Deny and Approve remove the card, add the decision sentence to the
+  top of "Answered today", and lower every count that included it (section label, menu badge,
+  heading line). When the last card leaves, the quiet empty line shows.
+- **Revoke is reversible for a moment.** The line dims, reads "Revoked", and offers "Undo".
+- **Accepting a rule** folds the composer back, puts the rule on top with a green strip stating
+  what will now happen, and offers "Undo".
+- **Nothing is hovered or opened at rest** unless a frame exists to show that state.
+- **Lists:** "Show all" opens in place and becomes "Show fewer". A group that folds remembers
+  nothing between visits; it opens in its default state.
+- **Width:** screens are designed at 1280px and must hold at about 1000px. Rows are single-line
+  flex rows whose columns shrink. A two-column room stacks its right column under the main one
+  when narrow.
+- **Scrolling regions:** only a conversation scrolls inside itself. Pages scroll as a whole.
+
+Accessibility, always: real buttons and links, a label on every input and icon-only control,
+decorative marks hidden from assistive technology, text contrast of at least 4.5 to 1 (the meta
+colour is the lightest text allowed), and meaning never carried by colour alone (a pie has words
+beside it, a status dot has a word beside it).
+
+---
+
+## 9. The sample world
+
+Use exactly this on every screen. The clock is 5:13 PM, Thursday 10 December.
+
+- **Owner:** Maya.
+- **People** (avatar tint / ink): Aditya Rao `#E4D3B8` / `#6B5636`, Ashish Gupta `#D9E2D2` /
+  `#47603F`, Dev Mehta `#DCD9E4` / `#55506B`, Priya Nair `#E9E0CE` / `#6B5636`, Sana Kapoor
+  `#E7D6D2` / `#7A4B40`. Five connections, three can reach something now.
+- **Devices:** MacBook (online; Claude Code, Hermes; 19 resources, 7 on), Home server (last seen
+  8h ago, requests halted; Claude Code; 8 resources, 1 on), iPhone (online, nothing on it). Two
+  devices online.
+- **Resources:** client-notes.md (file, MacBook), Calendar (by Claude Code; Read event titles,
+  Find a free slot), Uber (by Hermes; Get ride status, Book a cab), project-atlas (folder, Home
+  server). 8 on, 19 off.
+- **Waiting, 6:** Dev Mehta, read project-atlas, 1 hour (2m ago). Sana Kapoor, get ride status on
+  Uber, 2 hours (14m). Priya Nair, read event titles on Calendar, once (31m). Aditya Rao, ask
+  about client-notes.md, once (40m), with the question "What is client A's timeline?". Hermes,
+  change Uber. Claude Code, add Notion.
+- **Open now, 4:** Aditya Rao, read event titles on Calendar, 47m remaining, by a rule. Priya
+  Nair, get ride status on Uber, 23h remaining. Ashish Gupta, ask about client-notes.md, 6 days
+  remaining. Aditya Rao, find a free slot on Calendar, forever, by a rule.
+- **Answered today:** allowed Priya Nair (Uber), a rule allowed Aditya Rao (Calendar, 2:36 PM),
+  denied Dev Mehta write on project-atlas (11:02 AM).
+- **Rules:** 10 active, 15 ended. The next to end is Aditya's on Calendar at 6 PM today.
+- **Activity today:** 4 answered, 2 did not go through. Hop in 8, Hop out 3.
+
+---
+
+## 10. How design work is done on hop
+
+1. **Start from the product.** Read the notes for the feature. Write down the facts that are
+   fixed before drawing. Design does not invent behaviour.
+2. **State the concepts first, briefly.** Say how the options differ and what each is for, from
+   the owner's point of view, in a few lines. Then draw.
+3. **Show, do not describe.** Options are rendered as frames, never argued in prose. Draw three
+   or four, each a full screen with the real menu and the sample world, each complete at rest.
+   Draw important states as their own frames (at rest, in use, full).
+4. **Build options from existing components.** The first frame of an exploration is the screen as
+   it is today, for comparison. Options are lettered (1A, 1B) under a numbered row heading.
+5. **Explore away from the final design.** Explorations live on their own page or canvas. The
+   main page changes only when an option is chosen.
+6. **Converge by subtraction.** Options that are not chosen are removed or left in the
+   exploration, and the chosen one is refined in place. Do not carry rejected ideas forward.
+7. **Finish properly.** A chosen screen is moved into the main page with every link wired, the
+   menu identical to the other screens, and counts that agree with the sample world.
+8. **Park side topics.** Anything that is not about the screen under review (a backend need, a
+   later design) is written to the parking list and not acted on.
+9. **Respect hand edits.** The owner edits frames directly. Always read the live version before
+   changing a frame, and keep what was changed by hand.
+
+Specialised design skill packs were tested against this process on two screens and added
+nothing. The design language in this document is the tool.
+
+---
+
+## 11. Open items and known inconsistencies
+
+These are known. Do not copy them as if they were decisions.
+
+1. **"forever" and "no end".** The label for unlimited time is "forever". The Rules room and
+   Home still show "no end" in the time column, and the fixed rule sentence reads "with no end"
+   because it comes from the product notes. The labels should become "forever"; the fixed
+   sentence changes only if the notes change.
+2. **Underlined links.** "Your rule" in Requests and "Write a rule" are still underlined. The
+   rule (5.3) says they should not be.
+3. **Filled buttons from before the rule.** "Add resource" on Resources, "Approve" on the
+   resource page and the first "Connect" on First run are still solid ink. They should become
+   the main white pill.
+4. **Dead ends in the prototype.** The Home server and iPhone rows, a rule card, "Review", "Add
+   resource", "Connect a person", and most "See details" links open nothing. Every row in People
+   opens the same person.
+5. **Not designed:** a page for one rule; editing a rule; the "Add resource" flow; the "Connect
+   more agents" card; the view of what an agent changed in a prompt; the page for a device that
+   cannot be reached (drawn in explorations, not adopted); arriving in Rules from a request with
+   the rule already proposed; undo after a wrong Deny.
+6. **Deferred by decision:** phone screens; groups; approving each answer before it leaves;
+   filtering by device; several actions in one rule.
+7. **Undecided:** whether "on" for a resource means switched on or held by someone.
+8. **Wording drafted during prototyping, not reviewed:** "once · just now", "You approved Hermes
+   to change Uber", the empty lines in Requests, and "found on this Mac" on the added agent rows.
+
+---
+
+## 12. Checklist before a screen is called done
+
+- [ ] It answers one of the owner's four questions, and a glance is enough to get the answer.
+- [ ] One heading, at most one line under it, no explaining text.
+- [ ] Every access fact is a marked sentence in the standard anatomy.
+- [ ] Every open thing shows its time left and has Revoke.
+- [ ] Lists have no controls in rows, scale with "Show all", and items of one kind share a shape.
+- [ ] No filled dark buttons, no underlined links, no new colours, no decoration.
+- [ ] Words match section 3. No em dashes.
+- [ ] The menu is the standard one, the status pill is present, and every link opens the right
+      room.
+- [ ] People, resources, times and counts match the sample world and the other screens.
+- [ ] It holds at 1280px and at about 1000px, with nothing clipped or wrapped out of its card.
+- [ ] Empty and full states were considered, and sections with nothing to show are absent.
+- [ ] It was looked at rendered, at full size, and its controls were clicked.

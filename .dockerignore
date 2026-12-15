@@ -1,0 +1,23 @@
+# For deploy/docker. An allow-list: everything is left out, then only what
+# the two images need is let back in.
+*
+!hop-backend/go.mod
+!hop-backend/go.sum
+!hop-backend/cmd
+!hop-backend/internal
+!hop-backend/connectors
+!hop-frontend/package.json
+!hop-frontend/package-lock.json
+!hop-frontend/index.html
+!hop-frontend/vite.config.ts
+!hop-frontend/tsconfig*.json
+!hop-frontend/public
+!hop-frontend/src
+!deploy/docker/Caddyfile
+!deploy/docker/Caddyfile.domain
+
+# Never these, even inside a folder let in above.
+**/.env
+**/.env.*
+**/node_modules
+**/dist

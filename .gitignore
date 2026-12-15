@@ -1,0 +1,34 @@
+# secrets / local env (any subproject)
+.env
+
+# editor / OS
+.DS_Store
+.idea
+.vscode
+
+# personal scratchpads
+notes.md
+dump.md
+
+# hop-daemon (Python) — caches, build artifacts, local runtime data, config
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+hop-daemon/hop_data/
+hop-daemon/hop.config.json
+.venv/
+
+# hop-frontend (Node) — deps + build output
+node_modules/
+hop-frontend/dist/
+
+# generated policy-intelligence experiment artifacts
+hop-backend/results.jsonl
+
+# claude
+.claude/
+
+# dev
+html-dev/

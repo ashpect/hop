@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hop-daemon"
+version = "1.0.0"
+description = "hop receiver daemon — runs scoped, audited hops via headless Claude Code"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+# Pure standard library — no runtime dependencies on purpose.
+dependencies = []
+keywords = ["hop", "agent", "delegation", "claude-code", "mcp"]
+
+[project.scripts]
+hop = "daemon.cli:main"
+
+[tool.setuptools]
+# The import package is `daemon`; install in an isolated env (pipx) so the
+# generic top-level name doesn't collide. Rename to `hop_daemon` before any
+# PyPI publish.
+packages = ["daemon", "daemon.handlers"]

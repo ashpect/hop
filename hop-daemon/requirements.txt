@@ -1,0 +1,7 @@
+# hop-daemon has NO third-party dependencies — it is pure Python standard
+# library (http.server, urllib, hmac, subprocess, …). It executes approved
+# hops by shelling out to the local `claude` CLI (see --claude-bin), so there
+# is no LLM SDK to install.
+#
+# Requirements: Python 3.10+ and (for the claude-code engine) the
+# `claude` CLI on PATH. Nothing to `pip install`.

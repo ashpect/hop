@@ -1,0 +1,204 @@
+package rules
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/conscience-ai/netlayer/internal/app/db"
+	"github.com/conscience-ai/netlayer/internal/app/repository"
+	"github.com/conscience-ai/netlayer/internal/app/rules/preset"
+	"github.com/conscience-ai/netlayer/internal/app/user"
+)
+
+// Env is what the checks need besides the preset. The caller fills it from
+// the login and the conversation; nothing in it comes from the model.
+type Env struct {
+	OwnerWords  []string                         // every message the owner typed in this conversation
+	Connections []*repository.ConnectionWithUser // the owner's rows from ConnectionRepository.List; only accepted ones count
+	Now         time.Time                        // the server's clock
+	Typed       time.Time                        // when the owner's latest message reached the server
+	AtAccept    bool                             // the re-check at Accept: a From that has passed is fine
+}
+
+// Failure is one check that did not pass: which part, why, and the valid
+// choices when there are some, so the model can list them to the owner. The
+// reason is for the model, not for the owner.
+type Failure struct {
+	Part    string   `json:"part"` // person | resource | permission | time | access | left_over | presets
+	Reason  string   `json:"reason"`
+	Choices []string `json:"choices,omitempty"`
+}
+
+// maxEnd is 2038-01-19 03:14:07 UTC, the last second a TIMESTAMP holds
+// (11-data.md, "Known limits"). The database alone is not enough: from the
+// year 3001 on FROM_UNIXTIME gives NULL, and an end would be saved as forever.
+const maxEnd = 2147483647
+
+// Check is the one list of checks that valid_preset and the combiner both run
+// (01-policy-addition.md, "The checks"). It returns the preset as it will be
+// shown and saved: Username filled when exactly one connection matches,
+// Permission read when the owner left it out (least access), From and Until
+// kept to the minute, and From cleared when it counts as empty. The preset
+// passes when there is no failure. Every check runs, so one call reports
+// every problem, in the order of the note's table.
+func Check(p preset.Preset, env Env) (preset.Preset, []Failure) {
+	var fails []Failure
+	fail := func(part, reason string, choices ...string) {
+		fails = append(fails, Failure{Part: part, Reason: reason, Choices: choices})
+	}
+
+	// Person: every word of the name is a word the owner typed, so with two
+	// Saras the model cannot pass by picking one. Then exactly one accepted
+	// connection matches, compared in the same words: its username, its full
+	// display name, or one word of it (12-rule-flow.md). The name rule keeps
+	// "_" out of display names, so the answer "sara_k" to "Which Sara do you
+	// mean: sarahhh or sara_k?" (01 line 120) settles it.
+	p.Username = ""
+	typed := words(strings.Join(env.OwnerWords, " "))
+	if nameWords := words(p.Name); len(nameWords) == 0 ||
+		slices.ContainsFunc(nameWords, func(w string) bool { return !slices.Contains(typed, w) }) {
+		fail("person", fmt.Sprintf("%q is not a name the owner typed", p.Name))
+	} else {
+		switch found := matches(p.Name, env.Connections); len(found) {
+		case 0:
+			fail("person", fmt.Sprintf("no connection is named %q", p.Name))
+		case 1:
+			p.Username = found[0].Username
+		default:
+			var who, usernames []string
+			for _, c := range found {
+				who = append(who, label(c))
+				usernames = append(usernames, c.Username)
+			}
+			fail("person", fmt.Sprintf("several connections match %q: %s. Ask the owner which one", p.Name, strings.Join(who, ", ")), usernames...)
+		}
+	}
+
+	// Least access (01-policy-addition.md line 110): a permission left out is
+	// read. In a deny that blocks write too; in an allow the model asks about
+	// write.
+	if p.Permission == "" {
+		p.Permission = "read"
+	}
+	if perms := permissions(p.Resource); perms == nil {
+		fail("resource", fmt.Sprintf("%q is not one of the owner's resources", p.Resource), resourceNames()...)
+	} else if !slices.Contains(perms, p.Permission) {
+		fail("permission", fmt.Sprintf("%s does not have %q", p.Resource, p.Permission), perms...)
+	}
+
+	// Time. From and Until are kept to the minute, as the card and the Done
+	// sentence show them, so what is saved is what the owner read (01 line
+	// 11). start is when the rule starts at the earliest: Accept, so now, or a
+	// later From.
+	now, last := utc(env.Now), utc(time.Unix(maxEnd, 0))
+	start := env.Now
+	if p.From != "" {
+		t, err := time.Parse(time.RFC3339, p.From)
+		if t = t.Truncate(time.Minute); err == nil {
+			p.From = t.Format(time.RFC3339)
+		}
+		switch {
+		case err != nil:
+			fail("time", fmt.Sprintf("from %q is not an RFC 3339 moment", p.From))
+		case t.Equal(env.Typed.Truncate(time.Minute)):
+			p.From = "" // the moment the owner typed counts as empty (01 line 94), to the minute
+		case t.Unix() > maxEnd:
+			fail("time", fmt.Sprintf("from %s is too far away. The latest moment is %s", utc(t), last))
+		case !env.AtAccept && t.Before(env.Now):
+			fail("time", fmt.Sprintf("from %s is already past. It is now %s. Leave from empty to start when the owner accepts", utc(t), now))
+		case t.After(start):
+			start = t
+		}
+	}
+	switch p.Until {
+	case "":
+		fail("time", `until is empty, so no time was given. Ask the owner "For how long?". Write "forever" only when the owner said always, never or forever`)
+	case preset.Forever:
+	default:
+		t, err := time.Parse(time.RFC3339, p.Until)
+		if t = t.Truncate(time.Minute); err == nil {
+			p.Until = t.Format(time.RFC3339)
+		}
+		switch {
+		case err != nil:
+			fail("time", fmt.Sprintf("until %q is not an RFC 3339 moment or %q", p.Until, preset.Forever))
+		case !t.After(env.Now):
+			fail("time", fmt.Sprintf("until %s is already past. It is now %s. Ask whether today or tomorrow is meant", utc(t), now))
+		case t.Unix() > maxEnd:
+			fail("time", fmt.Sprintf("until %s is too far away. The latest end is %s, or %q", utc(t), last, preset.Forever))
+		case !t.After(start):
+			fail("time", fmt.Sprintf("until %s is not after from %s", utc(t), utc(start)))
+		}
+	}
+
+	// An unclear value never passes (01 line 101).
+	if p.Access != "allow" && p.Access != "deny" {
+		fail("access", fmt.Sprintf("access must be allow or deny, not %q. Ask the owner", p.Access), "allow", "deny")
+	}
+
+	if left := strings.TrimSpace(p.LeftOver); left != "" {
+		fail("left_over", fmt.Sprintf("%q fits no field", left))
+	}
+	return p, fails
+}
+
+// matches returns the accepted connections a name matches, compared in
+// words: each whose username, full display name, or one word of it is the
+// name (12-rule-flow.md). A username match is one among the others, so a
+// name that is one person's username and a word of another's display name
+// names both, and Hop asks (01 line 102). Check's person check and the tool
+// check_if_connection both use it, so they never disagree.
+func matches(name string, conns []*repository.ConnectionWithUser) []*repository.ConnectionWithUser {
+	key := strings.Join(words(name), " ")
+	if key == "" {
+		return nil
+	}
+	var out []*repository.ConnectionWithUser
+	for _, c := range conns {
+		if c.Status != db.ConnectionStatusAccepted {
+			continue
+		}
+		if names := words(c.Name); strings.EqualFold(c.Username, key) || strings.Join(names, " ") == key || slices.Contains(names, key) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// label names a connection to the model, as the card names a person: the
+// username and the display name through user.DisplayName, or the username
+// alone when nothing usable is left. A display name is chosen by that person,
+// so it could otherwise carry words aimed at the model (10-plan.md, step 5).
+func label(c *repository.ConnectionWithUser) string {
+	if name := user.DisplayName(c.Name); name != "" {
+		return c.Username + " (" + name + ")"
+	}
+	return c.Username
+}
+
+// apostrophes are the other characters typed for ', as a phone types ’, so
+// "D’Souza" is the same word as "D'Souza".
+var apostrophes = strings.NewReplacer("’", "'", "‘", "'", "ʼ", "'")
+
+// words splits text into lowercase words. A word may hold letters, marks,
+// digits, "_", ".", "-" and apostrophes, so "Sara Khan", sara_k, "D'Souza"
+// and "राहुल" are words the owner can type (12-rule-flow.md, "The preset and
+// the checks"), and "Don't" never yields the words "don" and "t". A "." or
+// apostrophe at either end and a final "'s" are dropped, so "block Sara."
+// and "Sara's agent" still name Sara.
+func words(text string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(apostrophes.Replace(strings.ToLower(text)), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_.-'", r)
+	}) {
+		if w = strings.TrimSuffix(strings.Trim(w, ".'"), "'s"); w != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func utc(t time.Time) string { return t.UTC().Format(time.RFC3339) }

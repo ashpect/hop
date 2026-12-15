@@ -1,0 +1,108 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/conscience-ai/netlayer/internal/app/auth"
+	"github.com/conscience-ai/netlayer/internal/app/clerkauth"
+)
+
+const middlewareSecret = "middleware-test-secret"
+
+// call runs a request through AuthHandler and reports the status plus the
+// identity the protected handler saw.
+func call(t *testing.T, authz string) (int, *auth.Identity) {
+	t.Helper()
+	var seen *auth.Identity
+	h := AuthHandler(middlewareSecret, func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := auth.IdentityFromContext(r.Context()); ok {
+			seen = id
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	if authz != "" {
+		req.Header.Set("Authorization", authz)
+	}
+	rec := httptest.NewRecorder()
+	h(rec, req)
+	return rec.Code, seen
+}
+
+func TestAuthHandlerAcceptsSessionTokens(t *testing.T) {
+	token, err := auth.GenerateToken("u-1", "dana", middlewareSecret, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, id := call(t, "Bearer "+token)
+	if code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	if id == nil || id.UserID != "u-1" || id.Username != "dana" {
+		t.Fatalf("identity: %+v", id)
+	}
+}
+
+// The Clerk signup ticket is signed with the SAME secret as a web session, so
+// the only thing keeping it out of the protected API is the purpose claim.
+// This is the guard, tested against the worst case: a ticket that also
+// carries a valid-looking hop user id.
+func TestAuthHandlerRejectsPurposeStampedTokens(t *testing.T) {
+	loaded, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"purpose":  clerkauth.SignupPurpose,
+		"uid":      "u-1",
+		"username": "dana",
+		"sub":      "user_clerk_123",
+		"exp":      time.Now().Add(time.Hour).Unix(),
+	}).SignedString([]byte(middlewareSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	code, id := call(t, "Bearer "+loaded)
+	if code != http.StatusUnauthorized {
+		t.Fatalf("status %d — a signup ticket opened a session as %+v", code, id)
+	}
+	if id != nil {
+		t.Fatalf("the protected handler ran with identity %+v", id)
+	}
+}
+
+func TestAuthHandlerRejectsMissingAndForeignTokens(t *testing.T) {
+	foreign, err := auth.GenerateToken("u-1", "dana", "a-different-secret", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired, err := auth.GenerateToken("u-1", "dana", middlewareSecret, -time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Signed with the right secret, but with no expiry: it would never end.
+	endless, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"uid": "u-1", "username": "dana", "sub": "u-1", "iat": time.Now().Unix(),
+	}).SignedString([]byte(middlewareSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ name, authz string }{
+		{"missing", ""},
+		{"not bearer", "Basic abc"},
+		{"empty bearer", "Bearer "},
+		{"garbage", "Bearer not.a.jwt"},
+		{"foreign secret", "Bearer " + foreign},
+		{"expired", "Bearer " + expired},
+		{"no expiry", "Bearer " + endless},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if code, id := call(t, tc.authz); code != http.StatusUnauthorized {
+				t.Fatalf("status %d, identity %+v", code, id)
+			}
+		})
+	}
+}

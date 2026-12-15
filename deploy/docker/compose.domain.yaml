@@ -1,0 +1,34 @@
+# The domain way: docker compose -f compose.yaml -f compose.domain.yaml ...
+# Only what differs from the local way. Caddy gets the certificates by itself.
+services:
+  web:
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.domain", "--adapter", "caddyfile"]
+    environment:
+      HOP_HOST: ${HOP_HOST}
+      PHOENIX_HOST: ${PHOENIX_HOST:?put PHOENIX_HOST in .env}
+    ports: !override
+      - ${HOP_BIND:-0.0.0.0}:80:80
+      - ${HOP_BIND:-0.0.0.0}:443:443
+
+  server:
+    environment:
+      PUBLIC_BASE_URL: https://${HOP_HOST}
+      ALLOW_PRIVATE_ENDPOINTS: "false"
+      # The system key made in Phoenix (README). Without it Phoenix refuses the spans.
+      OTEL_EXPORTER_OTLP_TRACES_HEADERS: Authorization=Bearer%20${PHOENIX_API_KEY:-}
+
+  phoenix:
+    # Reached only through Caddy, on its own host name.
+    ports: !reset []
+    environment:
+      PHOENIX_ENABLE_AUTH: "true"
+      PHOENIX_SECRET: ${PHOENIX_SECRET:?run make-env.sh}
+      PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD: ${PHOENIX_ADMIN_PASSWORD:?run make-env.sh}
+      PHOENIX_USE_SECURE_COOKIES: "true"
+      # Refuses sign-in requests sent from another page, such as one on Hop's host.
+      PHOENIX_CSRF_TRUSTED_ORIGINS: https://${PHOENIX_HOST}
+      # Only Caddy and Hop's containers reach Phoenix, and Caddy sets X-Forwarded-For itself.
+      # So Phoenix's sign-in limit counts each visitor, not all of them as Caddy.
+      FORWARDED_ALLOW_IPS: "*"
+      # Phoenix can also sign other apps in (OAuth). Hop does not use it, so it is off.
+      PHOENIX_ENABLE_OAUTH2_AUTHORIZATION_SERVER: "false"

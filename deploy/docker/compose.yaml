@@ -1,0 +1,112 @@
+# All of Hop on one machine: the server, the web app behind Caddy, MySQL and
+# Phoenix, on one private network. This file alone is the local way. Add
+# compose.domain.yaml for the domain way. Settings come from .env (sample.env).
+name: hop
+
+x-logs: &logs
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  server:
+    image: hop-server
+    build:
+      context: ../..
+      dockerfile: deploy/docker/server.Dockerfile
+    environment:
+      PORT: "3000"
+      PUBLIC_BASE_URL: http://${HOP_HOST:?put HOP_HOST in .env}:${HOP_PORT:-8080}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?put ANTHROPIC_API_KEY in .env}
+      DB_HOST: db
+      DB_USER: hop
+      DB_PASSWORD: ${DB_PASSWORD:?run make-env.sh}
+      DB_NAME: hop
+      JWT_SECRET: ${JWT_SECRET:?run make-env.sh}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?run make-env.sh}
+      OAUTH_SIGNING_KEY: ${OAUTH_SIGNING_KEY:?run make-env.sh}
+      # Off unless .env turns it on: a receiver may not be a private address
+      # such as phoenix:6006 or db:3306 on this network.
+      ALLOW_PRIVATE_ENDPOINTS: ${ALLOW_PRIVATE_ENDPOINTS:-false}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://phoenix:6006/v1/traces
+    depends_on:
+      db:
+        condition: service_healthy
+      # Only for the order: on stop, the server stops first and sends its last spans.
+      phoenix:
+        condition: service_started
+    restart: unless-stopped
+    # The server waits up to 10 s for open requests, then 1 s for its last spans.
+    stop_grace_period: 15s
+    logging: *logs
+
+  web:
+    image: hop-web
+    build:
+      context: ../..
+      dockerfile: deploy/docker/web.Dockerfile
+    ports:
+      - ${HOP_BIND:-0.0.0.0}:${HOP_PORT:-8080}:80
+    volumes:
+      - caddy:/data
+    healthcheck:
+      # The server's image has no shell, so its /health is checked from here.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://server:3000/health"]
+      interval: 30s
+      start_period: 2m
+      start_interval: 2s
+    restart: unless-stopped
+    logging: *logs
+
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: hop
+      MYSQL_USER: hop
+      MYSQL_PASSWORD: ${DB_PASSWORD:?run make-env.sh}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?run make-env.sh}
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      # Over TCP: it passes only when the real server is up, not the first-start one.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 30s
+      start_period: 2m
+      start_interval: 2s
+    restart: unless-stopped
+    # Time to finish writing its files. Docker's default can be as short as 3 s.
+    stop_grace_period: 1m
+    logging: *logs
+
+  phoenix:
+    image: arizephoenix/phoenix:version-22.0.1
+    user: "65532:65532"
+    environment:
+      PHOENIX_ENABLE_AUTH: "false"
+      PHOENIX_TELEMETRY_ENABLED: "false"
+      PHOENIX_DISABLE_AGENT_ASSISTANT: "true"
+      PHOENIX_ENABLE_MCP_SERVER: "false"
+      PHOENIX_ALLOWED_SANDBOX_PROVIDERS: NONE
+      # No downloads from the internet. A pending download also held up Phoenix's stop.
+      PHOENIX_ALLOW_EXTERNAL_RESOURCES: "false"
+      # Read only when Phoenix makes its database, on the very first start.
+      PHOENIX_DEFAULT_RETENTION_POLICY_DAYS: "30"
+    # Sign-in is off, so Phoenix stays on this computer.
+    ports:
+      - 127.0.0.1:${PHOENIX_PORT:-6006}:6006
+    volumes:
+      - phoenix:/home/nonroot
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:6006/healthz')"]
+      interval: 30s
+      start_period: 2m
+      start_interval: 2s
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging: *logs
+
+volumes:
+  db:
+  phoenix:
+  caddy:
