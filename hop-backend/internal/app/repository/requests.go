@@ -269,7 +269,7 @@ func (t *RequestTx) LockWaiting(ownerID, id string) (*Request, error) {
 		`SELECT `+requestColumns+`, COALESCE(x.device_id, ''), COALESCE(JSON_UNQUOTE(JSON_EXTRACT(a.needs, '$.kind')), '')
 		 FROM requests r LEFT JOIN resources x ON x.id = r.resource_id
 		 LEFT JOIN actions a ON a.resource_id = r.resource_id AND a.name = r.action
-		 WHERE r.id = ? AND r.owner_id = ? FOR UPDATE;`, id, ownerID), &deviceID, &needsKind)
+		 WHERE r.id = ? AND r.owner_id = ? FOR UPDATE OF r;`, id, ownerID), &deviceID, &needsKind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
