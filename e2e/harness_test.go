@@ -872,7 +872,8 @@ func (w *world) initClient(name, key string, port int) *hopClient {
 	for _, d := range []string{"user", "tmp"} {
 		os.MkdirAll(filepath.Join(c.dir, d), 0o700)
 	}
-	cmd := exec.Command(filepath.Join(w.tmp, "bin", "hop-client"), "init", "--server", w.url, "--name", name, "--no-browser")
+	// --use-folder: the scenarios fill the hop folder before hop init
+	cmd := exec.Command(filepath.Join(w.tmp, "bin", "hop-client"), "init", "--server", w.url, "--name", name, "--no-browser", "--use-folder")
 	cmd.Env = c.env()
 	out, _ := cmd.StdoutPipe()
 	var errs bytes.Buffer
