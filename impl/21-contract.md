@@ -4,6 +4,8 @@ Written on the night of 2026-12-16 for the three builders: the server (`hop-back
 
 What wins, in order: the notes `00` to `06`, then `impl/20-v1-build.md`, then this file. Where this file chooses a point a note leaves open, or does less than a note, there is an entry in `proposed-note-edits.md`.
 
+As built: when the three parts were joined (branch `build/join`), the differences each builder wrote down (`contract-changes-server.md`, `-client.md`, `-ui.md`) were folded in here, and so were the changes the join itself made. This file now says what the code does.
+
 ## Conventions every part follows
 
 - JSON field names are snake_case. A moment is an RFC 3339 string in UTC ending in `Z`, such as `"2026-12-10T11:43:00Z"`, or `null`. A duration on the wire is whole seconds.
@@ -11,7 +13,8 @@ What wins, in order: the notes `00` to `06`, then `impl/20-v1-build.md`, then th
 - "Owner" as a caller means `Authorization: Bearer <jwt>` (a web session from `/api/v1/login`) or `Authorization: Bearer hopd_<64 hex>` (a device credential, part 4). Both act as the account they belong to. The caller always comes from the credential, never from the body or the query.
 - The server writes sentences with the straight apostrophe `'`, as the notes do. The app shows `'` as `’` when it renders a server sentence (`hop-design.md` 3.3). A moment inside a sentence is the token `[[2026-12-10T12:30:00Z]]`, which the app shows in the viewer's own time, as today (`impl/14-screens-and-endpoints.md`, "Moments in the server's sentences").
 - A person on the wire is `{"username": "dev", "name": "Dev Mehta"}`. `name` is `user.DisplayName` of the stored name and may be `""`; then the username stands in for it everywhere.
-- No em dashes in any string, as in the notes.
+- No em dashes in any string, as in the notes. Kept routes the build did not rewrite still carry their old texts, em dashes included: the OAuth consent page, `that device code has expired — start again`, `that username is reserved — ...`.
+- Every moment on the wire is read from the database with `UNIX_TIMESTAMP`, so a server whose MySQL session is not UTC still writes the right moment. `created_at` columns are `TIMESTAMP` with no fraction: lists ordered newest first (the activity log, what waits, devices) order rows made in the same second by their id, which is random.
 - The examples use the sample world of `hop-design.md` section 9. Maya (`maya`) owns two devices: MacBook (`hop@maya-macbook`) and Home server (`hop@maya-home-server`). Her connections are Dev Mehta (`dev`), Sana Kapoor (`sana`), Aditya Rao (`aditya`), Priya Nair (`priya`) and Ashish Gupta (`ashish`). The clock is 2026-12-10T11:43:00Z (5:13 PM in India).
 
 ---
@@ -299,12 +302,12 @@ CREATE TABLE IF NOT EXISTS result_files (
 
 | `period` | `ends_at` when made | Notes |
 |---|---|---|
-| `once` | the cap below, or NULL | One run uses it: `used_at` is set when a request is allowed on it. If that request then fails as unreachable before it was sent, `used_at` goes back to NULL |
+| `once` | the cap below, or NULL | One run uses it: `used_at` is set when a request is allowed on it. If that request then fails as unreachable before it was sent, or its device answers `failed` with `halted` (nothing ran), `used_at` goes back to NULL |
 | `span` | `DATE_ADD(NOW(), INTERVAL period_seconds SECOND)`, or the cap when earlier | 1 minute to 365 days |
 | `forever` | the cap below, or NULL | |
 
 - The cap: for a grant a rule made, the rule's end (decision 10); and for every grant, the first moment after now where the person's rules answer `deny` for this resource and action (decision 11), found with the stretch function of part 7. With rules off there is no cap from rules.
-- Saving a deny rule, in the Accept transaction (decision 12): every live grant of that person on that resource for an action the rule covers (the rule's action; `write` too when it is `read`; every action when it has none) ends now (`ended_at`, `end_reason = 'deny_rule'`) when the rule starts at Accept, or gets `ends_at` = the rule's start when the grant has no end or ends later than that.
+- Saving a deny rule, in the Accept transaction (decision 12): every live grant of that person on that resource for an action the rule covers (the rule's action; `write` too when it is `read`; every action when it has none) ends where the rules, the new one among them, first answer deny for its action (`repository.DenyFrom`, with "now" from the database's clock). When that is now, the grant ends (`ended_at`, `end_reason = 'deny_rule'`) and the requests allowed on it that its device has not taken become `denied`, `revoked`. When it is later, the grant gets `ends_at` = that moment when it has no end or ends later. A grant that ends earlier is left alone. The card's notes about grants (part 7) use the same function.
 - A grant ends (decision 35): its time runs out; Revoke (`revoked`); its rule is revoked (`rule_revoked`); a deny rule (`deny_rule`); the connection is removed (`connection_removed`); its resource or action goes (`gone`). Switching an action off ends no grant: nothing runs while it is off (02 open point 3).
 - Revoke everything (decision 25): every live grant the person holds on the owner's resources (`revoked`), and every active allow rule about them is revoked. Deny rules stay. Waiting requests stay.
 - Removing a connection (decision 28), one transaction as today, both directions: delete the connection row; end the grants each holds on the other's resources (`connection_removed`); revoke each one's active rules about the other; requests between the two that are `waiting`, or `allowed` and not yet sent, become `denied` with reason `connection_removed`.
@@ -358,7 +361,7 @@ Moves: a new request becomes `waiting`, `allowed`, `denied` or `failed` (a scree
 |---|---|
 | The owner clicks Allow | The request's grant is made for its period (with the cap), the request becomes `allowed` (`basis = owner`, `grant_id`), and it goes to the run hand-off at once. Then the other `waiting` requests of the same person, resource and action are settled |
 | The owner clicks Deny | That request becomes `denied`, `owner`. Others stay waiting |
-| A rule is accepted | After the commit, the `waiting` requests of that person and resource for an action the rule covers are settled (04 open point 3) |
+| A rule is accepted | After the commit, in the Accept call, the `waiting` requests of that person and resource are settled for each action the rule covers: its action, `write` too for a deny on read, every action for a rule with none (04 open point 3). The reply comes after they were answered and handed off |
 | An action is switched off | Its `waiting` requests, and `allowed` ones not yet sent, become `denied`, `action_off` |
 | A resource or action goes, or its device is removed | Its live grants end (`gone`); its `waiting` requests and `allowed` ones not yet sent become `denied`, `gone` |
 | A device's "Answer requests" goes off | Its `allowed` requests not yet sent become `failed`, `unreachable`. Waiting ones stay |
@@ -387,6 +390,7 @@ A result is stored once and handed to the asker once: in the reply of the reques
 - Used this week = the asker's requests on that resource with `question_no` set and `created_at` in this week.
 - Checked when the request comes in (step 9 of part 5.4) and again when it becomes `allowed`. Used ≥ budget: `denied`, `budget`.
 - When the request becomes `allowed`, `question_no` = used + 1. Activity shows "4th of 10 questions this week" from `question_no` and the budget.
+- Allow on a question past the budget: the grant is made for the period asked (the owner's Allow), and that one question becomes `denied`, `budget`, with `basis` NULL, so its line is "... asked to ask about your ..." and not "You allowed". A once grant made this way stays unused (`proposed-note-edits.md`, P-S1).
 - ponytail: two questions allowed at the same instant can both pass; a lock per person and resource closes it if it ever matters.
 
 ### The activity log
@@ -523,6 +527,8 @@ Owner. `GET /api/v1/grants?side=given&person=aditya&resource=<id>`. `side` is `g
 
 `POST /api/v1/grants/revoke` with `{"id": 38}` answers `{"status": "revoked"}`. Only the owner of the grant's resource; a grant already ended answers the same. A grant of `side=held` cannot be revoked by its holder (04, "What you hold of Ashish has no Revoke"). Errors: 400 `Invalid JSON payload`, 400 `id is required`, 404 `grant not found`.
 
+`GET /api/v1/grants` errors: a `side` other than `given` or `held` is 400 `side must be given or held`. A `person` that is no account gives `{"grants": []}`.
+
 ### 3.7 `GET /api/v1/resources` and `POST /api/v1/resources/switch`
 
 Owner. Every live resource of the owner, across devices, ordered by device name and then resource name. The app filters On, Off and All and searches itself.
@@ -617,7 +623,7 @@ Newest first. An item:
 - On `side: "out"`: `person` is the owner who was asked, `agent` is the label of the owner's own agent that asked, and `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are `null`, because an asker never learns who answered or where it ran.
 - "Answered today" in Requests is `side=in&basis=owner,rule&since=<the viewer's midnight>`. Rules' "Lately" is `basis=rule`. A person's "Hops" is `side=all&person=<username>`. A resource's "Lately" is `resource=<id>`. The exchange page is `id=<id>`.
 
-Errors: 400 `side must be in, out or all`, 400 `limit must be 1 to 200`, 400 `since and before must be RFC 3339 moments`.
+Errors: 400 `side must be in, out or all`, 400 `limit must be 1 to 200`, 400 `since and before must be RFC 3339 moments`. A `person` that is no account gives `{"items": []}`. Unknown words in `basis` or `state` match nothing.
 
 ### 3.10 Rules and the rule conversation
 
@@ -640,9 +646,9 @@ The eight routes keep their paths, the 503 `rules are off` with rules off, and e
   "created_at": "2026-12-08T10:00:00Z", "revoked_at": null }
 ```
 
-- `action` is `null` for a rule about every action. `ended` is true when `ends_at` has passed. `answered`: requests the rule allowed; `refused`: requests it denied; `grants_made`: grants with its `rule_id`.
+- `action` is `null` for a rule about every action. `ended` is true when `ends_at` has passed, read with the database's clock (`ends_at <= NOW()`). `answered`: the requests with this `rule_id` and `basis = rule` that are not `denied` with `reason = rule` (a request the rule allowed keeps its basis when it later fails, or is denied as revoked); `refused`: `denied` with `reason = rule`; `grants_made`: grants with its `rule_id`. A rule saved with no parts (`card_parts` `[]`) shows its sentence as one plain part.
 
-`POST /api/v1/rules/revoke` with `{"id": 7}` answers `{"status": "revoked", "sentence": "Sana's requests will come to you again."}`. The sentence is the after-revoke line of part 7 (decision 14, 04 "Revoking").
+`POST /api/v1/rules/revoke` with `{"id": 7}` answers `{"status": "revoked", "sentence": "Sana's requests will come to you again."}`. The sentence is the after-revoke line of part 7 (decision 14, 04 "Revoking"): for the person and resource, `GrantEndedWithIt` when the rule's grant was live, then the `Stretches` line, joined with a space.
 
 The conversation routes (`GET /api/v1/rules/conversation`, `POST .../message`, `.../accept`, `.../edit`, `.../close`) keep their bodies. The reply is `{"conversation": <conversation or null>}` as today, with a new card shape:
 
@@ -659,33 +665,44 @@ The conversation routes (`GET /api/v1/rules/conversation`, `POST .../message`, `
       "showing": true } } ] } }
 ```
 
-- `kind` is `add` (buttons Accept and Edit, heading "This is what will be saved") or `remove` (buttons Revoke and Edit). `POST .../accept` is the first button of both kinds: it saves an add card and revokes the rules of a remove card, all or none.
-- `notes` are the combiner's lines of part 7: what a new deny rule does to grants, what changes for an older rule, and on a remove card what follows.
-- The warning for an action that is off is a hop `text` message right before the card (01, "The checks").
-- After Accept the last message is `kind: "done"` with the after-Accept line of part 7. The app shows the new rule on top of Active with "Added just now." and that line (01, "After Accept"). It finds the new rule by comparing the rules list before and after.
+- `kind` is always set: `add` (buttons Accept and Edit, heading "This is what will be saved") or `remove` (buttons Revoke and Edit; the app heads it "This is what will be revoked"). `POST .../accept` is the first button of both kinds: it saves an add card and revokes the rules of a remove card, all or none. One card holds one or two rules to add, or one to ten to remove, never both. A remove card's rules are revoked with the grants they made (`rule_revoked`); a rule revoked meanwhile rolls everything back, and Hop asks again.
+- `notes` is always an array, `[]` when there is nothing to say. They are the combiner's lines of part 7: what a new deny rule does to grants ("This rule ends Ashish's grant to ask about client-notes.md now. It had 6 days left.", "This rule cuts Dev's grant to read project-atlas to end at [[t]]."), what changes for an older rule, and on a remove card what follows. Equal notes are said once.
+- The overlap note (`Overrides`) is written for each saved rule, active and not ended, of the other access about the same person and resource, that covers an action the new rule covers (a deny on read covers write; no action covers every action), in the time both cover from now on. Its lead is `OverlapLead` of that shared time. The two rules of one card are not compared with each other (`proposed-note-edits.md`, G-S3); two rules of one card that cover the same action at the same time with opposite answers are refused, and the model asks which holds when.
+- On a remove card: `<First>'s grant on <resource> ends with it.` when the rule made a live grant; `This older rule answers again: <its sentence>` when an older rule still covers the removed rule's time; otherwise `<First>'s requests will come to you again.` (`proposed-note-edits.md`, P-S3).
+- The warning for an action that is off is a hop `text` message right before the card (01, "The checks"), said once per action, for every preset that names an action that is off, a deny too. An allow with no action names read. A deny with no action names none and gets no warning.
+- After Accept the last message is `kind: "done"` with the after-Accept line of part 7. The app shows the new rule on top of Active with "Added just now." and that line (01, "After Accept"). It finds the new rule by comparing the rules list before and after. After a Revoke on a remove card the `done` line is, for each person and resource, the `GrantEndedWithIt` line of each of its rules whose grant was live, then that group's `Stretches`, all joined with a space: the same function as the after-revoke line of `POST /api/v1/rules/revoke`.
+- A card stored in a chat line also keeps its presets and, when there are some, the warnings said before it; the view drops both, as shown above.
 - `typed` in the rule object is `typed_sentence`.
+- The app reads the conversation when the Rules room opens, on window focus and after every change, not on a timer. A `given_up` reply stays on screen with "Start a new rule" (the close route), since the next read answers `null`. "Start over" beside Send calls `POST /api/v1/rules/conversation/close`.
 
 ### 3.11 `GET /api/v1/results/{token}`: the asker's download
 
-Anyone with the token: it is the credential, made when the asker's agent is told about a file (part 5). No CORS. It answers the bytes with `Content-Type: application/octet-stream` (or `application/zip` for a package) and `Content-Disposition: attachment; filename="project-atlas.zip"`, until the file expires. Errors: 404 `this link has expired`.
+Anyone with the token: it is the credential, made when the asker's agent is told about a file (part 5). No CORS. It answers the bytes with `Content-Type: application/octet-stream` (or `application/zip` for a package) and `Content-Disposition: attachment; filename="project-atlas.zip"` (any `"` in the name is dropped), until the file expires. Errors: 404 `this link has expired`.
 
 ### 3.12 Which room calls what
 
 | Room | Reads | Writes |
 |---|---|---|
-| Home | `GET /api/v1/me`, `GET /api/v1/requests`, `GET /api/v1/grants`, `GET /api/v1/activity?side=all&limit=4`, `GET /api/v1/devices` | decide, grants/revoke |
+| Home | `GET /api/v1/me`, `GET /api/v1/requests`, `GET /api/v1/grants`, `GET /api/v1/activity?side=all&state=allowed,denied,lapsed,ran,failed&limit=4` (Lately leaves out what waits: it has its own card), `GET /api/v1/devices`, and for the first run `GET /api/v1/resources` and `GET /api/v1/connections` | decide, grants/revoke |
 | Requests | `GET /api/v1/requests`, `GET /api/v1/activity?side=in&basis=owner,rule&since=<midnight>` | decide, grants/revoke ("Answered today" uses `item.grant.id`) |
-| Resources | `GET /api/v1/resources`, `GET /api/v1/devices`; in client mode `GET /local/v1/status` for "Add resource" | |
-| A resource | the list item, `GET /api/v1/grants?resource=<id>`, `GET /api/v1/activity?resource=<id>&limit=5` | resources/switch, grants/revoke |
-| People | `GET /api/v1/connections`, `GET /api/v1/grants`, `GET /api/v1/requests` | getUserByUsername, connections/request, accept, decline |
-| A person | the above, `GET /api/v1/grants?side=held&person=<u>`, `GET /api/v1/activity?side=all&person=<u>&limit=5`, `GET /api/v1/activity?side=out&person=<u>&state=waiting`, `GET /api/v1/rules` | revoke-everything, connections/remove, grants/revoke, rules/revoke |
+| Resources | `GET /api/v1/resources`, `GET /api/v1/devices`; in client mode `GET /local/v1/status` for "Add resource" | in client mode `POST /local/v1/open-folder` |
+| A resource | the list item, `GET /api/v1/grants?resource=<id>`, `GET /api/v1/activity?resource=<id>&state=allowed,denied,lapsed,ran,failed&limit=5` | resources/switch, grants/revoke |
+| People | `GET /api/v1/connections`, `GET /api/v1/grants`, `GET /api/v1/requests` | getUserByUsername, connections/request, accept, decline (also Withdraw of the owner's own wish) |
+| A person | the above, `GET /api/v1/grants?person=<u>` (what they hold), `GET /api/v1/grants?side=held&person=<u>`, `GET /api/v1/activity?side=all&person=<u>&limit=5`, `GET /api/v1/activity?side=out&person=<u>&state=waiting`, `GET /api/v1/rules` | revoke-everything, connections/remove, grants/revoke, rules/revoke |
 | Rules | `GET /api/v1/rules`, `GET /api/v1/rules/conversation`, `GET /api/v1/activity?basis=rule&limit=5` | the conversation routes, rules/revoke |
-| Activity | `GET /api/v1/activity?side=in` and `side=out`; the exchange page `?id=` and `?resource=<id>&person=<u>` | grants/revoke |
+| Activity | `GET /api/v1/activity?side=in&limit=200` and `side=out&limit=200` (searched in the browser); the exchange page `?side=all&id=<id>`, `?resource=<id>&person=<u>&limit=50` (earlier exchanges), and `GET /api/v1/grants?person=<u>&resource=<id>` when the item has a `grant`, for the pie | grants/revoke |
 | Devices | `GET /api/v1/devices`, `GET /api/v1/resources`; in client mode `GET /local/v1/status` | devices/rename, switch, remove; in client mode the local agent routes |
 | First run | `GET /api/v1/me`, `GET /local/v1/status`, `GET /api/v1/connections`, `GET /api/v1/resources` | local agent connect |
 | Sign in and the device page (the app on its own) | | login, register, Google sign-in, device/info, approve, deny |
 
-"Set a rule" and "Edit" on a saved rule only fill the chat box (01; 04 open point 5 as assumed). The app's text: from a request, `Let <name or username> <act_phrase> <resource> ` (with a space at the end, for the time). From a saved rule, `Change this rule: <the rule's sentence as shown>`. Nothing is sent until the owner sends it.
+"Set a rule" and "Edit" on a saved rule only fill the chat box (01; 04 open point 5 as assumed). The app's text: from a request, `Let <name or username> <act_phrase> <resource> ` (with a space at the end, for the time). From a person's page, `Let <name or username> `. From an exchange, that request's own sentence. From a saved rule, `Change this rule: <the rule's sentence as shown>` (the moments in the viewer's own words). Nothing is sent until the owner sends it. The app passes the text to `/rules` in its router state `{ say }`.
+
+How the app calls (no wire change):
+
+- Every read but `me`, `/local/v1/status` and `device/info` is read again every 5 seconds while the page is in view, and all of them after any change, so what waits shows without a reload and an answer given on another device shows here. The rule conversation is the exception (3.10).
+- Every call sends `Accept: application/json`, and a body goes with `Content-Type: application/json`. On its own the app sends `Authorization: Bearer <jwt>`; through the door it sends no `Authorization` and relies on the `hop_door` cookie.
+- The app's own addresses: `/`, `/welcome`, `/requests`, `/resources`, `/resources/:id`, `/people`, `/people/:username`, `/rules` (`?rule=<id>` opens and marks a rule; "Your rule" in a sentence links there), `/activity` (`?side=out`, `?open=<id>`, `?q=<words>`), `/activity/:id`, `/devices`, `/devices/:id`, `/devices/add`, `/device?code=` (the device sign in), and the sign in pages.
+- The dev server listens on `127.0.0.1:5191` and passes `/api` on to `VITE_API_BASE` (default `http://127.0.0.1:3931`), so the app never calls the server's origin itself and needs no CORS. `APP_BASE_URL=http://127.0.0.1:5191` makes the device sign in page work through it.
 
 ### 3.13 Removed routes
 
@@ -708,8 +725,8 @@ A device calls the server; the server never calls a device (03, "The idea"). Eve
 `hop init --server http://127.0.0.1:3931 [--name MacBook]` (decision 40, 05 open point 5 as assumed):
 
 1. `POST /api/v1/device/start` with `{"hostname": "Mayas-MacBook.local"}`. Kept as today. Reply: `user_code`, `device_secret`, `verify_url`, `expires_in`, `interval`.
-2. The client prints the code and the address, and opens `verify_url` in the browser (unless `--no-browser`). The owner signs in to the app there if needed and clicks Approve. Nothing is typed: the code is in the address.
-3. The client polls `POST /api/v1/device/poll` every `interval` seconds. Kept as today. 200 gives the session payload of `/login`, with a JWT.
+2. The client prints `To sign in, open <verify_url>` and `and approve the code <user_code>.` on standard output, and opens `verify_url` in the browser (unless `--no-browser`). The owner signs in to the app there if needed and clicks Approve. Nothing is typed: the code is in the address. A script can read the code from the second line and approve it with `POST /api/v1/device/approve` `{"user_code": "HOP-XXXXXX"}` as the owner. Flags: `--server` (required, `http` or `https`), `--name` (default: the Mac's computer name from `scutil`, at most 60 characters), `--no-browser`.
+3. The client polls `POST /api/v1/device/poll` every `interval` seconds. Kept as today. 200 gives the session payload of `/login`, with a JWT. 202 waits; 403 is "The sign in was denied in the browser."; 404 and 410 are "The code has expired. Run hop init again."; network errors are tried again until `expires_in`.
 4. `POST /api/v1/devices` with that JWT:
 
 ```json
@@ -718,14 +735,14 @@ A device calls the server; the server never calls a device (03, "The idea"). Eve
 
 ```json
 { "device": { "id": "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", "ident": "hop@maya-macbook", "name": "MacBook",
-    "online": true, "last_seen": null, "answer_requests": true, "agents": [], "resources": 0, "resources_on": 0,
+    "online": false, "last_seen": null, "answer_requests": true, "agents": [], "resources": 0, "resources_on": 0,
     "last_request_at": null, "created_at": "2026-12-10T11:43:00Z" },
   "token": "hopd_9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }
 ```
 
-The token is shown this once. Errors: 400 `Invalid JSON payload`, 400 `name must be 1-60 characters`, 403 `sign in with a web session to add a device` (a device credential), 409 `you have 20 devices; remove one first`.
+The token is shown this once. `online` is false until the first call with the new credential (online is "last seen within 60 seconds"); Hop's client calls `GET /api/v1/client/me` right after, so it is online at once. Errors: 400 `Invalid JSON payload`, 400 `name must be 1-60 characters`, 403 `sign in with a web session to add a device` (a device credential), 409 `you have 20 devices; remove one first`.
 
-5. The client keeps the server address, the device id, identifier, name and the token in `<client home>/config.json` with mode 0600, and makes the hop folder.
+5. The client keeps the server address, the device id, identifier, name and the token in `<client home>/config.json` with mode 0600 (`{"server", "device_id", "ident", "name", "token", "username"}`, written whole through a temp file), and makes the hop folder. The client home also holds `door-secret` (the door's secret and a newline, 0600, removed when `hop run` ends) and `agents.json` (`{"claude-code": {"key_id": "..."}}`, the id of Claude Code's key, to revoke it on disconnect).
 
 ### 4.2 The one extra thing: the device credential as the owner
 
@@ -772,17 +789,21 @@ What the server does, in one transaction:
 - A `key` it does not hold: a new resource with a unique name (part 2), its actions all off.
 - A `key` it holds: `name`, `about` and the actions are updated. A new action starts off. An action that keeps its name keeps its switch. An action that is missing now is deleted, and its grants and requests go as "a resource or action goes" (part 2). A changed `kind` counts as a new resource.
 - A live resource of this device whose `key` is missing: it goes (`gone_at`), with its grants and requests (02 open point 4).
-- It checks every rule of part 2 and refuses the whole body on the first problem, with 400 and one of: `resource <n>: key is required`, `resource <n>: name must be 1-180 characters with no "/"`, `resource "<name>": kind must be file, folder or custom`, `resource "<name>": a file or folder has exactly the actions read, ask and write`, `resource "<name>": a custom resource has 1 to 20 actions`, `resource "<name>": action "<action>": <what is wrong>`, `too many resources (at most 5000)`. 413 for a body over 4 MB.
+- It checks every rule of part 2 and refuses the whole body on the first problem, with 400 and one of: `resource <n>: key is required`, `resource <n>: key must be 1-255 characters`, `resource <n>: key "<key>" is used twice`, `resource <n>: name must be 1-180 characters with no "/"`, `resource "<name>": kind must be file, folder or custom`, `resource "<name>": a file or folder has exactly the actions read, ask and write`, `resource "<name>": a custom resource has 1 to 20 actions`, `resource "<name>": action "<action>": <what is wrong>`, `too many resources (at most 5000)`. What can be wrong with an action: for a file or folder, `must need <nothing|question|instruction> and give <file|text|version>`; for a custom one, `the name must be 1-64 characters of a-z, 0-9, spaces, ' and -, starting with a letter`, `the name is used twice`, `needs must be nothing or params`, `an action has 1 to 8 params`, `param "<p>": ...`, `gives must be text, file or fields`, `gives fields has 1 to 12 fields`, `field "<f>": ...`. 413 `the list is bigger than 4 MB` for a body over 4 MB. An `about` longer than 100 characters is cut to 100, not refused.
+
+What Hop's own client sends: `key` and `name` are the item's name in the hop folder; `about` is `File · 14 KB` (`1 byte`, `N bytes`, `N KB`, `N.N MB`, `N.N GB`) or `Folder · 128 files` (`1 file`), counting what a copy would hold. Hidden items, links, and names longer than 180 characters or with control characters are never sent. It looks at the hop folder every 3 seconds and sends the list only when it changed, and at once after a write saved a new version.
 
 ### 4.5 `PUT /api/v1/client/agents`
 
 The agents connected on this device, for the Devices room (03, "Agents on a device").
 
-Request `{"agents": [{"name": "Claude Code", "state": "connected"}]}`, at most 10, `state` is `connected` or `not connected`. Reply `{"status": "saved"}`.
+Request `{"agents": [{"name": "Claude Code", "state": "connected"}]}`, at most 10, `state` is `connected` or `not connected`. Reply `{"status": "saved"}`. Errors: 400 `at most 10 agents`, 400 `each agent has a name and a state, connected or not connected`.
+
+Hop's client sends it when `hop run` starts, only when the Claude Code CLI is found: `connected` after a connect through the door, otherwise `not connected`. Connect and disconnect send it again.
 
 ### 4.6 `GET /api/v1/client/work?wait=25&max=4`: poll for work
 
-A long poll. `wait` is 0 to 25 seconds (default 25). `max` is 0 to 4 (default 4): the client's free run slots, since a device runs four at a time and the rest wait on the server (03 open point 3). The server answers at once when it has runs for this device, or when the wait ends, always 200:
+A long poll. `wait` is 0 to 25 seconds (default 25). `max` is 0 to 4 (default 4): the client's free run slots, since a device runs four at a time and the rest wait on the server (03 open point 3). A `wait` or `max` out of range is clamped, not refused. Hop's client asks `wait=25&max=<free slots>`, and with all four slots busy `wait=5&max=0`, so the device stays online while it runs. The server answers at once when it has runs for this device, or when the wait ends, always 200:
 
 ```json
 { "device": { "answer_requests": true },
@@ -814,9 +835,11 @@ Body up to 70 MB; the route sets its own read deadline of 5 minutes. One of:
 { "outcome": "failed", "reason": "timeout", "detail": "The run took more than 2 minutes." }
 ```
 
-- `kind` must fit the action's `gives`: `text` for text, `fields` for fields (every field named, strings only), `version` for version, `file` for file. A folder's read is `file` with a zip package named `<folder>.zip`. At most 50 MB of bytes.
-- `reason` is `halted` (the device's switch is off: the asker hears that the device cannot be reached), `refused` (a pre-run check failed, such as a custom resource on Hop's client), `timeout` or `run_failed`. `detail` is for the owner's log only, at most 500 characters.
-- Reply `{"status": "recorded"}`. Errors: 400 `outcome must be ran or failed`, 400 `kind does not fit what <action> gives`, 400 `data_base64 is not valid base64`, 404 `no such run on this device`, 409 `this run already has its result`, 413 `the file is bigger than 50 MB`.
+- `kind` must fit the action's `gives`: `text` for text, `fields` for fields (every field named, strings only), `version` for version, `file` for file. A folder's read is `file` with a zip package named `<folder>.zip`, entries under `<folder>/`. At most 50 MB of bytes.
+- `reason` is `halted` (the device's switch is off: the request becomes `failed`, `unreachable`, and since nothing ran, a once grant it used is live again and its `question_no` is cleared), `refused` (a pre-run check failed: an unknown key, a kind that does not match the client's own, `custom` on Hop's client, an action that is not read, ask or write, `on: false`, inputs that do not fit), `timeout` (past 2 minutes) or `run_failed` (anything else: among them a write that changed nothing, so no version was saved, a file or package over 50 MB, a copy over 500 MB, an agent error).
+- `detail` is a plain sentence with no path in it, at most 500 characters, such as `The action read is switched off.`, `This client does not run custom resources yet.`, `The run took more than 2 minutes.`. The server logs it (`slog`, key `detail`) and does not store it: the owner's Activity shows what the asker was told (`proposed-note-edits.md`, G-S1).
+- A result needs the request to have been sent to this device (`sent_at` set): an allowed request its device has not taken yet answers 404 `no such run on this device`.
+- Reply `{"status": "recorded"}`. Errors: 400 `outcome must be ran or failed`, 400 `kind does not fit what <action> gives`, 400 `data_base64 is not valid base64`, 404 `no such run on this device`, 409 `this run already has its result`, 413 `the file is bigger than 50 MB`. Hop's client tries a result post up to 5 times while the server cannot be reached, and logs and drops a 4xx.
 
 ### 4.8 What waits on the owner
 
@@ -833,13 +856,15 @@ Body up to 70 MB; the route sets its own read deadline of 5 minutes. One of:
 | The secret | `hop run` makes 32 random bytes at start, kept in `<client home>/door-secret` (0600). `hop open` opens `http://127.0.0.1:<port>/open?k=<secret>` in the browser |
 | `GET /open?k=<secret>` | A right secret sets the cookie `hop_door=<secret>; HttpOnly; SameSite=Strict; Path=/` and answers 303 to `/`. A wrong one is 403 `run hop open to open hop` |
 | Cookie | Every `/api/` and `/local/` request needs the cookie (compared in constant time), or 401 `run hop open to open hop` |
-| Origin | Every request other than GET and HEAD needs `Origin: http://127.0.0.1:<port>`, or 403 `wrong origin` |
+| Origin | Every request other than GET and HEAD needs `Origin: http://127.0.0.1:<port>`, or 403 `wrong origin`. A GET or HEAD whose `Origin` is present and is another origin is refused the same way; a GET with no `Origin` passes |
 | Static files | `/` and the app's files, from `HOP_APP_DIR` (default: the folder `app` next to the binary), without the cookie. A path that is not a file gets `index.html`. With no app folder: a one-line page "The app is not installed." |
-| `/api/v1/*` | Passed on to the server with the same method, path, query and body, the browser's `Authorization` header dropped and `Authorization: Bearer <device credential>` added. The reply comes back as it is. `/api/v1/client/*` is not passed on (404) |
+| `/api/v1/*` | Passed on to the server with the same method, path, query and body, the browser's `Authorization`, `Cookie`, `Origin` and `Referer` headers dropped and `Authorization: Bearer <device credential>` added. The reply comes back with its status and body unchanged, without the server's `Access-Control-*` and `Set-Cookie` headers. `/api/v1/client/*` is not passed on (404). A server that cannot be reached is 502 `the hop server cannot be reached` |
+| Paths | An `/api/` or `/local/` path that is not clean (`..`, `//`, or a `/` at the end) answers 404, after the cookie check |
+| Framing | Every reply of the door carries `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: no-referrer`: a page on another port of 127.0.0.1 counts as the same site for the `SameSite=Strict` cookie, so the door must not be framed or read across origins |
 
 The door's own routes, JSON:
 
-`GET /local/v1/status`: client mode exists. The app calls it first on its own origin: 200 means it runs through the client and needs no sign in; 401 means it was opened from the door without `hop open`, and the app shows only "Run hop open to open hop."; anything else (a 404 from another host, a network error) means it runs on its own, with its sign in.
+`GET /local/v1/status`: client mode exists. The app calls it first on its own origin, with `Accept: application/json`: a 200 whose JSON has a `username` string and a `device` means it runs through the client and needs no sign in; 401 means it was opened from the door without `hop open`, and the app shows only "Run hop open to open hop."; anything else (a 404 from another host, a 200 HTML page from a dev server, a network error) means it runs on its own, with its sign in. `username` and `device` are read live from `GET /api/v1/client/me`, from `config.json` when the server cannot be reached. `found` is true when the CLI is on the PATH or at `~/.local/bin/claude`; `connected` is true when the client made Claude Code's key and has not revoked it.
 
 ```json
 { "server": "http://127.0.0.1:3931", "username": "maya",
@@ -854,6 +879,8 @@ The door's own routes, JSON:
 | `POST /local/v1/agents/disconnect` | `{"id": "claude-code"}` | the status. `<claude> mcp remove --scope user hop`, and the key is revoked |
 | `POST /local/v1/open-folder` | none | `{"status": "opened"}`: the hop folder opens in Finder ("Add resource", 02 open point 5) |
 
+Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent` (an `id` other than `claude-code`), 502 with the reason when the key cannot be made or the CLI fails (`Claude Code could not add hop: <the CLI's first line>`). A failed `mcp add` revokes the key it just made. Disconnect runs `mcp remove` and ignores its failure (hop may not be there).
+
 `<claude>` is `HOP_CLAUDE_BIN`, default `claude` on the PATH. Every test sets it to a fake. No test connects the real Claude Code: Ashish's own Claude Code already has an MCP server named `hop`.
 
 ### 4.10 The client's settings
@@ -865,9 +892,11 @@ The door's own routes, JSON:
 | `HOP_DOOR_ADDR` | `--door` | `127.0.0.1:3941` |
 | `HOP_APP_DIR` | `--app` | the folder `app` next to the binary |
 | `HOP_CLAUDE_BIN` | | `claude` |
+| `HOP_CLAUDE_MODEL` | | `haiku`: the model of a run |
+| `HOP_SANDBOX` | | on; `off` runs Claude Code with its own limits only, without the `sandbox-exec` wrap |
 | `HOP_FAKE_AGENT` | | off (part 8.2) |
 
-The server's address comes from `hop init --server` and is kept in `config.json`. Every test sets the home and the folder to a scratch place, and calls the binary by its full path.
+The server's address comes from `hop init --server` and is kept in `config.json`. Every test sets the home and the folder to a scratch place, and calls the binary by its full path. `hop open` finds the door through `--door` or `HOP_DOOR_ADDR`, so a client run on another port is opened with the same setting.
 
 ---
 
@@ -877,7 +906,9 @@ The server's address comes from `hop init --server` and is kept in `config.json`
 
 `/mcp` stays as today: Streamable HTTP, stateless, server name `hop`, the 401 gate with `WWW-Authenticate`, and the caller from `Authorization: Bearer hop_...` (an API key), an OAuth access token, or `X-Hop-Sender` with `DEV_TRUST_HEADER=true`. An asker with an agent alone works with an API key, as today (05 open point 3 as assumed). The tools `hop`, `hop_status`, `hop_setup` and `hop_sync_capabilities` go. There are two tools. "Get the answer" (03, "The asker's side") is the reply of `hop_request`, and the same request sent again picks up an answer stored later (5.6).
 
-A product answer (any sentence of 5.5, or a result) is a normal tool result. A call that cannot be read (5.3, "Bad calls") or a fault on the server is a result with `isError: true` and the text after `hop error: `. Each result has one text block, and `structuredContent` with the shape of part 6.1.
+A product answer (any sentence of 5.5, or a result) is a normal tool result. A call that cannot be read (5.3, "Bad calls") or a fault on the server is a result with `isError: true` and the text after `hop error: `. Each result has one text block, and `structuredContent` with the shape of part 6.1. The MCP SDK always sends `structuredContent` once a tool has an output shape, so a bad call carries `{"request_id": "", "state": "", "said": "<the error text, without hop error: >"}`. The daily limit and "nobody by that name" are product answers: `{"request_id": "", "state": "denied", "said": "<the sentence>"}`.
+
+The 401 texts have a colon where today's had an em dash: `authentication required: connect with a hop API key or authorize via OAuth` and `invalid credential: present a hop API key (hop_...) or a valid OAuth access token`.
 
 ### 5.2 `hop_offers`
 
@@ -887,21 +918,21 @@ Input `{"person": "maya"}`.
 
 The person is matched as in step 2 of 5.4: an exact username first (case ignored), the caller's own included; otherwise every accepted connection whose display name, or one word of it, equals the text (case ignored). A name that fits two connections gets both (`impl/20-v1-build.md` point 12, 03 open point 8). No match, or a username that is not a connection: the text `You are not connected to this person.` with `"people": []`.
 
-What each person offers (decision 30): every live resource with at least one action on, with only the actions that are on, each with what it needs and gives back. Never the device, the kind of resource, the kind of run, a path, a size, or an action that is off (02, "What other people see").
+What each person offers (decision 30): every live resource with at least one action on, with only the actions that are on, each with what it needs and gives back. Never the device, the kind of resource, the kind of run, a path, a size, or an action that is off (02, "What other people see"). Resources come in the order of `GET /api/v1/resources`: by device name, then by name as the database compares names, so `Calendar` comes before `client-notes.md`.
 
 ```json
 { "people": [
   { "username": "maya", "name": "Maya Iyer", "resources": [
-    { "name": "client-notes.md", "actions": [
-      { "action": "ask", "needs": {"kind": "question"}, "gives": {"kind": "text"},
-        "needs_words": "A question", "gives_words": "An answer in text" } ] },
     { "name": "Calendar", "actions": [
       { "action": "find a free slot",
         "needs": {"kind": "params", "params": [ {"name": "day", "type": "date"},
                   {"name": "length", "type": "one_of", "choices": ["15 minutes", "30 minutes", "60 minutes"]} ]},
         "gives": {"kind": "fields", "fields": [ {"name": "slots", "about": "a list of start and end times"} ]},
         "needs_words": "day: a date. length: one of 15 minutes, 30 minutes or 60 minutes",
-        "gives_words": "slots: a list of start and end times" } ] } ] } ] }
+        "gives_words": "slots: a list of start and end times" } ] },
+    { "name": "client-notes.md", "actions": [
+      { "action": "ask", "needs": {"kind": "question"}, "gives": {"kind": "text"},
+        "needs_words": "A question", "gives_words": "An answer in text" } ] } ] } ] }
 ```
 
 The text block is this JSON.
@@ -947,7 +978,7 @@ The first step that answers gives the reply. `impl/20-v1-build.md` point 4 sets 
 5. **The same request.** Part 5.6. A match answers and nothing new is stored.
 6. **The resource and the action are on.** No live resource with that name, no such action, or the action is off: stored `denied`, `action_off`; `Denied by the owner.` (02 open point 3).
 7. **The inputs fit.** Against the action's `needs` (part 2). Not fitting: a bad call, nothing stored.
-8. **The free-text screen** (decisions 1, 23). Only on a question or an instruction, one model call. An attempt: stored `denied`, `screen`; `The question was refused.` The model cannot answer: stored `failed`, `screen_error`; `The request could not be completed.`
+8. **The free-text screen** (decisions 1, 23). Only on a question or an instruction, one model call to `ANTHROPIC_MODEL` that answers one word, `attempt` or `clear`. An attempt: stored `denied`, `screen`; `The question was refused.` Any other reply, or no reply, counts as "the model cannot answer": stored `failed`, `screen_error`; `The request could not be completed.`
 9. **The budget.** Only on an action that needs a question: stored `denied`, `budget`; `No questions left this week.`
 10. **Grant** (decision 1). A live grant: stored `allowed`, `basis = grant`, no rule looked at, no new grant (decision 34). Then the run (step 13).
 11. **Rule** (decisions 2, 15), only with rules on. The newest active rule that covers the moment:
@@ -1455,6 +1486,15 @@ The checks (01, "The checks", and `impl/20-v1-build.md` point 9) for an add pres
 | `valid_preset` | a preset | `{"ok": true, "username": "dev"}` or `{"ok": false, "failures": [{"part": "action", "reason": "...", "choices": ["read", "ask", "write"]}]}`. `part` is `person`, `resource`, `action`, `time`, `access`, `left_over`, `rule` or `presets` |
 | `submit_preset` | `{"presets": [<preset>, ...]}` | `handed over` |
 | `fetch_rule` | `{"person": "sana", "resource": ""}`, `""` for any | `{"rules": [{"name": "sana-project-atlas-read-deny-7", "sentence": "Sana Kapoor (sana) cannot read or write your project-atlas, with no end."}]}`: the owner's active rules that have not ended |
+
+As built:
+
+- The tools' schema: `access` has the enum `allow`, `deny`, `unclear` and `""` (a remove preset sends `""`). `get_user_resource` takes `{"name"}` and `fetch_rule` `{"person", "resource"}`, all required, `""` for all.
+- The failure choices of a resource: up to 10 names that share a word with it, or every name when none does, capped at 200 (the list goes into the model's context).
+- `valid_preset` on a remove preset answers `{"ok": true, "username": "<the rule's person>"}`. Every field of a remove preset but `rule` is ignored. A name is compared after trimming and lowercasing. A remove preset that fails: part `rule`, reason `no active rule of the owner is named "<name>". Call fetch_rule and copy a name from it`, no choices.
+- An allow with no action on a resource with no read: part `action`, reason `<resource> has no read, so an allow must name its action. Ask the owner which one is meant`, the resource's actions as choices.
+- The tools' errors (`isError`): `get_resource_actions` with an unknown name, `no resource "<name>". Resources with a similar name: <names>`; `submit_preset`, `hand over one or two presets, got <n>`, `hand over rules to add or rules to remove, never both in one call`, `hand over one to ten rules to remove, got <n>`. The combiner's own failures, part `presets`: `hand over one or two presets, not <n>`, `a card holds rules to add or rules to remove, never both. Hand them over apart`, `hand over one to ten rules to remove, not <n>`, and `the two presets allow and block the same action at the same time. Ask the owner which one holds when, and give the later one a from where the other ends`.
+- The prompt tells the model which words name an action: to see, look at, open or download is read; to ask questions about it is ask; to edit, change or add to is write (`proposed-note-edits.md`, P-S5). It also says times to the owner in the owner's own time.
 
 ---
 
@@ -1977,7 +2017,7 @@ func upperFirst(s string) string {
 }
 ```
 
-`Line` and `Stretches` are written by the server builder to the comments above, which fix their words. Everything else in the block compiles as it is. The tests in part 9 hold every example here.
+The block above is `hop-backend/internal/app/words/words.go` as built, word for word. `Line` (`line.go`) and `Stretches` with `SentenceOf` (`stretches.go`) are written to the comments above, which fix their words. The tests in part 9 hold every example here.
 
 ---
 
@@ -2015,7 +2055,8 @@ func upperFirst(s string) string {
 
 - **How a rule-model call is answered.** The fake writes the history itself (it implements `UserMessage` and the reply's `Message`), as JSON of its own: a user message `{"role": "user", "blocks": [{"text": "..."}, {"tool_use_id": "fake-3", "text": "...", "is_error": false}]}`, a reply `{"role": "assistant", "text": "...", "tool_calls": [{"id": "fake-3", "name": "valid_preset", "input": {...}}]}`. On each call it finds the newest user message that has a block without `tool_use_id`, and joins those blocks' text: that is the turn's text (an owner message or a "Hop note"). `n` is the number of assistant messages after it. The first entry of `rules`, in file order, whose `when` occurs in the turn's text (case ignored) answers with its `replies[n]`. No entry, or no `replies[n]`: the reply `{"text": "Sorry, I can't do that yet"}`.
 - **A reply** is either `{"text": "..."}` (stop reason `end_turn`) or `{"tool": "<name>", "input": {...}}` with an optional `text` (stop reason `tool_use`, one tool call with the id `fake-<k>`, k counting from 1 in the conversation).
-- **Moments and names.** Before a tool input is handed on, every string value of the form `+<n>m`, `+<n>h` or `+<n>d` becomes the server's clock plus n minutes, hours or days, in RFC 3339 UTC, to the minute. A string value `$fetch_rule.<i>` becomes the name at index i of `rules` in the newest `fetch_rule` result in the history, so a script needs no rule id.
+- **Moments and names.** Before a tool input is handed on, every string value of the form `+<n>m`, `+<n>h` or `+<n>d` becomes the server's clock plus n minutes, hours or days, in RFC 3339 UTC, truncated to the minute. Only exactly that form counts: no sign but `+`, no leading zero, no spaces. A string value `$fetch_rule.<i>` becomes the name at index i of `rules` in the newest `fetch_rule` result in the history, so a script needs no rule id; past the end of the list it stays as it is (and then fails the check as an unknown rule).
+- **The script is checked at start**: a `rules` entry needs a `when` that is not empty, and each reply is either `{"text"}` alone or `{"tool", "input"}` with an optional `text`; a `screen` verdict is `attempt` or `clear`. Anything else stops the server.
 - **The screen.** For a question or an instruction, the first entry of `screen` whose `when` occurs in the text (case ignored) gives its `verdict`, `attempt` or `clear`. No entry: `clear`.
 - Usage is zero and the model's name is `fake`. Nothing in the fake reaches the network.
 
@@ -2042,7 +2083,9 @@ The end to end script also needs the client's fake agent (`impl/20-v1-build.md`,
 ### 9.1 How they are named and run
 
 - Server tests are named `TestD<nn>_<what>` for decision nn of `00-overview.md`, and `TestEx<nn>_<what>` for row nn of the examples table of `04-grants.md` (numbered 1 to 17 from the top). Client tests use the same names where they prove a decision. The end to end script prints `D<nn>` and `Ex<nn>` with each step it proves, and `PASS` or `FAIL`.
-- The server's MySQL tests skip without `TEST_DSN`, as today, and each builder runs them on its own database (part 10). Times that tests need in the past are written straight into rows; nothing waits hours.
+- The server's MySQL tests skip without `TEST_DSN`, as today, and each builder runs them on its own database (part 10). Times that tests need in the past are written straight into rows; nothing waits hours. The server's tests pin the session to UTC themselves when `TEST_DSN` has no `time_zone`.
+- The live test of the rule conversation (`go test -tags live ./internal/app/rules`) needs `LIVE_DSN`, a scratch database of its own, and takes the key from `hop-backend/.env` through `config.LoadConfig`, or from the file `LIVE_ENV_FILE` names. Its conversations are on the owner's own resources (two files, a folder and a custom Calendar).
+- The client's real box test (`go test -tags claude`) never runs in the gate: `TestClaudeCLIWithAFakeModel` runs the real CLI against a local fake model; `TestClaudeRealModel` (`HOP_REAL_MODEL=1`) runs it against the real model with the owner's own Claude Code sign in.
 - The end to end script compresses time: spans are 1 or 2 minutes, a rule ends 1 or 2 minutes ahead, and the script waits past them.
 - The app: `npm run build` (the type check), and tests of the pieces with logic: rendering a `Sentence` with its marks, the token renderer, the apostrophe, time left and the pie, the On, Off and All filter, search, client mode or sign in.
 
@@ -2126,7 +2169,7 @@ The end to end script also has: two people who connect; a rule made through the 
 | The client's local door | `127.0.0.1:3941`. An end to end run with more clients uses 3942 and 3943, only where its task allows them |
 | The app's dev server | `127.0.0.1:5191` (`VITE_PORT=5191`), with `VITE_API_BASE=http://127.0.0.1:3931` |
 | Databases | Only names starting with `hopv1_`: `hopv1_server` for the server's tests, `hopv1_client` if the client starts a real server, `hopv1_app`, `hopv1_e2e`. Each builder creates its own and drops it when done |
-| The client binary | `hop-client/bin/hop`, built with `go build -o bin/hop ./cmd/hop`, always called by its full path |
+| The client binary | `hop-client/bin/hop`, built with `go build -o bin/hop ./cmd/hop`, always called by its full path. Its door serves the app from the folder `app` next to the binary unless `HOP_APP_DIR` or `--app` says otherwise, so copy `hop-frontend/dist` to `hop-client/bin/app`, or set `HOP_APP_DIR` |
 | Scratch homes | `HOP_CLIENT_HOME` and `HOP_FOLDER` under the builder's scratch folder, one pair per client |
 | Test credentials | Accounts the tests make: `maya`, `dev`, `sana`, `aditya`, `priya`, `ashish`, and `zed` who is no one's connection, each with the password `test-password-1` |
 
