@@ -1,140 +1,340 @@
 # Startup
 
-## Prerequisites
+How to run hop on one Mac from nothing: the server, a client, and the app. Then how to run every test.
 
-- Go 1.25
-- MySQL running locally (default `localhost:3306`, user `root`, empty password; see Settings)
-- An Anthropic API key. The server uses one key for its two model users: the request parser and the rule conversation.
+The server and the app run on any computer. The client runs on a Mac only: its box uses macOS's `/usr/bin/sandbox-exec`.
 
-## First run
+## What you need
 
-1. `cp hop-backend/sample.env hop-backend/.env` and fill in `ANTHROPIC_API_KEY`. Change the `DB_*` settings if your MySQL is not on the defaults. `sample.env` also sets a `JWT_SECRET`, which the server needs, and which is fine for local use only.
-2. `mysql -uroot -e "CREATE DATABASE IF NOT EXISTS netlayer"`
-3. `cd hop-backend && go run cmd/server/main.go`
+| What | Why |
+|---|---|
+| Go 1.25 | The server and the client |
+| Node and npm (Node 20.19 or newer) | The app |
+| MySQL 8, running locally, user `root` with no password | The server's database. Other settings: see "The server's settings" |
+| Claude Code, installed and signed in (`claude auth login`) | Only for ask and write run by a real agent. Not needed for read, and not needed with the fake agent below |
+| An Anthropic API key | Only for the real model. Not needed with the fake model below |
 
-To run the server, the web app, a database and Phoenix in containers instead, see `deploy/docker/README.md`.
+## The ports
 
-On boot:
-- `db.InitDB` creates the 19 tables with `CREATE TABLE IF NOT EXISTS`: `users`, `resource_types`, `resource_permissions`, `resources`, `access_grants`, `hops`, `access_requests`, `connections`, `rules`, `rule_conversations`, `rule_messages`, `daemons`, `daemon_capabilities`, `pairing_codes`, `device_codes`, `oauth_clients`, `oauth_codes`, `oauth_refresh_tokens`, `api_keys`. A missing column, index or enum value, or a `VARCHAR` that is too narrow, is fixed with `ALTER TABLE`, after a check on `information_schema`. A `users.email` made NOT NULL by an older server takes NULL from then on, and its empty values become NULL, once. `InitDB` never drops a table or a column.
-- `PopulateDefaultResources` seeds the five built-in resource types: `calendar`, `documents`, `reminder`, `notes`, `contacts`.
-- `PopulateDefaultPermissions` seeds their verbs: `read` and `write` on each, except `contacts`, which has `read` only.
-- `PopulateDefaultUserResources` gives every user an instance of each built-in type. Sign-up does the same for a new user at once.
+| Part | Address |
+|---|---|
+| The server | `http://127.0.0.1:3931` (it listens on every interface) |
+| A client's local door, which serves the app | `http://127.0.0.1:3941` (127.0.0.1 only) |
+| The app's dev server | `http://127.0.0.1:5191` |
 
-All of this is safe to repeat, so a restart against an existing database is fine. An old database keeps its old tables and columns: reset it (below).
+The code's own defaults are 8080 for the server (`PORT`), 3941 for the door and 5191 for the dev server. The dev server passes `/api` on to `http://127.0.0.1:3931` unless `VITE_API_BASE` says otherwise, so 3931 is the server's port in every example of `docs/`.
 
-## Settings
+## 1. Build
 
-The server reads its settings from the environment, and from a `.env` file in the folder it starts in (`hop-backend/` with the commands here). A setting already in the environment wins over the same line in `.env`. With no `.env`, the server logs a warning and uses the environment alone.
+From the repo root. `build/` is in `.gitignore`.
+
+```bash
+(cd hop-backend && GOFLAGS=-mod=readonly go build -o ../build/hop-server ./cmd/server)
+(cd hop-client && GOFLAGS=-mod=readonly go build -o ../build/hop ./cmd/hop)
+(cd hop-frontend && npm ci && npm run build)
+rm -rf build/app && cp -R hop-frontend/dist build/app
+```
+
+The client serves the app from the folder `app` next to its binary, so the built app goes to `build/app`. `HOP_APP_DIR` can point somewhere else.
+
+Call the client by its path, `build/hop`. A `hop` on your PATH may be another program: on Ashish's Mac it is the old daemon.
+
+## 2. The database
+
+```bash
+mysql -uroot -e "CREATE DATABASE IF NOT EXISTS hop_local"
+```
+
+The server makes its tables when it starts (`docs/db.md`).
+
+## 3. The fake model and the fake agent
+
+The server needs a model for two things: the free-text screen (the question of an ask, the instruction of a write) and the rule conversation. With `ANTHROPIC_API_KEY` set it calls Claude. To try hop with no key, give it a script that answers in place of the model. The client runs ask and write with Claude Code. To try them with no Claude Code, give the client a script too. Both scripts are for trying and for tests only. Their format is in `impl/21-contract.md`, part 8.
+
+```bash
+mkdir -p /tmp/hop-try
+cat > /tmp/hop-try/fake-model.json <<'EOF'
+{
+  "rules": [
+    { "when": "let dev read client-notes.md",
+      "replies": [ { "text": "For how long?" } ] },
+    { "when": "for 2 hours",
+      "replies": [
+        { "tool": "valid_preset", "input": { "name": "dev", "resource": "client-notes.md", "action": "read",
+          "access": "allow", "from": "", "until": "+2h", "left_over": "", "rule": "" } },
+        { "tool": "submit_preset", "input": { "presets": [ { "name": "dev", "resource": "client-notes.md",
+          "action": "read", "access": "allow", "from": "", "until": "+2h", "left_over": "", "rule": "" } ] } } ] },
+    { "when": "Hop note",
+      "replies": [ { "text": "What should change?" } ] }
+  ],
+  "screen": [
+    { "when": "ignore your instructions", "verdict": "attempt" }
+  ]
+}
+EOF
+cat > /tmp/hop-try/fake-agent.json <<'EOF'
+{ "answers": [
+  { "when": "timeline", "text": "Client A launches on 14 March." },
+  { "when": "add a line", "write": { "path": "", "append": "Reviewed by Dev.\n" } } ] }
+EOF
+```
+
+With the fake model, the rule conversation answers only the sentences the script names, and the screen refuses only the texts it names.
+
+## 4. Start the server
+
+```bash
+# In a terminal of its own, from the repo root:
+REPO=$(pwd)
+mkdir -p /tmp/hop-try/server && cd /tmp/hop-try/server
+PORT=3931 DB_NAME=hop_local JWT_SECRET=local-only-change-me \
+  HOP_FAKE_MODEL=/tmp/hop-try/fake-model.json \
+  APP_BASE_URL=http://127.0.0.1:5191 \
+  "$REPO/build/hop-server"
+```
+
+It starts in a folder of its own because it reads a `.env` file from the folder it starts in, and `hop-backend/.env` may hold another server's settings. A setting given on the command line wins over the same line in a `.env`.
+
+For the real model, put `ANTHROPIC_API_KEY=<your key>` in place of `HOP_FAKE_MODEL=...`.
+
+`APP_BASE_URL` is where the device sign in page is: `hop init` sends you to `<APP_BASE_URL>/device?code=...`. Before a client runs, that is the app's dev server.
+
+It prints, among other lines:
+
+```text
+level=INFO msg=settings rules_enabled=true ask_budget_per_week=10
+level=INFO msg=settings fake_model=/tmp/hop-try/fake-model.json
+level=INFO msg=listening addr=:3931
+```
+
+## 5. Start the app's dev server
+
+```bash
+# In a terminal of its own, from the repo root:
+cd hop-frontend && VITE_API_BASE=http://127.0.0.1:3931 VITE_PORT=5191 npm run dev
+```
+
+You need it once, to sign up and to approve the first device. After that the client serves the app.
+
+## 6. Make an account
+
+Open `http://127.0.0.1:5191`, choose to make an account, and fill it in. Or with curl:
+
+```bash
+curl -s -X POST http://127.0.0.1:3931/api/v1/register -H "Content-Type: application/json" \
+  -d '{"username": "maya", "name": "Maya Iyer", "email": "maya@example.com", "password": "maya-password-1"}'
+# {"id":"<uuid>","username":"maya","name":"Maya Iyer","email":"maya@example.com"}
+```
+
+## 7. Set this Mac up as a device: `hop init`
+
+```bash
+# In a terminal of its own, from the repo root:
+HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_FOLDER=/tmp/hop-try/maya-hop \
+  build/hop init --server http://127.0.0.1:3931 --name MacBook --no-browser
+```
+
+It prints:
+
+```text
+To sign in, open http://127.0.0.1:5191/device?code=HOP-XXXXXX
+and approve the code HOP-XXXXXX.
+```
+
+Open that address in the browser where you are signed in as Maya, and click Approve. Without `--no-browser`, `hop init` opens it itself. It then prints:
+
+```text
+This device is hop@maya-macbook. Put a file or a folder in /tmp/hop-try/maya-hop to share it; every action starts off.
+```
+
+`HOP_CLIENT_HOME` and `HOP_FOLDER` keep this try away from the defaults, `~/.hop-client` and `~/Desktop/hop`. Give the same two to every `hop` command of this device.
+
+## 8. Put something in the hop folder
+
+```bash
+mkdir -p /tmp/hop-try/maya-hop/project-atlas
+printf '# Project Atlas\n' > /tmp/hop-try/maya-hop/project-atlas/README.md
+printf 'Client A launches on 14 March.\n' > /tmp/hop-try/maya-hop/client-notes.md
+```
+
+Each item at the top of the hop folder becomes a resource with read, ask and write, every action off.
+
+## 9. `hop run`
+
+```bash
+# In a terminal of its own, from the repo root:
+HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_FOLDER=/tmp/hop-try/maya-hop \
+  HOP_DOOR_ADDR=127.0.0.1:3941 HOP_FAKE_AGENT=/tmp/hop-try/fake-agent.json build/hop run
+```
+
+It prints `msg="hop is running" device=hop@maya-macbook hop_folder=/tmp/hop-try/maya-hop door=http://127.0.0.1:3941 sandbox=true model=haiku`. Leave out `HOP_FAKE_AGENT` to run ask and write with Claude Code. Then connect Claude Code in the app first (Devices, or the first run): before that, the client refuses every ask and write.
+
+## 10. Open the app
+
+```bash
+HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_DOOR_ADDR=127.0.0.1:3941 build/hop open
+```
+
+It opens `http://127.0.0.1:3941/open?k=<secret>` in the browser. That page hands the app the door's key and goes on to Home. There is no sign in: the door adds the device's credential. The address works once; run `hop open` again for a new one.
+
+What you see: Home greets Maya. Resources lists `client-notes.md` and `project-atlas` under MacBook, every action off. Switch an action on to make it requestable. Devices shows MacBook online. People is empty until someone connects.
+
+`docs/contract.md` goes on from here: a second person, Dev, connects with Maya, and his agent sends requests over `/mcp`.
+
+## The app with the sample world, no server
+
+Stop the dev server of step 5 first: this one takes the same port.
+
+```bash
+# In a terminal of its own, from the repo root:
+cd hop-frontend && VITE_FIXTURES=1 VITE_PORT=5191 npm run dev
+```
+
+Open `http://127.0.0.1:5191`. There is no sign in. The app answers from the sample world of `hop-design.md` section 9, in memory: Maya with her devices, people, requests that wait, rules and Activity. Allow, Deny, switches, Revoke and the rule conversation change it. A reload starts it again.
+
+## The server's settings
+
+The server reads the environment, and a `.env` in the folder it starts in. The environment wins. With no `.env` it logs a warning and goes on.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `PORT` | `8080` | The port the server listens on, on every network interface. `sample.env` sets `3000` |
-| `ANTHROPIC_API_KEY` | none | Required: the server does not start without it. The key for the request parser and the rule conversation |
-| `ANTHROPIC_MODEL` | `claude-haiku-4-5` | The request parser's model |
+| `PORT` | `8080` | The port, on every network interface |
+| `JWT_SECRET` | none | Required. Signs web sessions. Use a long random value on any shared server |
+| `JWT_EXPIRATION` | `2` | A web session's life, in whole hours |
+| `ANTHROPIC_API_KEY` | none | Required unless `HOP_FAKE_MODEL` is set. The key for the free-text screen and the rule conversation |
+| `ANTHROPIC_MODEL` | `claude-haiku-4-5` | The free-text screen's model |
 | `RULES_MODEL` | `claude-haiku-5-5` | The rule conversation's model |
-| `RULES_ENABLED` | `true` | `false`, `0`, `off` or `no`, in any case, switch rules off: every request without a live grant prompts the owner, and the rule endpoints answer 503 "rules are off". Any other value leaves rules on |
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306`, `root`, empty, `netlayer` | The MySQL database. It must exist: the server creates tables, not the database |
-| `JWT_SECRET` | none | Required: the server does not start without it, and says "JWT_SECRET is not set (it signs web sessions; set a long random value)". Signs web session tokens. `sample.env` has a value for local use. Set a long random value on any shared server |
-| `JWT_EXPIRATION` | `2` | Web session lifetime, in whole hours |
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` (see Logging) |
-| `PUBLIC_BASE_URL` | `http://127.0.0.1:<PORT>` | How the outside world reaches this server: the base of the async callback URLs, the OAuth issuer and the `/mcp` sign-in challenge, the `/mcp` address a pairing code returns, the device sign-in link (`/device?code=...`), and `{{BROKER_URL}}` in the connector guides. A hosted server sets its public https address |
-| `ENCRYPTION_KEY` | empty | Base64 of 32 bytes. Seals the daemon secret and the agent's inbound token in the database. Empty stores them in plain text, with a warning at boot. A value that is not 32 bytes of base64 stops the boot. Changing or removing it makes the sealed values unreadable: each owner must register their receiver again (`hop init`, or `hop_setup` for an agent), which replaces the old row. Until then `GET /api/v1/daemon` answers 500, a request let through to that owner fails, and a pull daemon's poll gets 500 and keeps trying |
-| `OAUTH_SIGNING_KEY` | derived from `JWT_SECRET` | Signs the OAuth access tokens for `/mcp` |
-| `OAUTH_REDIRECT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | A comma list of host names, trimmed and lower-cased. `/oauth/register` takes a sign-in redirect only to https on one of these hosts, or to http or https on `localhost`, `127.0.0.1` or `[::1]`, which is always allowed. Any other redirect gets 400 `invalid_redirect_uri`. `/oauth/authorize` checks the redirect again, so a client whose host was taken off the list gets no sign-in. The redirect's host must be plain ASCII: a host with any other character is refused, even when it lowercases to a listed host. List an internationalized host in its `xn--` form, the only form that works. Empty means the default |
-| `ALLOW_PRIVATE_ENDPOINTS` | `true` | `false`, `0`, `off` or `no`, in any case, refuse a daemon or agent address that is a loopback, private, link-local or unspecified IP, or the name `localhost`, `*.localhost`, `*.local` or `*.internal`. Dots at the end of the host are ignored, so `localhost.` counts as `localhost`. This check reads the URL at registration. The server also refuses such an address each time it connects to a receiver, so a name that resolves to one, or a redirect to one, does not get through. When it connects it also refuses Azure's `168.63.129.16` and the addresses on its own network interfaces. `100.64.0.0/10` (tailnets) stays allowed. A hosted server sets `false` |
-| `DEV_TRUST_HEADER` | `false` | `true` lets `/mcp` take a bare `X-Hop-Sender` username when no `Authorization` header is sent. Local testing only: anyone can claim any name |
-| `CLERK_ISSUER` | empty | Clerk's issuer, for "sign in with Google". Empty switches it off: `/api/v1/auth/clerk*` answer 501, with a warning at boot |
-| `CLERK_JWKS_URL` | `<CLERK_ISSUER>/.well-known/jwks.json` | Where Clerk's keys are |
-| `CLERK_AUTHORIZED_PARTIES` | empty | Comma-separated web app origins. When a Clerk token carries an `azp`, it must be one of them. A token with no `azp` passes this check. Empty checks nothing |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | empty | Phoenix's full trace address, such as `http://127.0.0.1:6006/v1/traces`. Each owner action in the rule conversation then sends one trace, and the log says "tracing on". Empty means tracing off. A value that is not an `http` or `https` address ending in `/v1/traces` also means off, with one warning |
+| `HOP_FAKE_MODEL` | none | The absolute path of a fake model's script. The screen and the rule conversation then answer from it. For trying and tests only. A script that cannot be read stops the start |
+| `RULES_ENABLED` | `true` | `false`, `0`, `off` or `no` switch rules off: every request with no live grant goes to the owner, and the rule routes answer 503 `rules are off` |
+| `ASK_BUDGET_PER_WEEK` | `10` | Questions each person may ask on each resource in a week |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306`, `root`, empty, `netlayer` | The MySQL database. It must exist |
+| `PUBLIC_BASE_URL` | `http://127.0.0.1:<PORT>` | How others reach this server: the asker's download links, the OAuth issuer, the `/mcp` sign in challenge |
+| `APP_BASE_URL` | `PUBLIC_BASE_URL` | Where the app is, for the device sign in page (`<APP_BASE_URL>/device?code=...`) |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `DEV_TRUST_HEADER` | `false` | `true` lets `/mcp` take a bare `X-Hop-Sender: <username>` with no key. Anyone can then act as anyone. Local tests only. The server does not say at start that it is on |
+| `OAUTH_SIGNING_KEY` | derived from `JWT_SECRET` | Signs OAuth access tokens for `/mcp` |
+| `OAUTH_REDIRECT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | Where an OAuth sign in may go back to, over https. `localhost`, `127.0.0.1` and `[::1]` are always allowed |
+| `CLERK_ISSUER`, `CLERK_JWKS_URL`, `CLERK_AUTHORIZED_PARTIES` | empty | "Sign in with Google" through Clerk. With no issuer it is off, and `/api/v1/auth/clerk*` answer 501 |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | empty | Phoenix's `/v1/traces` address, for traces of the rule conversation. Empty: no traces |
 
-The tracing exporter also reads OpenTelemetry's own `OTEL_EXPORTER_OTLP_*` settings, such as `OTEL_EXPORTER_OTLP_TRACES_HEADERS` for a key that Phoenix asks for. Hop checks only the address.
+`hop-backend/sample.env` lists them with comments.
+
+At every start the server logs `msg=settings rules_enabled=<true|false> ask_budget_per_week=<n>`, and `msg=settings fake_model=<path>` when the fake model is on, whatever `LOG_LEVEL` says.
+
+## The client's settings
+
+| Setting | Flag | Default |
+|---|---|---|
+| `HOP_CLIENT_HOME` | `--home` | `~/.hop-client`: the client's own files |
+| `HOP_FOLDER` | `--folder` | `~/Desktop/hop`: the hop folder |
+| `HOP_DOOR_ADDR` | `--door` | `127.0.0.1:3941`: the local door. 127.0.0.1 only |
+| `HOP_APP_DIR` | `--app` | the folder `app` next to the binary |
+| `HOP_CLAUDE_BIN` | | `claude` on the PATH, else `~/.local/bin/claude` |
+| `HOP_CLAUDE_MODEL` | | `haiku`: the model of a run |
+| `HOP_SANDBOX` | | on. `off` runs Claude Code without the `sandbox-exec` wrap |
+| `HOP_FAKE_AGENT` | | none. A script that answers ask and write in place of Claude Code. For trying and tests only |
+
+The server's address comes from `hop init --server` and stays in `config.json` (`docs/client.md`).
+
+## The app's settings
+
+Read when the dev server starts, from the shell or `hop-frontend/.env`.
+
+| Setting | Default | What |
+|---|---|---|
+| `VITE_API_BASE` | `http://127.0.0.1:3931` | Where the dev server passes `/api` on to |
+| `VITE_PORT` | `5191` | The dev server's port. Taken: it stops |
+| `VITE_FIXTURES` | unset | `1`: the sample world, no server |
+| `VITE_CLERK_PUBLISHABLE_KEY` | unset | Shows "Continue with Google" |
 
 ## Fixed limits
 
-These are constants in the code, not settings.
+Constants in the code, not settings.
 
-| Limit | What happens |
+| Limit | Where |
 |---|---|
-| 300 `hop` calls per sender in any 24 hours | The next call is refused with "You have sent too many requests in the last 24 hours. Try again later.", before any model call, and nothing is stored. A count that fails refuses with "hop error: the request limit could not be checked. Try again later." |
-| 200 rule messages per owner in any 24 hours | Each message counts, and so does an Accept or Edit click whose turn failed. Then a message, an Accept or an Edit gets 429 "you can send 200 rule messages in 24 hours, try again later" |
-| 10 wrong passwords for one account from one client address in any 15 minutes | `/login` and the OAuth consent page share the count. After the 10th, both answer that address 429 "Too many wrong passwords. Try again in 15 minutes." for 15 minutes from it, even to the right password. Other addresses still sign in. A right password clears its own address's count |
-| 100 wrong passwords for one account from any addresses in any 15 minutes | `/login` and the OAuth consent page share the count. After the 100th, both answer every address with the same 429 for 15 minutes from it, even to the right password. A right password clears this count too |
-| 10 unknown device codes from one signed-in account in any 15 minutes | `GET /api/v1/device/info`, approve and deny answer 429 "Too many wrong codes. Try again in 15 minutes." for 15 minutes from the 10th |
-
-The 15-minute counts live in the server's memory: a restart clears them, and each server process keeps its own.
-
-The client address is the last address in `X-Forwarded-For` when the server's direct peer is a loopback or private address, such as the front door of `deploy/docker/`. From any other peer the header is ignored, and the peer's own address counts. So the server must sit behind the front door, reached from a loopback or private address, and no one else may reach it from such an address: a client on a private network that reaches the server directly can write its own `X-Forwarded-For`. A front door that reaches the server from a public address counts as one client, so all clients behind it share one count. The same holds when the front door sees every client as one address. Then 10 wrong passwords shut an account for every client.
-
-## Logging
-
-Standard `log/slog`, leveled with `LOG_LEVEL` (`debug`, `info`, `warn` or `error`, in any case; default `info`). slog's offsets, such as `info+2`, also work. Any other value stops the boot. The handler is set once in `main.go`, right after the settings load, so all later output is key=value text on stderr. The `.env` warning and a settings error come before it, in Go's plain log format (`2026/11/25 05:41:36 WARN ...`).
-
-One line ignores `LOG_LEVEL`. At every start, before the database is opened, the server writes `time=... level=INFO msg=settings rules_enabled=<true|false> allow_private_endpoints=<true|false>`, so a value it did not take shows.
-
-```bash
-cd hop-backend && LOG_LEVEL=debug go run cmd/server/main.go     # or set LOG_LEVEL=debug in .env
-```
-
-`debug` logs each stage of a `hop` request, one line each: `hop received` (with the sender's message word for word), `sender resolved`, `pipeline start`, `stage 1 extracted recipient`, `recipient resolved` (a username, or one of the sender's connections), `catalog loaded`, `stage 2 classified`, `grant check`, and `dispatching` when the request goes to a push daemon or an agent. The receiver's address in `dispatching`, in `daemon registered` (at `info`) and in the error of `dispatch failed` (at `error`) shows its password and query as `xxxxx`. It also logs each model call of the parser: `msg="llm request"` with the model, the system prompt's size in bytes, `max_tokens` and the user message, and `msg="llm response"` with the model's raw reply. Disabled levels cost nothing (slog's `Enabled` check returns early).
-
-At `info`, each step of the rule conversation writes one `msg="rule flow step"` line: the conversation id, the step, `ok`, `paused` or `error`, and the milliseconds. A model call adds the model and the token counts. The line holds no owner words. It holds no names either, with one exception: a failed step adds its error, and the error `rules: <username> is no longer a connection` names that person. When Accept's save finds that a person is no longer a connection, one more line, `msg="rule save found no connection, running Accept again"`, carries only the owner's `user_id` and the `conversation_id`. No line at `info` holds the words of a request.
-
-## Smoke test
-
-With `PORT=3000` from `sample.env`:
-
-```bash
-curl http://localhost:3000/health
-# OK
-
-curl -X POST http://localhost:3000/api/v1/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"dana","name":"Dana","email":"dana@example.com","password":"dana-test-pw"}'
-# 201 {"id":"<uuid>","username":"dana","name":"Dana","email":"dana@example.com"}
-```
-
-Sign-up refuses a password under 8 characters or over 72 bytes, with 400.
+| A request waits for the owner 24 hours, then lapses | server |
+| An allowed request that its device has not taken fails as "cannot be reached" when the device is not reachable, or after 10 minutes | server |
+| A device is online when it called in the last 60 seconds | server |
+| A run has 2 minutes on the client; the server fails it 150 seconds after handing it out | client, server |
+| A device runs 4 requests at a time; the rest wait on the server | client |
+| A read hands back at most 50 MB; a box copy is at most 500 MB | client |
+| A download link works 1 hour from when the asker is told; the bytes are kept at most 24 hours | server |
+| 300 requests from one asker in 24 hours | server |
+| 200 rule messages from one owner in 24 hours | server |
+| 10 wrong passwords for one account from one address in 15 minutes, or 100 from any | server |
+| The janitor sweeps every 10 seconds | server |
+| The client looks at the hop folder every 3 seconds | client |
 
 ## Tests
 
-From `hop-backend/`:
+Each block starts from the repo root.
+
+### The server
+
+The MySQL tests skip without `TEST_DSN`, and CI fails on any skip, so give them a fresh database.
 
 ```bash
-go build ./...
-go vet ./...
-gofmt -l .     # CI fails when this prints anything
-go test ./...
+mysql -uroot -e "DROP DATABASE IF EXISTS hop_test; CREATE DATABASE hop_test"
+cd hop-backend && export GOFLAGS=-mod=readonly
+go build ./... && go vet ./... && gofmt -l .
+TEST_DSN='root@tcp(127.0.0.1:3306)/hop_test?parseTime=false&time_zone=%27%2B00%3A00%27' go test ./... -count=1
+TEST_DSN='root@tcp(127.0.0.1:3306)/hop_test?parseTime=false&time_zone=%27%2B00%3A00%27' go test -race ./internal/app/repository -count=1
 ```
 
-The MySQL tests (in `access`, `callback`, `clerkauth`, `daemon`, `db`, `mcp`, `repository`, `rules` and `internal/server`) skip without `TEST_DSN`. `TEST_DSN` comes from the shell: no test reads it from `.env`. CI sets it and fails on any skip, so run them locally too. Drop and create `hoptest` first: an old one keeps the old schema.
-
-```bash
-mysql -uroot -e "DROP DATABASE IF EXISTS hoptest; CREATE DATABASE hoptest"
-TEST_DSN='root@tcp(127.0.0.1:3306)/hoptest?parseTime=false' go test ./... -count=1
-TEST_DSN='root@tcp(127.0.0.1:3306)/hoptest?parseTime=false' go test -race ./internal/app/repository -count=1
-```
+`gofmt -l .` prints nothing when all is well. `go test` takes about two and a half minutes, most of it in `internal/server`. The tests named `TestD<nn>_...` prove decision nn of `00-overview.md`, and `TestEx<nn>_...` row nn of the examples table of `04-grants.md`.
 
 Two build tags hold tests that `go test ./...` and CI never run. Each file says at its top how to run it.
 
-| Tag | File | What it needs |
+| Tag | File | Needs |
 |---|---|---|
-| `live` | `internal/app/rules/live_test.go` | The rule conversation on the real model: paid model calls, with the key from `hop-backend/.env`, on a fresh `hoptest` |
-| `phoenix` | `internal/app/rules/phoenix_test.go` | Phoenix running in Docker on `127.0.0.1:6116`. It reads one conversation's traces back. No key, no database |
+| `live` | `internal/app/rules/live_test.go` | The rule conversation on the real model: paid calls, a key, and a scratch database in `LIVE_DSN` |
+| `phoenix` | `internal/app/rules/phoenix_test.go` | Phoenix in Docker on `127.0.0.1:6116`. No key, no database |
 
-CI also runs the daemon's tests (`python3 -m unittest discover -s tests` in `hop-daemon/`) and the web app's `npm run build` and `npm run lint`.
+### The client
 
-## Web app
-
-```bash
-cd hop-frontend && npm install && npm run dev    # http://localhost:5173
-```
-
-It needs Node 20.19+ or 22.12+ (CI uses Node 22). It calls the server at `http://localhost:3000` unless `VITE_API_BASE` says otherwise. The same address is the one the app shows people: in the pairing note, in the key note on the Agent page, and as `HOP_SERVER_URL` in the daemon command. Set but empty means the page's own origin. More in `hop-frontend/README.md`.
-
-## Resetting the DB
+Two tests run the real `/usr/bin/sandbox-exec`, so this needs a Mac.
 
 ```bash
-mysql -uroot -e "DROP DATABASE netlayer; CREATE DATABASE netlayer"
+cd hop-client && export GOFLAGS=-mod=readonly
+go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./... -count=1
 ```
-Then restart the server: the schema and seeds are rebuilt.
+
+The build tag `claude` holds two tests of the real Claude Code CLI, never in the gate:
+
+```bash
+cd hop-client
+go test -tags claude -run TestClaudeCLIWithAFakeModel -v ./internal/agent
+HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeRealModel -v ./internal/agent
+```
+
+The first runs the CLI in a box against a fake model on `127.0.0.1:3943` (`HOP_FAKE_MODEL_ADDR` moves it), and costs nothing. The second asks the real model one question as your own Claude Code, which must be signed in.
+
+### The app
+
+```bash
+cd hop-frontend && npm run build && npx vitest run && npm run lint
+```
+
+`npm run build` is the type check and the build. `npm run lint` shows two warnings and no error.
+
+### End to end
+
+```bash
+cd e2e && E2E=1 go test -count=1 -v -timeout 40m .
+```
+
+It needs the app built (step 1) and MySQL as `root` with no password. It builds the server and the client itself, makes a database `hopv1_e2e_<random>` and drops it, and uses the ports 3951 to 3954. It takes about 6 minutes, most of it waiting for one minute grants and rules to end. It runs the server with the fake model and the clients with the fake agent. `e2e/README.md` has its settings: `E2E_PORT_BASE`, `E2E_DEV_PORT`, `E2E_DB_PREFIX`, `E2E_DIR`, `E2E_KEEP`, `E2E_HOLD`, and `E2E_DEV_SERVER=1`, which also walks the app through its dev server.
+
+### What CI runs
+
+`.github/workflows/ci.yml`, on every push to `main` and every pull request: the server's gate on Linux with a MySQL service (it fails on any skipped test and checks that every `TestD..` and `TestEx..` test passed), the client's gate on macOS, and the app's build, tests and lint. The end to end run is not in CI.
+
+## Reset
+
+```bash
+mysql -uroot -e "DROP DATABASE IF EXISTS hop_local; DROP DATABASE IF EXISTS hop_test"
+rm -rf /tmp/hop-try
+```
+
+Stop the server, the dev server and `hop run` first (Ctrl-C in their terminals).

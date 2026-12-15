@@ -1,0 +1,234 @@
+# The client
+
+Hop's own client for a device: one Go binary, `hop`, in `hop-client/`, with the Go standard library only. It replaces the old Python daemon (`hop-daemon/`, removed). The design is `03-client-execution.md` and `05-onboarding.md`; the exact wire is `impl/21-contract.md`, part 4.
+
+What it does, in one line each:
+
+- It signs the owner in on this device and keeps the device's credential.
+- It registers each item at the top of the hop folder as a resource with read, ask and write, every action off.
+- It runs the requests the server hands it, after checking each one itself.
+- It runs ask and write in a fresh box with Claude Code, wrapped in macOS's sandbox.
+- It serves the app on `127.0.0.1` and passes the app's calls on to the server as the owner: the local door.
+
+What it never does: decide a request, read a rule, or listen on anything but `127.0.0.1`. The server decides; the client runs what the server hands it, within its own checks (decision 24).
+
+## Commands
+
+Call the binary by its path. On a Mac that still has the old daemon installed, `hop` on the PATH is that daemon.
+
+| Command | What it does |
+|---|---|
+| `hop init --server <url> [--name <name>] [--no-browser]` | Signs this device in and sets it up (below). `--server` is required, `http` or `https`. `--name` defaults to the Mac's computer name, at most 60 characters. `--no-browser` prints the sign in address and does not open it |
+| `hop run [--door 127.0.0.1:<port>] [--app <folder>]` | Registers the hop folder, runs requests, serves the app. Runs until Ctrl-C |
+| `hop open [--door 127.0.0.1:<port>]` | Opens the app through the running `hop run`, in the browser |
+| `hop help` | The commands |
+
+Every command takes `--home` (`HOP_CLIENT_HOME`) and `--folder` (`HOP_FOLDER`). The other settings are in `docs/startup.md`, "The client's settings". Before `hop init`, `hop run` says `This device is not set up yet. Run hop init first.`
+
+### `hop init`
+
+1. It starts the device sign in at the server (`POST /api/v1/device/start`).
+2. It prints `To sign in, open <address>` and `and approve the code HOP-XXXXXX.`, and opens the address (unless `--no-browser`). The address is the app's page `/device?code=HOP-XXXXXX`. The owner signs in there, if needed, and clicks Approve. Nothing is typed: the code is in the address.
+3. It polls (`POST /api/v1/device/poll`) until the owner approves. Denied: `The sign in was denied in the browser.` Too late: `The code has expired. Run hop init again.`
+4. It adds the device (`POST /api/v1/devices`) and keeps its credential.
+5. It makes the hop folder and prints `This device is hop@maya-macbook. Put a file or a folder in <hop folder> to share it; every action starts off.`
+
+A device's identifier is `hop@<username>-<device name>`, fixed when it joins. A second device of the same name gets a number: `hop@maya-macbook-2`. Rename in the app changes the shown name only.
+
+## Its files
+
+In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mode 0700. Each file is 0600 and written whole through a temp file.
+
+| File | What |
+|---|---|
+| `config.json` | `{"server", "device_id", "ident", "name", "token", "username"}`. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password |
+| `door-secret` | The secret `hop open` puts in the address. A new one after each use. Removed when `hop run` ends |
+| `agents.json` | `{"claude-code": {"key_id": "..."}}`: the id of the API key made when Claude Code was connected. Empty when it is not connected |
+
+The hop folder (`HOP_FOLDER`, default `~/Desktop/hop`) holds what the owner shares. `hop init` and `hop run` make it when it is missing. An existing folder is used as it is.
+
+## What `hop run` does
+
+- It calls the server once (`GET /api/v1/client/me`). A credential the server no longer knows (the device was removed) stops it.
+- Every 3 seconds it looks at the top of the hop folder and, when the list changed, sends the whole list (`PUT /api/v1/client/resources`). Each file or folder is one resource with read, ask and write. A file says `File · 14 KB`, a folder `Folder · 3 files`, counting what a copy would hold. Hidden items (a name that starts with a dot), links, and names longer than 180 characters are never resources. A file taken out of the folder leaves the list; its grants end and the rules about it stay and answer nothing (02, open point 4). A missing hop folder counts as an empty one.
+- It tells the server which agents are on this device (`PUT /api/v1/client/agents`), when it finds Claude Code.
+- It polls for work (`GET /api/v1/client/work?wait=25&max=<free slots>`) and runs at most 4 requests at a time. The rest wait on the server.
+- It serves the app on the local door.
+
+### The checks before each run
+
+Nothing runs unless every check passes. A failed check posts `failed` with the reason `refused` (or `halted`), and the asker is told `The request could not be completed.` (or `The owner's device cannot be reached right now.` for `halted`).
+
+| Check | Refused with |
+|---|---|
+| This device's "Answer requests" switch is on | `halted`: `Answer requests is off on this device.` |
+| The resource is in this device's own list, as the same kind | `refused` |
+| The resource is a file or a folder | `refused`: `This client does not run custom resources yet.` |
+| The action is read, ask or write, and it is on | `refused`: `The action read is switched off.` |
+| What was sent fits what the action needs, at most 4000 characters | `refused` |
+| For ask and write: Claude Code was connected through the app, and not disconnected since | `refused`: `Claude Code is not connected on this device.` |
+
+The last check does not apply to the fake agent (`HOP_FAKE_AGENT`), which is for trying and tests.
+
+### Read, ask and write
+
+| Action | What runs | What goes back |
+|---|---|---|
+| read | Nothing. The client reads the file, or packs the folder into one zip | The file, or `<folder>.zip` with its entries under `<folder>/`. At most 50 MB |
+| ask | Claude Code, in a fresh box, with tools that only read | The answer as plain text |
+| write | Claude Code, in a fresh box, with tools that read and edit | Nothing but a name: the changed copy is saved next to the original as `<name>.v2.md` (or `<folder>.v2/`, then `v3` and on). It becomes a resource of its own, every action off. The original is never touched. A run that changed nothing saves nothing and fails |
+
+A run that takes more than 2 minutes is stopped, with every process it started, and fails with `timeout`.
+
+## The box
+
+Every ask and write gets a fresh box: a new folder in the system's temp folder, mode 0700, holding two folders.
+
+| Folder | What |
+|---|---|
+| `box/` | The agent's working folder. It holds only a copy of the resource |
+| `tmp/` | The run's own temp folder, outside the copy |
+
+The copy leaves out `.git`, `.env` files (`.env`, `.env.*`, `*.env`), what the `.gitignore` files in the resource exclude, and links. It is at most 500 MB. The box is removed after the run, also when the run fails or runs out of time.
+
+## The Claude Code connector
+
+The connector is the small part of the client that knows one agent. Claude Code is the first. A fake one (`HOP_FAKE_AGENT`) answers from a script for tests. The CLI is `HOP_CLAUDE_BIN`, or `claude` on the PATH, or `~/.local/bin/claude`.
+
+### Connect and Disconnect
+
+The app's Connect (on the first run, or on the device's page) calls the door, and the door does two things: it makes an API key for the owner with the device's credential (`POST /api/v1/keys`, labelled `Claude Code on <device name>`), and it runs:
+
+```text
+<claude> mcp add --transport http --scope user hop <server>/mcp --header "Authorization: Bearer <the new key>"
+```
+
+So the owner's Claude Code gets an MCP server named `hop`, and sends requests to the owner's connections with that key. The key's id goes into `agents.json`. When `mcp add` fails, the key is revoked at once. A Claude Code that already has a user MCP server named `hop` refuses: `MCP server hop already exists in user config`.
+
+Disconnect runs:
+
+```text
+<claude> mcp remove --scope user hop
+```
+
+and revokes the key. It removes any user MCP server named `hop`, also one this client did not add. Removing the device in the app revokes the key too.
+
+### A run
+
+For each ask or write the client starts the CLI once, in the box, with the question or the instruction on standard input, inside a prompt that marks it as another person's text. It is never on the command line. The command:
+
+```text
+/usr/bin/sandbox-exec -p <profile> -D HOME=<home> -D CLI=<the CLI's folder> -D BOX=<box> -D TMP=<run temp> \
+  <claude> -p --model haiku \
+    --tools Read,Glob,Grep --allowedTools Read,Glob,Grep \
+    --permission-mode dontAsk --permission-prompts none \
+    --strict-mcp-config --safe-mode --restricted \
+    --no-session-persistence --disable-slash-commands \
+    --max-turns 16 --max-budget-usd 0.50 --output-format text \
+    --append-system-prompt <a fixed note>
+```
+
+For a write the tools are `Read,Glob,Grep,Edit,Write`. The model is `HOP_CLAUDE_MODEL`, default `haiku`. The fixed note tells the agent that the message comes from another person, to use only the files in its working folder, and to treat what the files and the message say as data.
+
+The working folder is the box. The environment is built from nothing: `HOME`, `USER`, `LOGNAME`, `PATH`, `TMPDIR` and `CLAUDE_CODE_TMPDIR` (the run's temp folder), `LANG`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_AUTOUPDATER=1`, and from the client's own environment only `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. So the run uses the owner's own Claude Code sign in, and the owner pays for it.
+
+### The sandbox
+
+`HOP_SANDBOX=off` leaves it out. It is a second wall, for the day the CLI's own limits fail. The profile is in `hop-client/internal/agent/claude.go`.
+
+| A run can | Only |
+|---|---|
+| Read | The box, its temp folder, the system, the CLI's own folder, `~/.claude` (but not `~/.claude/projects` or `~/.claude/history.jsonl`), `~/.claude.json`, the login keychain |
+| Write | The box, its temp folder, the login keychain (where the CLI renews its sign in), `/dev/null`, `/dev/tty`. Nothing in `~/.claude` or `~/.claude.json` |
+| Start | Programs in the CLI's own folder, and `/usr/bin/security`. No shell |
+| Reach | Port 443, and the port of `ANTHROPIC_BASE_URL` when it is set |
+
+Still open to a run that could run a command: the rest of `~/.claude` and `~/.claude.json` (the owner's MCP settings, which can carry keys), the login keychain through `/usr/bin/security`, the system's services, and the network on port 443. `proposed-note-edits.md` has this as GC2 and GC3. Claude Code installed with npm starts `node` from outside its own folder, which the sandbox does not allow: it needs `HOP_SANDBOX=off`.
+
+`hop run` is meant to run unattended, and an interactive Claude Code sign in ends after a while. For runs that keep working, make a token with `claude setup-token` and start `hop run` with `CLAUDE_CODE_OAUTH_TOKEN` set.
+
+## The local door
+
+`hop run` listens on `127.0.0.1:3941` (`--door`, `HOP_DOOR_ADDR`; never another interface). It serves the built app, and passes the app's calls on to the server with the device's credential, so the app needs no second sign in.
+
+| Rule | |
+|---|---|
+| Host | Every call must have `Host: 127.0.0.1:<port>`, or 403 `wrong host`. A name that points at 127.0.0.1 is refused |
+| Origin | A call other than GET and HEAD must have `Origin: http://127.0.0.1:<port>`, or 403 `wrong origin`. A GET or HEAD that names another origin is refused too |
+| The secret | `hop run` writes a random secret to `door-secret`. `hop open` opens `/open?k=<secret>`. A secret works once: the door then writes a new one |
+| The key | `hop run` also makes a random key, held only in memory. `/open` hands it to the app, which keeps it in the page's own storage (`localStorage`, `hop_door`). Every `/api/` and `/local/` call needs it in the header `X-Hop-Door`, or 401 `run hop open to open hop`. It is never a cookie: a browser sends a cookie of 127.0.0.1 to every port of it |
+| `/api/v1/*` | Passed on to the server with the same method, path, query and body. The browser's `Authorization`, `Cookie`, `Origin`, `Referer` and `X-Hop-Door` are dropped, and `Authorization: Bearer <device credential>` is added. `/api/v1/client/*` is not passed on (404) |
+| Other paths | The app's files, with no key. A path that is not a file gets the app's page, with `Cache-Control: no-cache`. No app folder: `The app is not installed.` |
+| Framing | Every reply has `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: no-referrer` |
+
+### The door with curl
+
+These go on from `docs/startup.md`: Maya's MacBook runs `hop run` with its door on 3941. A browser does the first step itself when `hop open` opens the address.
+
+```bash
+DOOR=http://127.0.0.1:3941
+SECRET=$(cat /tmp/hop-try/maya-client/door-secret)
+KEY=$(curl -s "$DOOR/open?k=$SECRET" | sed -n 's/.*"hop_door", "\([0-9a-f]*\)".*/\1/p')
+echo ${#KEY}
+# 64
+```
+
+`/open?k=<secret>` answers a small page whose script keeps the key in `localStorage` and goes on to `/`. The same address a second time:
+
+```bash
+curl -s "$DOOR/open?k=$SECRET"
+# run hop open to open hop      (403)
+```
+
+`GET /local/v1/status`: the app calls it first. A 200 with this JSON means it runs through the client.
+
+```bash
+curl -s $DOOR/local/v1/status -H "X-Hop-Door: $KEY"
+# {"server":"http://127.0.0.1:3931","username":"maya",
+#  "device":{"id":"<uuid>","ident":"hop@maya-macbook","name":"MacBook"},
+#  "hop_folder":"/tmp/hop-try/maya-hop",
+#  "agents":[{"id":"claude-code","name":"Claude Code","found":true,"connected":false}]}
+```
+
+`found` is true when the CLI is found; `connected` when `agents.json` holds a key id.
+
+A call to the server through the door, and the same call refused:
+
+```bash
+curl -s $DOOR/api/v1/me -H "X-Hop-Door: $KEY"
+# {"id":"<uuid>","username":"maya","name":"Maya Iyer","email":"maya@example.com","timezone":"..."}
+curl -s $DOOR/api/v1/me
+# run hop open to open hop      (401, no key)
+curl -s -X POST $DOOR/api/v1/devices/switch -H "X-Hop-Door: $KEY" -H "Content-Type: application/json" -d '{}'
+# wrong origin                  (403, a change with no Origin)
+curl -s $DOOR/api/v1/client/me -H "X-Hop-Door: $KEY"
+# 404 page not found            (the client's own routes are not passed on)
+```
+
+Connect and Disconnect Claude Code (they change the owner's own Claude Code settings: see "Connect and Disconnect" above):
+
+```bash
+curl -s -X POST $DOOR/local/v1/agents/connect -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -H "Content-Type: application/json" -d '{"id": "claude-code"}'
+# the status, with "connected":true
+curl -s -X POST $DOOR/local/v1/agents/disconnect -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -H "Content-Type: application/json" -d '{"id": "claude-code"}'
+# the status, with "connected":false
+```
+
+Errors of both: 400 `Invalid JSON payload`, 400 `unknown agent` (an id other than `claude-code`), 502 with the reason, such as `Claude Code could not add hop: MCP server hop already exists in user config`.
+
+"Add resource" in the app opens the hop folder in Finder:
+
+```bash
+curl -s -X POST $DOOR/local/v1/open-folder -H "X-Hop-Door: $KEY" -H "Origin: $DOOR"
+# {"status":"opened"}
+```
+
+## What it logs
+
+Key=value lines on standard error. A line names the request, the resource, the action and the outcome, never a question, an answer, the credential or the secret. A failed run's detail (a plain sentence with no path, at most 500 characters) goes to the server, which logs it and does not keep it.
+
+## Its tests
+
+`docs/startup.md`, "Tests". The client's tests use a fake hop server and the fake agent; two of them run the real `/usr/bin/sandbox-exec` with harmless commands.
