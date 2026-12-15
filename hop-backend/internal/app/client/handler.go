@@ -181,8 +181,11 @@ func (h *Handler) Work(w http.ResponseWriter, r *http.Request) {
 // a run, or that nothing ran and why (4.7).
 func (h *Handler) Result(w http.ResponseWriter, r *http.Request) {
 	id := caller(r)
-	// A file of 50 MB may come slowly: this route reads for up to 5 minutes.
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute))
+	// A file of 50 MB may come slowly: this route reads for up to 5 minutes,
+	// and may answer after the server's usual write deadline.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
+	_ = rc.SetWriteDeadline(time.Now().Add(6 * time.Minute))
 	var res wire.Result
 	if err := json.NewDecoder(r.Body).Decode(&res); err != nil {
 		if tooLarge(err) {

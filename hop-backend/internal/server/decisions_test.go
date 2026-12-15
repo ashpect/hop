@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -84,9 +85,20 @@ func TestD02_NoGrantNoRuleWaits(t *testing.T) {
 	got := w.ask("dev", "maya", "project-atlas", "read", nil)
 	check(t, "waits", []any{got.text, got.out.State}, []any{"Access request not approved yet.", "waiting"})
 	check(t, "stored waiting", w.one(`SELECT state FROM requests WHERE id = ?`, got.out.RequestID), "waiting")
-	// The same request sent again joins it and is not kept twice.
+	// The same request sent again joins it and is not kept twice, also when
+	// equal calls come at the same moment (5.6).
 	again := w.ask("dev", "maya", "project-atlas", "read", nil)
 	check(t, "joined", []any{again.out.RequestID, len(w.waiting())}, []any{got.out.RequestID, 1})
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w.ask("sana", "maya", "project-atlas", "read", map[string]any{"period": "1h"})
+		}()
+	}
+	wg.Wait()
+	check(t, "equal calls at once", w.one(`SELECT COUNT(*) FROM requests WHERE asker_id = ?`, w.p["sana"].id), "1")
 }
 
 // D02: Allow makes a grant, and Allow never creates a rule.

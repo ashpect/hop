@@ -149,6 +149,8 @@ func Person(username, name string) wire.Person {
 // lock holds the asker and owner pair while a request is found or filed, so
 // two equal calls at the same moment make one request (5.6). One server
 // process only.
+// ponytail: one small mutex per pair that ever asked stays in memory; drop
+// idle ones if the number of pairs ever matters.
 func (s *Service) lock(askerID, ownerID string) func() {
 	m, _ := s.locks.LoadOrStore(askerID+"/"+ownerID, &sync.Mutex{})
 	mu := m.(*sync.Mutex)
