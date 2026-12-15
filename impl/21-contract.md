@@ -72,8 +72,8 @@ New packages, names suggested (the server builder may name them otherwise):
 |---|---|
 | `hop-client/` | NEW: one Go module, standard library only, binary `hop` (part 4) |
 | `hop-frontend/` | Rebuilt to the canvas (`impl/20-v1-build.md`, "The app") |
-| `hop-daemon/` | REMOVE once the client passes its tests |
-| `e2e/` | NEW: the end to end script (part 9) |
+| `hop-daemon/` | REMOVE once the client passes its tests. Removed by the join |
+| `e2e/` | NEW: the end to end script (part 9), a Go module of its own, standard library only |
 | `docs/` | `contract.md`, `db.md`, `daemon.md` and `startup.md` describe the old server. They are rewritten from this file at the end of the build, not by every builder |
 
 ### Tables

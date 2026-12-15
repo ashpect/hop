@@ -143,7 +143,7 @@ go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go tes
 cd hop-frontend && npm run build && npx vitest run
 
 # end to end (needs the app built, and MySQL as root with no password)
-cd e2e && E2E=1 go test -count=1 -v -timeout 40m .
+cd e2e && E2E=1 go test -count=1 -v -timeout 40m .            # about 6 minutes
 ```
 
 CI (`.github/workflows/ci.yml`) runs the server's, the client's and the app's gates. The end to end run is not in CI.

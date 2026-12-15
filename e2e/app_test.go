@@ -171,6 +171,9 @@ func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 	get := func(path string) (int, string) {
 		req := newRequest(t, "GET", base+path, nil)
 		auth(req)
+		if !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/local/") {
+			req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8") // a page, as a browser asks for it
+		}
 		r := send(t, req)
 		return r.status, r.text
 	}
@@ -192,8 +195,16 @@ func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 		return v
 	}
 
-	// What the rooms are about.
+	// What the rooms are about: something that waits on Maya, the resource
+	// shared with the most people, the newest exchange, a rule, a device.
+	// Its own words each walk: the same request again would pick up the outcome of the last one.
+	waits := w.request("dev", "maya", "design-drafts", "write", map[string]any{"instruction": "add a line about the walk through " + base})
+	if waits.State != "waiting" {
+		t.Fatalf("a request to wait during the walk: %+v", waits)
+	}
+	defer w.decide("maya", waits.ID, "deny")
 	res := w.resources("maya")
+	sort.SliceStable(res, func(i, j int) bool { return res[i].Shared > res[j].Shared })
 	resID := res[0].ID
 	items := w.activity("maya", "side=all&limit=1")
 	itemID := items[0].ID

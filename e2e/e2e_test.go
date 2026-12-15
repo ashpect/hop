@@ -67,7 +67,8 @@ func TestE2E(t *testing.T) {
 			var acc struct {
 				State string `json:"state"`
 			}
-			w.as("maya", "POST", "/api/v1/connections/accept", map[string]string{"username": who}).decode(t, &acc)
+			w.as("maya", "POST", "/api/v1/connections/accept", map[string]string{"username": who}).
+				shaped(t, shape{"username": "string", "name": "string", "state": "string"}).decode(t, &acc)
 			equal(t, "accepted", acc.State, "connected")
 		}
 
@@ -185,7 +186,7 @@ func TestE2E(t *testing.T) {
 
 	step("Ex02_AllowFromTheMacBook_RunsOnTheHomeServer_ResultPickedUpOnce_D24_D31_D38", func(t *testing.T) {
 		// Maya clicks Allow in the app on her MacBook, through its local door.
-		r := w.mac.door("POST", "/api/v1/requests/decide", map[string]string{"request_id": ex01.ID, "answer": "allow"})
+		r := w.mac.door("POST", "/api/v1/requests/decide", map[string]string{"request_id": ex01.ID, "answer": "allow"}).shaped(t, shape{"request": sActivityItem})
 		var out struct {
 			Request activityItem `json:"request"`
 		}
@@ -450,7 +451,7 @@ func TestE2E(t *testing.T) {
 			Status   string `json:"status"`
 			Sentence string `json:"sentence"`
 		}
-		w.as("maya", "POST", "/api/v1/rules/revoke", map[string]any{"id": saved.ID}).decode(t, &out)
+		w.as("maya", "POST", "/api/v1/rules/revoke", map[string]any{"id": saved.ID}).shaped(t, shape{"status": "string", "sentence": "string"}).decode(t, &out)
 		equal(t, "after revoke", out.Sentence, "Aditya's grant on design-drafts ended with it. Aditya's requests will come to you again.")
 		if g := w.grantOf("aditya", "design-drafts", "read"); g != nil {
 			t.Fatalf("his grant did not end with the rule: %+v", g)
@@ -744,7 +745,7 @@ func TestE2E(t *testing.T) {
 		var out struct {
 			Status string `json:"status"`
 		}
-		w.as("maya", "POST", "/api/v1/grants/revoke", map[string]any{"id": g.ID}).decode(t, &out)
+		w.as("maya", "POST", "/api/v1/grants/revoke", map[string]any{"id": g.ID}).shaped(t, shape{"status": "string"}).decode(t, &out)
 		equal(t, "status", out.Status, "revoked")
 		if w.grantOf("dev", "project-atlas", "read") != nil {
 			t.Fatal("still live")
@@ -766,7 +767,8 @@ func TestE2E(t *testing.T) {
 			GrantsEnded  int `json:"grants_ended"`
 			RulesRevoked int `json:"rules_revoked"`
 		}
-		w.as("maya", "POST", "/api/v1/connections/revoke-everything", map[string]string{"username": "aditya"}).decode(t, &out)
+		w.as("maya", "POST", "/api/v1/connections/revoke-everything", map[string]string{"username": "aditya"}).
+			shaped(t, shape{"grants_ended": "number", "rules_revoked": "number"}).decode(t, &out)
 		equal(t, "grants ended", out.GrantsEnded, 1)
 		if out.RulesRevoked < 1 {
 			t.Fatalf("rules revoked: %d", out.RulesRevoked)

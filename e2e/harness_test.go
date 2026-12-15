@@ -284,6 +284,19 @@ type reply struct {
 	header http.Header
 }
 
+// shaped checks a reply against the shape of the app's type (app_test.go),
+// so every change a scenario makes also proves what the app reads back.
+func (r reply) shaped(t *testing.T, want shape) reply {
+	t.Helper()
+	var v any
+	if r.status == 200 && json.Unmarshal([]byte(r.text), &v) == nil {
+		for _, p := range fits(v, want, "reply") {
+			t.Errorf("the app's type does not fit: %s", p)
+		}
+	}
+	return r
+}
+
 func (r reply) decode(t *testing.T, v any) {
 	t.Helper()
 	if r.status != 200 {
@@ -527,6 +540,7 @@ type resource struct {
 		On   bool   `json:"on"`
 		Held int    `json:"held"`
 	} `json:"actions"`
+	Shared int `json:"shared"`
 }
 
 type device struct {
@@ -598,7 +612,8 @@ func (w *world) decide(who, id, answer string) activityItem {
 	var out struct {
 		Request activityItem `json:"request"`
 	}
-	w.as(who, "POST", "/api/v1/requests/decide", map[string]string{"request_id": id, "answer": answer}).decode(w.t, &out)
+	w.as(who, "POST", "/api/v1/requests/decide", map[string]string{"request_id": id, "answer": answer}).
+		shaped(w.t, shape{"request": sActivityItem}).decode(w.t, &out)
 	return out.Request
 }
 
@@ -666,7 +681,7 @@ func (w *world) switchAction(who, name, action string, on bool) {
 	if r == nil {
 		w.t.Fatalf("%s has no resource %s", who, name)
 	}
-	res := w.as(who, "POST", "/api/v1/resources/switch", map[string]any{"resource_id": r.ID, "action": action, "on": on})
+	res := w.as(who, "POST", "/api/v1/resources/switch", map[string]any{"resource_id": r.ID, "action": action, "on": on}).shaped(w.t, sResource)
 	if res.status != 200 {
 		w.t.Fatalf("switch %s %s: %d %s", name, action, res.status, res.text)
 	}
@@ -719,7 +734,7 @@ func (w *world) say(text string) conversation {
 		Conversation conversation `json:"conversation"`
 	}
 	w.as("maya", "POST", "/api/v1/rules/conversation/message",
-		map[string]string{"text": text, "time": time.Now().Format(time.RFC3339)}).decode(w.t, &out)
+		map[string]string{"text": text, "time": time.Now().Format(time.RFC3339)}).shaped(w.t, sConversation).decode(w.t, &out)
 	return out.Conversation
 }
 
@@ -746,7 +761,7 @@ func (w *world) accept(c card) (conversation, []rule) {
 	var out struct {
 		Conversation conversation `json:"conversation"`
 	}
-	w.as("maya", "POST", "/api/v1/rules/conversation/accept", map[string]string{"card_id": c.ID}).decode(w.t, &out)
+	w.as("maya", "POST", "/api/v1/rules/conversation/accept", map[string]string{"card_id": c.ID}).shaped(w.t, sConversation).decode(w.t, &out)
 	var saved []rule
 	for _, r := range w.rules() {
 		if !before[r.ID] {
