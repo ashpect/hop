@@ -1,0 +1,396 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/conscience-ai/netlayer/internal/app/db"
+	"github.com/conscience-ai/netlayer/internal/app/wire"
+)
+
+// ErrNoAction is the answer for an action a resource does not have.
+var ErrNoAction = errors.New("repository: no such action")
+
+// Resource is the server half of one resource (02-resources.md).
+type Resource struct {
+	ID, OwnerID, DeviceID, Key, Name, Kind, About string
+	DeviceName                                    string
+	Actions                                       []Action // in the client's order
+	Shared                                        int      // people with a live grant on it
+	LastAccessedAt                                *time.Time
+	CreatedAt                                     time.Time
+}
+
+// Action is one action of a resource, with its switch.
+type Action struct {
+	Name  string
+	Needs wire.Needs
+	Gives wire.Gives
+	On    bool
+	Held  int // live grants on it
+}
+
+// Find returns the named action, or nil.
+func (r *Resource) Find(action string) *Action {
+	for i := range r.Actions {
+		if r.Actions[i].Name == action {
+			return &r.Actions[i]
+		}
+	}
+	return nil
+}
+
+// ResourceRepository persists resources and actions.
+type ResourceRepository interface {
+	// Sync makes the device's live resources what the client sent, in one
+	// transaction (impl/21-contract.md, 4.4). The list is checked before.
+	Sync(ownerID, deviceID, deviceName string, list []wire.ClientResource) ([]wire.SyncedResource, error)
+	// List returns the owner's live resources, by device name and then name.
+	List(ownerID string) ([]*Resource, error)
+	// Get returns one live resource of the owner, or ErrNotFound.
+	Get(ownerID, id string) (*Resource, error)
+	// Named returns the owner's live resource with that name, compared as the
+	// database compares names (case and accents ignored), or ErrNotFound.
+	Named(ownerID, name string) (*Resource, error)
+	// Switch turns one action on or off. Off denies its requests that have
+	// not run, with the reason action_off; grants stay (02 open point 3).
+	// ErrNotFound for the resource, ErrNoAction for the action.
+	Switch(ownerID, resourceID, action string, on bool) error
+}
+
+type resourceRepository struct {
+	conn *sql.DB
+}
+
+func NewResourceRepository(database *db.DB) ResourceRepository {
+	return &resourceRepository{conn: database.Conn()}
+}
+
+// held is one row of a device's live resources before a sync.
+type held struct {
+	id, name, kind, about string
+	actions               map[string]heldAction
+}
+
+type heldAction struct {
+	needs, gives string
+	position     int
+}
+
+func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []wire.ClientResource) ([]wire.SyncedResource, error) {
+	var out []wire.SyncedResource
+	err := inTx(r.conn, "repository.ResourceRepository.Sync", func(ctx context.Context, tx *sql.Tx) error {
+		out = nil
+		had, err := heldOf(ctx, tx, deviceID)
+		if err != nil {
+			return fmt.Errorf("repository.ResourceRepository.Sync: %w", err)
+		}
+		// What goes first, so its name and key are free for what comes.
+		var gone []string
+		for key, h := range had {
+			if c := byKey(list, key); c == nil || c.Kind != h.kind {
+				gone = append(gone, h.id)
+				delete(had, key)
+			}
+		}
+		if err := goneResources(ctx, tx, gone); err != nil {
+			return fmt.Errorf("repository.ResourceRepository.Sync: %w", err)
+		}
+		for _, c := range list {
+			h, ok := had[c.Key]
+			if !ok {
+				id := uuid.NewString()
+				if _, err := uniqueName(c.Name, deviceName, func(name string) error {
+					_, err := tx.ExecContext(ctx,
+						`INSERT INTO resources (id, owner_id, device_id, client_key, name, kind, about) VALUES (?, ?, ?, ?, ?, ?, ?);`,
+						id, ownerID, deviceID, c.Key, name, c.Kind, c.About)
+					return err
+				}); err != nil {
+					return fmt.Errorf("repository.ResourceRepository.Sync: insert: %w", err)
+				}
+				h = held{id: id, kind: c.Kind, about: c.About, actions: map[string]heldAction{}}
+			} else {
+				if c.Name != h.name {
+					if _, err := uniqueName(c.Name, deviceName, func(name string) error {
+						_, err := tx.ExecContext(ctx, `UPDATE resources SET name = ? WHERE id = ?;`, name, h.id)
+						return err
+					}); err != nil {
+						return fmt.Errorf("repository.ResourceRepository.Sync: rename: %w", err)
+					}
+				}
+				if c.About != h.about {
+					if _, err := tx.ExecContext(ctx, `UPDATE resources SET about = ? WHERE id = ?;`, c.About, h.id); err != nil {
+						return fmt.Errorf("repository.ResourceRepository.Sync: about: %w", err)
+					}
+				}
+			}
+			if err := syncActions(ctx, tx, h, c.Actions); err != nil {
+				return fmt.Errorf("repository.ResourceRepository.Sync: actions: %w", err)
+			}
+		}
+		// What the server now holds for this device, in the client's order.
+		for _, c := range list {
+			var s wire.SyncedResource
+			if err := tx.QueryRowContext(ctx,
+				`SELECT id, name FROM resources WHERE device_id = ? AND client_key = ? AND gone_at IS NULL;`,
+				deviceID, c.Key).Scan(&s.ID, &s.Name); err != nil {
+				return fmt.Errorf("repository.ResourceRepository.Sync: read back: %w", err)
+			}
+			s.Key, s.Actions = c.Key, []wire.SyncedAction{}
+			rows, err := tx.QueryContext(ctx, `SELECT name, is_on FROM actions WHERE resource_id = ? ORDER BY position, id;`, s.ID)
+			if err != nil {
+				return fmt.Errorf("repository.ResourceRepository.Sync: read back: %w", err)
+			}
+			for rows.Next() {
+				var a wire.SyncedAction
+				if err := rows.Scan(&a.Name, &a.On); err != nil {
+					rows.Close()
+					return err
+				}
+				s.Actions = append(s.Actions, a)
+			}
+			rows.Close()
+			out = append(out, s)
+		}
+		return nil
+	})
+	if out == nil && err == nil {
+		out = []wire.SyncedResource{}
+	}
+	return out, err
+}
+
+func byKey(list []wire.ClientResource, key string) *wire.ClientResource {
+	for i := range list {
+		if list[i].Key == key {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
+// heldOf reads the device's live resources and their actions, locking them.
+func heldOf(ctx context.Context, tx *sql.Tx, deviceID string) (map[string]held, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, client_key, name, kind, about FROM resources WHERE device_id = ? AND gone_at IS NULL FOR UPDATE;`, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	had := map[string]held{}
+	byID := map[string]string{}
+	for rows.Next() {
+		var h held
+		var key string
+		if err := rows.Scan(&h.id, &key, &h.name, &h.kind, &h.about); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		h.actions = map[string]heldAction{}
+		had[key], byID[h.id] = h, key
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = tx.QueryContext(ctx,
+		`SELECT a.resource_id, a.name, a.needs, a.gives, a.position FROM actions a JOIN resources x ON x.id = a.resource_id
+		 WHERE x.device_id = ? AND x.gone_at IS NULL;`, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name string
+		var a heldAction
+		if err := rows.Scan(&id, &name, &a.needs, &a.gives, &a.position); err != nil {
+			return nil, err
+		}
+		had[byID[id]].actions[name] = a
+	}
+	return had, rows.Err()
+}
+
+// syncActions makes a resource's actions the ones sent: a new one starts
+// off, one that keeps its name keeps its switch, and one that is missing goes
+// with its grants and requests.
+func syncActions(ctx context.Context, tx *sql.Tx, h held, actions []wire.Action) error {
+	var drop []string
+	for name := range h.actions {
+		if !hasAction(actions, name) {
+			drop = append(drop, name)
+		}
+	}
+	if err := actionsGone(ctx, tx, h.id, drop); err != nil {
+		return err
+	}
+	for i, a := range actions {
+		needs, err := json.Marshal(a.Needs)
+		if err != nil {
+			return err
+		}
+		gives, err := json.Marshal(a.Gives)
+		if err != nil {
+			return err
+		}
+		old, ok := h.actions[a.Name]
+		switch {
+		case !ok:
+			_, err = tx.ExecContext(ctx, `INSERT INTO actions (resource_id, name, needs, gives, position) VALUES (?, ?, ?, ?, ?);`,
+				h.id, a.Name, needs, gives, i)
+		case old.needs != string(needs) || old.gives != string(gives) || old.position != i:
+			_, err = tx.ExecContext(ctx, `UPDATE actions SET needs = ?, gives = ?, position = ? WHERE resource_id = ? AND name = ?;`,
+				needs, gives, i, h.id, a.Name)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hasAction(actions []wire.Action, name string) bool {
+	for _, a := range actions {
+		if a.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// uniqueName runs write with the name, and while the name is taken among the
+// owner's live resources with " (<device name>)", then " (<device name>) 2",
+// and so on (02 open point 8). It returns the name written.
+func uniqueName(name, deviceName string, write func(string) error) (string, error) {
+	for i := 0; ; i++ {
+		try := name
+		switch {
+		case i == 1:
+			try = name + " (" + deviceName + ")"
+		case i > 1:
+			try = name + " (" + deviceName + ") " + strconv.Itoa(i)
+		}
+		err := write(try)
+		if isDuplicate(err, "uniq_resources_live_name") && i < 1000 {
+			continue
+		}
+		return try, err
+	}
+}
+
+// resourceSelect reads live resources with their device's name. Moments go
+// through UNIX_TIMESTAMP, so the session's time zone never shifts them.
+const resourceSelect = `SELECT x.id, x.owner_id, x.device_id, x.client_key, x.name, x.kind, x.about, d.name,
+	(SELECT COUNT(DISTINCT g.holder_id) FROM grants g WHERE g.resource_id = x.id AND ` + live + `),
+	(SELECT UNIX_TIMESTAMP(MAX(r.created_at)) FROM requests r WHERE r.resource_id = x.id AND r.state = 'ran'),
+	UNIX_TIMESTAMP(x.created_at)
+	FROM resources x JOIN devices d ON d.id = x.device_id
+	WHERE x.gone_at IS NULL AND `
+
+// load reads the resources that match where, with their actions.
+func (r *resourceRepository) load(where, order string, args ...any) ([]*Resource, error) {
+	ctx := context.Background()
+	rows, err := r.conn.QueryContext(ctx, resourceSelect+where+order+`;`, args...)
+	if err != nil {
+		return nil, err
+	}
+	out := []*Resource{}
+	byID := map[string]*Resource{}
+	for rows.Next() {
+		var x Resource
+		var accessed sql.NullInt64
+		var created int64
+		if err := rows.Scan(&x.ID, &x.OwnerID, &x.DeviceID, &x.Key, &x.Name, &x.Kind, &x.About, &x.DeviceName,
+			&x.Shared, &accessed, &created); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		x.LastAccessedAt, x.CreatedAt, x.Actions = unixTime(accessed), fromUnix(created), []Action{}
+		out = append(out, &x)
+		byID[x.ID] = &x
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(out) == 0 {
+		return out, err
+	}
+	ids := make([]string, 0, len(out))
+	for _, x := range out {
+		ids = append(ids, x.ID)
+	}
+	rows, err = r.conn.QueryContext(ctx,
+		`SELECT a.resource_id, a.name, a.needs, a.gives, a.is_on,
+		        (SELECT COUNT(*) FROM grants g WHERE g.resource_id = a.resource_id AND g.action = a.name AND `+live+`)
+		 FROM actions a WHERE a.resource_id IN (`+placeholders(len(ids))+`) ORDER BY a.position, a.id;`, anys(ids)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, needs, gives string
+		var a Action
+		if err := rows.Scan(&id, &a.Name, &needs, &gives, &a.On, &a.Held); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(needs), &a.Needs); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(gives), &a.Gives); err != nil {
+			return nil, err
+		}
+		byID[id].Actions = append(byID[id].Actions, a)
+	}
+	return out, rows.Err()
+}
+
+func (r *resourceRepository) List(ownerID string) ([]*Resource, error) {
+	out, err := r.load(`x.owner_id = ?`, ` ORDER BY d.name, x.name, x.id`, ownerID)
+	if err != nil {
+		return nil, fmt.Errorf("repository.ResourceRepository.List: %w", err)
+	}
+	return out, nil
+}
+
+func (r *resourceRepository) one(method, where string, args ...any) (*Resource, error) {
+	out, err := r.load(where, ``, args...)
+	if err != nil {
+		return nil, fmt.Errorf("repository.ResourceRepository.%s: %w", method, err)
+	}
+	if len(out) == 0 {
+		return nil, ErrNotFound
+	}
+	return out[0], nil
+}
+
+func (r *resourceRepository) Get(ownerID, id string) (*Resource, error) {
+	return r.one("Get", `x.owner_id = ? AND x.id = ?`, ownerID, id)
+}
+
+func (r *resourceRepository) Named(ownerID, name string) (*Resource, error) {
+	return r.one("Named", `x.owner_id = ? AND x.name = ?`, ownerID, name)
+}
+
+func (r *resourceRepository) Switch(ownerID, resourceID, action string, on bool) error {
+	x, err := r.Get(ownerID, resourceID)
+	if err != nil {
+		return err
+	}
+	if x.Find(action) == nil {
+		return ErrNoAction
+	}
+	return inTx(r.conn, "repository.ResourceRepository.Switch", func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE actions SET is_on = ? WHERE resource_id = ? AND name = ?;`,
+			on, resourceID, action); err != nil {
+			return fmt.Errorf("repository.ResourceRepository.Switch: %w", err)
+		}
+		if on {
+			return nil
+		}
+		return deny(ctx, tx, "action_off", `r.resource_id = ? AND r.action = ?`, resourceID, action)
+	})
+}

@@ -1,35 +1,59 @@
 package rules
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/conscience-ai/netlayer/internal/app/repository"
 	"github.com/conscience-ai/netlayer/internal/app/rules/preset"
 	"github.com/conscience-ai/netlayer/internal/app/user"
+	"github.com/conscience-ai/netlayer/internal/app/wire"
+	sentences "github.com/conscience-ai/netlayer/internal/app/words"
 )
 
-// Card is what the combiner puts in the chat: one sentence per preset, in
-// fixed wording, and the presets exactly as Accept will save them, in the
-// order it saves them. Sentences[i] belongs to Presets[i], so each row keeps
-// its own sentence. ID is given when the card is shown; Accept and Edit name
-// it.
+// Card is what the combiner puts in the chat (01-policy-addition.md, "The
+// flow" step 2): one sentence per preset in fixed wording, the notes on what
+// follows from it, and the presets exactly as Accept will save or revoke
+// them, in that order. Sentences[i] belongs to Presets[i], so each row keeps
+// its own sentence. Kind is add (Accept and Edit) or remove (Revoke and
+// Edit). Warnings are said before the card: an action that is off. ID is
+// given when the card is shown; Accept and Edit name it.
 type Card struct {
-	ID        string          `json:"id"`
-	Sentences []string        `json:"sentences"`
-	Presets   []preset.Preset `json:"presets"`
+	ID        string               `json:"id"`
+	Kind      string               `json:"kind"`
+	Sentences []sentences.Sentence `json:"sentences"`
+	Notes     []string             `json:"notes"`
+	Warnings  []string             `json:"warnings,omitempty"`
+	Presets   []preset.Preset      `json:"presets"`
 }
 
 // Combine checks each preset again with Check and, when every one passes,
-// writes the card (01-policy-addition.md, "The flow" step 2). It never adds a
+// writes the card. One card holds one or two rules to add, or one to ten
+// rules to remove, never both (impl/21-contract.md, 6.3). It never adds a
 // preset: a deny on read stays one preset and one row. On a failure the card
-// is nil and the failures go back to the model; with two presets each reason
-// says which one.
+// is nil and the failures go back to the model; with several presets each
+// reason says which one.
 func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
-	if len(presets) < 1 || len(presets) > 2 {
+	removes := 0
+	for _, p := range presets {
+		if p.Rule != "" {
+			removes++
+		}
+	}
+	switch {
+	case removes > 0 && removes < len(presets):
+		return nil, []Failure{{Part: "presets", Reason: "a card holds rules to add or rules to remove, never both. Hand them over apart"}}
+	case removes > 10:
+		return nil, []Failure{{Part: "presets", Reason: fmt.Sprintf("hand over one to ten rules to remove, not %d", removes)}}
+	case removes == 0 && (len(presets) < 1 || len(presets) > 2):
 		return nil, []Failure{{Part: "presets", Reason: fmt.Sprintf("hand over one or two presets, not %d", len(presets))}}
 	}
-	card := &Card{}
+	card := &Card{Kind: "add", Notes: []string{}}
+	if removes > 0 {
+		card.Kind = "remove"
+	}
 	var fails []Failure
 	for i, p := range presets {
 		checked, fs := Check(p, env)
@@ -39,10 +63,17 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 			}
 			fails = append(fails, f)
 		}
+		if card.Kind == "remove" && slices.Contains(card.Presets, checked) {
+			continue // the same rule twice is one line
+		}
 		card.Presets = append(card.Presets, checked)
 	}
 	if fails != nil {
 		return nil, fails
+	}
+	if card.Kind == "remove" {
+		removeCard(card, env)
+		return card, nil
 	}
 
 	// "Maya can add reminders but cannot read them" is a block on read and an
@@ -50,95 +81,255 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 	// that, and the block comes first, so Accept saves it first and the newer
 	// allow answers write requests: both lines are true (Ashish, 2026-11-24).
 	ps := card.Presets
+	same := len(ps) == 2 && ps[0].Username == ps[1].Username && ps[0].Resource == ps[1].Resource
 	pair := func(first, second string) bool {
-		return len(ps) == 2 && ps[0].Username == ps[1].Username && ps[0].Resource == ps[1].Resource &&
-			ps[0].Access+" "+ps[0].Permission == first && ps[1].Access+" "+ps[1].Permission == second
+		return same && ps[0].Access+" "+ps[0].Action == first && ps[1].Access+" "+ps[1].Action == second
 	}
 	if pair("allow write", "deny read") {
 		ps[0], ps[1] = ps[1], ps[0]
 	}
 	readOnly := false
-	if len(ps) == 2 && ps[0].Username == ps[1].Username && ps[0].Resource == ps[1].Resource {
+	if same {
+		every := findResource(env.Resources, ps[0].Resource).actionNames()
 		from0, until0 := span(ps[0], env.Now)
 		from1, until1 := span(ps[1], env.Now)
-		// An allow and a block on the same permission at the same moment: the
-		// newer answers there, so the other line would be false (rules-1).
-		if ps[0].Permission == ps[1].Permission && ps[0].Access != ps[1].Access && from0.Before(until1) && from1.Before(until0) {
-			return nil, []Failure{{Part: "presets", Reason: "the two presets allow and block the same permission at the same time. Ask the owner which one holds when, and give the later one a from where the other ends"}}
+		// An allow and a block that cover the same action at the same moment:
+		// the newer answers there, so the other line would be false (rules-1).
+		// The block on read and the allow on write are the one pair that may.
+		if ps[0].Access != ps[1].Access && !pair("deny read", "allow write") && from0.Before(until1) && from1.Before(until0) &&
+			intersects(covered(ps[0].Action, ps[0].Access, every), covered(ps[1].Action, ps[1].Access, every)) {
+			return nil, []Failure{{Part: "presets", Reason: "the two presets allow and block the same action at the same time. Ask the owner which one holds when, and give the later one a from where the other ends"}}
 		}
 		// The block drops "or write" only when the allow on write answers write
 		// for all of the block's time: it starts no later and ends no earlier.
 		readOnly = pair("deny read", "allow write") && !from1.After(from0) && !until1.Before(until0)
 	}
 
-	for _, p := range ps {
-		name := ""
-		for _, c := range env.Connections {
-			if c.Username == p.Username {
-				name = c.Name
-			}
+	added := rowsOf(ps, env)
+	for i, p := range ps {
+		r := findResource(env.Resources, p.Resource)
+		every := r.actionNames()
+		act, before := sentences.RuleAction(p.Action, every, p.Access == "deny" && p.Action == "read" && !readOnly && slices.Contains(every, "write"))
+		from, until := moments(p)
+		card.Sentences = append(card.Sentences, sentences.Card(personOf(added[i]), p.Access == "allow", act, before, p.Resource, from, until))
+		if a := r.find(p.Action); a != nil && !a.On {
+			card.Warnings = appendOnce(card.Warnings, sentences.ActionOff(a.Name, r.Name))
 		}
-		card.Sentences = append(card.Sentences, sentence(p, name, readOnly))
+	}
+	card.Notes = grantNotes(added, env)
+	for i := range added {
+		for _, n := range overlapNotes(added[i], env) {
+			card.Notes = appendOnce(card.Notes, n)
+		}
 	}
 	return card, nil
 }
 
-// sentence is the card's fixed wording for one checked preset: the card table
-// of 12-rule-flow.md, with each moment as a token. The person is named by
-// display name and username, or by username alone when user.DisplayName drops
-// the display name. A deny on read says "read or write" when the resource has
-// write, because blocking read blocks write (01 line 110), unless the card
-// also allows write for all of the block's time (readOnly).
-func sentence(p preset.Preset, name string, readOnly bool) string {
-	who := p.Username
-	if name = user.DisplayName(name); name != "" {
-		who = name + " (" + p.Username + ")"
+// removeCard writes a remove card: each rule in its fixed wording, as saved,
+// and under it what follows (01-policy-addition.md, "Intents come first"):
+// the grant it made ends with it, or the person's requests come to the owner
+// again; and an older rule that still covers its time answers again.
+func removeCard(card *Card, env Env) {
+	var removing []*repository.RuleWithNames
+	for _, p := range card.Presets {
+		removing = append(removing, ruleNamed(env.Rules, p.Rule, env.Now))
 	}
-	what := p.Permission
-	if p.Access == "deny" && p.Permission == "read" && !readOnly && slices.Contains(permissions(p.Resource), "write") {
-		what = "read or write"
+	for _, r := range removing {
+		card.Sentences = append(card.Sentences, sentences.SentenceOf(r.CardSentence, r.CardParts))
+		p := personOf(r)
+		var older []string
+		for _, o := range env.Rules {
+			if o.ID < r.ID && !slices.Contains(removing, o) && sameGroup(o, r) && live(o, env.Now) &&
+				intersects(covered(o.Action, o.Access, r.Actions), covered(r.Action, r.Access, r.Actions)) &&
+				overlap(o, r, env.Now) {
+				older = append(older, sentences.OlderAnswersAgain(o.CardSentence))
+			}
+		}
+		switch {
+		case slices.ContainsFunc(env.Grants, func(g *repository.Grant) bool { return g.RuleID != nil && *g.RuleID == r.ID }):
+			card.Notes = appendOnce(card.Notes, sentences.GrantEndsWithIt(p, r.Resource))
+		case older == nil:
+			card.Notes = appendOnce(card.Notes, sentences.ComeAgain(p))
+		}
+		for _, n := range older {
+			card.Notes = appendOnce(card.Notes, n)
+		}
 	}
-	what += " your " + p.Resource
-	if p.Resource == "reminder" {
-		what += "s" // "your reminders", as the web app says it (rtPhrase in hop-frontend/src/lib/format.ts)
+}
+
+// grantNotes are the card's lines on what the new deny rules do to the live
+// grants they cover (decision 12, 04 "Rules and grants that already exist"):
+// each grant ends where the rules, the new ones among them, first answer
+// deny for its action, as Accept will end or cut it.
+func grantNotes(added []*repository.RuleWithNames, env Env) []string {
+	notes := []string{}
+	for _, n := range added {
+		if n.Access != "deny" {
+			continue
+		}
+		spans := append(activeAbout(env.Rules, n, env.Now), added...)
+		for _, g := range env.Grants {
+			if g.Holder.Username != n.Username || g.ResourceID != n.ResourceID || !repository.Covers(n, g.Action) ||
+				(g.EndsAt != nil && !g.EndsAt.After(env.Now)) {
+				continue
+			}
+			from := repository.DenyFrom(sameAbout(spans, n), g.Action, env.Now)
+			holder := wire.Person{Username: g.Holder.Username, Name: user.DisplayName(g.Holder.Name)}
+			switch {
+			case from == nil:
+			case !from.After(env.Now) && g.EndsAt == nil:
+				notes = appendOnce(notes, sentences.GrantEndsNowNoEnd(holder, g.Action, g.ResourceName))
+			case !from.After(env.Now):
+				notes = appendOnce(notes, sentences.GrantEndsNow(holder, g.Action, g.ResourceName, g.EndsAt.Sub(env.Now)))
+			case g.EndsAt == nil || g.EndsAt.After(*from):
+				notes = appendOnce(notes, sentences.GrantCut(holder, g.Action, g.ResourceName, *from))
+			}
+		}
 	}
-	verb, verbForever := "cannot", "can never"
-	if p.Access == "allow" {
-		verb, verbForever = "can", "can always"
+	return notes
+}
+
+// overlapNotes are the card's lines on an older rule whose answer the new
+// one changes (decision 16, 01 "When rules overlap"): an older rule of the
+// other access about the same person and resource that covers an action the
+// new one covers, in time they share from now on. The older rule itself is
+// not changed.
+func overlapNotes(n *repository.RuleWithNames, env Env) []string {
+	var notes []string
+	for _, o := range env.Rules {
+		if !sameGroup(o, n) || !live(o, env.Now) || o.Access == n.Access ||
+			!intersects(covered(o.Action, o.Access, n.Actions), covered(n.Action, n.Access, n.Actions)) || !overlap(o, n, env.Now) {
+			continue
+		}
+		start := latest(env.Now, o.StartsAt, n.StartsAt)
+		end := n.EndsAt
+		if end == nil || (o.EndsAt != nil && o.EndsAt.Before(*end)) {
+			end = o.EndsAt
+		}
+		notes = append(notes, sentences.Overrides(sentences.OverlapLead(env.Now, start, end), o.Access == "allow", personOf(n), o.EndsAt))
 	}
-	at := func(moment string) string {
-		t, _ := time.Parse(time.RFC3339, moment) // Check parsed it
-		return token(t)
+	return notes
+}
+
+// rowsOf is an add card's presets as Accept will save them at now: ids after
+// every rule the owner has, in the card's order, an empty From at now, and
+// forever with no end.
+func rowsOf(ps []preset.Preset, env Env) []*repository.RuleWithNames {
+	var top int64
+	for _, r := range env.Rules {
+		top = max(top, r.ID)
 	}
-	switch {
-	case p.Until == preset.Forever && p.From == "":
-		return who + " " + verbForever + " " + what
-	case p.Until == preset.Forever:
-		return who + " " + verbForever + " " + what + " from " + at(p.From) + " on"
-	case p.From == "":
-		return who + " " + verb + " " + what + " until " + at(p.Until)
+	var out []*repository.RuleWithNames
+	for i, p := range ps {
+		res := findResource(env.Resources, p.Resource)
+		r := &repository.RuleWithNames{ID: top + int64(i) + 1, Username: p.Username, ResourceID: res.ID, Resource: res.Name,
+			Actions: res.actionNames(), Action: p.Action, Access: p.Access, StartsAt: env.Now, Status: "active"}
+		for _, c := range env.Connections {
+			if c.Username == p.Username {
+				r.Name = c.Name
+			}
+		}
+		from, until := moments(p)
+		if from != nil {
+			r.StartsAt = *from
+		}
+		r.EndsAt = until
+		out = append(out, r)
 	}
-	return who + " " + verb + " " + what + " from " + at(p.From) + " to " + at(p.Until)
+	return out
+}
+
+// moments is a checked preset's From and Until: nil for a rule that starts
+// at Accept, and for forever.
+func moments(p preset.Preset) (from, until *time.Time) {
+	if p.From != "" {
+		t, _ := time.Parse(time.RFC3339, p.From) // Check parsed it
+		from = &t
+	}
+	if p.Until != preset.Forever {
+		t, _ := time.Parse(time.RFC3339, p.Until)
+		until = &t
+	}
+	return from, until
 }
 
 // span is when a checked preset answers: an empty From starts at now
 // (Accept), and forever ends after every end Check lets through.
 func span(p preset.Preset, now time.Time) (from, until time.Time) {
 	from, until = now, time.Unix(maxEnd+1, 0)
-	if p.From != "" {
-		from, _ = time.Parse(time.RFC3339, p.From) // Check parsed it
+	f, u := moments(p)
+	if f != nil {
+		from = *f
 	}
-	if p.Until != preset.Forever {
-		until, _ = time.Parse(time.RFC3339, p.Until)
+	if u != nil {
+		until = *u
 	}
 	return from, until
 }
 
-// token writes a moment the one way every sentence the server writes does:
-// the exact moment in UTC, to the second, between double square brackets, as
-// [[2026-11-24T12:30:00Z]]. The web app finds each token and shows it in the
-// viewer's own time zone and words, so the server needs no time zone and a
-// stored sentence never goes stale (Ashish, 2026-11-24: "time conversion
-// should be done on frontend"). The form is fixed for the server and the web
-// app.
-func token(t time.Time) string { return "[[" + t.UTC().Format(time.RFC3339) + "]]" }
+// covered is the actions a rule answers for (impl/21-contract.md, 5.4 step
+// 11): every action when it names none, write too for a deny on read.
+func covered(action, access string, every []string) []string {
+	switch {
+	case action == "":
+		return every
+	case action == "read" && access == "deny":
+		return []string{"read", "write"}
+	}
+	return []string{action}
+}
+
+func intersects(a, b []string) bool {
+	return slices.ContainsFunc(a, func(x string) bool { return slices.Contains(b, x) })
+}
+
+// overlap is whether two rules both answer at some moment from now on.
+func overlap(a, b *repository.RuleWithNames, now time.Time) bool {
+	start := latest(now, a.StartsAt, b.StartsAt)
+	return (a.EndsAt == nil || a.EndsAt.After(start)) && (b.EndsAt == nil || b.EndsAt.After(start))
+}
+
+func latest(ts ...time.Time) time.Time {
+	return slices.MaxFunc(ts, time.Time.Compare)
+}
+
+func sameGroup(a, b *repository.RuleWithNames) bool {
+	return a.Username == b.Username && a.ResourceID == b.ResourceID
+}
+
+// activeAbout is the owner's live rules about n's person and resource.
+func activeAbout(rules []*repository.RuleWithNames, n *repository.RuleWithNames, now time.Time) []*repository.RuleWithNames {
+	var out []*repository.RuleWithNames
+	for _, r := range rules {
+		if sameGroup(r, n) && live(r, now) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func sameAbout(rules []*repository.RuleWithNames, n *repository.RuleWithNames) []*repository.RuleWithNames {
+	return slices.DeleteFunc(slices.Clone(rules), func(r *repository.RuleWithNames) bool { return !sameGroup(r, n) })
+}
+
+// personOf is the person a rule is about, named as the card names them: the
+// display name through user.DisplayName, or the username alone.
+func personOf(r *repository.RuleWithNames) wire.Person {
+	return wire.Person{Username: r.Username, Name: user.DisplayName(r.Name)}
+}
+
+func appendOnce(list []string, s string) []string {
+	if slices.Contains(list, s) {
+		return list
+	}
+	return append(list, s)
+}
+
+// partsJSON is a sentence's parts as the rules table keeps them.
+func partsJSON(s sentences.Sentence) string {
+	b, err := json.Marshal(s.Parts)
+	if err != nil {
+		panic(err) // a slice of this package's own type always encodes
+	}
+	return string(b)
+}

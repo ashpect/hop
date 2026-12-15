@@ -29,11 +29,8 @@ func mysqlHarness(t *testing.T) (*harness, *db.DB) {
 		t.Fatalf("InitDB: %v", err)
 	}
 	t.Cleanup(func() { database.Close() })
-	if err := database.PopulateDefaultResources(); err != nil {
-		t.Fatal(err)
-	}
 	h := &harness{issuer: newFakeIssuer(t)}
-	users := user.NewUserService(repository.NewUserRepository(database), repository.NewResourceRepository(database), testJWTSecret, time.Hour)
+	users := user.NewUserService(repository.NewUserRepository(database), testJWTSecret, time.Hour)
 	v := NewVerifier(Config{Issuer: h.issuer.issuer(), AuthorizedParties: []string{"http://localhost:5174"}})
 	v.refreshInterval = 0
 	h.handler = NewHandler(NewService(v, users, testJWTSecret))
@@ -46,7 +43,6 @@ func fresh(t *testing.T, database *db.DB, prefix string) string {
 	t.Helper()
 	name := prefix + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	t.Cleanup(func() {
-		database.Conn().Exec(`DELETE FROM resources WHERE owner_id IN (SELECT id FROM users WHERE username = ?)`, name)
 		database.Conn().Exec(`DELETE FROM users WHERE username = ?`, name)
 	})
 	return name

@@ -246,6 +246,9 @@ func (t *turn) combinerNode(ctx context.Context, in Step) (out Step, err error) 
 		}
 		card.ID = uuid.NewString()
 		s.Card = card
+		for _, w := range card.Warnings { // an action that is off, said before the card (01, "The checks")
+			t.say("text", w)
+		}
 		t.say("card", mustJSON(card))
 		out = Step{Outcome: "card"}
 		return nil
@@ -336,8 +339,9 @@ func (t *turn) recheck(s *FlowState) []Failure {
 }
 
 // saveNode turns exactly the card's presets, in the card's order, into rule
-// rows. It writes nothing itself: the turn's one transaction saves them, so a
-// card with two rules saves both or neither.
+// rows, or, on a remove card, into the rules to revoke. It writes nothing
+// itself: the turn's one transaction saves them, so a card with two rules
+// saves both or neither, and a remove card revokes all or none.
 func (t *turn) saveNode(ctx context.Context, _ Step) (Step, error) {
 	unix := func(moment string) *int64 {
 		m, _ := time.Parse(time.RFC3339, moment) // Check parsed it
@@ -345,10 +349,25 @@ func (t *turn) saveNode(ctx context.Context, _ Step) (Step, error) {
 		return &u
 	}
 	err := compose.ProcessState[*FlowState](ctx, func(_ context.Context, s *FlowState) error {
+		if s.Card.Kind == "remove" {
+			for _, p := range s.Card.Presets {
+				r := ruleNamed(t.ownerRules, p.Rule, t.c.now())
+				if r == nil {
+					return fmt.Errorf("rules: %s is no longer an active rule", p.Rule)
+				}
+				t.revoke = append(t.revoke, r.ID)
+			}
+			t.final = "saved"
+			return nil
+		}
 		typed := lastBytes(strings.Join(s.OwnerWords, "\n"), typedMax)
 		for i, p := range s.Card.Presets {
-			r := repository.NewRule{ResourceType: p.Resource, Permission: p.Permission, Access: p.Access,
-				TypedSentence: typed, CardSentence: s.Card.Sentences[i]}
+			res := findResource(t.resources, p.Resource)
+			if res == nil {
+				return fmt.Errorf("rules: %s is no longer one of the owner's resources", p.Resource)
+			}
+			r := repository.NewRule{ResourceID: res.ID, Action: p.Action, Access: p.Access,
+				TypedSentence: typed, CardSentence: s.Card.Sentences[i].Text, CardParts: partsJSON(s.Card.Sentences[i])}
 			for _, c := range t.conns {
 				if c.Username == p.Username && c.Status == db.ConnectionStatusAccepted {
 					r.SenderID = c.UserID
@@ -395,5 +414,6 @@ func (t *turn) giveUpNode(context.Context, Step) (Step, error) {
 }
 
 func (t *turn) env(s *FlowState, atAccept bool) Env {
-	return Env{OwnerWords: s.OwnerWords, Connections: t.conns, Now: t.c.now(), Typed: time.Unix(s.Typed, 0), AtAccept: atAccept}
+	return Env{OwnerWords: s.OwnerWords, Connections: t.conns, Now: t.c.now(), Typed: time.Unix(s.Typed, 0), AtAccept: atAccept,
+		Resources: t.resources, Rules: t.ownerRules, Grants: t.grants}
 }

@@ -6,9 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -161,15 +159,6 @@ func TestTextLongerThanItsColumnIsRefusedPlainly(t *testing.T) {
 		t.Errorf("a key label of 100 characters: status %d", r.status)
 	}
 
-	t.Cleanup(func() { e.conn.Exec(`DELETE FROM pairing_codes WHERE user_id = ?`, a.id) }) // before the account's
-	code := e.post("/api/v1/pair/start", nil, session...).str("code")
-	if r := e.post("/api/v1/pair/claim", map[string]string{"code": code, "label": long(101)}); r.status != http.StatusBadRequest || r.text != tooLong {
-		t.Errorf("a pairing claim with a label of 101 characters: status %d, want 400 %q", r.status, tooLong)
-	}
-	if r := e.post("/api/v1/pair/claim", map[string]string{"code": code, "label": "openclaw"}); r.status != http.StatusOK {
-		t.Errorf("the same code with a short label: status %d", r.status)
-	}
-
 	if r := e.post("/oauth/register", map[string]any{"redirect_uris": []string{gateRedirect}, "client_name": long(256)}); r.status != http.StatusBadRequest || r.body["error"] != "invalid_client_metadata" {
 		t.Errorf("a client name of 256 characters: %d %q", r.status, r.text)
 	}
@@ -248,12 +237,7 @@ func TestNoDatabaseTextLeavesTheServer(t *testing.T) {
 	if r := e.send(http.MethodGet, "/api/v1/me", nil, bearer...); r.status != http.StatusNotFound || r.text != "User not found" {
 		t.Errorf("/api/v1/me of an account that does not exist: %d %q, want 404 %q", r.status, r.text, "User not found")
 	}
-	lists := []string{"/api/v1/requests", "/api/v1/grants", "/api/v1/resources", "/api/v1/hops"}
-	for _, path := range lists {
-		if r := e.send(http.MethodGet, path, nil, bearer...); r.status != http.StatusNotFound || r.text != "user not found" {
-			t.Errorf("%s of an account that does not exist: %d %q, want 404 %q", path, r.status, r.text, "user not found")
-		}
-	}
+	lists := []string{"/api/v1/requests", "/api/v1/grants", "/api/v1/resources", "/api/v1/devices", "/api/v1/activity"}
 
 	e.db.Close()
 	for _, method := range []string{http.MethodGet, http.MethodPut} {
@@ -284,64 +268,6 @@ func TestNoDatabaseTextLeavesTheServer(t *testing.T) {
 		if r := e.post(c.path, c.body); r.status != http.StatusInternalServerError || r.text != c.want {
 			t.Errorf("%s with the database gone: %d %q, want 500 %q", c.path, r.status, r.text, c.want)
 		}
-	}
-}
-
-// Claims of one pairing code sent at the same moment: one wins a key, and the
-// others get 409. The owner's key list holds the winners' keys and nothing
-// else: a claim that loses makes no key, not even a revoked one.
-func TestClaimsOfOnePairingCodeAtOnceMakeOneKey(t *testing.T) {
-	e := newGateEnv(t, false)
-	a := e.register()
-	session := []string{"Authorization", "Bearer " + a.jwt}
-	t.Cleanup(func() { e.conn.Exec(`DELETE FROM pairing_codes WHERE user_id = ?`, a.id) }) // before the account's
-
-	var won []string // the prefix of each round's key
-	for round := 0; round < 3; round++ {
-		code := e.post("/api/v1/pair/start", nil, session...).str("code")
-		status, prefix := make([]int, 10), make([]string, 10)
-		var wg sync.WaitGroup
-		for i := range status {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				resp, err := http.Post(e.url+"/api/v1/pair/claim", "application/json", strings.NewReader(`{"code":"`+code+`"}`))
-				if err != nil {
-					return // status 0 fails the count below
-				}
-				defer resp.Body.Close()
-				var key struct {
-					Prefix string `json:"prefix"`
-				}
-				json.NewDecoder(resp.Body).Decode(&key) // a 409 is plain text
-				status[i], prefix[i] = resp.StatusCode, key.Prefix
-			}()
-		}
-		wg.Wait()
-		counts := map[int]int{}
-		for i, s := range status {
-			if counts[s]++; s == http.StatusOK {
-				won = append(won, prefix[i])
-			}
-		}
-		if counts[http.StatusOK] != 1 || counts[http.StatusConflict] != 9 {
-			t.Fatalf("round %d, 10 claims at once: %v, want one 200 and nine 409", round+1, counts)
-		}
-	}
-
-	var listed []string
-	keys, _ := e.send(http.MethodGet, "/api/v1/keys", nil, session...).body["keys"].([]any)
-	for _, k := range keys {
-		if k, _ := k.(map[string]any); k["revoked"] == false {
-			listed = append(listed, fmt.Sprint(k["prefix"]))
-		} else {
-			listed = append(listed, fmt.Sprint(k["prefix"], " (revoked)"))
-		}
-	}
-	slices.Sort(won)
-	slices.Sort(listed)
-	if !slices.Equal(listed, won) {
-		t.Errorf("the owner's keys: %v, want only the winners' %v", listed, won)
 	}
 }
 

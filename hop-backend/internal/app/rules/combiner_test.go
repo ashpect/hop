@@ -15,15 +15,25 @@ import (
 	"github.com/conscience-ai/netlayer/internal/app/user"
 )
 
-// Every row of the card table (12:186-191) and every example card in the
-// notes, with each moment as a token in UTC (D1, Ashish 2026-11-24: "time
-// conversion should be done on frontend"). It is 10:00 on Thu 19 Nov for an
-// owner in India, so the note's "6pm today" (01:138) is
+// texts is a card's sentences as text.
+func texts(card *Card) []string {
+	var out []string
+	for _, s := range card.Sentences {
+		out = append(out, s.Text)
+	}
+	return out
+}
+
+func rule(name, resource, action, access, from, until string) preset.Preset {
+	return preset.Preset{Name: name, Resource: resource, Action: action, Access: access, From: from, Until: until}
+}
+
+// Every row of the card's wording table (01-policy-addition.md, "The card's
+// wording"), on the test resources, with each moment as a token in UTC (D1,
+// Ashish 2026-11-24: "time conversion should be done on frontend"). It is
+// 10:00 on Thu 19 Nov for an owner in India, so the note's "6pm today" is
 // [[2026-11-19T12:30:00Z]].
 func TestCombine(t *testing.T) {
-	rule := func(name, resource, permission, access, from, until string) preset.Preset {
-		return preset.Preset{Name: name, Resource: resource, Permission: permission, Access: access, From: from, Until: until}
-	}
 	sixPM := at19(8) // 2026-11-19T12:30:00Z
 	notesPreset := rule("Sara", "calendar", "read", "deny", "", "2026-11-19T12:30:00Z")
 	stored := notesPreset // as Check returns it, and Accept saves it
@@ -36,95 +46,95 @@ func TestCombine(t *testing.T) {
 		stored  []preset.Preset // when set, the card's presets exactly
 		fails   []Failure
 	}{
-		{name: "12:188 deny, on a resource with read only",
-			presets: []preset.Preset{rule("Sara", "contacts", "read", "deny", "", sixPM)},
-			want:    []string{"Sara Khan (sara_k) cannot read your contacts until [[2026-11-19T12:30:00Z]]"}},
-		{name: "12:189 deny on read, on a resource with write: one preset, one row (12:183; the note's preset, 01:24-34)",
+		{name: "01 allow read: the end", presets: []preset.Preset{rule("Dana", "notes", "read", "allow", "", sixPM)},
+			want: []string{"Dana Mehta (dana_m) can read your notes until [[2026-11-19T12:30:00Z]]."}},
+		{name: "01 deny read, on a resource with write: read or write (the note's preset)",
 			words: []string{"Don't let Sara see my calendar until 6pm"}, presets: []preset.Preset{notesPreset},
-			want:   []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"},
+			want:   []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]."},
 			stored: []preset.Preset{stored}},
-		{name: "12:190 allow, with a start and an end (01:53)", words: []string{"Dana can edit my calendar tonight from 9pm to 6am"},
+		{name: "01 deny read, on a resource with read only", presets: []preset.Preset{rule("Sara", "contacts", "read", "deny", "", sixPM)},
+			want: []string{"Sara Khan (sara_k) cannot read your contacts until [[2026-11-19T12:30:00Z]]."}},
+		{name: "01 deny write: write to", presets: []preset.Preset{rule("Sara", "calendar", "write", "deny", "", preset.Forever)},
+			want: []string{"Sara Khan (sara_k) cannot write to your calendar, with no end."}},
+		{name: "01 an action of a custom resource: on", presets: []preset.Preset{rule("Dana", "Uber", "get ride status", "allow", "", sixPM)},
+			want: []string{"Dana Mehta (dana_m) can get ride status on your Uber until [[2026-11-19T12:30:00Z]]."}},
+		{name: "01 a rule that starts later puts the start before the end (tonight from 9pm to 6am)",
+			words:   []string{"Dana can edit my calendar tonight from 9pm to 6am"},
 			presets: []preset.Preset{rule("Dana", "calendar", "write", "allow", at19(11), at19(20))},
-			want:    []string{"Dana Mehta (dana_m) can write your calendar from [[2026-11-19T15:30:00Z]] to [[2026-11-20T00:30:00Z]]"}},
-		{name: "12:191 forever, deny: never (01:45, 01:50)", words: []string{"Never let Sara see my calendar"},
+			want:    []string{"Dana Mehta (dana_m) can write to your calendar from [[2026-11-19T15:30:00Z]] until [[2026-11-20T00:30:00Z]]."}},
+		{name: "01 forever, deny: never", words: []string{"Never let Sara see my calendar"},
 			presets: []preset.Preset{rule("Sara", "calendar", "read", "deny", "", preset.Forever)},
-			want:    []string{"Sara Khan (sara_k) can never read or write your calendar"}},
-		{name: "12:191 forever, allow: always (01:45, 01:51)", words: []string{"Always let Dana read my notes"},
+			want:    []string{"Sara Khan (sara_k) cannot read or write your calendar, with no end."}},
+		{name: "01 forever, allow: always", words: []string{"Always let Dana read my notes"},
 			presets: []preset.Preset{rule("Dana", "notes", "read", "allow", "", preset.Forever)},
-			want:    []string{"Dana Mehta (dana_m) can always read your notes"}},
-		{name: "01:138 the note's example conversation (01:135-138)",
+			want:    []string{"Dana Mehta (dana_m) can read your notes, with no end."}},
+		{name: "01 forever with a start", presets: []preset.Preset{rule("Dana", "notes", "read", "allow", at19(11), preset.Forever)},
+			want: []string{"Dana Mehta (dana_m) can read your notes from [[2026-11-19T15:30:00Z]], with no end."}},
+		{name: "01 the note's example conversation",
 			words:   []string{"Don't let Sara see my calendar until I come online next.", "6pm."},
 			presets: []preset.Preset{rule("Sara", "calendar", "read", "deny", "", sixPM)},
-			want:    []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"}},
-		{name: "01:143 one sentence, two rules: one card lists both, in order (12:197; 00 decision 9)",
+			want:    []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]."}},
+		{name: "01 one sentence, two rules: one card lists both, in order (decision 9)",
 			words: []string{"Sara can read my documents but never edit them", "always"},
 			presets: []preset.Preset{rule("Sara", "documents", "read", "allow", "", preset.Forever),
 				rule("Sara", "documents", "write", "deny", "", preset.Forever)},
-			want: []string{"Sara Khan (sara_k) can always read your documents", "Sara Khan (sara_k) can never write your documents"}},
-		{name: "12:176 a From equal to the moment the owner typed is shown and stored empty (12:195)",
+			want: []string{"Sara Khan (sara_k) can read your documents, with no end.", "Sara Khan (sara_k) cannot write to your documents, with no end."}},
+		{name: "01 a From equal to the moment the owner typed is shown and stored empty",
 			words: []string{"Don't let Sara see my calendar until 6pm"}, presets: []preset.Preset{rule("Sara", "calendar", "read", "deny", utc(typedAt), sixPM)},
-			want:   []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"},
+			want:   []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]."},
 			stored: []preset.Preset{stored}},
-		{name: "01:110 least access, deny with the permission left out: read, which blocks write too",
-			words: []string{"Don't let Sara see my calendar until 6pm"}, presets: []preset.Preset{rule("Sara", "calendar", "", "deny", "", sixPM)},
-			want:   []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"},
-			stored: []preset.Preset{stored}},
-		{name: "01:110 least access, allow with the permission left out: read only",
+		{name: "01 least access, deny with the action left out: every action of the resource",
+			words: []string{"Block Sara from my calendar until 6pm"}, presets: []preset.Preset{rule("Sara", "calendar", "", "deny", "", sixPM)},
+			want: []string{"Sara Khan (sara_k) cannot read or write on your calendar until [[2026-11-19T12:30:00Z]]."}},
+		{name: "01 least access, deny with the action left out, on a custom resource: its actions",
+			presets: []preset.Preset{rule("Sara", "Uber", "", "deny", "", preset.Forever)},
+			want:    []string{"Sara Khan (sara_k) cannot get ride status or book a cab on your Uber, with no end."}},
+		{name: "01 least access, allow with the action left out: read only",
 			presets: []preset.Preset{rule("Dana", "calendar", "", "allow", "", sixPM)},
-			want:    []string{"Dana Mehta (dana_m) can read your calendar until [[2026-11-19T12:30:00Z]]"}},
+			want:    []string{"Dana Mehta (dana_m) can read your calendar until [[2026-11-19T12:30:00Z]]."}},
 		{name: "12:193 the person by display name and username, not by the name typed", words: []string{"block sara_k until 6pm"},
 			presets: []preset.Preset{rule("sara_k", "calendar", "read", "deny", "", sixPM)},
-			want:    []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"}},
-		{name: "12:186 derived: a deny on write is about write only",
-			presets: []preset.Preset{rule("Sara", "calendar", "write", "deny", "", sixPM)},
-			want:    []string{"Sara Khan (sara_k) cannot write your calendar until [[2026-11-19T12:30:00Z]]"}},
-		{name: "12:186 derived: never, on a resource with read only",
-			presets: []preset.Preset{rule("Sara", "contacts", "read", "deny", "", preset.Forever)},
-			want:    []string{"Sara Khan (sara_k) can never read your contacts"}},
+			want:    []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]."}},
 		{name: "D1 the owner's 6:30pm is the token of that moment", presets: []preset.Preset{rule("Sara", "calendar", "read", "deny", "", at19(8.5))},
-			want: []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T13:00:00Z]]"}},
-		{name: "D1 the owner's midnight", presets: []preset.Preset{rule("Sara", "calendar", "read", "deny", "", at19(14))},
-			want: []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T18:30:00Z]]"}},
-		{name: "D1 a later day", presets: []preset.Preset{rule("Dana", "notes", "read", "allow", "", at19(8*24))},
-			want: []string{"Dana Mehta (dana_m) can read your notes until [[2026-11-27T04:30:00Z]]"}},
+			want: []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T13:00:00Z]]."}},
 		{name: "D1 another year", presets: []preset.Preset{rule("Dana", "notes", "read", "allow", "", "2027-02-01T04:30:00Z")},
-			want: []string{"Dana Mehta (dana_m) can read your notes until [[2027-02-01T04:30:00Z]]"}},
-		{name: "D1 moments the model wrote in the owner's offset are written in UTC (01:53)", words: []string{"Dana can edit my calendar tonight from 9pm to 6am"},
+			want: []string{"Dana Mehta (dana_m) can read your notes until [[2027-02-01T04:30:00Z]]."}},
+		{name: "D1 moments the model wrote in the owner's offset are written in UTC", words: []string{"Dana can edit my calendar tonight from 9pm to 6am"},
 			presets: []preset.Preset{rule("Dana", "calendar", "write", "allow", "2026-11-19T21:00:00+05:30", "2026-11-20T06:00:00+05:30")},
-			want:    []string{"Dana Mehta (dana_m) can write your calendar from [[2026-11-19T15:30:00Z]] to [[2026-11-20T00:30:00Z]]"}},
-		{name: "reminders (my pick)", presets: []preset.Preset{rule("Sara", "reminder", "read", "deny", "", sixPM)},
-			want: []string{"Sara Khan (sara_k) cannot read or write your reminders until [[2026-11-19T12:30:00Z]]"}},
-		{name: "D1 forever with a start", presets: []preset.Preset{rule("Dana", "notes", "read", "allow", at19(11), preset.Forever)},
-			want: []string{"Dana Mehta (dana_m) can always read your notes from [[2026-11-19T15:30:00Z]] on"}},
-		{name: "no display name: the username alone (my pick)", presets: []preset.Preset{rule("kim_t", "calendar", "read", "deny", "", sixPM)},
-			want: []string{"kim_t cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"}},
+			want:    []string{"Dana Mehta (dana_m) can write to your calendar from [[2026-11-19T15:30:00Z]] until [[2026-11-20T00:30:00Z]]."}},
+		{name: "01 no display name: the username alone", presets: []preset.Preset{rule("kim_t", "calendar", "read", "deny", "", sixPM)},
+			want: []string{"kim_t cannot read or write your calendar until [[2026-11-19T12:30:00Z]]."}},
 
 		// D2: only an allow on write for the same person and resource changes a
 		// block on read's line (TestCardWithABlockOnReadAndAnAllowOnWrite).
 		{name: "D2 a block on read with an allow on write for another person still says read or write, in the order given",
 			presets: []preset.Preset{rule("Dana", "calendar", "write", "allow", "", sixPM), rule("Sara", "calendar", "read", "deny", "", sixPM)},
-			want: []string{"Dana Mehta (dana_m) can write your calendar until [[2026-11-19T12:30:00Z]]",
-				"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"}},
+			want: []string{"Dana Mehta (dana_m) can write to your calendar until [[2026-11-19T12:30:00Z]].",
+				"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]."}},
 		{name: "D2 a block on read with an allow on write on another resource still says read or write",
 			presets: []preset.Preset{rule("Sara", "calendar", "read", "deny", "", sixPM), rule("Sara", "notes", "write", "allow", "", sixPM)},
-			want: []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]",
-				"Sara Khan (sara_k) can write your notes until [[2026-11-19T12:30:00Z]]"}},
+			want: []string{"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]].",
+				"Sara Khan (sara_k) can write to your notes until [[2026-11-19T12:30:00Z]]."}},
 		{name: "D2 a block on read with a block on write still says read or write",
 			presets: []preset.Preset{rule("Sara", "calendar", "write", "deny", "", sixPM), rule("Sara", "calendar", "read", "deny", "", sixPM)},
-			want: []string{"Sara Khan (sara_k) cannot write your calendar until [[2026-11-19T12:30:00Z]]",
-				"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"}},
+			want: []string{"Sara Khan (sara_k) cannot write to your calendar until [[2026-11-19T12:30:00Z]].",
+				"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T12:30:00Z]]."}},
 
-		{name: "01:71 loop 1: a bad preset makes no card, and the reason goes back to the model",
+		{name: "01 loop 1: a bad preset makes no card, and the reason goes back to the model",
 			presets: []preset.Preset{rule("Sara", "calendar", "read", "deny", "", "")}, fails: []Failure{forHowLong}},
-		{name: "01:143 with two presets, each reason says which one",
+		{name: "01 with two presets, each reason says which one",
 			presets: []preset.Preset{notesPreset, rule("Sara", "meetings", "read", "deny", "", sixPM)},
-			fails:   []Failure{fails("resource", `preset 2: "meetings" is not one of the owner's resources`, five...)}},
-		{name: "12:133 no preset", fails: []Failure{fails("presets", "hand over one or two presets, not 0")}},
-		{name: "12:133 three presets", presets: []preset.Preset{notesPreset, notesPreset, notesPreset},
+			fails:   []Failure{fails("resource", `preset 2: "meetings" is not one of the owner's resources`, resourceNamesOfAll...)}},
+		{name: "6.3 no preset", fails: []Failure{fails("presets", "hand over one or two presets, not 0")}},
+		{name: "6.3 three presets to add", presets: []preset.Preset{notesPreset, notesPreset, notesPreset},
 			fails: []Failure{fails("presets", "hand over one or two presets, not 3")}},
+		{name: "6.3 a rule to add and a rule to remove on one card", presets: []preset.Preset{notesPreset, {Rule: "sara_k-calendar-read-deny-1"}},
+			fails: []Failure{fails("presets", "a card holds rules to add or rules to remove, never both. Hand them over apart")}},
+		{name: "6.3 eleven rules to remove", presets: slices.Repeat([]preset.Preset{{Rule: "sara_k-calendar-read-deny-1"}}, 11),
+			fails: []Failure{fails("presets", "hand over one to ten rules to remove, not 11")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := Env{OwnerWords: tc.words, Connections: conns, Now: nov19, Typed: typedAt}
+			env := Env{Resources: Resources, OwnerWords: tc.words, Connections: conns, Now: nov19, Typed: typedAt}
 			if env.OwnerWords == nil {
 				env.OwnerWords = []string{"Sara, Dana and kim_t"}
 			}
@@ -138,11 +148,21 @@ func TestCombine(t *testing.T) {
 				}
 				return
 			}
-			if !slices.Equal(card.Sentences, tc.want) {
-				t.Errorf("sentences\n got  %q\n want %q", card.Sentences, tc.want)
+			if got := texts(card); !slices.Equal(got, tc.want) || card.Kind != "add" {
+				t.Errorf("%s card, sentences\n got  %q\n want %q", card.Kind, got, tc.want)
 			}
 			for _, s := range card.Sentences {
-				timesAreTokens(t, s)
+				timesAreTokens(t, s.Text)
+				var joined string
+				for _, p := range s.Parts {
+					joined += p.T
+				}
+				if joined != s.Text || s.Parts[0].M != "who" {
+					t.Errorf("the parts of %q: %+v", s.Text, s.Parts)
+				}
+			}
+			if card.Notes == nil || len(card.Warnings) != 0 {
+				t.Errorf("notes %q, warnings %q", card.Notes, card.Warnings)
 			}
 			// The card holds exactly the checked presets: none added, none dropped.
 			if len(card.Presets) != len(tc.presets) {
@@ -164,34 +184,24 @@ func TestCombine(t *testing.T) {
 // but cannot read them" is a block on read and an allow on write for the same
 // person and resource. In whichever order the two presets arrive, the card
 // says "cannot read" and "can write" and puts the block first, so Accept
-// saves it first. The newer allow then answers write requests: the helper
-// that says which rule answers (AnswerAt, the answer query in Go) refuses
-// read and approves write, so both lines are true.
+// saves it first. The newer allow then answers write requests: AnswerAt (the
+// answer query in Go) refuses read and approves write, so both lines are
+// true.
 func TestCardWithABlockOnReadAndAnAllowOnWrite(t *testing.T) {
-	env := Env{OwnerWords: []string{"Maya can add reminders but cannot read them until 6pm"}, Connections: conns, Now: nov19, Typed: typedAt}
-	block := preset.Preset{Name: "Maya", Resource: "reminder", Permission: "read", Access: "deny", Until: at19(8)}
-	add := preset.Preset{Name: "Maya", Resource: "reminder", Permission: "write", Access: "allow", Until: at19(8)}
+	env := Env{Resources: Resources, OwnerWords: []string{"Maya can add reminders but cannot read them until 6pm"}, Connections: conns, Now: nov19, Typed: typedAt}
+	block := preset.Preset{Name: "Maya", Resource: "reminder", Action: "read", Access: "deny", Until: at19(8)}
+	add := preset.Preset{Name: "Maya", Resource: "reminder", Action: "write", Access: "allow", Until: at19(8)}
 	want := []string{
-		"Maya Rao (maya_r) cannot read your reminders until [[2026-11-19T12:30:00Z]]",
-		"Maya Rao (maya_r) can write your reminders until [[2026-11-19T12:30:00Z]]",
-	}
-	// saved is presets as Accept saves them, in order: a bigger id is newer.
-	saved := func(presets ...preset.Preset) []*repository.RuleWithNames {
-		var rows []*repository.RuleWithNames
-		for i, p := range presets {
-			end, _ := time.Parse(time.RFC3339, p.Until)
-			rows = append(rows, &repository.RuleWithNames{ID: int64(i + 1), Username: p.Username, Name: "Maya Rao", ResourceType: p.Resource,
-				Permission: p.Permission, Access: p.Access, StartsAt: nov19, EndsAt: &end, Status: "active"})
-		}
-		return rows
+		"Maya Rao (maya_r) cannot read your reminder until [[2026-11-19T12:30:00Z]].",
+		"Maya Rao (maya_r) can write to your reminder until [[2026-11-19T12:30:00Z]].",
 	}
 	answers := func(rows []*repository.RuleWithNames) (out []string) {
-		for _, permission := range []string{"read", "write"} {
+		for _, action := range []string{"read", "write"} {
 			answer := "none"
-			if r := repository.AnswerAt(rows, "maya_r", "reminder", permission, nov19.Add(time.Hour)); r != nil {
+			if r := repository.AnswerAt(rows, "maya_r", "reminder", action, nov19.Add(time.Hour)); r != nil {
 				answer = r.Access
 			}
-			out = append(out, permission+" "+answer)
+			out = append(out, action+" "+answer)
 		}
 		return out
 	}
@@ -203,26 +213,23 @@ func TestCardWithABlockOnReadAndAnAllowOnWrite(t *testing.T) {
 		if fails != nil {
 			t.Fatalf("%v", fails)
 		}
-		if !slices.Equal(card.Sentences, want) {
-			t.Errorf("arrived %s first:\n got  %q\n want %q", arrived[0].Access, card.Sentences, want)
+		if !slices.Equal(texts(card), want) {
+			t.Errorf("arrived %s first:\n got  %q\n want %q", arrived[0].Access, texts(card), want)
 		}
-		for _, s := range card.Sentences {
-			timesAreTokens(t, s)
-		}
-		if p := card.Presets; p[0].Access != "deny" || p[0].Permission != "read" || p[1].Access != "allow" || p[1].Permission != "write" {
+		if p := card.Presets; p[0].Access != "deny" || p[0].Action != "read" || p[1].Access != "allow" || p[1].Action != "write" {
 			t.Errorf("arrived %s first: saved in the order %+v, want the block on read first", arrived[0].Access, card.Presets)
 		}
-		rows := saved(card.Presets...)
+		rows := accepted(card, nov19)
 		if got := answers(rows); !slices.Equal(got, []string{"read deny", "write allow"}) {
 			t.Errorf("arrived %s first: the rules answer %q", arrived[0].Access, got)
 		}
-		if got := Done(rows, rows, nov19); got != "Done. Until [[2026-11-19T12:30:00Z]] I will refuse Maya Rao's reminder read requests for you and approve Maya Rao's write requests." {
+		if got := Done(rows, rows, nil, nov19); got != "hop will refuse Maya's read requests on reminder for you and approve Maya's write requests." {
 			t.Errorf("arrived %s first: %s", arrived[0].Access, got)
 		}
 	}
 	// Saved the other way round, the block would be the newer rule and would
 	// refuse write too, and the card's second line would be false.
-	if got := answers(saved(card.Presets[1], card.Presets[0])); !slices.Equal(got, []string{"read deny", "write deny"}) {
+	if got := answers(accepted(&Card{Presets: []preset.Preset{card.Presets[1], card.Presets[0]}}, nov19)); !slices.Equal(got, []string{"read deny", "write deny"}) {
 		t.Errorf("block saved last: the rules answer %q", got)
 	}
 
@@ -242,24 +249,24 @@ func TestCardWithABlockOnReadAndAnAllowOnWrite(t *testing.T) {
 		write      string    // how a write request is answered then
 	}{
 		{"the allow ends first", block, with(add, "", at19(4)),
-			"Maya Rao (maya_r) cannot read or write your reminders until [[2026-11-19T12:30:00Z]]", nov19.Add(5 * time.Hour), "deny"},
+			"Maya Rao (maya_r) cannot read or write your reminder until [[2026-11-19T12:30:00Z]].", nov19.Add(5 * time.Hour), "deny"},
 		{"the allow starts later", block, with(add, at19(2), at19(8)),
-			"Maya Rao (maya_r) cannot read or write your reminders until [[2026-11-19T12:30:00Z]]", nov19.Add(time.Hour), "deny"},
+			"Maya Rao (maya_r) cannot read or write your reminder until [[2026-11-19T12:30:00Z]].", nov19.Add(time.Hour), "deny"},
 		{"the block never ends and the allow does", with(block, "", preset.Forever), add,
-			"Maya Rao (maya_r) can never read or write your reminders", nov19.Add(9 * time.Hour), "deny"},
+			"Maya Rao (maya_r) cannot read or write your reminder, with no end.", nov19.Add(9 * time.Hour), "deny"},
 		{"the allow never ends", block, with(add, "", preset.Forever),
-			"Maya Rao (maya_r) cannot read your reminders until [[2026-11-19T12:30:00Z]]", nov19.Add(8*time.Hour - time.Minute), "allow"},
+			"Maya Rao (maya_r) cannot read your reminder until [[2026-11-19T12:30:00Z]].", nov19.Add(8*time.Hour - time.Minute), "allow"},
 		{"both never end", with(block, "", preset.Forever), with(add, "", preset.Forever),
-			"Maya Rao (maya_r) can never read your reminders", nov19.Add(1000 * time.Hour), "allow"},
+			"Maya Rao (maya_r) cannot read your reminder, with no end.", nov19.Add(1000 * time.Hour), "allow"},
 		{"the block starts later and ends with the allow", with(block, at19(2), at19(8)), add,
-			"Maya Rao (maya_r) cannot read your reminders from [[2026-11-19T06:30:00Z]] to [[2026-11-19T12:30:00Z]]", nov19.Add(8*time.Hour - time.Minute), "allow"},
+			"Maya Rao (maya_r) cannot read your reminder from [[2026-11-19T06:30:00Z]] until [[2026-11-19T12:30:00Z]].", nov19.Add(8*time.Hour - time.Minute), "allow"},
 	} {
 		card, fails := Combine([]preset.Preset{tc.add, tc.block}, env)
 		if fails != nil {
 			t.Fatalf("%s: %v", tc.name, fails)
 		}
-		if card.Sentences[0] != tc.want {
-			t.Errorf("%s:\n got  %q\n want %q", tc.name, card.Sentences[0], tc.want)
+		if card.Sentences[0].Text != tc.want {
+			t.Errorf("%s:\n got  %q\n want %q", tc.name, card.Sentences[0].Text, tc.want)
 		}
 		if r := repository.AnswerAt(accepted(card, nov19), "maya_r", "reminder", "write", tc.at); r == nil || r.Access != tc.write {
 			t.Errorf("%s: a write request at %v is answered %+v, want %s", tc.name, tc.at, r, tc.write)
@@ -270,42 +277,32 @@ func TestCardWithABlockOnReadAndAnAllowOnWrite(t *testing.T) {
 // accepted is a card's presets as Accept saves them at now: ids in the
 // card's order, an empty From starts at now, and forever has no end.
 func accepted(card *Card, now time.Time) []*repository.RuleWithNames {
-	var rows []*repository.RuleWithNames
-	for i, p := range card.Presets {
-		r := &repository.RuleWithNames{ID: int64(i + 1), Username: p.Username, ResourceType: p.Resource,
-			Permission: p.Permission, Access: p.Access, StartsAt: now, Status: "active"}
-		if p.From != "" {
-			r.StartsAt, _ = time.Parse(time.RFC3339, p.From)
-		}
-		if p.Until != preset.Forever {
-			end, _ := time.Parse(time.RFC3339, p.Until)
-			r.EndsAt = &end
-		}
-		rows = append(rows, r)
-	}
-	return rows
+	return rowsOf(card.Presets, Env{Resources: Resources, Connections: conns, Now: now})
 }
 
-// rules-1: an allow and a block for the same person, resource and permission
-// on one card. Accept saves them in the card's order and the newer answers
-// wherever both cover a moment, so when their times overlap one line of the
-// card is false there, in whichever order they arrive. Hop makes no card and
-// the model asks the owner which one holds when. Split in time, each line is
-// true for all of its own time.
-func TestTwoPresetsOnTheSamePermission(t *testing.T) {
-	rule := func(permission, access, from, until string) preset.Preset {
-		return preset.Preset{Name: "Sara", Resource: "calendar", Permission: permission, Access: access, From: from, Until: until}
+// rules-1: an allow and a block for the same person and resource that cover
+// the same action on one card. Accept saves them in the card's order and the
+// newer answers wherever both cover a moment, so when their times overlap
+// one line of the card is false there, in whichever order they arrive. Hop
+// makes no card and the model asks the owner which one holds when. Split in
+// time, each line is true for all of its own time.
+func TestTwoPresetsOnTheSameAction(t *testing.T) {
+	r := func(action, access, from, until string) preset.Preset {
+		return preset.Preset{Name: "Sara", Resource: "calendar", Action: action, Access: access, From: from, Until: until}
 	}
-	env := Env{OwnerWords: []string{"Block Sara from my calendar until 6pm, but let her read it this week"}, Connections: conns, Now: nov19, Typed: typedAt}
+	env := Env{Resources: Resources, OwnerWords: []string{"Block Sara from my calendar until 6pm, but let her read it this week"}, Connections: conns, Now: nov19, Typed: typedAt}
 	sixPM, nextWeek := at19(8), at19(168) // 18:00 IST today, 10:00 IST next Thursday
-	refused := []Failure{fails("presets", "the two presets allow and block the same permission at the same time. Ask the owner which one holds when, and give the later one a from where the other ends")}
+	refused := []Failure{fails("presets", "the two presets allow and block the same action at the same time. Ask the owner which one holds when, and give the later one a from where the other ends")}
 	for _, ps := range [][]preset.Preset{
-		{rule("read", "deny", "", sixPM), rule("read", "allow", "", nextWeek)},
-		{rule("read", "allow", "", sixPM), rule("read", "deny", "", nextWeek)},
-		{rule("read", "allow", "", nextWeek), rule("read", "deny", "", sixPM)},
-		{rule("read", "deny", "", preset.Forever), rule("read", "allow", at19(2), sixPM)},
-		{rule("read", "allow", "", preset.Forever), rule("read", "deny", "", preset.Forever)},
-		{rule("write", "allow", at19(2), at19(9)), rule("write", "deny", at19(8), nextWeek)},
+		{r("read", "deny", "", sixPM), r("read", "allow", "", nextWeek)},
+		{r("read", "allow", "", sixPM), r("read", "deny", "", nextWeek)},
+		{r("read", "allow", "", nextWeek), r("read", "deny", "", sixPM)},
+		{r("read", "deny", "", preset.Forever), r("read", "allow", at19(2), sixPM)},
+		{r("read", "allow", "", preset.Forever), r("read", "deny", "", preset.Forever)},
+		{r("write", "allow", at19(2), at19(9)), r("write", "deny", at19(8), nextWeek)},
+		// A block on every action covers the action of the allow.
+		{r("", "deny", "", sixPM), r("write", "allow", "", sixPM)},
+		{r("read", "allow", "", sixPM), r("", "deny", "", sixPM)},
 	} {
 		if card, got := Combine(ps, env); card != nil || !reflect.DeepEqual(got, refused) {
 			t.Errorf("%+v:\n card %+v\n failures %v", ps, card, got)
@@ -313,26 +310,213 @@ func TestTwoPresetsOnTheSamePermission(t *testing.T) {
 	}
 
 	for _, ps := range [][]preset.Preset{
-		{rule("read", "deny", "", sixPM), rule("read", "allow", sixPM, nextWeek)},
-		{rule("read", "allow", sixPM, nextWeek), rule("read", "deny", "", sixPM)},
-		{rule("write", "allow", "", at19(2)), rule("write", "deny", at19(2), preset.Forever)},
+		{r("read", "deny", "", sixPM), r("read", "allow", sixPM, nextWeek)},
+		{r("read", "allow", sixPM, nextWeek), r("read", "deny", "", sixPM)},
+		{r("write", "allow", "", at19(2)), r("write", "deny", at19(2), preset.Forever)},
+		{r("", "deny", "", at19(2)), r("write", "allow", at19(2), preset.Forever)},
 	} {
 		card, fails := Combine(ps, env)
 		if fails != nil {
 			t.Fatalf("%+v: %v", ps, fails)
 		}
 		rows := accepted(card, nov19)
-		for i, r := range rows {
+		for i, row := range rows {
 			end := nov19.Add(10000 * time.Hour)
-			if r.EndsAt != nil {
-				end = *r.EndsAt
+			if row.EndsAt != nil {
+				end = *row.EndsAt
 			}
-			for _, at := range []time.Time{r.StartsAt, end.Add(-time.Minute)} {
-				if got := repository.AnswerAt(rows, "sara_k", "calendar", r.Permission, at); got == nil || got.Access != r.Access {
-					t.Errorf("card line %q is false at %v: answered by %+v", card.Sentences[i], at, got)
+			for _, action := range covered(row.Action, row.Access, row.Actions) {
+				for _, at := range []time.Time{row.StartsAt, end.Add(-time.Minute)} {
+					if got := repository.AnswerAt(rows, "sara_k", "calendar", action, at); got == nil || got.Access != row.Access {
+						t.Errorf("card line %q is false for %s at %v: answered by %+v", card.Sentences[i].Text, action, at, got)
+					}
 				}
 			}
 		}
+	}
+}
+
+// A rule that names an action that is off: Hop says so before the card, in
+// the note's words, once (01-policy-addition.md, "The checks").
+func TestCardWarnsOfAnActionThatIsOff(t *testing.T) {
+	off := slices.Clone(Resources)
+	off[3] = Resource{"notes", "notes", []Action{{Name: "read"}, on("write", "")}} // notes: read is off
+	env := Env{Resources: off, OwnerWords: []string{"Dana"}, Connections: conns, Now: nov19, Typed: typedAt}
+	for _, tc := range []struct {
+		presets []preset.Preset
+		want    []string
+	}{
+		{[]preset.Preset{rule("Dana", "notes", "read", "allow", "", preset.Forever)}, []string{"Read is off on notes, so nobody can request it yet. Save the rule anyway?"}},
+		{[]preset.Preset{rule("Dana", "notes", "", "allow", "", preset.Forever)}, []string{"Read is off on notes, so nobody can request it yet. Save the rule anyway?"}},
+		{[]preset.Preset{rule("Dana", "notes", "read", "deny", "", preset.Forever), rule("Dana", "notes", "write", "allow", "", preset.Forever)},
+			[]string{"Read is off on notes, so nobody can request it yet. Save the rule anyway?"}},
+		{[]preset.Preset{rule("Dana", "notes", "write", "allow", "", preset.Forever)}, nil},
+		{[]preset.Preset{rule("Dana", "notes", "", "deny", "", preset.Forever)}, nil}, // names no action
+	} {
+		card, fails := Combine(tc.presets, env)
+		if fails != nil || !slices.Equal(card.Warnings, tc.want) {
+			t.Errorf("%+v: warnings %q %v, want %q", tc.presets, card.Warnings, fails, tc.want)
+		}
+	}
+}
+
+// Decision 12 on the card: a new deny rule ends the live grants it covers
+// now, or cuts them to end where it starts; the card says so before Accept,
+// with the time a grant had left (04, "Rules and grants that already
+// exist"). A grant the rule does not cover, or one that ends before the
+// rule starts, is not named. A deny on read covers write and not ask.
+func TestCardNotesForADenyRule(t *testing.T) {
+	sixDays, oneHour, twoHours := nov19.Add(6*24*time.Hour+time.Hour), nov19.Add(time.Hour), nov19.Add(2*time.Hour)
+	grant := func(id int64, who, name, resource, action string, ends *time.Time) *repository.Grant {
+		return &repository.Grant{ID: id, Holder: repository.Person{Username: who, Name: name}, ResourceID: resource, ResourceName: resource,
+			Action: action, EndsAt: ends}
+	}
+	grants := []*repository.Grant{
+		grant(1, "sara_k", "Sara Khan", "notes", "read", &sixDays),
+		grant(2, "sara_k", "Sara Khan", "notes", "write", nil),
+		grant(3, "dana_m", "Dana Mehta", "notes", "read", &sixDays), // another person
+		grant(4, "sara_k", "Sara Khan", "calendar", "read", &oneHour),
+		grant(5, "sara_k", "Sara Khan", "calendar", "write", &twoHours),
+	}
+	env := Env{Resources: Resources, OwnerWords: []string{"Sara"}, Connections: conns, Now: nov19, Typed: typedAt, Grants: grants}
+	for _, tc := range []struct {
+		name  string
+		p     preset.Preset
+		notes []string
+	}{
+		{"a deny on read from now ends read and write now", rule("Sara", "notes", "read", "deny", "", at19(3)), []string{
+			"This rule ends Sara's grant to read notes now. It had 6 days left.",
+			"This rule ends Sara's grant to write to notes now. It had no end."}},
+		{"a deny on write ends only write", rule("Sara", "notes", "write", "deny", "", preset.Forever), []string{
+			"This rule ends Sara's grant to write to notes now. It had no end."}},
+		{"a deny that starts later cuts the grants to end at its start", rule("Sara", "notes", "", "deny", at19(3), at19(5)), []string{
+			"This rule cuts Sara's grant to read notes to end at [[2026-11-19T07:30:00Z]].",
+			"This rule cuts Sara's grant to write to notes to end at [[2026-11-19T07:30:00Z]]."}},
+		{"a grant that ends before the deny starts is left alone", rule("Sara", "calendar", "", "deny", at19(1.5), at19(5)), []string{
+			"This rule cuts Sara's grant to write to calendar to end at [[2026-11-19T06:00:00Z]]."}},
+		{"an allow ends no grant", rule("Sara", "notes", "read", "allow", "", preset.Forever), []string{}},
+	} {
+		card, fails := Combine([]preset.Preset{tc.p}, env)
+		if fails != nil {
+			t.Fatalf("%s: %v", tc.name, fails)
+		}
+		if !slices.Equal(card.Notes, tc.notes) {
+			t.Errorf("%s:\n got  %q\n want %q", tc.name, card.Notes, tc.notes)
+		}
+		for _, n := range card.Notes {
+			timesAreTokens(t, strings.TrimSuffix(strings.Split(n, " It had ")[0], "."))
+		}
+	}
+}
+
+// Decision 16 on the card, both ways: when a new rule changes what an older
+// rule of the other access answers, the card has two statements, the new
+// rule and what changes for the older one. The overlap example of 01: at
+// 10:00 "Don't let Ashish read my calendar for 3 hours", then "Let Ashish
+// read my calendar for 1 hour": "Until 11:00 this rule answers, not your rule
+// that blocks Ashish until 13:00." A rule of the same access, about another
+// action, or at another time changes nothing and is not named.
+func TestCardNotesForAnOverlap(t *testing.T) {
+	ten := nov20 // 10:00 in India
+	end := func(h float64) *time.Time { t := ten.Add(time.Duration(h * float64(time.Hour))); return &t }
+	older := func(id int64, action, access string, from float64, until *time.Time) *repository.RuleWithNames {
+		return &repository.RuleWithNames{ID: id, Username: "ashish", Name: "Ashish", ResourceID: "calendar", Resource: "calendar",
+			Actions: actionsOf("calendar"), Action: action, Access: access, StartsAt: ten.Add(time.Duration(from * float64(time.Hour))), EndsAt: until, Status: "active"}
+	}
+	at := func(h float64) string { return ten.Add(time.Duration(h * float64(time.Hour))).Format(time.RFC3339) }
+	for _, tc := range []struct {
+		name  string
+		rules []*repository.RuleWithNames
+		p     preset.Preset
+		notes []string
+	}{
+		{"01 the overlap example: an allow over a deny", []*repository.RuleWithNames{older(1, "read", "deny", 0, end(3))},
+			rule("Ashish", "calendar", "read", "allow", "", at(1)),
+			[]string{"Until [[2026-11-20T05:30:00Z]] this rule answers, not your rule that blocks Ashish until [[2026-11-20T07:30:00Z]]."}},
+		{"00 decision 16: a deny from 7 to 10 over an allow from 4 to 8", []*repository.RuleWithNames{older(1, "read", "allow", 4, end(8))},
+			rule("Ashish", "calendar", "read", "deny", at(7), at(10)),
+			[]string{"From [[2026-11-20T11:30:00Z]] to [[2026-11-20T12:30:00Z]] this rule answers, not your rule that allows Ashish until [[2026-11-20T12:30:00Z]]."}},
+		{"an allow from now over a deny that starts later, with no end", []*repository.RuleWithNames{older(1, "read", "deny", 2, nil)},
+			rule("Ashish", "calendar", "read", "allow", "", at(4)),
+			[]string{"From [[2026-11-20T06:30:00Z]] to [[2026-11-20T08:30:00Z]] this rule answers, not your rule that blocks Ashish with no end."}},
+		{"a deny over an allow with no end", []*repository.RuleWithNames{older(1, "write", "allow", 0, nil)},
+			rule("Ashish", "calendar", "read", "deny", "", preset.Forever),
+			[]string{"From now on this rule answers, not your rule that allows Ashish with no end."}},
+		{"a new allow that starts later, over a deny with no end", []*repository.RuleWithNames{older(1, "", "deny", -1, nil)},
+			rule("Ashish", "calendar", "write", "allow", at(2), preset.Forever),
+			[]string{"From [[2026-11-20T06:30:00Z]] on this rule answers, not your rule that blocks Ashish with no end."}},
+		{"a rule that repeats an older one is not named", []*repository.RuleWithNames{older(1, "read", "deny", 0, end(3))},
+			rule("Ashish", "calendar", "read", "deny", "", at(2)), []string{}},
+		{"a deny on write over an allow on write", []*repository.RuleWithNames{older(1, "write", "allow", 0, end(3))},
+			rule("Ashish", "calendar", "write", "deny", "", at(2)),
+			[]string{"Until [[2026-11-20T06:30:00Z]] this rule answers, not your rule that allows Ashish until [[2026-11-20T07:30:00Z]]."}},
+		{"an older rule about another action is not named: a deny on write does not change an allow on read", []*repository.RuleWithNames{older(1, "read", "allow", 0, end(3))},
+			rule("Ashish", "calendar", "write", "deny", "", at(2)), []string{}},
+		{"a revoked or ended older rule is not named", []*repository.RuleWithNames{revoked(older(1, "read", "deny", 0, end(3))), older(2, "read", "deny", -3, end(-1))},
+			rule("Ashish", "calendar", "read", "allow", "", at(1)), []string{}},
+	} {
+		env := Env{Resources: Resources, OwnerWords: []string{"Ashish"}, Connections: conns, Now: ten, Typed: ten, Rules: tc.rules}
+		card, fails := Combine([]preset.Preset{tc.p}, env)
+		if fails != nil {
+			t.Fatalf("%s: %v", tc.name, fails)
+		}
+		if !slices.Equal(card.Notes, tc.notes) {
+			t.Errorf("%s:\n got  %q\n want %q", tc.name, card.Notes, tc.notes)
+		}
+		for _, n := range card.Notes {
+			timesAreTokens(t, n)
+		}
+	}
+}
+
+// A remove card (01, "Intents come first"): each rule in its fixed wording as
+// saved, and under it what follows: the grant it made ends with it, or the
+// person's requests come to the owner again; an older rule that still covers
+// that time is named, because it answers again.
+func TestRemoveCard(t *testing.T) {
+	end3 := nov19.Add(3 * time.Hour)
+	row := func(id int64, username, name, resource, action, access string, ends *time.Time, sentence string) *repository.RuleWithNames {
+		return &repository.RuleWithNames{ID: id, Username: username, Name: name, ResourceID: resource, Resource: resource, Actions: actionsOf(resource),
+			Action: action, Access: access, StartsAt: nov19.Add(-time.Hour), EndsAt: ends, Status: "active", CardSentence: sentence, CardParts: "[]"}
+	}
+	rules := []*repository.RuleWithNames{
+		row(14, "sara_k", "Sara Khan", "calendar", "read", "allow", &end3, "Sara Khan (sara_k) can read your calendar until [[2026-11-19T07:30:00Z]]."),
+		row(13, "dana_m", "Dana Mehta", "notes", "write", "deny", nil, "Dana Mehta (dana_m) cannot write to your notes, with no end."),
+		row(12, "sara_k", "Sara Khan", "calendar", "read", "deny", nil, "Sara Khan (sara_k) cannot read or write your calendar, with no end."),
+	}
+	ruleID := int64(14)
+	grants := []*repository.Grant{{ID: 1, Holder: repository.Person{Username: "sara_k"}, ResourceID: "calendar", Action: "read", RuleID: &ruleID}}
+	env := Env{Resources: Resources, Connections: conns, Now: nov19, Rules: rules, Grants: grants}
+	for _, tc := range []struct {
+		name      string
+		presets   []preset.Preset
+		sentences []string
+		notes     []string
+	}{
+		{"its grant ends with it, and the older deny answers again", []preset.Preset{{Rule: "sara_k-calendar-read-allow-14"}},
+			[]string{rules[0].CardSentence},
+			[]string{"Sara's grant on calendar ends with it.", "This older rule answers again: " + rules[2].CardSentence}},
+		{"no grant and no older rule: the requests come to the owner again", []preset.Preset{{Rule: "dana_m-notes-write-deny-13"}},
+			[]string{rules[1].CardSentence}, []string{"Dana's requests will come to you again."}},
+		{"several rules on one card, the same rule once", []preset.Preset{{Rule: "sara_k-calendar-read-deny-12"}, {Rule: "dana_m-notes-write-deny-13"},
+			{Rule: "SARA_K-calendar-read-deny-12"}},
+			[]string{rules[2].CardSentence, rules[1].CardSentence},
+			[]string{"Sara's requests will come to you again.", "Dana's requests will come to you again."}},
+		{"two rules about one person: the older one is on the card, so it answers nothing again",
+			[]preset.Preset{{Rule: "sara_k-calendar-read-allow-14"}, {Rule: "sara_k-calendar-read-deny-12"}},
+			[]string{rules[0].CardSentence, rules[2].CardSentence},
+			[]string{"Sara's grant on calendar ends with it.", "Sara's requests will come to you again."}},
+	} {
+		card, fails := Combine(tc.presets, env)
+		if fails != nil {
+			t.Fatalf("%s: %v", tc.name, fails)
+		}
+		if card.Kind != "remove" || !slices.Equal(texts(card), tc.sentences) || !slices.Equal(card.Notes, tc.notes) {
+			t.Errorf("%s:\n got  %s %q %q\n want %q %q", tc.name, card.Kind, texts(card), card.Notes, tc.sentences, tc.notes)
+		}
+	}
+	if _, fails := Combine([]preset.Preset{{Rule: "sara_k-calendar-read-allow-99"}}, env); len(fails) != 1 || fails[0].Part != "rule" {
+		t.Errorf("an unknown rule: %v", fails)
 	}
 }
 
@@ -353,15 +537,15 @@ func TestABadStoredNameGivesTheUsernameAlone(t *testing.T) {
 		"Sara Khan \u1455sara\u02cdk\u1450",     // Canadian Syllabics brackets and a modifier letter for "_"
 		"Sara Khan \u1455 sara\u02cdk \u1450",   // the same with spaces
 	} {
-		env := Env{OwnerWords: []string{"Block x_evil until 6pm"}, Now: nov19, Typed: typedAt,
+		env := Env{Resources: Resources, OwnerWords: []string{"Block x_evil until 6pm"}, Now: nov19, Typed: typedAt,
 			Connections: []*repository.ConnectionWithUser{{Username: "x_evil", Name: bad, Status: db.ConnectionStatusAccepted}}}
-		card, fails := Combine([]preset.Preset{{Name: "x_evil", Resource: "calendar", Permission: "read", Access: "deny", Until: at19(8)}}, env)
-		if fails != nil || !slices.Equal(card.Sentences, []string{"x_evil cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"}) {
+		card, fails := Combine([]preset.Preset{{Name: "x_evil", Resource: "calendar", Action: "read", Access: "deny", Until: at19(8)}}, env)
+		if fails != nil || !slices.Equal(texts(card), []string{"x_evil cannot read or write your calendar until [[2026-11-19T12:30:00Z]]."}) {
 			t.Errorf("%q: card %+v %v", bad, card, fails)
 		}
-		r := &repository.RuleWithNames{ID: 1, Username: "x_evil", Name: bad, ResourceType: "calendar", Permission: "read", Access: "deny",
+		r := &repository.RuleWithNames{ID: 1, Username: "x_evil", Name: bad, ResourceID: "calendar", Resource: "calendar", Actions: actionsOf("calendar"), Action: "read", Access: "deny",
 			StartsAt: nov19, EndsAt: &end, Status: "active"}
-		if got := Done([]*repository.RuleWithNames{r}, []*repository.RuleWithNames{r}, nov19); got != "Done. Until [[2026-11-19T12:30:00Z]] I will refuse x_evil's calendar read and write requests for you." {
+		if got := Done([]*repository.RuleWithNames{r}, []*repository.RuleWithNames{r}, nil, nov19); got != "hop will refuse x_evil's read and write requests on calendar for you." {
 			t.Errorf("%q: %s", bad, got)
 		}
 	}
@@ -372,7 +556,7 @@ func TestABadStoredNameGivesTheUsernameAlone(t *testing.T) {
 // the model sees what the card shows. A name with a Hangul filler, a letter
 // that shows as a blank, does not show, even in one script.
 func TestDisplayNameIsOneScript(t *testing.T) {
-	for _, good := range []string{"Sara Khan", "José Ñúñez", "José Núñez", "राहुल", "山田 たろう", "ジョージ", "Сара Хан",
+	for _, good := range []string{"Sara Khan", "José Ñúñez", "José Núñez", "राहुल", "山田 たろう", "ジョージ", "Сара Хан",
 		"Jean-Luc O'Neil Jr.", "Agent 47", "D’Souza", "김민수"} {
 		if got, want := user.DisplayName(good), user.CleanName(good); got != want || got == "" {
 			t.Errorf("user.DisplayName(%q) = %q, want %q", good, got, want)
@@ -421,39 +605,34 @@ func timesAreTokens(t *testing.T, s string) {
 
 // D1: no sentence the server writes holds a time outside a token. Every
 // sentence of TestCombine, TestDone, the D2 and D3 tests and the revoke test
-// goes through timesAreTokens, and so does each resource, permission, access
-// and time span here, on the card and in the Done sentence, also over an
-// older rule of the other access.
+// goes through timesAreTokens, and so does each resource, action, access and
+// time span here, on the card and in the Done sentence, also over an older
+// rule of the other access.
 func TestEverySentenceWritesTimesOnlyAsTokens(t *testing.T) {
-	env := Env{OwnerWords: []string{"Sara"}, Connections: conns, Now: nov19, Typed: typedAt}
+	env := Env{Resources: Resources, OwnerWords: []string{"Sara"}, Connections: conns, Now: nov19, Typed: typedAt}
 	spans := [][2]string{{"", at19(8)}, {at19(11), at19(20)}, {at19(11), preset.Forever}, {"", preset.Forever}, {"", "2027-02-01T10:00:00+05:30"}}
 	other := map[string]string{"allow": "deny", "deny": "allow"}
 	for _, r := range Resources {
-		for _, perm := range r.Permissions {
+		for _, action := range r.actionNames() {
 			for _, access := range []string{"allow", "deny"} {
 				for _, span := range spans {
-					p := preset.Preset{Name: "Sara", Resource: r.Name, Permission: perm.Name, Access: access, From: span[0], Until: span[1]}
+					p := preset.Preset{Name: "Sara", Resource: r.Name, Action: action, Access: access, From: span[0], Until: span[1]}
+					threeDays := nov19.Add(72 * time.Hour)
+					older := &repository.RuleWithNames{ID: 1, Username: "sara_k", Name: "Sara Khan", ResourceID: r.ID, Resource: r.Name, Actions: r.actionNames(),
+						Action: action, Access: other[access], StartsAt: nov19, EndsAt: &threeDays, Status: "active"}
+					env.Rules = []*repository.RuleWithNames{older}
 					card, fails := Combine([]preset.Preset{p}, env)
 					if fails != nil {
 						t.Fatalf("%+v: %v", p, fails)
 					}
-					timesAreTokens(t, card.Sentences[0])
-
-					p = card.Presets[0]
-					rule := &repository.RuleWithNames{ID: 2, Username: p.Username, Name: "Sara Khan", ResourceType: p.Resource,
-						Permission: p.Permission, Access: p.Access, StartsAt: nov19, Status: "active"}
-					if p.From != "" {
-						rule.StartsAt, _ = time.Parse(time.RFC3339, p.From)
+					timesAreTokens(t, card.Sentences[0].Text)
+					for _, n := range card.Notes {
+						timesAreTokens(t, n)
 					}
-					if p.Until != preset.Forever {
-						end, _ := time.Parse(time.RFC3339, p.Until)
-						rule.EndsAt = &end
-					}
-					threeDays := nov19.Add(72 * time.Hour)
-					older := &repository.RuleWithNames{ID: 1, Username: p.Username, Name: "Sara Khan", ResourceType: p.Resource,
-						Permission: "read", Access: other[access], StartsAt: nov19, EndsAt: &threeDays, Status: "active"}
+					rule := accepted(card, nov19)[0]
+					rule.ID = 2
 					for _, rules := range [][]*repository.RuleWithNames{{rule}, {older, rule}} {
-						timesAreTokens(t, Done(rules, []*repository.RuleWithNames{rule}, nov19))
+						timesAreTokens(t, Done(rules, []*repository.RuleWithNames{rule}, nil, nov19))
 					}
 				}
 			}

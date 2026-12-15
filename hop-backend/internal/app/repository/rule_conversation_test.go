@@ -42,12 +42,12 @@ func TestRuleConversationFinishSavesBothOrNeither(t *testing.T) {
 		t.Fatalf("Start: %v %v", ok, err)
 	}
 
-	good := NewRule{SenderID: sender, ResourceType: "calendar", Permission: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}
+	good := NewRule{SenderID: sender, ResourceID: "calendar", Action: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}
 	bad := good
 	bad.Access = "maybe" // the ENUM refuses it
 	err := repo.Finish(&TurnEnd{ConversationID: id, OwnerID: owner, Status: "saved",
 		Messages: []RuleMessage{{Role: "owner", Kind: "text", Body: "typed"}}, Rules: []NewRule{good, bad},
-		Done: func(_, _ []*RuleWithNames) string { return "Done." }})
+		Done: func(_, _ []*RuleWithNames, _ []int64) string { return "Done." }})
 	if err == nil {
 		t.Fatal("a card whose second rule cannot be saved was saved")
 	}
@@ -120,8 +120,8 @@ func TestRuleConversationFinishAndARemoveAtOnce(t *testing.T) {
 				time.Sleep(later)
 			}
 			finishErr = repo.Finish(&TurnEnd{ConversationID: id, OwnerID: owner, Status: "saved",
-				Rules: []NewRule{{SenderID: sender, ResourceType: "calendar", Permission: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}},
-				Done:  func(_, _ []*RuleWithNames) string { return "Done." }})
+				Rules: []NewRule{{SenderID: sender, ResourceID: "calendar", Action: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}},
+				Done:  func(_, _ []*RuleWithNames, _ []int64) string { return "Done." }})
 		}()
 		close(start)
 		wg.Wait()
@@ -226,8 +226,8 @@ func TestRuleConversationFinishTriesADeadlockOnceMore(t *testing.T) {
 
 		err := repo.Finish(&TurnEnd{ConversationID: id, OwnerID: owner, Status: "saved",
 			Messages: []RuleMessage{{Role: "owner", Kind: "text", Body: "typed"}},
-			Rules:    []NewRule{{SenderID: sender, ResourceType: "calendar", Permission: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}},
-			Done:     func(_, _ []*RuleWithNames) string { return "Done." }})
+			Rules:    []NewRule{{SenderID: sender, ResourceID: "calendar", Action: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}},
+			Done:     func(_, _ []*RuleWithNames, _ []int64) string { return "Done." }})
 		var mysqlErr *mysql.MySQLError
 		if tc.saved && err != nil || !tc.saved && !(errors.As(err, &mysqlErr) && mysqlErr.Number == 1213) {
 			t.Errorf("%d deadlocks: Finish = %v", tc.deadlocks, err)

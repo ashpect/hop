@@ -21,11 +21,12 @@ type Person struct {
 
 // Row is one entry of GET /connections.
 type Row struct {
-	Username   string     `json:"username"`
-	Name       string     `json:"name"`
-	State      string     `json:"state"`
-	CreatedAt  time.Time  `json:"created_at"`
-	AcceptedAt *time.Time `json:"accepted_at"`
+	Username    string     `json:"username"`
+	Name        string     `json:"name"`
+	State       string     `json:"state"`
+	CreatedAt   time.Time  `json:"created_at"`
+	AcceptedAt  *time.Time `json:"accepted_at"`
+	LastAskedAt *time.Time `json:"last_asked_at"` // the newest request they sent the caller
 }
 
 // usernameRequest is the body of every POST here: the other person.

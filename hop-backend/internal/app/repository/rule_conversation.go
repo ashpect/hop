@@ -1,11 +1,13 @@
 package repository
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 
@@ -33,12 +35,15 @@ type RuleMessage struct {
 	Body string // the text, or the card as JSON
 }
 
-// NewRule is one preset of the card as Accept saves it.
+// NewRule is one preset of the card as Accept saves it. Action "" is every
+// action of the resource. CardParts is the card sentence's parts as JSON,
+// "[]" when the card has none.
 type NewRule struct {
-	SenderID, ResourceType, Permission, Access string
-	StartsAt                                   *int64 // Unix seconds; nil starts the rule at Accept, by the database's NOW()
-	EndsAt                                     *int64 // Unix seconds; nil is forever
-	TypedSentence, CardSentence                string
+	SenderID, ResourceID, Action, Access string
+	StartsAt                             *int64 // Unix seconds; nil starts the rule at Accept, by the database's NOW()
+	EndsAt                               *int64 // Unix seconds; nil is forever
+	TypedSentence, CardSentence          string
+	CardParts                            string
 }
 
 // TurnEnd is everything one finished turn writes, in one transaction
@@ -50,11 +55,14 @@ type TurnEnd struct {
 	PauseID, WaitingFor     string // open
 	CardID                  string // open and waiting for a decision: the card now showing
 	Messages                []RuleMessage
-	Rules                   []NewRule // saved: the card's presets, in the card's order
-	// Done writes Hop's reply after a save from the owner's rules (newest
-	// first) and the saved rows (in the card's order). It runs inside the
-	// transaction, so it sees the rows' real starts_at.
-	Done func(all, saved []*RuleWithNames) string
+	Rules                   []NewRule // saved, an add card: its presets, in the card's order
+	Revoke                  []int64   // saved, a remove card: its rules, revoked all or none
+	// Done writes Hop's reply after a save from the owner's rules after it
+	// (newest first) and the rules the card touched, in the card's order: the
+	// rows saved, or the rows revoked with, for each, how many live grants
+	// ended with it. It runs inside the transaction, so it sees the rows' real
+	// starts_at.
+	Done func(all, touched []*RuleWithNames, ended []int64) string
 }
 
 // RuleConversationRepository persists rule_conversations and rule_messages.
@@ -95,6 +103,10 @@ type RuleConversationRepository interface {
 // ErrNotConnected is Finish's answer when a rule's two people are no longer
 // connected: a Remove connection got in after the turn read the connections.
 var ErrNotConnected = errors.New("repository: no longer a connection")
+
+// ErrRuleChanged is Finish's answer when a rule of a remove card is no longer
+// active: it was revoked after the turn read the rules. Nothing is written.
+var ErrRuleChanged = errors.New("repository: a rule on the card is no longer active")
 
 type ruleConversationRepository struct {
 	conn *sql.DB
@@ -225,8 +237,10 @@ func (r *ruleConversationRepository) Fail(id, oldPauseID string, msgs []RuleMess
 // clock. Each rule is inserted only while the two are connected, reading
 // their connection row with a shared lock: a Remove connection at the same
 // moment either commits first, and the rule is not saved, or waits, and then
-// revokes it (decision 28). Then the chat, with the "Done" reply worked out
-// from the saved rows. When MySQL reports a deadlock (error 1213), it is
+// revokes it (decision 28). A new deny rule ends or cuts the grants it covers
+// (cutForDeny). A remove card's rules are revoked, all or none, with the
+// grants they made. Then the chat, with the "Done" reply worked out from the
+// rows the card touched. When MySQL reports a deadlock (error 1213), it is
 // tried once more: MySQL has already rolled the deadlocked transaction back.
 // A Remove connection takes the connection row first, so a card about one
 // person waits for it and does not deadlock. A card that names two people
@@ -264,18 +278,18 @@ func (r *ruleConversationRepository) finish(end *TurnEnd) error {
 	}
 
 	msgs := end.Messages
-	if len(end.Rules) > 0 {
-		var ids []int64
+	if len(end.Rules) > 0 || len(end.Revoke) > 0 {
+		var ids, ended []int64
 		for _, nr := range end.Rules {
 			res, err := tx.ExecContext(ctx,
-				`INSERT INTO rules (owner_id, sender_id, resource_type, permission, access, starts_at, ends_at,
-				                    typed_sentence, card_sentence, conversation_id)
-				 SELECT ?, ?, ?, ?, ?, COALESCE(FROM_UNIXTIME(?), NOW()), FROM_UNIXTIME(?), ?, ?, ?
+				`INSERT INTO rules (owner_id, sender_id, resource_id, action, access, starts_at, ends_at,
+				                    typed_sentence, card_sentence, card_parts, conversation_id)
+				 SELECT ?, ?, ?, NULLIF(?, ''), ?, COALESCE(FROM_UNIXTIME(?), NOW()), FROM_UNIXTIME(?), ?, ?, ?, ?
 				 FROM connections
 				 WHERE user_low = LEAST(?, ?) AND user_high = GREATEST(?, ?) AND status = 'accepted'
 				 FOR SHARE;`,
-				end.OwnerID, nr.SenderID, nr.ResourceType, nr.Permission, nr.Access, nr.StartsAt, nr.EndsAt,
-				nr.TypedSentence, nr.CardSentence, end.ConversationID,
+				end.OwnerID, nr.SenderID, nr.ResourceID, nr.Action, nr.Access, nr.StartsAt, nr.EndsAt,
+				nr.TypedSentence, nr.CardSentence, cmp.Or(nr.CardParts, "[]"), end.ConversationID,
 				end.OwnerID, nr.SenderID, end.OwnerID, nr.SenderID)
 			if err != nil {
 				return fmt.Errorf("repository.RuleConversationRepository.Finish: rule: %w", err)
@@ -293,23 +307,107 @@ func (r *ruleConversationRepository) finish(end *TurnEnd) error {
 			}
 			ids = append(ids, id)
 		}
+		for _, nr := range end.Rules {
+			if nr.Access == "deny" {
+				if err := cutForDeny(ctx, tx, end.OwnerID, nr); err != nil {
+					return fmt.Errorf("repository.RuleConversationRepository.Finish: grants: %w", err)
+				}
+			}
+		}
+		for _, id := range end.Revoke {
+			n, err := revokeRule(ctx, tx, end.OwnerID, id)
+			if errors.Is(err, ErrNotFound) {
+				return fmt.Errorf("repository.RuleConversationRepository.Finish: rule %d: %w", id, ErrRuleChanged)
+			}
+			if err != nil {
+				return fmt.Errorf("repository.RuleConversationRepository.Finish: revoke: %w", err)
+			}
+			ids, ended = append(ids, id), append(ended, n)
+		}
 		all, err := listRules(ctx, tx, end.OwnerID)
 		if err != nil {
 			return fmt.Errorf("repository.RuleConversationRepository.Finish: rules: %w", err)
 		}
-		saved := make([]*RuleWithNames, len(ids))
+		touched := make([]*RuleWithNames, len(ids))
 		for _, rule := range all {
 			if i := slices.Index(ids, rule.ID); i >= 0 {
-				saved[i] = rule
+				touched[i] = rule
 			}
 		}
-		msgs = append(slices.Clone(msgs), RuleMessage{Role: "hop", Kind: "done", Body: end.Done(all, saved)})
+		msgs = append(slices.Clone(msgs), RuleMessage{Role: "hop", Kind: "done", Body: end.Done(all, touched, ended)})
 	}
 	if err := addMessages(ctx, tx, end.ConversationID, msgs); err != nil {
 		return fmt.Errorf("repository.RuleConversationRepository.Finish: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("repository.RuleConversationRepository.Finish: commit: %w", err)
+	}
+	return nil
+}
+
+// cutForDeny ends or cuts the live grants a new deny rule covers (decision
+// 12; impl/21-contract.md, part 2, "Saving a deny rule"): the person's grants
+// on the rule's resource for the rule's action, write too when it is read,
+// and every action when it has none. Each ends where the rules, the new one
+// among them, first answer deny for its action (DenyFrom, decision 11): now
+// ends it, with the requests allowed on it that their device has not taken;
+// later cuts its end there. A grant that ends before that is left alone.
+// "Now" is the database's clock, the clock of the new rule's start.
+func cutForDeny(ctx context.Context, tx *sql.Tx, ownerID string, nr NewRule) error {
+	where, args := `1 = 1`, []any{}
+	switch nr.Action {
+	case "":
+	case "read":
+		where = `g.action IN ('read', 'write')`
+	default:
+		where, args = `g.action = ?`, []any{nr.Action}
+	}
+	rows, err := tx.QueryContext(ctx,
+		`SELECT g.id, g.action, UNIX_TIMESTAMP(g.ends_at), UNIX_TIMESTAMP(NOW()) FROM grants g
+		 WHERE g.owner_id = ? AND g.holder_id = ? AND g.resource_id = ? AND `+live+` AND `+where+`
+		 ORDER BY g.id FOR UPDATE;`, append([]any{ownerID, nr.SenderID, nr.ResourceID}, args...)...)
+	if err != nil {
+		return err
+	}
+	type grant struct {
+		id     int64
+		action string
+		ends   *time.Time
+	}
+	var list []grant
+	var now int64
+	for rows.Next() {
+		var g grant
+		var ends sql.NullInt64
+		if err := rows.Scan(&g.id, &g.action, &ends, &now); err != nil {
+			rows.Close()
+			return err
+		}
+		g.ends = unixTime(ends)
+		list = append(list, g)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(list) == 0 {
+		return err
+	}
+	spans, err := ruleSpans(ctx, tx, ownerID, nr.SenderID, nr.ResourceID)
+	if err != nil {
+		return err
+	}
+	at := fromUnix(now)
+	for _, g := range list {
+		from := DenyFrom(spans, g.action, at)
+		switch {
+		case from == nil:
+		case !from.After(at):
+			if _, err := endGrantsDenying(ctx, tx, "deny_rule", `g.id = ?`, g.id); err != nil {
+				return err
+			}
+		case g.ends == nil || g.ends.After(*from):
+			if _, err := tx.ExecContext(ctx, `UPDATE grants SET ends_at = FROM_UNIXTIME(?) WHERE id = ?;`, from.Unix(), g.id); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

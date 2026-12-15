@@ -3,18 +3,36 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/conscience-ai/netlayer/internal/app/config"
 	"github.com/conscience-ai/netlayer/internal/app/db"
+	"github.com/conscience-ai/netlayer/internal/app/requests"
 )
 
-// maxRequestBytes caps every request body. The largest real one is a daemon's
-// answer, 64 KB of text. With no cap, a few huge requests could fill the memory.
-const maxRequestBytes = 1 << 20
+// maxRequestBytes caps every request body but two: a device's resource list
+// (4 MB) and a run's result, which may carry a file of 50 MB as base64
+// (70 MB). With no cap, a few huge requests could fill the memory.
+const (
+	maxRequestBytes = 1 << 20
+	maxSyncBytes    = 4 << 20
+	maxResultBytes  = 70 << 20
+)
 
-// limited is the handler the server runs: h, with the cap on every body.
-func limited(h http.Handler) http.Handler { return http.MaxBytesHandler(h, maxRequestBytes) }
+// limited is the handler the server runs: h, with the cap of each route.
+func limited(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := int64(maxRequestBytes)
+		switch {
+		case r.URL.Path == "/api/v1/client/resources":
+			n = maxSyncBytes
+		case strings.HasPrefix(r.URL.Path, "/api/v1/client/results/"):
+			n = maxResultBytes
+		}
+		http.MaxBytesHandler(h, n).ServeHTTP(w, r)
+	})
+}
 
 // Server holds application-wide dependencies and the HTTP server
 type Server struct {
@@ -22,6 +40,7 @@ type Server struct {
 	DB         *db.DB
 	mux        *http.ServeMux
 	httpServer *http.Server
+	requests   *requests.Service // the decisions; tests run its janitor by hand
 }
 
 // New creates a new Server and wires routes
@@ -38,10 +57,9 @@ func New(cfg *config.Config, database *db.DB) *Server {
 	s.httpServer = &http.Server{
 		Addr:    ":" + cfg.Port,
 		Handler: limited(mux),
-		// WriteTimeout must exceed the dispatch timeout (dispatch.DefaultTimeout
-		// = 120s): a hop holds the /mcp response open while the receiver daemon
-		// runs an agent, so a short write deadline would sever the response
-		// mid-flight. ReadTimeout stays short — request bodies arrive fast.
+		// WriteTimeout must exceed the longest call: a hop_request waits up
+		// to 110 seconds for a run after the screen's 20 seconds. ReadTimeout
+		// stays short; the results route sets its own read deadline.
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 150 * time.Second,
 		IdleTimeout:  120 * time.Second,

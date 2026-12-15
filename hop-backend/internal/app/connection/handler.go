@@ -131,3 +131,30 @@ func (h *Handler) Decline(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Remove(w http.ResponseWriter, r *http.Request) {
 	h.action("remove", h.service.Remove)(w, r)
 }
+
+// RevokeEverything handles POST /api/v1/connections/revoke-everything with
+// {"username"}: "Revoke everything" on a person's page (decision 25). Every
+// grant the person holds on the caller's resources ends, and every allow rule
+// about them is revoked; deny rules stay.
+func (h *Handler) RevokeEverything(w http.ResponseWriter, r *http.Request) {
+	var req usernameRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+		return
+	}
+	callerID, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	if strings.TrimSpace(req.Username) == "" {
+		http.Error(w, "username is required", http.StatusBadRequest)
+		return
+	}
+	grants, rules, err := h.service.RevokeEverything(callerID, req.Username)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	slog.Info("revoke everything", "user_id", callerID, "other", req.Username, "grants", grants, "rules", rules)
+	writeJSON(w, map[string]int64{"grants_ended": grants, "rules_revoked": rules})
+}

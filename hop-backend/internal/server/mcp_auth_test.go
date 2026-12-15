@@ -21,7 +21,6 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/conscience-ai/netlayer/internal/app/config"
-	"github.com/conscience-ai/netlayer/internal/app/crypto"
 	"github.com/conscience-ai/netlayer/internal/app/db"
 )
 
@@ -37,9 +36,9 @@ const (
 	gatePassword  = "the password of the gate test"
 
 	// The 401 bodies, as docs/contract.md lists them.
-	whyNoCredential = "authentication required — connect with a hop API key or authorize via OAuth"
+	whyNoCredential = "authentication required: connect with a hop API key or authorize via OAuth"
 	whyBadKey       = "invalid or revoked API key"
-	whyBadToken     = "invalid credential — present a hop API key (hop_…) or a valid OAuth access token"
+	whyBadToken     = "invalid credential: present a hop API key (hop_...) or a valid OAuth access token"
 )
 
 // mcpInitialize is the first request of every MCP client.
@@ -47,41 +46,57 @@ var mcpInitialize = json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"initializ
 	`{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"gate-test","version":"0"}}}`)
 
 type gateEnv struct {
-	t    *testing.T
-	db   *db.DB
-	conn *sql.DB
-	url  string
+	t      *testing.T
+	db     *db.DB
+	conn   *sql.DB
+	url    string
+	server *Server
 }
 
 func newGateEnv(t *testing.T, devTrustHeader bool) *gateEnv {
 	t.Helper()
+	return newServerEnv(t, func(c *config.Config) { c.DevTrustHeader = devTrustHeader })
+}
+
+// testDSN is TEST_DSN with the session pinned to UTC, as config.GetDSN pins
+// the server's.
+func testDSN() string {
 	dsn := os.Getenv("TEST_DSN")
+	if dsn == "" || strings.Contains(dsn, "time_zone") {
+		return dsn
+	}
+	if strings.Contains(dsn, "?") {
+		return dsn + "&time_zone=%27%2B00%3A00%27"
+	}
+	return dsn + "?time_zone=%27%2B00%3A00%27"
+}
+
+// newServerEnv is the whole server on the test database, as the real one
+// runs, with the settings set changes.
+func newServerEnv(t *testing.T, set func(*config.Config)) *gateEnv {
+	t.Helper()
+	dsn := testDSN()
 	if dsn == "" {
-		t.Skip("TEST_DSN not set — skipping the MySQL-backed /mcp gate tests")
+		t.Skip("TEST_DSN not set: skipping the MySQL-backed server tests")
 	}
 	database, err := db.InitDB(dsn)
 	if err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
 	t.Cleanup(func() { database.Close() })
-	if err := database.PopulateDefaultResources(); err != nil {
-		t.Fatal(err)
-	}
-	if err := database.PopulateDefaultPermissions(); err != nil {
-		t.Fatal(err)
-	}
-	cipher, err := crypto.New("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(New(&config.Config{
+	cfg := &config.Config{
 		JWTSecret: "jwt-secret-under-test", JWTExpiration: time.Hour,
-		OAuthSigningKey: gateOAuthKey, PublicBaseURL: gateBase,
+		OAuthSigningKey: gateOAuthKey, PublicBaseURL: gateBase, AppBaseURL: gateBase,
 		OAuthRedirectHosts: []string{"claude.ai", "claude.com", "chatgpt.com"}, // the default
-		Cipher:             cipher, DevTrustHeader: devTrustHeader,
-	}, database).httpServer.Handler) // the handler the real server runs, with its cap on bodies
+		RulesEnabled:       true, AskBudget: 10,
+	}
+	if set != nil {
+		set(cfg)
+	}
+	s := New(cfg, database)
+	srv := httptest.NewServer(s.httpServer.Handler) // the handler the real server runs, with its cap on bodies
 	t.Cleanup(srv.Close)
-	return &gateEnv{t: t, db: database, conn: database.Conn(), url: srv.URL}
+	return &gateEnv{t: t, db: database, conn: database.Conn(), url: srv.URL, server: s}
 }
 
 // reply is one answer of the server: its body as text, and as JSON when it is
@@ -170,16 +185,7 @@ func (e *gateEnv) register() account {
 	id := e.post("/api/v1/register", map[string]string{
 		"username": name, "name": "Gate Test", "email": name + "@example.test", "password": gatePassword,
 	}).str("id")
-	e.t.Cleanup(func() {
-		for _, q := range []string{
-			`DELETE FROM daemon_capabilities WHERE user_id = ?`,
-			`DELETE FROM api_keys WHERE user_id = ?`,
-			`DELETE FROM resources WHERE owner_id = ?`,
-			`DELETE FROM users WHERE id = ?`,
-		} {
-			e.conn.Exec(q, id)
-		}
-	})
+	e.t.Cleanup(func() { deleteAccount(e.conn, id) })
 	jwt := e.post("/api/v1/login", map[string]string{"username": name, "password": gatePassword}).str("token")
 	return account{id: id, username: name, jwt: jwt}
 }
@@ -268,8 +274,9 @@ func (e *gateEnv) refused(name, why string, headers ...string) {
 	}
 }
 
-// caller opens a real MCP session with the headers and calls a tool that
-// stores a row for the caller. It returns the account the row was stored for:
+// caller opens a real MCP session with the headers and sends a request to
+// someone who is not the caller's connection, which stores a refused row for
+// the caller (decision 27). It returns the account the row was stored for:
 // who the server took the caller to be.
 func (e *gateEnv) caller(headers ...string) string {
 	e.t.Helper()
@@ -285,16 +292,21 @@ func (e *gateEnv) caller(headers ...string) string {
 		e.t.Fatalf("MCP connect: %v", err)
 	}
 	defer session.Close()
-	tool := "gate-" + uuid.NewString()
+	target, name := uuid.NewString(), "gatet"+strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	if _, err := e.conn.Exec(`INSERT INTO users (id, username, name, email, password) VALUES (?, ?, 'Gate Target', ?, 'x')`,
+		target, name, name+"@example.test"); err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { deleteAccount(e.conn, target) })
 	res, err := session.CallTool(ctx, &mcpsdk.CallToolParams{
-		Name:      "hop_sync_capabilities",
-		Arguments: map[string]any{"tools": []map[string]string{{"name": tool}}},
+		Name:      "hop_request",
+		Arguments: map[string]any{"person": name, "resource": "notes.md", "action": "read"},
 	})
 	if err != nil || res.IsError {
-		e.t.Fatalf("hop_sync_capabilities: %v, %+v", err, res)
+		e.t.Fatalf("hop_request: %v, %+v", err, res)
 	}
 	var id string
-	if err := e.conn.QueryRow(`SELECT user_id FROM daemon_capabilities WHERE tool_name = ?`, tool).Scan(&id); err != nil {
+	if err := e.conn.QueryRow(`SELECT asker_id FROM requests WHERE owner_id = ?`, target).Scan(&id); err != nil {
 		e.t.Fatal(err)
 	}
 	return id
@@ -408,4 +420,25 @@ func TestMCPGateAnswers500WhenItCannotCheck(t *testing.T) {
 				name, r.status, got, r.text, "internal error")
 		}
 	}
+}
+
+// deleteAccount deletes an account and every row that points at it.
+func deleteAccount(conn *sql.DB, id string) {
+	for _, q := range []string{
+		`DELETE f FROM result_files f JOIN requests r ON r.id = f.request_id WHERE r.asker_id = ? OR r.owner_id = ?`,
+		`DELETE FROM requests WHERE asker_id = ? OR owner_id = ?`,
+		`DELETE FROM grants WHERE holder_id = ? OR owner_id = ?`,
+		`DELETE FROM rules WHERE owner_id = ? OR sender_id = ?`,
+		`DELETE FROM connections WHERE user_low = ? OR user_high = ?`,
+		`DELETE a FROM actions a JOIN resources x ON x.id = a.resource_id WHERE x.owner_id = ? OR x.owner_id = ?`,
+		`DELETE FROM resources WHERE owner_id = ? OR owner_id = ?`,
+		`DELETE FROM devices WHERE owner_id = ? OR owner_id = ?`,
+		`DELETE FROM api_keys WHERE user_id = ? OR user_id = ?`,
+		`DELETE m FROM rule_messages m JOIN rule_conversations c ON c.id = m.conversation_id WHERE c.owner_id = ? OR c.owner_id = ?`,
+		`DELETE FROM rule_conversations WHERE owner_id = ? OR owner_id = ?`,
+		`DELETE FROM device_codes WHERE user_id = ? OR user_id = ?`,
+	} {
+		conn.Exec(q, id, id)
+	}
+	conn.Exec(`DELETE FROM users WHERE id = ?`, id)
 }

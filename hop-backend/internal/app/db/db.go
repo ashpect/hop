@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
-	"strings"
 
 	_ "github.com/go-sql-driver/mysql"
 )
@@ -19,8 +19,9 @@ type DB struct {
 // dsn should be in the format: "user:password@tcp(host:port)/dbname"
 // Returns a DB instance that can be used for database operations
 //
-// Table order matters: hops must exist before access_requests (FK), and
-// everything referencing users comes after users. Schema reference: docs/db.md.
+// Table order matters: a table comes after the tables its foreign keys name.
+// The schema is impl/21-contract.md, part 2. No seed runs: a new account has
+// no resources until a device registers some.
 func InitDB(dsn string) (database *DB, err error) {
 	conn, err := sql.Open("mysql", dsn)
 	if err != nil {
@@ -54,6 +55,13 @@ func InitDB(dsn string) (database *DB, err error) {
 			_ = conn.Close()
 		}
 	}()
+
+	// A database made before Version 1 has the old shapes of resources and
+	// rules, which CREATE TABLE IF NOT EXISTS would leave as they are. The
+	// server does not start on it (impl/21-contract.md, part 2).
+	if err = refuseOldSchema(conn); err != nil {
+		return nil, err
+	}
 
 	// USERS --------
 	// timezone is the user's IANA zone, stored and shown by /api/v1/me only
@@ -104,206 +112,6 @@ func InitDB(dsn string) (database *DB, err error) {
 		return nil, err
 	}
 
-	// RESOURCES --------
-	// owner_id NULL = builtin taxonomy (calendar/file/reminder); non-NULL = a
-	// user-defined custom type. Shadowing builtin/own names is forbidden, but
-	// MySQL UNIQUE treats NULLs as distinct, so builtin-name uniqueness is
-	// enforced by the seed query + the create-custom-type path, not the index.
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS resource_types (
-			id INT PRIMARY KEY AUTO_INCREMENT,
-			owner_id CHAR(36) NULL,
-			name VARCHAR(100) NOT NULL,
-			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-			UNIQUE (owner_id, name),
-			FOREIGN KEY (owner_id) REFERENCES users(id)
-		)`,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS resource_permissions (
-			id INT PRIMARY KEY AUTO_INCREMENT,
-			resource_type_id INT NOT NULL,
-			name VARCHAR(100) NOT NULL,
-			UNIQUE (resource_type_id, name),
-			FOREIGN KEY (resource_type_id) REFERENCES resource_types(id)
-		)`,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// One row per (owner, type) — enforced; the unique key doubles as the
-	// index the grant check needs.
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS resources (
-			id CHAR(36) PRIMARY KEY,
-			resource_type_id INT NOT NULL,
-			owner_id CHAR(36) NOT NULL,
-			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-			UNIQUE (owner_id, resource_type_id),
-			FOREIGN KEY (resource_type_id) REFERENCES resource_types(id),
-			FOREIGN KEY (owner_id) REFERENCES users(id)
-		)`,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// Access Levels --------
-	// The authorization triple. Every grant carries a TTL (expires_at, UI
-	// default 1h); the canonical auth check in docs/db.md filters on it.
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS access_grants (
-			user_id CHAR(36) NOT NULL,
-			resource_id CHAR(36) NOT NULL,
-			permission_id INT NOT NULL,
-			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-			expires_at TIMESTAMP NULL,
-			PRIMARY KEY (user_id, resource_id, permission_id),
-			FOREIGN KEY (user_id) REFERENCES users(id),
-			FOREIGN KEY (resource_id) REFERENCES resources(id),
-			FOREIGN KEY (permission_id) REFERENCES resource_permissions(id)
-		)`,
-	)
-	if err != nil {
-		return nil, err
-	}
-	// How each grant was made (00-overview.md decision 18): by the owner's
-	// approval, or by a rule. rule_id lets revoking the rule revoke its grants.
-	if err = ensureColumn(conn, "access_grants", "made_by", "ENUM('owner','rule') NOT NULL DEFAULT 'owner'"); err != nil {
-		return nil, err
-	}
-	if err = ensureColumn(conn, "access_grants", "rule_id", "BIGINT NULL"); err != nil {
-		return nil, err
-	}
-	if err = ensureIndex(conn, "access_grants", "idx_access_grants_rule", "INDEX idx_access_grants_rule (rule_id)"); err != nil {
-		return nil, err
-	}
-
-	// Flow to verify access:
-	// check_access(user_id, resource_id, permission_id)
-	// then if resource_id.owner == user_id, okay, don't even check the access table
-	// else the (user_id, resource_id, permission_id) row must exist AND not be expired.
-
-	// hops --------
-	// One row per hop_send call — failures included — tracking the full
-	// lifecycle. Replaces the old audit_events table; doubles as the audit
-	// feed and the dashboard hops view. Must be created before
-	// access_requests (FK).
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS hops (
-			id CHAR(36) PRIMARY KEY,
-			from_user_id CHAR(36) NOT NULL,
-			to_user_id CHAR(36) NULL,
-			to_handle VARCHAR(255) NOT NULL,
-			resource_id CHAR(36) NULL,
-			resource_type VARCHAR(100) NULL,
-			action VARCHAR(100) NULL,
-			message TEXT NOT NULL,
-			status ENUM('received','invalid','pending_approval','denied',
-			            'dispatched','responded','declined','failed') NOT NULL,
-			status_reason TEXT NULL,
-			response_text TEXT NULL,
-			artifact_count INT NOT NULL DEFAULT 0,
-			callback_token_hash CHAR(64) NULL,
-			callback_expires_at TIMESTAMP NULL,
-			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-			INDEX idx_from_user (from_user_id, created_at),
-			INDEX idx_to_user (to_user_id, created_at),
-			FOREIGN KEY (from_user_id) REFERENCES users(id),
-			FOREIGN KEY (to_user_id) REFERENCES users(id),
-			FOREIGN KEY (resource_id) REFERENCES resources(id)
-		)`,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// Async dispatch (Case A agent receivers, docs/daemon.md §5): a
-	// per-hop single-use callback credential. The token itself is never
-	// stored — only its SHA-256 hash; callback_expires_at bounds its life.
-	// Both cleared when the callback lands or the babysitter fails the hop.
-	if err = ensureColumn(conn, "hops", "callback_token_hash", "CHAR(64) NULL"); err != nil {
-		return nil, err
-	}
-	if err = ensureColumn(conn, "hops", "callback_expires_at", "TIMESTAMP NULL"); err != nil {
-		return nil, err
-	}
-
-	// Pull transport (docs/daemon.md §3.5): hops to a pull daemon wait
-	// in 'queued' until the daemon's long-poll claims them ('dispatched').
-	// The enum member is appended at the end (metadata-only MODIFY).
-	if err = ensureEnumMember(conn, "hops", "status", "queued",
-		`ENUM('received','invalid','pending_approval','denied',
-		      'dispatched','responded','declined','failed','queued') NOT NULL`); err != nil {
-		return nil, err
-	}
-	// The cleaned instruction from classification, persisted for every
-	// queued (pull) hop: the durable queue must carry what gets executed,
-	// since delivery happens on a later request. message stays the raw audit
-	// truth; push dispatches keep passing the instruction in-memory as before.
-	if err = ensureColumn(conn, "hops", "instruction", "TEXT NULL"); err != nil {
-		return nil, err
-	}
-	// A repeat that joined a waiting ask carries the ask's id here, so a
-	// reject or a connection remove refuses it with the hop that filed the
-	// ask. No FK: the row is cleaned up by status, not cascade.
-	if err = ensureColumn(conn, "hops", "approval_request_id", "CHAR(36) NULL"); err != nil {
-		return nil, err
-	}
-	// Decision basis: WHY the hop was allowed or denied, as a row the
-	// dashboard can show — "owner", "grant:direct", "rule:<id>" (a rule
-	// answered), "baseline-injection", "owner-reject" (the owner rejected
-	// its ask), "connection-removed" (a remove rejected its ask),
-	// "owner-approve" (the owner approved its ask: it still waits, and the
-	// sender sends it again). NULL for hops that never reached a decision
-	// (invalid/failed pre-check, or still waiting for the owner) and for a
-	// not-connected refusal.
-	if err = ensureColumn(conn, "hops", "decision_basis", "VARCHAR(191) NULL"); err != nil {
-		return nil, err
-	}
-	// Pending-approval queue, surfaced as pending toggles on the dashboard.
-	// hop_id links back to the hop that triggered the request. App rule: one
-	// pending row per (requester, resource, permission) — reuse, don't insert.
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS access_requests (
-			id CHAR(36) PRIMARY KEY,
-			hop_id CHAR(36) NULL,
-			requester_id CHAR(36) NOT NULL,
-			resource_id CHAR(36) NOT NULL,
-			permission_id INT NOT NULL,
-			status ENUM('pending','approved','rejected') NOT NULL,
-			approver_id CHAR(36) NULL,
-			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-			decided_at TIMESTAMP NULL,
-			FOREIGN KEY (hop_id) REFERENCES hops(id),
-			FOREIGN KEY (requester_id) REFERENCES users(id),
-			FOREIGN KEY (resource_id) REFERENCES resources(id),
-			FOREIGN KEY (permission_id) REFERENCES resource_permissions(id),
-			FOREIGN KEY (approver_id) REFERENCES users(id)
-		)`,
-	)
-	if err != nil {
-		return nil, err
-	}
-	// When a pull daemon's poll handed the ask out for the owner's
-	// notification. The statement that claims an ask sets it, so each ask is
-	// handed out once. NULL until then.
-	if err = ensureColumn(conn, "access_requests", "notified_at", "TIMESTAMP NULL"); err != nil {
-		return nil, err
-	}
-
 	// connections --------
 	// One row per pair of people, whoever asked, the smaller user id first
 	// (the CHECK also refuses a person paired with themselves). Only a
@@ -327,36 +135,186 @@ func InitDB(dsn string) (database *DB, err error) {
 		return nil, err
 	}
 
+	// devices --------
+	// One device of an owner: one install of a client (00-overview.md,
+	// decision 40). ident is hop@username-devicename, fixed when it joins;
+	// name is what Rename changes. Only the SHA-256 of the device credential
+	// (hopd_...) is kept. last_seen is the last call made with it.
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS devices (
+			id CHAR(36) PRIMARY KEY,
+			owner_id CHAR(36) NOT NULL,
+			ident VARCHAR(100) NOT NULL,
+			name VARCHAR(60) NOT NULL,
+			token_hash CHAR(64) NOT NULL,
+			answer_requests TINYINT(1) NOT NULL DEFAULT 1,
+			agents TEXT NULL,
+			last_seen TIMESTAMP NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			removed_at TIMESTAMP NULL,
+			UNIQUE KEY uniq_devices_ident (ident),
+			UNIQUE KEY uniq_devices_token (token_hash),
+			INDEX idx_devices_owner (owner_id, removed_at),
+			FOREIGN KEY (owner_id) REFERENCES users(id)
+		)`); err != nil {
+		return nil, err
+	}
+
+	// resources, actions --------
+	// The server half of a resource (02-resources.md): a file or folder in a
+	// hop folder, or a custom resource, never a path. A name is unique among
+	// the owner's live resources, and a key among its device's, through the
+	// generated columns that are NULL once the resource is gone. Every action
+	// starts switched off (decision 37).
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS resources (
+			id CHAR(36) PRIMARY KEY,
+			owner_id CHAR(36) NOT NULL,
+			device_id CHAR(36) NOT NULL,
+			client_key VARCHAR(255) NOT NULL,
+			name VARCHAR(255) NOT NULL,
+			kind ENUM('file','folder','custom') NOT NULL,
+			about VARCHAR(100) NOT NULL DEFAULT '',
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			gone_at TIMESTAMP NULL,
+			live_name VARCHAR(300) AS (IF(gone_at IS NULL, CONCAT(owner_id, '/', name), NULL)) STORED,
+			live_key VARCHAR(300) AS (IF(gone_at IS NULL, CONCAT(device_id, '/', client_key), NULL)) STORED,
+			UNIQUE KEY uniq_resources_live_name (live_name),
+			UNIQUE KEY uniq_resources_live_key (live_key),
+			INDEX idx_resources_owner (owner_id, gone_at),
+			INDEX idx_resources_device (device_id, gone_at),
+			FOREIGN KEY (owner_id) REFERENCES users(id),
+			FOREIGN KEY (device_id) REFERENCES devices(id)
+		)`); err != nil {
+		return nil, err
+	}
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS actions (
+			id BIGINT PRIMARY KEY AUTO_INCREMENT,
+			resource_id CHAR(36) NOT NULL,
+			name VARCHAR(64) NOT NULL,
+			needs TEXT NOT NULL,
+			gives TEXT NOT NULL,
+			is_on TINYINT(1) NOT NULL DEFAULT 0,
+			position INT NOT NULL,
+			UNIQUE KEY uniq_actions (resource_id, name),
+			FOREIGN KEY (resource_id) REFERENCES resources(id)
+		)`); err != nil {
+		return nil, err
+	}
+
 	// rules --------
-	// One row per accepted rule (01-policy-addition.md "How rules are
+	// One row per accepted rule (01-policy-addition.md, "How rules are
 	// stored"): the owner's answer, given in advance, to a grant request from
-	// one person. A row is never edited, only revoked. A bigger id was accepted
-	// later, and the newest rule that covers the moment answers. Rule times are
-	// exact moments, written with FROM_UNIXTIME(?) and read with
-	// UNIX_TIMESTAMP(col), so the session time zone never shifts them; an empty
-	// ends_at is forever (11-data.md). The index is what the answer query
-	// reads. No foreign keys: the plan lists none.
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS rules (
+	// one person. A row is never edited, only revoked. A bigger id was
+	// accepted later, and the newest rule that covers the moment answers. A
+	// NULL action is every action of the resource. Rule times are exact
+	// moments, written with FROM_UNIXTIME(?) and read with
+	// UNIX_TIMESTAMP(col); an empty ends_at is forever.
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS rules (
 			id BIGINT PRIMARY KEY AUTO_INCREMENT,
 			owner_id CHAR(36) NOT NULL,
 			sender_id CHAR(36) NOT NULL,
-			resource_type VARCHAR(100) NOT NULL,
-			permission VARCHAR(100) NOT NULL,
+			resource_id CHAR(36) NOT NULL,
+			action VARCHAR(64) NULL,
 			access ENUM('allow','deny') NOT NULL,
 			starts_at TIMESTAMP NOT NULL,
 			ends_at TIMESTAMP NULL,
 			status ENUM('active','revoked') NOT NULL DEFAULT 'active',
 			typed_sentence TEXT NOT NULL,
 			card_sentence TEXT NOT NULL,
+			card_parts TEXT NOT NULL,
 			conversation_id CHAR(36) NULL,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			revoked_at TIMESTAMP NULL,
-			INDEX idx_rules_answer (owner_id, sender_id, resource_type, permission, status, id)
-		)`,
-	)
-	if err != nil {
+			INDEX idx_rules_answer (owner_id, sender_id, resource_id, status, id)
+		)`); err != nil {
+		return nil, err
+	}
+
+	// grants --------
+	// One person may do one action on one resource for a time (decision 33).
+	// At most one open row per person, resource and action: open_key is NULL
+	// once something ended the grant. A grant is live while it is open, not
+	// used (once) and its ends_at, when it has one, is ahead.
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS grants (
+			id BIGINT PRIMARY KEY AUTO_INCREMENT,
+			owner_id CHAR(36) NOT NULL,
+			holder_id CHAR(36) NOT NULL,
+			resource_id CHAR(36) NOT NULL,
+			action VARCHAR(64) NOT NULL,
+			period ENUM('once','span','forever') NOT NULL,
+			ends_at TIMESTAMP NULL,
+			used_at TIMESTAMP NULL,
+			made_by ENUM('owner','rule') NOT NULL,
+			rule_id BIGINT NULL,
+			request_id CHAR(36) NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			ended_at TIMESTAMP NULL,
+			end_reason ENUM('ran_out','revoked','rule_revoked','deny_rule','connection_removed','gone') NULL,
+			open_key VARCHAR(140) AS (IF(ended_at IS NULL, CONCAT(holder_id, '/', resource_id, '/', action), NULL)) STORED,
+			UNIQUE KEY uniq_grants_open (open_key),
+			INDEX idx_grants_owner (owner_id, ended_at),
+			INDEX idx_grants_holder (holder_id, ended_at),
+			INDEX idx_grants_rule (rule_id),
+			FOREIGN KEY (owner_id) REFERENCES users(id),
+			FOREIGN KEY (holder_id) REFERENCES users(id),
+			FOREIGN KEY (resource_id) REFERENCES resources(id)
+		)`); err != nil {
+		return nil, err
+	}
+
+	// requests, result_files --------
+	// Every request an asker's agent sends (decision 31), which is also the
+	// activity log; and the bytes of a read on their way to the asker, kept
+	// until they expire.
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS requests (
+			id CHAR(36) PRIMARY KEY,
+			asker_id CHAR(36) NOT NULL,
+			owner_id CHAR(36) NOT NULL,
+			agent VARCHAR(100) NOT NULL DEFAULT '',
+			resource_id CHAR(36) NULL,
+			resource_name VARCHAR(255) NOT NULL,
+			action VARCHAR(64) NOT NULL,
+			inputs TEXT NOT NULL,
+			same_key CHAR(64) NOT NULL,
+			period ENUM('once','span','forever') NOT NULL,
+			period_seconds INT NULL,
+			state ENUM('waiting','allowed','denied','lapsed','ran','failed') NOT NULL,
+			reason VARCHAR(32) NULL,
+			basis ENUM('own','grant','rule','owner') NULL,
+			rule_id BIGINT NULL,
+			grant_id BIGINT NULL,
+			device_id CHAR(36) NULL,
+			question_no INT NULL,
+			result_kind ENUM('text','file','version','fields') NULL,
+			result_text TEXT NULL,
+			result_name VARCHAR(255) NULL,
+			told_at TIMESTAMP NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			decided_at TIMESTAMP NULL,
+			sent_at TIMESTAMP NULL,
+			done_at TIMESTAMP NULL,
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			INDEX idx_requests_owner (owner_id, created_at),
+			INDEX idx_requests_owner_state (owner_id, state),
+			INDEX idx_requests_asker (asker_id, created_at),
+			INDEX idx_requests_same (asker_id, owner_id, same_key),
+			INDEX idx_requests_device (device_id, state),
+			INDEX idx_requests_resource (resource_id, created_at),
+			FOREIGN KEY (asker_id) REFERENCES users(id),
+			FOREIGN KEY (owner_id) REFERENCES users(id),
+			FOREIGN KEY (resource_id) REFERENCES resources(id)
+		)`); err != nil {
+		return nil, err
+	}
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS result_files (
+			request_id CHAR(36) PRIMARY KEY,
+			name VARCHAR(255) NOT NULL,
+			data LONGBLOB NOT NULL,
+			token_hash CHAR(64) NULL,
+			expires_at TIMESTAMP NOT NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE KEY uniq_result_files_token (token_hash),
+			FOREIGN KEY (request_id) REFERENCES requests(id)
+		)`); err != nil {
 		return nil, err
 	}
 
@@ -398,123 +356,6 @@ func InitDB(dsn string) (database *DB, err error) {
 			body TEXT NOT NULL,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			INDEX idx_rule_messages_conversation (conversation_id, id)
-		)`,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// daemons --------
-	// Each user has exactly one receiver daemon endpoint URL. PK on user_id.
-	// secret is generated at registration, shown once on the dashboard, and
-	// presented by the server as X-Hop-Secret on every dispatch — so it must
-	// stay recoverable: sealed at rest by the daemon repo (internal/app/crypto,
-	// AES-256-GCM, enc:v1: prefix; dev pass-through when ENCRYPTION_KEY is
-	// unset). HMAC request signing is the v2 upgrade. Contract:
-	// docs/daemon.md. last_seen is updated after each successful dispatch.
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS daemons (
-			user_id CHAR(36) PRIMARY KEY,
-			endpoint_url VARCHAR(2048) NOT NULL,
-			secret VARCHAR(255) NOT NULL,
-			kind ENUM('daemon','agent') NOT NULL DEFAULT 'daemon',
-			adapter ENUM('generic','openclaw','hermes') NOT NULL DEFAULT 'generic',
-			mode ENUM('sync','async') NOT NULL DEFAULT 'sync',
-			inbound_token VARCHAR(512) NOT NULL DEFAULT '',
-			last_seen TIMESTAMP NULL,
-			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-			FOREIGN KEY (user_id) REFERENCES users(id)
-		)`,
-	)
-	if err != nil {
-		return nil, err
-	}
-	// daemons.kind distinguishes what the endpoint IS: 'daemon' = the hop-daemon
-	// (Case B wire contract, POST {url}/hop with schema_version), 'agent' = a
-	// bare agent webhook (Case A — the server's checks are the only layer;
-	// dispatch POSTs the generic instruction payload to the URL as registered).
-	// ensureColumn backfills DBs created before the column shipped.
-	if err = ensureColumn(conn, "daemons", "kind", "ENUM('daemon','agent') NOT NULL DEFAULT 'daemon'"); err != nil {
-		return nil, err
-	}
-	// The connector adapter model (docs/daemon.md §5), kind='agent' only:
-	// adapter selects the trigger's payload/auth/path flavor, mode whether the
-	// reply comes in the HTTP response (sync) or via the per-hop callback
-	// (async — openclaw). inbound_token is the AGENT'S own trigger credential
-	// (OpenClaw hooks.token / Hermes API_SERVER_KEY), presented in the
-	// adapter's scheme; sealed at rest like secret (internal/app/crypto,
-	// same trust level).
-	if err = ensureColumn(conn, "daemons", "adapter", "ENUM('generic','openclaw','hermes') NOT NULL DEFAULT 'generic'"); err != nil {
-		return nil, err
-	}
-	if err = ensureColumn(conn, "daemons", "mode", "ENUM('sync','async') NOT NULL DEFAULT 'sync'"); err != nil {
-		return nil, err
-	}
-	if err = ensureColumn(conn, "daemons", "inbound_token", "VARCHAR(512) NOT NULL DEFAULT ''"); err != nil {
-		return nil, err
-	}
-	// transport: how dispatch reaches this receiver. 'push' = the server POSTs
-	// to endpoint_url (daemons and agent webhooks); 'pull' = the daemon dials
-	// OUT with a secret-authed long-poll (GET /api/v1/daemon/jobs) — the
-	// laptop-behind-NAT answer (docs/daemon.md §3.5). Pull rows keep
-	// endpoint_url = '' (nothing to dial).
-	if err = ensureColumn(conn, "daemons", "transport", "ENUM('push','pull') NOT NULL DEFAULT 'push'"); err != nil {
-		return nil, err
-	}
-	// Encrypt-at-rest widens these presented-secret columns: an AES-256-GCM
-	// sealed value is longer than the plaintext it replaces. Idempotent — only
-	// MODIFYs a column that is currently narrower (DBs created before
-	// encrypt-at-rest had secret VARCHAR(64), inbound_token VARCHAR(255)).
-	if err = widenVarchar(conn, "daemons", "secret", 255, "VARCHAR(255) NOT NULL"); err != nil {
-		return nil, err
-	}
-	if err = widenVarchar(conn, "daemons", "inbound_token", 512, "VARCHAR(512) NOT NULL DEFAULT ''"); err != nil {
-		return nil, err
-	}
-
-	// daemon_capabilities --------
-	// The receiver agent's self-reported tool manifest (hop_sync_capabilities,
-	// docs/db.md). ADVISORY ONLY — never consulted by the grant check, and
-	// nothing else reads it either. mapped_type is the builtin resource
-	// type a curated table matched the tool onto (NULL = unmapped, recorded
-	// raw for the owner to review). Re-sync replaces the whole set.
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS daemon_capabilities (
-			user_id CHAR(36) NOT NULL,
-			tool_name VARCHAR(255) NOT NULL,
-			description TEXT NULL,
-			mapped_type VARCHAR(100) NULL,
-			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-			PRIMARY KEY (user_id, tool_name),
-			FOREIGN KEY (user_id) REFERENCES users(id)
-		)`,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// pairing_codes --------
-	// Short-lived device-flow-style codes (docs/contract.md): the
-	// dashboard mints one (HOP-XXXXXX) for a logged-in user; the connecting
-	// agent exchanges it at POST /api/v1/pair/claim for a freshly minted
-	// hop_ API key, so the raw key never rides the paste-prompt. Only the
-	// SHA-256 hash of the code is stored; single-use (status flip), TTL'd.
-	// api_key_id records which key a claim produced (audit / status view).
-	_, err = conn.ExecContext(
-		context.Background(),
-		`CREATE TABLE IF NOT EXISTS pairing_codes (
-			id CHAR(36) PRIMARY KEY,
-			user_id CHAR(36) NOT NULL,
-			code_hash CHAR(64) NOT NULL UNIQUE,
-			status ENUM('pending','claimed','expired') NOT NULL DEFAULT 'pending',
-			api_key_id CHAR(36) NULL,
-			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-			expires_at TIMESTAMP NOT NULL,
-			claimed_at TIMESTAMP NULL,
-			INDEX idx_pairing_user (user_id, status),
-			FOREIGN KEY (user_id) REFERENCES users(id)
 		)`,
 	)
 	if err != nil {
@@ -752,57 +593,6 @@ func ensureIndex(conn *sql.DB, table, indexName, definition string) error {
 	return err
 }
 
-// ensureEnumMember widens an ENUM column to include member by re-declaring
-// it with definition. Guarded by an information_schema COLUMN_TYPE check so
-// the ALTER runs once (same idempotence pattern as ensureColumn; append-at-
-// end enum MODIFYs are metadata-only in MySQL).
-func ensureEnumMember(conn *sql.DB, table, column, member, definition string) error {
-	var colType string
-	err := conn.QueryRowContext(
-		context.Background(),
-		`SELECT COLUMN_TYPE FROM information_schema.COLUMNS
-		 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
-		table, column,
-	).Scan(&colType)
-	if err != nil {
-		return err
-	}
-	if strings.Contains(colType, "'"+member+"'") {
-		return nil
-	}
-	_, err = conn.ExecContext(
-		context.Background(),
-		`ALTER TABLE `+table+` MODIFY COLUMN `+column+` `+definition,
-	)
-	return err
-}
-
-// widenVarchar MODIFYs a VARCHAR column up to minLen when it is currently
-// narrower. MySQL has no idempotent widen, so existence/width is checked via
-// information_schema first; the check + optional ALTER run every boot and are
-// a no-op once the column is already wide enough. definition is the full
-// column spec used in the MODIFY (type + NOT NULL/DEFAULT), matching CREATE.
-func widenVarchar(conn *sql.DB, table, column string, minLen int, definition string) error {
-	var current sql.NullInt64
-	err := conn.QueryRowContext(
-		context.Background(),
-		`SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS
-		 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
-		table, column,
-	).Scan(&current)
-	if err != nil {
-		return err
-	}
-	if current.Valid && current.Int64 >= int64(minLen) {
-		return nil
-	}
-	_, err = conn.ExecContext(
-		context.Background(),
-		`ALTER TABLE `+table+` MODIFY COLUMN `+column+` `+definition,
-	)
-	return err
-}
-
 // emptyToNull lets a NOT NULL column hold NULL (definition is its new spec)
 // and turns its empty strings into NULL. It runs once: a later boot finds the
 // column nullable and does nothing. A unique key on the column stays, and then
@@ -837,85 +627,29 @@ func (d *DB) Conn() *sql.DB {
 	return d.conn
 }
 
-// PopulateDefaultResources seeds the builtin resource taxonomy (owner_id NULL).
-// Receivers decide how to back each type concretely — the hop server only
-// deals in these abstract names.
-//
-// INSERT IGNORE can't be used here: UNIQUE(owner_id, name) treats NULL-owner
-// rows as distinct in MySQL, so IGNORE would duplicate the builtins on every
-// boot. The NOT EXISTS guard makes the seed idempotent instead.
-func (d *DB) PopulateDefaultResources() error {
-	_, err := d.conn.ExecContext(
-		context.Background(),
-		`INSERT INTO resource_types (owner_id, name)
-		 SELECT NULL, t.name
-		 FROM (SELECT 'calendar' AS name
-		       UNION ALL SELECT 'documents'
-		       UNION ALL SELECT 'reminder'
-		       UNION ALL SELECT 'notes'
-		       UNION ALL SELECT 'contacts') t
-		 WHERE NOT EXISTS (
-		     SELECT 1 FROM resource_types rt
-		     WHERE rt.owner_id IS NULL AND rt.name = t.name
-		 )`,
-	)
-	if err != nil {
-		return err
-	}
-	return nil
+// create runs one CREATE TABLE IF NOT EXISTS.
+func create(conn *sql.DB, ddl string) error {
+	_, err := conn.ExecContext(context.Background(), ddl)
+	return err
 }
 
-// PopulateDefaultPermissions seeds the verbs for each builtin resource type.
-// Verbs are per-type data, not a hardcoded pair — contacts is read-only by
-// design (delegated writes to someone's address book make no sense).
-// Relies on the resource_types rows seeded by PopulateDefaultResources.
-// INSERT IGNORE is safe here: (resource_type_id, name) are both NOT NULL.
-func (d *DB) PopulateDefaultPermissions() error {
-	_, err := d.conn.ExecContext(
-		context.Background(),
-		`INSERT IGNORE INTO resource_permissions (resource_type_id, name)
-		 SELECT rt.id, p.perm
-		 FROM resource_types rt
-		 JOIN (
-		     SELECT 'calendar' AS tname, 'read' AS perm
-		     UNION ALL SELECT 'calendar', 'write'
-		     UNION ALL SELECT 'documents', 'read'
-		     UNION ALL SELECT 'documents', 'write'
-		     UNION ALL SELECT 'reminder', 'read'
-		     UNION ALL SELECT 'reminder', 'write'
-		     UNION ALL SELECT 'notes', 'read'
-		     UNION ALL SELECT 'notes', 'write'
-		     UNION ALL SELECT 'contacts', 'read'
-		 ) p ON p.tname = rt.name
-		 WHERE rt.owner_id IS NULL`,
-	)
-	if err != nil {
-		return err
-	}
-	return nil
-}
+// ErrOldSchema is InitDB's answer on a database made before Version 1.
+var ErrOldSchema = errors.New(`db.InitDB: this database has the schema from before Version 1; drop it and create it again (docs/db.md, "Full reset")`)
 
-// PopulateDefaultUserResources backfills a resources row for every
-// (user × builtin type) pair that is missing — so every user automatically
-// "has" the builtin resources others can be granted access to. Runs on every
-// boot; idempotent and self-healing (covers users whose registration-time
-// provisioning failed). Registration-time provisioning for new users lives in
-// repository.ResourceRepository.EnsureDefaultResources.
-func (d *DB) PopulateDefaultUserResources() error {
-	_, err := d.conn.ExecContext(
-		context.Background(),
-		`INSERT INTO resources (id, resource_type_id, owner_id)
-		 SELECT UUID(), rt.id, u.id
-		 FROM users u
-		 CROSS JOIN resource_types rt
-		 WHERE rt.owner_id IS NULL
-		   AND NOT EXISTS (
-		       SELECT 1 FROM resources r
-		       WHERE r.owner_id = u.id AND r.resource_type_id = rt.id
-		   )`,
-	)
-	if err != nil {
-		return err
+// refuseOldSchema answers ErrOldSchema when resources exists without
+// client_key, or rules without resource_id.
+func refuseOldSchema(conn *sql.DB) error {
+	for _, c := range [][2]string{{"resources", "client_key"}, {"rules", "resource_id"}} {
+		var tables, columns int
+		if err := conn.QueryRowContext(context.Background(),
+			`SELECT (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?),
+			        (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?)`,
+			c[0], c[0], c[1]).Scan(&tables, &columns); err != nil {
+			return fmt.Errorf("db.InitDB: schema check: %w", err)
+		}
+		if tables > 0 && columns == 0 {
+			return ErrOldSchema
+		}
 	}
 	return nil
 }

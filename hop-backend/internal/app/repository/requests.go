@@ -1,0 +1,694 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/conscience-ai/netlayer/internal/app/db"
+	"github.com/conscience-ai/netlayer/internal/app/wire"
+)
+
+// ErrAnswered is the answer for a request that is no longer waiting, or a
+// run that already has its result.
+var ErrAnswered = errors.New("repository: already answered")
+
+// Request is one row of the requests table (impl/21-contract.md, part 2).
+// An empty string or a zero stands for NULL.
+type Request struct {
+	ID, AskerID, OwnerID, Agent string
+	ResourceID                  string // "" when the name matched no live resource
+	ResourceName, Action        string
+	Inputs                      wire.Inputs
+	SameKey                     string
+	Period                      string // once | span | forever
+	Seconds                     int64  // span only
+	State, Reason, Basis        string
+	RuleID, GrantID             int64
+	DeviceID                    string
+	QuestionNo                  int
+	ResultKind, ResultText      string
+	ResultName                  string
+	Told                        bool // insert with told_at set: the asker is told in the same call
+	ToldAt, DecidedAt           *time.Time
+	SentAt, DoneAt              *time.Time
+	CreatedAt                   time.Time
+
+	// Read with a request that is decided again, and never stored.
+	ResourceDeviceID string // the device that holds its resource
+	NeedsKind        string // what its action needs
+	stored           bool
+}
+
+// Waiting is one request that waits on the owner, for the request card.
+type Waiting struct {
+	ID                           string
+	Asker                        Person
+	ResourceID, ResourceName     string
+	DeviceID, DeviceName, Action string
+	Inputs                       wire.Inputs
+	Period                       string
+	Seconds                      int64
+	CreatedAt                    time.Time
+}
+
+// Item is one request of the activity log with what the log shows of it.
+type Item struct {
+	Request
+	Asker, Owner Person
+	DeviceName   string
+	Grant        *GrantRef
+	Rule         *RuleRef
+}
+
+// GrantRef is the grant a request ran under, or was made for it.
+type GrantRef struct {
+	ID             int64
+	Period, MadeBy string
+	EndsAt         *time.Time
+	Live           bool
+}
+
+// RuleRef is the rule that answered a request.
+type RuleRef struct {
+	ID              int64
+	Action, Access  string // Action "" is every action
+	Sentence, Parts string // the card sentence and its parts as JSON
+	CreatedAt       time.Time
+}
+
+// ActivityFilter picks items of the log (impl/21-contract.md, 3.9).
+type ActivityFilter struct {
+	Side          string // in | out | all
+	PersonID      string
+	ResourceID    string
+	Basis, States []string
+	Since, Before *time.Time
+	ID            string
+	Limit         int
+}
+
+// Run is a request handed to a device, as its result is checked.
+type Run struct {
+	ID, State, Action string
+	Gives             wire.Gives
+}
+
+// Finished is what a device hands in for a run.
+type Finished struct {
+	Failed     string // "" for ran; unreachable or run when it did not run
+	Kind       string // text | fields | version | file
+	Text, Name string
+	Data       []byte
+}
+
+// RequestRepository persists requests and result_files.
+type RequestRepository interface {
+	// CountLastDay counts the asker's requests over the last 24 hours.
+	CountLastDay(askerID string) (int, error)
+	// Same returns the newest request with this key that the asker was not
+	// told the outcome of and that did not lapse, or ErrNotFound (5.6).
+	Same(askerID, ownerID, sameKey string) (*Request, error)
+	Get(id string) (*Request, error)
+	// Tx runs f in one transaction with the steps that decide a request.
+	Tx(f func(t *RequestTx) error) error
+	// HandOff fails an allowed request at once when its device cannot be
+	// reached (part 2, "The run hand-off"), and says whether it did.
+	HandOff(id string) (failed bool, err error)
+	// Tell records that the asker was told the outcome. For a file it makes a
+	// new download token, kept as its SHA-256, that works for an hour;
+	// expires is nil when the file is no longer kept.
+	Tell(id, tokenHash string) (expires *time.Time, err error)
+	// WaitingFor lists the ids of the waiting requests of a person on a
+	// resource's action, or on every action for "", oldest first.
+	WaitingFor(askerID, resourceID, action string) ([]string, error)
+	// Waiting lists the requests that wait on the owner, newest first.
+	Waiting(ownerID string) ([]*Waiting, error)
+	Activity(userID string, f ActivityFilter) ([]*Item, error)
+	// Claim hands a device its allowed requests that were not sent, oldest
+	// first, at most max, and marks them sent. Each is handed out once.
+	Claim(deviceID string, max int) ([]wire.Run, error)
+	// RunOn returns a request sent to this device, or ErrNotFound.
+	RunOn(deviceID, id string) (*Run, error)
+	// Finish stores a run's result. ErrAnswered when it already has one.
+	Finish(id string, f Finished) error
+	// Download returns a read's file for an unexpired token, or ErrNotFound.
+	Download(tokenHash string) (name string, data []byte, err error)
+	// Sweep runs the janitor's four sweeps (part 2) and counts what each did.
+	Sweep() (map[string]int64, error)
+}
+
+type requestRepository struct {
+	conn *sql.DB
+}
+
+func NewRequestRepository(database *db.DB) RequestRepository {
+	return &requestRepository{conn: database.Conn()}
+}
+
+func (r *requestRepository) CountLastDay(askerID string) (int, error) {
+	var n int
+	err := r.conn.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM requests WHERE asker_id = ? AND created_at > NOW() - INTERVAL 24 HOUR;`, askerID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("repository.RequestRepository.CountLastDay: %w", err)
+	}
+	return n, nil
+}
+
+// requestColumns is the row shape scanRequest reads, on the alias r.
+const requestColumns = `r.id, r.asker_id, r.owner_id, r.agent, COALESCE(r.resource_id, ''), r.resource_name, r.action,
+	r.inputs, r.same_key, r.period, COALESCE(r.period_seconds, 0), r.state, COALESCE(r.reason, ''), COALESCE(r.basis, ''),
+	COALESCE(r.rule_id, 0), COALESCE(r.grant_id, 0), COALESCE(r.device_id, ''), COALESCE(r.question_no, 0),
+	COALESCE(r.result_kind, ''), COALESCE(r.result_text, ''), COALESCE(r.result_name, ''),
+	UNIX_TIMESTAMP(r.told_at), UNIX_TIMESTAMP(r.created_at), UNIX_TIMESTAMP(r.decided_at),
+	UNIX_TIMESTAMP(r.sent_at), UNIX_TIMESTAMP(r.done_at)`
+
+func scanRequest(s scanner, extra ...any) (*Request, error) {
+	var q Request
+	var inputs string
+	var told, decided, sent, done sql.NullInt64
+	var created int64
+	dest := []any{&q.ID, &q.AskerID, &q.OwnerID, &q.Agent, &q.ResourceID, &q.ResourceName, &q.Action,
+		&inputs, &q.SameKey, &q.Period, &q.Seconds, &q.State, &q.Reason, &q.Basis,
+		&q.RuleID, &q.GrantID, &q.DeviceID, &q.QuestionNo,
+		&q.ResultKind, &q.ResultText, &q.ResultName,
+		&told, &created, &decided, &sent, &done}
+	if err := s.Scan(append(dest, extra...)...); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(inputs), &q.Inputs); err != nil {
+		return nil, fmt.Errorf("inputs of %s: %w", q.ID, err)
+	}
+	q.ToldAt, q.DecidedAt, q.SentAt, q.DoneAt = unixTime(told), unixTime(decided), unixTime(sent), unixTime(done)
+	q.CreatedAt, q.stored = fromUnix(created), true
+	return &q, nil
+}
+
+func (r *requestRepository) Same(askerID, ownerID, sameKey string) (*Request, error) {
+	q, err := scanRequest(r.conn.QueryRowContext(context.Background(),
+		`SELECT `+requestColumns+` FROM requests r
+		 WHERE r.asker_id = ? AND r.owner_id = ? AND r.same_key = ? AND r.told_at IS NULL AND r.state <> 'lapsed'
+		 ORDER BY r.created_at DESC, r.id DESC LIMIT 1;`, askerID, ownerID, sameKey))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository.RequestRepository.Same: %w", err)
+	}
+	return q, nil
+}
+
+func (r *requestRepository) Get(id string) (*Request, error) {
+	q, err := scanRequest(r.conn.QueryRowContext(context.Background(),
+		`SELECT `+requestColumns+` FROM requests r WHERE r.id = ?;`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository.RequestRepository.Get: %w", err)
+	}
+	return q, nil
+}
+
+// RequestTx is one transaction that decides a request.
+type RequestTx struct {
+	ctx context.Context
+	tx  *sql.Tx
+}
+
+func (r *requestRepository) Tx(f func(t *RequestTx) error) error {
+	return inTx(r.conn, "repository.RequestRepository.Tx", func(ctx context.Context, tx *sql.Tx) error {
+		return f(&RequestTx{ctx: ctx, tx: tx})
+	})
+}
+
+// LiveGrant is the person's live grant on a resource's action: its id and
+// period, or ErrNotFound.
+func (t *RequestTx) LiveGrant(holderID, resourceID, action string) (int64, string, error) {
+	return liveGrant(t.ctx, t.tx, holderID, resourceID, action)
+}
+
+// UseOnce takes the one run of a once grant; false when it is gone.
+func (t *RequestTx) UseOnce(grantID int64) (bool, error) { return useOnce(t.ctx, t.tx, grantID) }
+
+// MakeGrant makes a grant, or returns the live one of the same person,
+// resource and action.
+func (t *RequestTx) MakeGrant(g NewGrant) (int64, string, error) { return makeGrant(t.ctx, t.tx, g) }
+
+// QuestionsUsed counts the asker's questions on a resource since a moment
+// (part 2, "The question budget").
+func (t *RequestTx) QuestionsUsed(askerID, resourceID string, since time.Time) (int, error) {
+	var n int
+	err := t.tx.QueryRowContext(t.ctx,
+		`SELECT COUNT(*) FROM requests WHERE asker_id = ? AND resource_id = ? AND question_no IS NOT NULL
+		   AND created_at >= FROM_UNIXTIME(?);`, askerID, resourceID, since.Unix()).Scan(&n)
+	return n, err
+}
+
+// RuleAnswer is the newest active rule that covers now, or ErrNotFound.
+func (t *RequestTx) RuleAnswer(ownerID, senderID, resourceID, action string) (*RuleAnswer, error) {
+	return ruleAnswer(t.ctx, t.tx, ownerID, senderID, resourceID, action)
+}
+
+// RuleSpans is one person's active rules on one resource that have not ended.
+func (t *RequestTx) RuleSpans(ownerID, senderID, resourceID string) ([]*RuleWithNames, error) {
+	return ruleSpans(t.ctx, t.tx, ownerID, senderID, resourceID)
+}
+
+// LockWaiting reads a request of the owner that waits, locking it, with its
+// resource's device and what its action needs. ErrNotFound when there is no
+// such request of the owner; ErrAnswered when it no longer waits.
+func (t *RequestTx) LockWaiting(ownerID, id string) (*Request, error) {
+	var deviceID, needsKind string
+	q, err := scanRequest(t.tx.QueryRowContext(t.ctx,
+		`SELECT `+requestColumns+`, COALESCE(x.device_id, ''), COALESCE(JSON_UNQUOTE(JSON_EXTRACT(a.needs, '$.kind')), '')
+		 FROM requests r LEFT JOIN resources x ON x.id = r.resource_id
+		 LEFT JOIN actions a ON a.resource_id = r.resource_id AND a.name = r.action
+		 WHERE r.id = ? AND r.owner_id = ? FOR UPDATE OF r;`, id, ownerID), &deviceID, &needsKind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock request: %w", err)
+	}
+	if q.State != "waiting" {
+		return nil, ErrAnswered
+	}
+	q.ResourceDeviceID, q.NeedsKind = deviceID, needsKind
+	return q, nil
+}
+
+func nullStr(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func nullInt[T int | int64](n T) any {
+	if n == 0 {
+		return nil
+	}
+	return n
+}
+
+// Save inserts a new request, or writes the decision of one that waited. A
+// request that is no longer waiting is not changed: ErrAnswered.
+func (t *RequestTx) Save(q *Request) error {
+	inputs, err := json.Marshal(q.Inputs)
+	if err != nil {
+		return err
+	}
+	if !q.stored {
+		var seconds any
+		if q.Period == "span" {
+			seconds = q.Seconds
+		}
+		_, err := t.tx.ExecContext(t.ctx,
+			`INSERT INTO requests (id, asker_id, owner_id, agent, resource_id, resource_name, action, inputs, same_key,
+			                       period, period_seconds, state, reason, basis, rule_id, grant_id, device_id, question_no,
+			                       told_at, decided_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL), IF(? = 'waiting', NULL, NOW()));`,
+			q.ID, q.AskerID, q.OwnerID, q.Agent, nullStr(q.ResourceID), q.ResourceName, q.Action, string(inputs), q.SameKey,
+			q.Period, seconds, q.State, nullStr(q.Reason), nullStr(q.Basis), nullInt(q.RuleID), nullInt(q.GrantID),
+			nullStr(q.DeviceID), nullInt(q.QuestionNo), q.Told, q.State)
+		if err != nil {
+			return fmt.Errorf("save request: %w", err)
+		}
+		q.stored = true
+		return nil
+	}
+	if q.State == "waiting" {
+		return nil
+	}
+	res, err := t.tx.ExecContext(t.ctx,
+		`UPDATE requests SET state = ?, reason = ?, basis = ?, rule_id = ?, grant_id = ?, device_id = ?, question_no = ?,
+		        decided_at = NOW()
+		 WHERE id = ? AND state = 'waiting';`,
+		q.State, nullStr(q.Reason), nullStr(q.Basis), nullInt(q.RuleID), nullInt(q.GrantID), nullStr(q.DeviceID),
+		nullInt(q.QuestionNo), q.ID)
+	if err := oneRow("save request", res, err); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ErrAnswered
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *requestRepository) HandOff(id string) (bool, error) {
+	ctx := context.Background()
+	res, err := r.conn.ExecContext(ctx,
+		`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+		 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), r.question_no = NULL, g.used_at = NULL
+		 WHERE r.id = ? AND r.state = 'allowed' AND r.sent_at IS NULL
+		   AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id AND `+reachable+`);`, id)
+	if err != nil {
+		return false, fmt.Errorf("repository.RequestRepository.HandOff: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func (r *requestRepository) Tell(id, tokenHash string) (*time.Time, error) {
+	var expires *time.Time
+	err := inTx(r.conn, "repository.RequestRepository.Tell", func(ctx context.Context, tx *sql.Tx) error {
+		expires = nil
+		if _, err := tx.ExecContext(ctx, `UPDATE requests SET told_at = NOW() WHERE id = ? AND told_at IS NULL;`, id); err != nil {
+			return fmt.Errorf("repository.RequestRepository.Tell: %w", err)
+		}
+		if tokenHash == "" {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE result_files SET token_hash = ?, expires_at = NOW() + INTERVAL 1 HOUR
+			 WHERE request_id = ? AND expires_at > NOW();`, tokenHash, id); err != nil {
+			return fmt.Errorf("repository.RequestRepository.Tell: file: %w", err)
+		}
+		var at sql.NullInt64
+		err := tx.QueryRowContext(ctx,
+			`SELECT UNIX_TIMESTAMP(expires_at) FROM result_files WHERE request_id = ? AND token_hash = ?;`, id, tokenHash).Scan(&at)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("repository.RequestRepository.Tell: file: %w", err)
+		}
+		expires = unixTime(at)
+		return nil
+	})
+	return expires, err
+}
+
+func (r *requestRepository) WaitingFor(askerID, resourceID, action string) ([]string, error) {
+	rows, err := r.conn.QueryContext(context.Background(),
+		`SELECT id FROM requests WHERE asker_id = ? AND resource_id = ? AND (? = '' OR action = ?) AND state = 'waiting'
+		 ORDER BY created_at, id;`, askerID, resourceID, action, action)
+	if err != nil {
+		return nil, fmt.Errorf("repository.RequestRepository.WaitingFor: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (r *requestRepository) Waiting(ownerID string) ([]*Waiting, error) {
+	rows, err := r.conn.QueryContext(context.Background(),
+		`SELECT r.id, u.username, u.name, x.id, x.name, d.id, d.name, r.action, r.inputs, r.period,
+		        COALESCE(r.period_seconds, 0), UNIX_TIMESTAMP(r.created_at)
+		 FROM requests r JOIN users u ON u.id = r.asker_id
+		 JOIN resources x ON x.id = r.resource_id JOIN devices d ON d.id = x.device_id
+		 WHERE r.owner_id = ? AND r.state = 'waiting' AND r.asker_id <> r.owner_id
+		 ORDER BY r.created_at DESC, r.id DESC;`, ownerID)
+	if err != nil {
+		return nil, fmt.Errorf("repository.RequestRepository.Waiting: %w", err)
+	}
+	defer rows.Close()
+	out := []*Waiting{}
+	for rows.Next() {
+		var w Waiting
+		var inputs string
+		var created int64
+		if err := rows.Scan(&w.ID, &w.Asker.Username, &w.Asker.Name, &w.ResourceID, &w.ResourceName,
+			&w.DeviceID, &w.DeviceName, &w.Action, &inputs, &w.Period, &w.Seconds, &created); err != nil {
+			return nil, fmt.Errorf("repository.RequestRepository.Waiting: %w", err)
+		}
+		if err := json.Unmarshal([]byte(inputs), &w.Inputs); err != nil {
+			return nil, fmt.Errorf("repository.RequestRepository.Waiting: %w", err)
+		}
+		w.CreatedAt = fromUnix(created)
+		out = append(out, &w)
+	}
+	return out, rows.Err()
+}
+
+func (r *requestRepository) Activity(userID string, f ActivityFilter) ([]*Item, error) {
+	in := `(r.owner_id = ? AND r.asker_id <> ? AND (r.reason IS NULL OR r.reason <> 'not_connected'))`
+	out := `(r.asker_id = ?)`
+	var where string
+	var args []any
+	switch f.Side {
+	case "out":
+		where, args = out, []any{userID}
+		if f.PersonID != "" {
+			where += ` AND r.owner_id = ?`
+			args = append(args, f.PersonID)
+		}
+	case "all":
+		where, args = `(`+in+` OR `+out+`)`, []any{userID, userID, userID}
+		if f.PersonID != "" {
+			where += ` AND ((r.owner_id = ? AND r.asker_id = ?) OR (r.asker_id = ? AND r.owner_id = ?))`
+			args = append(args, userID, f.PersonID, userID, f.PersonID)
+		}
+	default:
+		where, args = in, []any{userID, userID}
+		if f.PersonID != "" {
+			where += ` AND r.asker_id = ?`
+			args = append(args, f.PersonID)
+		}
+	}
+	if f.ResourceID != "" {
+		where += ` AND r.resource_id = ? AND r.owner_id = ?`
+		args = append(args, f.ResourceID, userID)
+	}
+	if len(f.Basis) > 0 {
+		where += ` AND r.basis IN (` + placeholders(len(f.Basis)) + `)`
+		args = append(args, anys(f.Basis)...)
+	}
+	if len(f.States) > 0 {
+		where += ` AND r.state IN (` + placeholders(len(f.States)) + `)`
+		args = append(args, anys(f.States)...)
+	}
+	if f.Since != nil {
+		where += ` AND r.created_at >= FROM_UNIXTIME(?)`
+		args = append(args, f.Since.Unix())
+	}
+	if f.Before != nil {
+		where += ` AND r.created_at < FROM_UNIXTIME(?)`
+		args = append(args, f.Before.Unix())
+	}
+	if f.ID != "" {
+		where += ` AND r.id = ?`
+		args = append(args, f.ID)
+	}
+	rows, err := r.conn.QueryContext(context.Background(),
+		`SELECT `+requestColumns+`, au.username, au.name, ou.username, ou.name, COALESCE(x.name, r.resource_name), COALESCE(d.name, ''),
+		        COALESCE(g.id, 0), COALESCE(g.period, ''), COALESCE(g.made_by, ''), UNIX_TIMESTAMP(g.ends_at), COALESCE(`+live+`, 0),
+		        COALESCE(ru.id, 0), COALESCE(ru.action, ''), COALESCE(ru.access, ''), COALESCE(ru.card_sentence, ''),
+		        COALESCE(ru.card_parts, '[]'), COALESCE(UNIX_TIMESTAMP(ru.created_at), 0)
+		 FROM requests r JOIN users au ON au.id = r.asker_id JOIN users ou ON ou.id = r.owner_id
+		 LEFT JOIN resources x ON x.id = r.resource_id
+		 LEFT JOIN devices d ON d.id = r.device_id
+		 LEFT JOIN grants g ON g.id = r.grant_id
+		 LEFT JOIN rules ru ON ru.id = r.rule_id
+		 WHERE `+where+`
+		 ORDER BY r.created_at DESC, r.id DESC LIMIT ?;`, append(args, f.Limit)...)
+	if err != nil {
+		return nil, fmt.Errorf("repository.RequestRepository.Activity: %w", err)
+	}
+	defer rows.Close()
+	items := []*Item{}
+	for rows.Next() {
+		var it Item
+		var g GrantRef
+		var gEnds sql.NullInt64
+		var ru RuleRef
+		var ruCreated int64
+		var resourceName string
+		q, err := scanRequest(rows, &it.Asker.Username, &it.Asker.Name, &it.Owner.Username, &it.Owner.Name,
+			&resourceName, &it.DeviceName,
+			&g.ID, &g.Period, &g.MadeBy, &gEnds, &g.Live,
+			&ru.ID, &ru.Action, &ru.Access, &ru.Sentence, &ru.Parts, &ruCreated)
+		if err != nil {
+			return nil, fmt.Errorf("repository.RequestRepository.Activity: %w", err)
+		}
+		it.Request = *q
+		it.ResourceName = resourceName
+		if g.ID != 0 {
+			g.EndsAt = unixTime(gEnds)
+			it.Grant = &g
+		}
+		if ru.ID != 0 {
+			ru.CreatedAt = fromUnix(ruCreated)
+			it.Rule = &ru
+		}
+		items = append(items, &it)
+	}
+	return items, rows.Err()
+}
+
+func (r *requestRepository) Claim(deviceID string, max int) ([]wire.Run, error) {
+	runs := []wire.Run{}
+	if max <= 0 {
+		return runs, nil
+	}
+	err := inTx(r.conn, "repository.RequestRepository.Claim", func(ctx context.Context, tx *sql.Tx) error {
+		runs = []wire.Run{}
+		rows, err := tx.QueryContext(ctx,
+			`SELECT r.id FROM requests r WHERE r.device_id = ? AND r.state = 'allowed' AND r.sent_at IS NULL
+			 ORDER BY r.decided_at, r.created_at, r.id LIMIT ? FOR UPDATE SKIP LOCKED;`, deviceID, max)
+		if err != nil {
+			return fmt.Errorf("repository.RequestRepository.Claim: %w", err)
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if len(ids) == 0 {
+			return rows.Err()
+		}
+		in := `IN (` + placeholders(len(ids)) + `)`
+		if _, err := tx.ExecContext(ctx, `UPDATE requests SET sent_at = NOW() WHERE id `+in+`;`, anys(ids)...); err != nil {
+			return fmt.Errorf("repository.RequestRepository.Claim: %w", err)
+		}
+		rows, err = tx.QueryContext(ctx,
+			`SELECT r.id, x.client_key, x.name, x.kind, a.name, a.needs, a.gives, a.is_on, r.inputs,
+			        UNIX_TIMESTAMP(r.sent_at) + 150
+			 FROM requests r JOIN resources x ON x.id = r.resource_id
+			 JOIN actions a ON a.resource_id = r.resource_id AND a.name = r.action
+			 WHERE r.id `+in+` ORDER BY r.decided_at, r.created_at, r.id;`, anys(ids)...)
+		if err != nil {
+			return fmt.Errorf("repository.RequestRepository.Claim: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var run wire.Run
+			var needs, gives, inputs string
+			var deadline int64
+			if err := rows.Scan(&run.RequestID, &run.Resource.Key, &run.Resource.Name, &run.Resource.Kind,
+				&run.Action.Name, &needs, &gives, &run.Action.On, &inputs, &deadline); err != nil {
+				return err
+			}
+			if err := json.Unmarshal([]byte(needs), &run.Action.Needs); err != nil {
+				return err
+			}
+			if err := json.Unmarshal([]byte(gives), &run.Action.Gives); err != nil {
+				return err
+			}
+			if err := json.Unmarshal([]byte(inputs), &run.Inputs); err != nil {
+				return err
+			}
+			run.Deadline = fromUnix(deadline).Format(time.RFC3339)
+			runs = append(runs, run)
+		}
+		return rows.Err()
+	})
+	return runs, err
+}
+
+func (r *requestRepository) RunOn(deviceID, id string) (*Run, error) {
+	var run Run
+	var gives string
+	err := r.conn.QueryRowContext(context.Background(),
+		`SELECT r.id, r.state, r.action, COALESCE(a.gives, '{}') FROM requests r
+		 LEFT JOIN actions a ON a.resource_id = r.resource_id AND a.name = r.action
+		 WHERE r.id = ? AND r.device_id = ? AND r.sent_at IS NOT NULL;`, id, deviceID).Scan(&run.ID, &run.State, &run.Action, &gives)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository.RequestRepository.RunOn: %w", err)
+	}
+	if err := json.Unmarshal([]byte(gives), &run.Gives); err != nil {
+		return nil, fmt.Errorf("repository.RequestRepository.RunOn: %w", err)
+	}
+	return &run, nil
+}
+
+func (r *requestRepository) Finish(id string, f Finished) error {
+	return inTx(r.conn, "repository.RequestRepository.Finish", func(ctx context.Context, tx *sql.Tx) error {
+		var res sql.Result
+		var err error
+		switch {
+		case f.Failed == "unreachable":
+			// Halted on the device: nothing ran, as when it was never sent.
+			res, err = tx.ExecContext(ctx,
+				`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+				 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), r.question_no = NULL, g.used_at = NULL
+				 WHERE r.id = ? AND r.state = 'allowed';`, id)
+		case f.Failed != "":
+			res, err = tx.ExecContext(ctx,
+				`UPDATE requests SET state = 'failed', reason = 'run', done_at = NOW() WHERE id = ? AND state = 'allowed';`, id)
+		default:
+			res, err = tx.ExecContext(ctx,
+				`UPDATE requests SET state = 'ran', result_kind = ?, result_text = ?, result_name = ?, done_at = NOW()
+				 WHERE id = ? AND state = 'allowed';`, f.Kind, nullStr(db.FitText(f.Text)), nullStr(f.Name), id)
+		}
+		if err := oneRow("repository.RequestRepository.Finish", res, err); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return ErrAnswered
+			}
+			return err
+		}
+		if f.Failed == "" && f.Kind == "file" {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO result_files (request_id, name, data, expires_at) VALUES (?, ?, ?, NOW() + INTERVAL 24 HOUR);`,
+				id, f.Name, f.Data); err != nil {
+				return fmt.Errorf("repository.RequestRepository.Finish: file: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+func (r *requestRepository) Download(tokenHash string) (string, []byte, error) {
+	var name string
+	var data []byte
+	err := r.conn.QueryRowContext(context.Background(),
+		`SELECT name, data FROM result_files WHERE token_hash = ? AND expires_at > NOW();`, tokenHash).Scan(&name, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, ErrNotFound
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("repository.RequestRepository.Download: %w", err)
+	}
+	return name, data, nil
+}
+
+func (r *requestRepository) Sweep() (map[string]int64, error) {
+	ctx := context.Background()
+	done := map[string]int64{}
+	sweeps := []struct{ name, sql string }{
+		{"lapsed", `UPDATE requests SET state = 'lapsed', decided_at = NOW()
+			WHERE state = 'waiting' AND created_at < NOW() - INTERVAL 24 HOUR;`},
+		{"unreachable", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+			SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), r.question_no = NULL, g.used_at = NULL
+			WHERE r.state = 'allowed' AND r.sent_at IS NULL
+			  AND (NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id AND ` + reachable + `)
+			       OR r.decided_at < NOW() - INTERVAL 10 MINUTE);`},
+		{"run time", `UPDATE requests SET state = 'failed', reason = 'run', done_at = NOW()
+			WHERE state = 'allowed' AND sent_at < NOW() - INTERVAL 150 SECOND AND done_at IS NULL;`},
+		{"files", `DELETE FROM result_files WHERE expires_at < NOW();`},
+	}
+	var errs []string
+	for _, s := range sweeps {
+		res, err := r.conn.ExecContext(ctx, s.sql)
+		if err != nil {
+			errs = append(errs, s.name+": "+err.Error())
+			continue
+		}
+		done[s.name], _ = res.RowsAffected()
+	}
+	if errs != nil {
+		return done, fmt.Errorf("repository.RequestRepository.Sweep: %s", strings.Join(errs, "; "))
+	}
+	return done, nil
+}

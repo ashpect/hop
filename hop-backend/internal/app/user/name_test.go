@@ -88,7 +88,7 @@ func putMe(repo *profileRepo, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/me", strings.NewReader(body))
 	req = req.WithContext(auth.ContextWithIdentity(req.Context(), &auth.Identity{UserID: "alice-id", Username: "alice"}))
 	rec := httptest.NewRecorder()
-	NewUserHandler(NewUserService(repo, nil, "s3cret", time.Hour)).Me(rec, req)
+	NewUserHandler(NewUserService(repo, "s3cret", time.Hour)).Me(rec, req)
 	return rec
 }
 
@@ -97,7 +97,7 @@ func putMe(repo *profileRepo, body string) *httptest.ResponseRecorder {
 // stored cleaned.
 func TestSignUpAndProfileUpdateRefuseABadName(t *testing.T) {
 	signUp := func(name string) (*httptest.ResponseRecorder, *stubUserRepo) {
-		svc, users, _ := newTestService()
+		svc, users := newTestService()
 		body, _ := json.Marshal(map[string]string{"username": "alice", "name": name, "password": "alice's password", "email": "a@example.com"})
 		rec := httptest.NewRecorder()
 		NewUserHandler(svc).CreateUser(rec, httptest.NewRequest(http.MethodPost, "/api/v1/register", bytes.NewReader(body)))
@@ -161,14 +161,14 @@ func TestProfileUpdateTakesOnlyAnIANAZone(t *testing.T) {
 // sentences show the username.
 func TestSingleSignOnCleansTheName(t *testing.T) {
 	for what, bad := range badNames {
-		svc, users, _ := newTestService()
+		svc, users := newTestService()
 		sess, err := svc.CreateClerkUser("user_clerk_1", "a@example.com", "alice", bad)
 		if err != nil || sess.Name != "" || len(users.added) != 1 || users.added[0].Name != "" {
 			t.Errorf("a name with %s: %+v %v", what, sess, err)
 		}
 	}
 	for raw, want := range map[string]string{"  Maya   D’Souza ": "Maya D'Souza", "": ""} {
-		svc, users, _ := newTestService()
+		svc, users := newTestService()
 		sess, err := svc.CreateClerkUser("user_clerk_1", "a@example.com", "maya", raw)
 		if err != nil || sess.Name != want || users.added[0].Name != want {
 			t.Errorf("%q: %+v %v, want the name %q", raw, sess, err, want)

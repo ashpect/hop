@@ -1,0 +1,130 @@
+package repository
+
+import (
+	"context"
+	"fmt"
+)
+
+// The cascades of impl/21-contract.md, part 2, "Events that change
+// requests": what follows when a resource or an action goes, a device stops
+// answering, or a grant ends. Each runs inside the caller's transaction.
+
+// live is the SQL for "a grant is live", on the table alias g.
+const live = `(g.ended_at IS NULL AND g.used_at IS NULL AND (g.ends_at IS NULL OR g.ends_at > NOW()))`
+
+// pending is the SQL for a request that has not run and may still: waiting,
+// or allowed and not yet taken by its device. On the table alias r.
+const pending = `(r.state = 'waiting' OR (r.state = 'allowed' AND r.sent_at IS NULL))`
+
+// endAs ends the open grants g that match where: reason for a live one, and
+// ran_out for one whose time or one run was already used up.
+func endAs(ctx context.Context, ex execer, reason, where string, args ...any) (int64, error) {
+	res, err := ex.ExecContext(ctx,
+		`UPDATE grants g SET g.end_reason = IF(`+live+`, ?, 'ran_out'), g.ended_at = NOW()
+		 WHERE g.ended_at IS NULL AND (`+where+`);`, append([]any{reason}, args...)...)
+	if err != nil {
+		return 0, fmt.Errorf("end grants: %w", err)
+	}
+	return res.RowsAffected()
+}
+
+// deny refuses the requests r that match where and have not run: reason is
+// one of part 2's. A waiting one is decided now; an allowed one keeps its
+// basis and the moment it was allowed.
+func deny(ctx context.Context, ex execer, reason, where string, args ...any) error {
+	_, err := ex.ExecContext(ctx,
+		`UPDATE requests r SET r.state = 'denied', r.reason = ?, r.decided_at = COALESCE(r.decided_at, NOW())
+		 WHERE `+pending+` AND (`+where+`);`, append([]any{reason}, args...)...)
+	if err != nil {
+		return fmt.Errorf("deny requests: %w", err)
+	}
+	return nil
+}
+
+// failUnreachable fails the allowed requests r that match where and were not
+// sent yet: their device cannot be reached (decision 38). Nothing ran, so a
+// once grant one of them used is live again and the question does not count.
+func failUnreachable(ctx context.Context, ex execer, where string, args ...any) error {
+	_, err := ex.ExecContext(ctx,
+		`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+		 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), r.question_no = NULL, g.used_at = NULL
+		 WHERE r.state = 'allowed' AND r.sent_at IS NULL AND (`+where+`);`, args...)
+	if err != nil {
+		return fmt.Errorf("fail unreachable requests: %w", err)
+	}
+	return nil
+}
+
+// liveResourceIDs lists the live resources that match where.
+func liveResourceIDs(ctx context.Context, ex execer, where string, args ...any) ([]string, error) {
+	rows, err := ex.QueryContext(ctx, `SELECT id FROM resources WHERE gone_at IS NULL AND (`+where+`) FOR UPDATE;`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// goneResources takes resources off the list (02 open point 4): their
+// grants end, and their requests that have not run are denied. Rules about
+// them stay and answer nothing.
+func goneResources(ctx context.Context, ex execer, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	in := `IN (` + placeholders(len(ids)) + `)`
+	if _, err := ex.ExecContext(ctx, `UPDATE resources SET gone_at = NOW() WHERE gone_at IS NULL AND id `+in+`;`, anys(ids)...); err != nil {
+		return fmt.Errorf("resources gone: %w", err)
+	}
+	if _, err := endAs(ctx, ex, "gone", `g.resource_id `+in, anys(ids)...); err != nil {
+		return fmt.Errorf("resources gone: %w", err)
+	}
+	if err := deny(ctx, ex, "gone", `r.resource_id `+in, anys(ids)...); err != nil {
+		return fmt.Errorf("resources gone: %w", err)
+	}
+	return nil
+}
+
+// actionsGone deletes actions of a resource that its client dropped: their
+// grants end and their requests that have not run are denied.
+func actionsGone(ctx context.Context, ex execer, resourceID string, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	in := `IN (` + placeholders(len(names)) + `)`
+	args := append([]any{resourceID}, anys(names)...)
+	if _, err := ex.ExecContext(ctx, `DELETE FROM actions WHERE resource_id = ? AND name `+in+`;`, args...); err != nil {
+		return fmt.Errorf("actions gone: %w", err)
+	}
+	if _, err := endAs(ctx, ex, "gone", `g.resource_id = ? AND g.action `+in, args...); err != nil {
+		return fmt.Errorf("actions gone: %w", err)
+	}
+	return deny(ctx, ex, "gone", `r.resource_id = ? AND r.action `+in, args...)
+}
+
+// endGrantsDenying ends the open grants that match where with reason, and
+// first denies the requests allowed on them that their device has not taken
+// yet, with the reason revoked (part 2, "A grant is revoked or ended by a
+// rule"). It returns how many live grants it ended.
+func endGrantsDenying(ctx context.Context, ex execer, reason, where string, args ...any) (int64, error) {
+	if err := deny(ctx, ex, "revoked",
+		`r.state = 'allowed' AND r.grant_id IN (SELECT g.id FROM grants g WHERE g.ended_at IS NULL AND (`+where+`))`, args...); err != nil {
+		return 0, err
+	}
+	var n int64
+	if err := ex.QueryRowContext(ctx, `SELECT COUNT(*) FROM grants g WHERE `+live+` AND (`+where+`);`, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count grants: %w", err)
+	}
+	if _, err := endAs(ctx, ex, reason, where, args...); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
