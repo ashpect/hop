@@ -100,3 +100,50 @@ These follow the proposed answers in the notes' "Open points". Each is listed ag
 - Branch `v1-build`, cut from `main` on 2026-12-16. Nothing is pushed. `main` is not touched.
 - Each builder works in its own git worktree and branch under the scratchpad and commits there as it goes. An integrator merges them into `v1-build`.
 - Never: `go mod tidy`, `go get`, `-mod=mod` in `hop-backend/` unless the build spec of that step says a dependency is needed. Never read `hop-backend/.env`, and never grep with an env glob. Never touch `~/.hop`, `launchctl`, or an installed `hop` command. Own test databases and ports. No docker prune. No push.
+
+## As built
+
+Written by the join of the three parts (branch `build/join`), facts only.
+
+What exists:
+
+| Folder | What |
+|---|---|
+| `hop-backend/` | The server, to `impl/21-contract.md` parts 2 to 5, 7 and 8. The old request parser, receivers, pairing, daemon protocol, built-in resource types and the tools `hop`, `hop_status`, `hop_setup`, `hop_sync_capabilities` are gone. The asker's MCP tools are `hop_offers` and `hop_request` |
+| `hop-client/` | The client: one Go binary (`cmd/hop`: `hop init`, `hop run`, `hop open`), standard library only, with the local door that serves the app |
+| `hop-frontend/` | The app: Home, Requests, Resources, People, Rules, Activity, Devices and the first run, through the client's door or on its own with a sign in |
+| `e2e/` | The end to end run: a Go module, standard library only. Its README says how to run it |
+| `hop-daemon/` | Removed |
+
+`impl/21-contract.md` says what the code does, with the builders' differences folded in. `proposed-note-edits.md` holds every gap and proposed line of the build.
+
+Build:
+
+```bash
+cd hop-backend && GOFLAGS=-mod=readonly go build -o <bin>/hop-server ./cmd/server
+cd hop-client && GOFLAGS=-mod=readonly go build -o bin/hop ./cmd/hop
+cd hop-frontend && npm ci && npm run build && cp -R dist ../hop-client/bin/app   # or set HOP_APP_DIR
+```
+
+The gates:
+
+```bash
+# the server: a fresh database of your own
+mysql -uroot -e "DROP DATABASE IF EXISTS hopv1_gate; CREATE DATABASE hopv1_gate"
+cd hop-backend && export GOFLAGS=-mod=readonly
+go build ./... && go vet ./... && gofmt -l .
+TEST_DSN='root@tcp(127.0.0.1:3306)/hopv1_gate?parseTime=false&time_zone=%27%2B00%3A00%27' go test ./... -count=1
+TEST_DSN='root@tcp(127.0.0.1:3306)/hopv1_gate?parseTime=false&time_zone=%27%2B00%3A00%27' go test -race ./internal/app/repository -count=1
+
+# the client
+cd hop-client && export GOFLAGS=-mod=readonly
+go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./... -count=1
+
+# the app
+cd hop-frontend && npm run build && npx vitest run
+
+# end to end (needs the app built, and MySQL as root with no password)
+cd e2e && E2E=1 go test -count=1 -v -timeout 40m .
+```
+
+CI (`.github/workflows/ci.yml`) runs the server's, the client's and the app's gates. The end to end run is not in CI.
