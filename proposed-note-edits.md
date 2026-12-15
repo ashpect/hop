@@ -317,12 +317,11 @@ The build followed the proposed answer of most open points. Where it did not, or
 
 ### From the client build (`hop-client/`)
 
-**GC1. The Claude Code run in a box is proven against a fake model, not yet against the real one.** Changes nothing until it is run.
+**GC1. The Claude Code run in a box: an ask is proven on the real model, a write is not.** Changes nothing.
 - Note: `03-client-execution.md` line 137, "Boxed".
 - As it is: "This is the design. It is not tested with Claude Code yet."
-- The build: the connector starts `claude -p` in the box, wrapped in `/usr/bin/sandbox-exec`. With the real CLI (2.1.323) pointed at a local fake model, an ask and a write ran to the end inside the sandbox. Every run against the real model stopped at sign in: "Failed to authenticate: this login reached its time limit and cannot be renewed."
-- To finish it: `claude auth login` (or `claude setup-token`, and start `hop run` with `CLAUDE_CODE_OAUTH_TOKEN` set), then `cd hop-client && HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeRealModel -v ./internal/agent`, and one real ask through the whole system.
-- Proposed: no change until it has run.
+- The build: the connector starts `claude -p` in the box, wrapped in `/usr/bin/sandbox-exec`. On 2026-12-16, after Ashish signed Claude Code in again, a real ask ran to the end inside the sandbox, in the client's own test and through the whole system (`impl/22-build-report.md`, "The real ask"). A write has run only with the real CLI on a scripted model.
+- Proposed: "This is the design. An ask is tested with Claude Code. A write is not yet."
 
 **GC2. A run's process can reach the network on port 443.** Changes the code if you say no.
 - Note: `03-client-execution.md` line 127, "Boxed", and line 136.
