@@ -1,43 +1,34 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useSession } from "./lib/auth";
+import { useMode } from "./lib/mode";
 import { clearNext, rememberNext, setSignedOut } from "./lib/next";
-import {
-  CLAIM_USERNAME_PATH,
-  SSO_CALLBACK_PATH,
-  SSO_FINISH_PATH,
-  clerkEnabled,
-} from "./lib/sso";
-import { Shell } from "./components/Shell";
+import { CLAIM_USERNAME_PATH, SSO_CALLBACK_PATH, SSO_FINISH_PATH, clerkEnabled } from "./lib/sso";
 import { AuthWaiting } from "./components/AuthLayout";
-import { Landing } from "./pages/Landing";
 import { SignIn } from "./pages/SignIn";
 import { ClaimUsername } from "./pages/ClaimUsername";
 import { SsoFinish } from "./pages/SsoFinish";
-import { Home } from "./pages/Home";
-import { Discover } from "./pages/Discover";
-import { People } from "./pages/People";
-import { Person } from "./pages/Person";
-import { Activity } from "./pages/Activity";
-import { Rules } from "./pages/Rules";
-import { RulePage } from "./pages/RulePage";
-import { Sharing } from "./pages/Sharing";
-import { AgentKeys } from "./pages/AgentKeys";
+import { Later, Shell } from "./ui/Shell";
+import { Home } from "./rooms/Home";
+import { FirstRun } from "./rooms/FirstRun";
+import { Requests } from "./rooms/Requests";
+import { Resources } from "./rooms/Resources";
+import { ResourcePage } from "./rooms/Resource";
 
-// The only page that imports the Clerk SDK at route level — lazy, so it is
-// fetched when (and only when) someone actually comes back from Google.
+// The only page that imports the Clerk SDK at route level: lazy, so it is
+// fetched only when someone comes back from Google.
 const SsoCallback = lazy(() => import("./auth/SsoCallback"));
-
-// Approving a terminal's sign-in is a rare errand reached from a printed URL —
-// lazy, so the everyday console never pays for it.
+// Approving a device's sign-in is a rare errand reached from a printed address.
 const Device = lazy(() => import("./pages/Device").then((m) => ({ default: m.Device })));
 
+/** the rooms need an owner: through the client there is one; on its own the app signs in first */
 function Protected() {
+  const mode = useMode();
   const session = useSession();
   const location = useLocation();
+  const out = mode.kind === "standalone" && !session;
 
-  // Landing here signed in means whatever detour we remembered is over, and so
-  // is a Sign out.
+  // Landing here signed in means whatever detour was remembered is over.
   useEffect(() => {
     if (session) {
       clearNext();
@@ -45,11 +36,8 @@ function Protected() {
     }
   }, [session]);
 
-  if (!session) {
-    // Park where they were actually going (e.g. /device?code=HOP-XXXXXX) so
-    // signing in doesn't cost them the errand they arrived with. Writing the
-    // same value on every render is idempotent, so a double render is harmless.
-    // After Sign out it parks nothing until someone signs in (lib/next.ts).
+  if (out) {
+    // Park where they were going (a /device?code=... address) for after sign in.
     rememberNext(location.pathname + location.search);
     return <Navigate to="/signin" replace />;
   }
@@ -59,10 +47,7 @@ function Protected() {
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<Landing />} />
       <Route path="/signin" element={<SignIn />} />
-      {/* Google sign-in exists only when a publishable key does — no key, no
-          routes, and the app is exactly what it was. */}
       {clerkEnabled && (
         <Route
           path={SSO_CALLBACK_PATH}
@@ -76,15 +61,15 @@ export function AppRoutes() {
       {clerkEnabled && <Route path={SSO_FINISH_PATH} element={<SsoFinish />} />}
       {clerkEnabled && <Route path={CLAIM_USERNAME_PATH} element={<ClaimUsername />} />}
       <Route element={<Protected />}>
-        <Route path="/home" element={<Home />} />
-        <Route path="/people" element={<People />} />
-        <Route path="/people/:username" element={<Person />} />
-        <Route path="/discover" element={<Discover />} />
-        <Route path="/rules" element={<Rules />} />
-        <Route path="/rules/:id" element={<RulePage />} />
-        <Route path="/activity" element={<Activity />} />
-        <Route path="/sharing" element={<Sharing />} />
-        <Route path="/agent" element={<AgentKeys />} />
+        <Route path="/" element={<Home />} />
+        <Route path="/welcome" element={<FirstRun />} />
+        <Route path="/requests" element={<Requests />} />
+        <Route path="/resources" element={<Resources />} />
+        <Route path="/resources/:id" element={<ResourcePage />} />
+        <Route path="/people/*" element={<Later title="People." />} />
+        <Route path="/rules/*" element={<Later title="Your rules." />} />
+        <Route path="/activity/*" element={<Later title="Activity." />} />
+        <Route path="/devices/*" element={<Later title="Your devices." />} />
         <Route
           path="/device"
           element={
@@ -94,7 +79,7 @@ export function AppRoutes() {
           }
         />
       </Route>
-      <Route path="*" element={<Navigate to="/home" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

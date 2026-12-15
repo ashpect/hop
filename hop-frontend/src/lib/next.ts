@@ -33,7 +33,7 @@ export function rememberNext(path: string): void {
 // peekNext reads without consuming, so it is safe to call during render (React
 // may run a render twice). clearNext is what actually spends it, once we've
 // landed.
-export function peekNext(fallback = "/home"): string {
+export function peekNext(fallback = "/"): string {
   try {
     return sessionStorage.getItem(KEY) || fallback;
   } catch {

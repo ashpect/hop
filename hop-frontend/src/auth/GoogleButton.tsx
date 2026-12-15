@@ -3,7 +3,7 @@
 // Lazily imported from SignIn so no key means no SDK in the bundle.
 import { useState } from "react";
 import { useSignIn } from "@clerk/clerk-react";
-import { Pill } from "../components/ui";
+import { SecondButton } from "../ui/parts";
 import { SSO_CALLBACK_PATH, SSO_FINISH_PATH, setExchangeIdle } from "../lib/sso";
 
 // Clerk's API errors carry a friendlier sentence than Error.message.
@@ -65,23 +65,12 @@ export default function GoogleButton({ busy: outerBusy }: { busy?: boolean }) {
 
   return (
     <>
-      <Pill
-        variant="outline"
-        size="lg"
-        type="button"
-        onClick={() => void go()}
-        disabled={disabled}
-        style={{ width: "100%", justifyContent: "center", marginTop: 22 }}
-      >
+      <SecondButton onClick={() => void go()} disabled={disabled} className="wide-btn" style={{ marginTop: 22 }}>
         <GoogleMark />
         {busy ? "Taking you to Google…" : "Continue with Google"}
-      </Pill>
+      </SecondButton>
       {err && (
-        <div
-          className="card-red"
-          style={{ padding: "10px 14px", marginTop: 12, fontSize: 13.5, color: "var(--red)" }}
-          role="alert"
-        >
+        <div className="say-red" role="alert">
           {err}
         </div>
       )}

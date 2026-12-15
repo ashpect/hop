@@ -1,7 +1,7 @@
 // auth.ts — token + current-user store backed by localStorage, with a tiny
 // subscription so React components re-render on login/logout (via useSyncStore).
 import { useSyncExternalStore } from "react";
-import type { LoginResponse } from "../types";
+import type { LoginResponse } from "../api/types";
 import { queryClient } from "./queryClient";
 
 export interface Session {

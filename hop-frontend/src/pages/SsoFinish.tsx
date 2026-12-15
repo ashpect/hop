@@ -1,4 +1,4 @@
-// SsoFinish — the waiting room Clerk drops us in after the OAuth handshake.
+// SsoFinish: the waiting room Clerk drops us in after the OAuth handshake.
 // It holds no Clerk code at all: it just watches the two stores and resolves
 // to wherever the exchange landed. That makes the redirect race harmless —
 // if ClerkBridge navigated first we never render; if Clerk's own redirect
@@ -33,20 +33,11 @@ export function SsoFinish() {
   if (gaveUp) {
     return (
       <AuthLayout width={420}>
-        <div className="serif" style={{ fontWeight: 460, fontSize: 28, lineHeight: 1.15 }}>
-          That took too long.
+        <div className="auth-title" style={{ fontSize: 28 }}>That took too long.</div>
+        <div className="auth-line">
+          Google sign-in did not come back. Nothing was made. Try again, or use a password.
         </div>
-        <div style={{ fontSize: 14.5, color: "var(--ink-mid)", marginTop: 8 }}>
-          Google sign-in didn't come back. Nothing was created — try again, or use
-          a password.
-        </div>
-        <Link
-          to="/signin"
-          className="pill dark lg"
-          style={{ width: "100%", justifyContent: "center", marginTop: 24 }}
-        >
-          Back to sign in
-        </Link>
+        <Link to="/signin" className="btn btn-main wide-btn">Back to sign in</Link>
       </AuthLayout>
     );
   }
