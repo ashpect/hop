@@ -159,7 +159,7 @@ describe("the local door in fixtures", () => {
   });
 });
 
-describe("for the rooms of step 2", () => {
+describe("People and Rules in the sample world", () => {
   it("has the sample world's rules: 10 active and 15 ended", async () => {
     const { rules } = await world().rules();
     expect(rules.filter((r) => r.status === "active" && !r.ended)).toHaveLength(10);

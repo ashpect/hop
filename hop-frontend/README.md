@@ -58,10 +58,13 @@ npm run lint       # oxlint
 | `src/lib/words.ts` | The sentence builders of contract part 7, in TypeScript |
 | `src/lib/time.ts` | Moments in sentences, time left and its pie, "asked 2m ago" |
 | `src/lib/resources.ts` | The Resources list: tabs, search, groups by device, four files then Show all |
+| `src/lib/people.ts` | The People list: rows, the Has access, No access and All tabs, search |
+| `src/lib/activity.ts` | Activity: what an exchange came to, its words, days, search, the summary |
+| `src/lib/rules.ts` | Rules: what a rule did and has left, what ends soon, what goes in the chat box |
 | `src/lib/queries.ts` | Each room's reads (they poll every 5 seconds) and changes |
 | `src/lib/mode.ts` | Through the client, on its own, or fixtures |
 | `src/ui/` | The design system of `hop-design.md` sections 4 and 5, and `hop.css` |
-| `src/rooms/` | Home, Requests, Resources, a resource's page, the first run |
+| `src/rooms/` | Home, Requests, Resources, People, Rules, Activity, Devices, and their pages |
 | `src/pages/` | Sign in, the Google steps, and `/device` (approving `hop init`) |
 
 ## Pages
@@ -72,6 +75,13 @@ npm run lint       # oxlint
 | `/welcome` | The first run: connect your agent |
 | `/requests` | Requests |
 | `/resources`, `/resources/:id` | Resources, and a resource's page |
-| `/people`, `/rules`, `/activity`, `/devices` | Hold their place for step 2 of the build |
+| `/people`, `/people/:username` | People, and a person's page |
+| `/rules` | Rules: the conversation, active and ended rules. `?rule=<id>` points at one rule |
+| `/activity`, `/activity/:id` | Activity (`?side=out`, `?open=<id>`, `?q=<words>`), and one exchange |
+| `/devices`, `/devices/:id`, `/devices/add` | Devices, a device's page, and adding a device |
 | `/device?code=HOP-XXXXXX` | Approving a device's sign-in (`hop init`) |
 | `/signin` | Sign in, when the app runs on its own |
+
+"Set a rule" and Edit on a saved rule go to `/rules` with router state
+`{ say: "<sentence>" }`: the sentence goes into the chat box and nothing is
+sent until the owner sends it.

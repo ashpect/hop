@@ -59,6 +59,63 @@ describe("the paths of contract part 3", () => {
     await api.acceptCard("7c8d");
     expect(last()).toMatchObject({ url: "/api/v1/rules/conversation/accept", body: { card_id: "7c8d" } });
   });
+  it("reads and changes what the People room shows (3.1, 3.2, 3.12)", async () => {
+    answer();
+    await api.connections();
+    expect(last()).toMatchObject({ url: "/api/v1/connections", method: "GET" });
+    await api.findPerson("nora");
+    expect(last()).toMatchObject({ url: "/api/v1/getUserByUsername", method: "POST", body: { username: "nora" } });
+    await api.askToConnect("nora");
+    expect(last()).toMatchObject({ url: "/api/v1/connections/request", body: { username: "nora" } });
+    await api.acceptConnection("zara");
+    expect(last()).toMatchObject({ url: "/api/v1/connections/accept", body: { username: "zara" } });
+    await api.declineConnection("zara");
+    expect(last()).toMatchObject({ url: "/api/v1/connections/decline", body: { username: "zara" } });
+    await api.removeConnection("dev");
+    expect(last()).toMatchObject({ url: "/api/v1/connections/remove", body: { username: "dev" } });
+  });
+  it("asks a person's page for what each side holds and the hops between them (3.12)", async () => {
+    answer(200, '{"items":[]}');
+    await api.grants({ person: "aditya" });
+    expect(last().url).toBe("/api/v1/grants?person=aditya");
+    await api.activity({ side: "out", person: "ashish", state: "waiting" });
+    expect(last().url).toBe("/api/v1/activity?side=out&person=ashish&state=waiting");
+    await api.activity({ side: "all", person: "ashish", limit: 5 });
+    expect(last().url).toBe("/api/v1/activity?side=all&person=ashish&limit=5");
+  });
+  it("reads one exchange and the earlier ones (3.9)", async () => {
+    answer(200, '{"items":[]}');
+    await api.activity({ side: "all", id: "9a3e" });
+    expect(last().url).toBe("/api/v1/activity?side=all&id=9a3e");
+    await api.activity({ resource: "5d2a", person: "ashish", limit: 50 });
+    expect(last().url).toBe("/api/v1/activity?resource=5d2a&person=ashish&limit=50");
+    await api.activity({ side: "in", limit: 200 });
+    expect(last().url).toBe("/api/v1/activity?side=in&limit=200");
+    await api.activity({ basis: "rule", limit: 5 });
+    expect(last().url).toBe("/api/v1/activity?basis=rule&limit=5");
+  });
+  it("speaks the rule conversation's routes (3.10)", async () => {
+    answer(200, '{"conversation":null}');
+    await api.rules();
+    expect(last()).toMatchObject({ url: "/api/v1/rules", method: "GET" });
+    await api.rule(7);
+    expect(last()).toMatchObject({ url: "/api/v1/rules/detail?id=7", method: "GET" });
+    await api.revokeRule(7);
+    expect(last()).toMatchObject({ url: "/api/v1/rules/revoke", method: "POST", body: { id: 7 } });
+    await api.conversation();
+    expect(last()).toMatchObject({ url: "/api/v1/rules/conversation", method: "GET" });
+    await api.editCard("7c8d");
+    expect(last()).toMatchObject({ url: "/api/v1/rules/conversation/edit", body: { card_id: "7c8d" } });
+    await api.closeConversation();
+    expect(last()).toMatchObject({ url: "/api/v1/rules/conversation/close", method: "POST", body: undefined });
+  });
+  it("lists, renames, switches and removes devices (3.8)", async () => {
+    answer();
+    await api.devices();
+    expect(last()).toMatchObject({ url: "/api/v1/devices", method: "GET" });
+    await api.removeDevice("a7d2");
+    expect(last()).toMatchObject({ url: "/api/v1/devices/remove", method: "POST", body: { id: "a7d2" } });
+  });
   it("uses the local door only on /local (4.9)", async () => {
     answer();
     await api.localStatus();

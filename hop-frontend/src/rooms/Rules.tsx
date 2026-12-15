@@ -176,8 +176,9 @@ export function Rules() {
   const open = convQ.data?.conversation;
   const conv = open && open.state !== "saved" && open.state !== "closed" ? open : gaveUp;
   const card = showingCard(conv);
-  const working = send.isPending || accept.isPending || edit.isPending || close.isPending;
+  // a turn may also be running from another device of the owner
   const thinking = conv?.state === "running" || send.isPending || edit.isPending;
+  const working = thinking || accept.isPending || close.isPending;
   const pending = send.isPending ? send.variables : null;
   const talking = !!conv || !!pending;
   const ph = card ? "Say what to change" : talking ? "Your answer" : "Say it the way you’d say it";

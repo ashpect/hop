@@ -91,7 +91,7 @@ export function FirstRun() {
           <section aria-label="Connect a person" className="first-card" style={{ flex: "2 1 320px", gap: 12 }}>
             <h2>No one’s here yet.</h2>
             <p>hop is for your circle. Connect a person by their username. You’ll see only what they choose to offer, and they see nothing of yours until you grant it.</p>
-            <Link to="/people" className="btn btn-main" style={{ marginTop: "auto", alignSelf: "flex-start" }}>Connect a person</Link>
+            <Link to="/people" state={{ connect: true }} className="btn btn-main" style={{ marginTop: "auto", alignSelf: "flex-start" }}>Connect a person</Link>
           </section>
         )}
       </div>

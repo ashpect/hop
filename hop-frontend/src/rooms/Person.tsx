@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { errorText } from "../api/http";
 import type { Grant, Rule } from "../api/types";
 import { toast } from "../components/Toast";
 import { agoShort, hopStatus } from "../lib/activity";
@@ -221,7 +222,7 @@ export function PersonPage() {
               })}
             </div>
           ) : (
-            <Empty>No rule about {first}.</Empty>
+            <Empty>{rulesQ.error ? errorText(rulesQ.error) : `No rule about ${first}.`}</Empty>
           )}
           <Link className="link" style={{ alignSelf: "flex-start" }} to="/rules" state={{ say: letText(p) }}>Set a rule</Link>
         </aside>

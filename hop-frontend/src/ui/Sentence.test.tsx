@@ -7,7 +7,7 @@ import type { Sentence as S } from "../api/types";
 import { cardSentence, deniedSentence, requestSentence } from "../lib/words";
 import { Sentence } from "./Sentence";
 
-const html = (s: S, opts: { ruleId?: number; quiet?: boolean } = {}) =>
+const html = (s: S, opts: { ruleId?: number; quiet?: boolean; noLink?: boolean; cannot?: boolean } = {}) =>
   renderToStaticMarkup(<MemoryRouter><Sentence s={s} {...opts} /></MemoryRouter>);
 
 describe("the marked sentence", () => {
@@ -27,6 +27,21 @@ describe("the marked sentence", () => {
     const out = html(s);
     expect(out).toContain('<time dateTime="2026-12-10T12:30:00Z"');
     expect(out).not.toContain("[[");
+  });
+  it("writes Your rule as words inside a link, so links never nest", () => {
+    const out = html(deniedSentence(true, { username: "sana", name: "Sana Kapoor" }, "read", "project-atlas"), { ruleId: 7, noLink: true });
+    expect(out).toMatch(/^<span><span class="m-rule">Your rule<\/span> denied /);
+    expect(out).not.toContain("<a ");
+  });
+  it("says cannot in red on the card a deny rule is saved from, and keeps every word", () => {
+    const sana = { username: "sana", name: "Sana Kapoor" };
+    const s = cardSentence(sana, false, "read or write", " your ", "project-atlas", null, null);
+    const out = html(s, { cannot: true });
+    expect(out).toContain('<span class="m-no">cannot</span>');
+    expect(out.replace(/<[^>]+>/g, "")).toBe("Sana Kapoor (sana) cannot read or write your project-atlas, with no end.");
+    // an allow card has no red word, and neither has a list
+    expect(html(cardSentence(sana, true, "read", " your ", "project-atlas", null, null), { cannot: true })).not.toContain("m-no");
+    expect(html(s)).not.toContain("m-no");
   });
   it("is quiet in lists", () => {
     expect(html({ text: "x", parts: [{ t: "x", m: "who" }] }, { quiet: true })).toBe('<span class="quiet"><span class="m-b m-who">x</span></span>');

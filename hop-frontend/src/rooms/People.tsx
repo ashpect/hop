@@ -4,7 +4,7 @@
 // one search, and "Connect a person": search a username, ask to connect, and
 // the other person accepts (decision 27). A row opens the person.
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { ApiError, errorText } from "../api/http";
 import type { PersonState } from "../api/types";
@@ -87,7 +87,9 @@ export function People() {
   const [view, setView] = useState<PeopleView>("all");
   const [q, setQ] = useState("");
   const [all, setAll] = useState(false);
-  const [adding, setAdding] = useState(false);
+  // the first run's "Connect a person" opens the search at once
+  const arrived = useLocation().state as { connect?: boolean } | null;
+  const [adding, setAdding] = useState(!!arrived?.connect);
   const accept = useChange((u: string) => api.acceptConnection(u), (p) => toast(`${nameOf(p)} is now a connection.`, "ok"));
   const decline = useChange((u: string) => api.declineConnection(u));
   if (connsQ.error) return <Failed error={connsQ.error} />;
