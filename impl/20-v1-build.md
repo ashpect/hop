@@ -97,7 +97,7 @@ These follow the proposed answers in the notes' "Open points". Each is listed ag
 
 ## How the work is done
 
-- Branch `v1-build`, cut from `main` on 2026-12-16. Nothing is pushed. `main` is not touched.
+- Branch `v1-build`, cut from `main` on 2026-12-16. Nothing was pushed during the build, and `main` was not touched. It was merged into `main` and pushed afterwards, at Ashish's word.
 - Each builder works in its own git worktree and branch under the scratchpad and commits there as it goes. An integrator merges them into `v1-build`.
 - Never: `go mod tidy`, `go get`, `-mod=mod` in `hop-backend/` unless the build spec of that step says a dependency is needed. Never read `hop-backend/.env`, and never grep with an env glob. Never touch `~/.hop`, `launchctl`, or an installed `hop` command. Own test databases and ports. No docker prune. No push.
 
