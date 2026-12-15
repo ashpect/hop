@@ -1,101 +1,62 @@
 # hop
 
-**hop** is a cross-user agent delegation broker. One person's AI agent uses
-another person's resources (calendar, documents, reminders, notes, contacts),
-and the owner decides who can do what.
+Hop lets other people's agents use what you share, only as far as you allow.
 
-- **A grant** is the only thing that lets a request through. Someone asks, the
-  owner gets a prompt and approves, and that makes a grant for a time.
-- **A rule** is the owner's answer given in advance, so they do not have to
-  click every time: this person, this resource, this action, allow or deny,
-  for this time span. Rules can be switched off and Hop still works.
-- **Creating a rule:** the owner types it in plain English. Hop asks if
-  something is unclear, shows a card in fixed wording, and the owner clicks
-  Accept. Nothing is saved without that click.
-- **Each request:** a live grant lets it through. With no grant, the newest
-  rule that covers the moment answers for the owner: allow makes a grant, deny
-  refuses the request and logs it. With no rule, the owner gets a prompt:
-  approving makes a grant, rejecting refuses and logs it. Approving creates no
-  rule.
+- **You share resources.** A file or a folder in the hop folder of your Mac is a resource. Each has actions: read (hand back a copy), ask (answer a question about it), write (save a changed version next to it). Every action starts off. Switching one on only makes it requestable.
+- **Your connections' agents send requests.** A request is only the asking: this resource, this action, for this long. Only a connection can send one, and it sees only what you switched on, never where it lives.
+- **Only a grant lets a request through.** With no grant, your newest rule that covers the moment answers for you. With no rule, the request waits and you are asked: Allow makes a grant for the time asked, Deny refuses.
+- **A rule is your answer given in advance.** You type it in plain English ("let Dev read project-atlas until 6 PM"), hop shows it on a card in fixed words, and nothing is saved until you click Accept.
+- **Your device runs it.** An allowed request runs on the device that holds the resource. Ask and write run Claude Code in a fresh box: a throwaway copy, wrapped in macOS's sandbox. Ask sends back only the answer.
 
-The server reads each request with a model, and creating a rule uses a model.
-Answering a request with a grant or a rule adds no model call.
+## The parts
 
-This is a **monorepo** with three parts:
+| Folder | What |
+|---|---|
+| `hop-backend/` | The server, Go. Every decision is made here. Agents of other people reach it over MCP (`/mcp`) |
+| `hop-client/` | The client, one Go binary named `hop`, for each of your devices. It registers your hop folder, runs requests, and serves the app |
+| `hop-frontend/` | The app, React. Home, Requests, Resources, People, Rules, Activity, Devices |
+| `e2e/` | The end to end run of all three |
 
-| Dir | What | Stack |
-|---|---|---|
-| **`hop-backend/`** | the server: MCP server, request parser, connections, grants, rules and the rule conversation, dispatch | Go 1.25 |
-| **`hop-frontend/`** | the web app: the landing page and the signed-in app (Home, People, Discover, Rules, Activity, Sharing, Agent) | React + Vite |
-| **`hop-daemon/`** | the receiver daemon: shows the owner's approval card and runs the requests the server hands it | Python 3 (standard library) |
+The design is the notes at the repo root, starting with `00-overview.md`, and `hop-design.md` for the app. How it was built, tested and what is left open: `impl/22-build-report.md`. As-built references: `docs/`.
 
-The design of record is the five notes at the repo root, starting with
-`00-overview.md`. The build plan is in `impl/`, starting with
-`impl/10-plan.md`. Reference docs live in `docs/`. The design source for
-`hop-frontend/` is `design/hop-final.dc.html`.
+## Try it on one Mac
 
-## Run
+You need Go 1.25, Node with npm, and MySQL running with `root` and no password. Nothing here needs an API key or Claude Code: a fake model and a fake agent answer from small scripts. `docs/startup.md` has each step in full, with what it prints, and how to use the real model and Claude Code.
 
-Prereqs: Go 1.25, MySQL running, and a `hop-backend/.env` (copy
-`hop-backend/sample.env`) with a valid `ANTHROPIC_API_KEY`. The web app needs
-Node 20.19+ or 22.12+.
+1. Build, from the repo root:
 
-Start the server:
-```bash
-mysql -uroot -e "CREATE DATABASE IF NOT EXISTS netlayer"
-cd hop-backend && go run cmd/server/main.go    # on :3000 with sample.env (prints its LAN address on boot)
-```
+   ```bash
+   (cd hop-backend && GOFLAGS=-mod=readonly go build -o ../build/hop-server ./cmd/server)
+   (cd hop-client && GOFLAGS=-mod=readonly go build -o ../build/hop ./cmd/hop)
+   (cd hop-frontend && npm ci && npm run build) && rm -rf build/app && cp -R hop-frontend/dist build/app
+   mysql -uroot -e "CREATE DATABASE IF NOT EXISTS hop_local"
+   ```
 
-Then open the **web app**:
-```bash
-cd hop-frontend && npm install && npm run dev   # http://localhost:5173
-```
+2. Write the two scripts (`docs/startup.md`, step 3), then start the server and the app's dev server, each in a terminal of its own (steps 4 and 5).
+3. Open `http://127.0.0.1:5191` and make an account.
+4. Set this Mac up as a device, and approve it in the browser:
 
-Sign up on the sign-in page with **Create your world**. To receive requests,
-install the daemon: see `hop-daemon/README.md`.
+   ```bash
+   HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_FOLDER=/tmp/hop-try/maya-hop \
+     build/hop init --server http://127.0.0.1:3931 --name MacBook
+   ```
 
-To run the server, the web app, a database and Phoenix in containers instead,
-see `deploy/docker/README.md`. Every server setting, the tests and the database
-reset are in `docs/startup.md`.
+5. Put a file in `/tmp/hop-try/maya-hop`, start `build/hop run` with the same two settings (step 9), and open the app with `build/hop open`. Switch an action on in Resources.
+6. A second person and their agent: `docs/contract.md` walks through it with curl, from connecting to a download.
 
-## Connecting from Claude Code
+To look at the app with no server at all: `cd hop-frontend && VITE_FIXTURES=1 npm run dev`, and open `http://127.0.0.1:5191`.
 
-Hop has four MCP tools: **`hop`** (send a request), **`hop_status`** (the
-outcome of a request sent earlier), and the onboarding pair **`hop_setup`** /
-**`hop_sync_capabilities`** (connect an agent as a receiver; see
-`GET /connect/{agent}.md`). The **sender** connects their Claude to the server
-with a **per-user API key**. Make one on the web app's Agent page, or hand the
-agent a single-use **pairing code** instead: the web app makes `HOP-` and 16
-characters, the agent claims its own key at `POST /api/v1/pair/claim`, and
-the raw key never goes in the prompt. The key carries the sender's identity:
+## Tests
 
 ```bash
-claude mcp add --transport http --scope user hop https://hop.ashpect.me/mcp --header "Authorization: Bearer hop_…"
-claude mcp list      # expect: hop … ✔ Connected
+(cd hop-backend && GOFLAGS=-mod=readonly TEST_DSN='root@tcp(127.0.0.1:3306)/hop_test?parseTime=false&time_zone=%27%2B00%3A00%27' go test ./... -count=1)
+(cd hop-client && go test ./... -count=1)
+(cd hop-frontend && npx vitest run)
+(cd e2e && E2E=1 go test -count=1 -v -timeout 40m .)
 ```
 
-(For a quick local test you can instead set `DEV_TRUST_HEADER=true` on the
-server and use `--header "X-Hop-Sender: YOUR_NAME"`. Anyone can claim any name
-this way, so use it locally only. Hosted UIs that cannot set headers, such as
-claude.ai connectors and ChatGPT, sign in to `/mcp` with OAuth 2.1 instead.)
+The server's test database must exist and be fresh. `docs/startup.md`, "Tests", has every gate and what CI runs.
 
-Then talk naturally: *"hop over to dana and grab her notes on the launch"*.
-Hop works out who you mean (a username, or one of your connections by name)
-and what you ask for. Only a connection can ask: anyone else gets "You are not
-connected to this person." Then the grant, the owner's rules or the owner
-decide, as above. A deny, by a rule or by the owner, says "Denied by the
-owner." While the owner has not answered, the reply says "Access request not
-approved yet." The owner's prompt is in the web app and, when they run the hop
-daemon on its default pull transport, also a card on their computer. The
-request itself waits on the server and never runs: after an approval, in the
-web app or on the card, send it again. Being connected grants nothing on its
-own.
+## The live site
 
-## Docs
-
-- `00-overview.md`: the Version 1 design. Start here, then `01` to `04`.
-- `docs/contract.md`: the HTTP API. `docs/db.md`: the schema.
-  `docs/daemon.md`: the server to daemon wire format. `docs/startup.md`:
-  settings, running and tests.
-- `hop-daemon/README.md`: running and configuring the daemon.
-- `docs/research/`: older research notes.
+`https://hop.ashpect.me` still runs the build from before Version 1. Version 1 is not deployed.

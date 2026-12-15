@@ -4,98 +4,106 @@ Guidance for Claude Code when working in this repository.
 
 ## Read this first
 
-The policy layer is "Version 1". The design of record is five notes at the repo root:
+The product is "Version 1". The design of record is seven notes at the repo root, and the design reference of the app:
 
-- `00-overview.md`: the product in four lines, the scope, and the numbered decisions. Start here.
-- `01-policy-addition.md`: how an owner creates a rule, the flow, the checks, and how rules are stored.
-- `02-onboarding.md`: the resources and permissions a rule can name.
-- `03-grants.md`: how a request is decided and how a grant is made.
-- `04-design.md`: design pages still to do.
+- `00-overview.md`: the product in four lines, the scope, and the numbered decisions 1 to 41. Start here.
+- `01-policy-addition.md`: how an owner creates a rule: the conversation, the checks, the card, how rules are stored.
+- `02-resources.md`: resources and their actions, the hop folder, custom resources, what other people see.
+- `03-client-execution.md`: how the client on a device runs an action: the checks, the box, the connectors.
+- `04-grants.md`: how a request is decided, how a grant is made, and what each side sees.
+- `05-onboarding.md`: how a person sets hop up: devices, the first run, connecting an agent and a person, leaving.
+- `06-flow-diagram.md`: the four parts, the request flow and the connection flow as drawings.
+- `hop-design.md`: the design reference for the owner's app: principles, words, tokens, components, every room.
 
-Where these notes disagree with the code or with any other doc, the notes win. Ashish edits them himself, so re-read a note before changing it. Do not edit `00-overview.md` without asking first, and show the exact lines before and after for any change to a note.
+Where these notes disagree with the code or with any other doc, the notes win. Ashish edits them himself, so re-read a note before changing it. Do not edit `00-overview.md` without asking first, and show the exact lines before and after for any change to a note. A change a build needs goes into `proposed-note-edits.md` for him to answer, not into the note.
 
-How Version 1 gets built is in `impl/`. Start with `impl/10-plan.md`: what was settled, and the order of work in steps 1 to 9, 6b and 7b. The other files there cover the data, the rule conversation, requests and grants, screens and endpoints, the local test run, and the proposed changes to the notes with Ashish's answers. Where `impl/` and the notes disagree, the notes win.
+How Version 1 was built is in `impl/`. Start with `impl/22-build-report.md` (what was built, tested and left open), then `impl/20-v1-build.md` (how the build reads the notes, and what it assumed) and `impl/21-contract.md` (the agreed fit between the parts, as built). The files `impl/10-` to `17-` are the plan of the earlier policy layer. Where `impl/` and the notes disagree, the notes win.
 
 ## What this is
 
-"hop" is a cross-user agent delegation broker. User A's agent calls the `hop` MCP tool on the Go server. The server refuses A unless A and user B are connected. It checks whether A holds a live grant on B's resource. With none, B's newest rule that covers the moment answers for B, and with no rule B is asked to approve: the request waits on the server and never runs, and A sends it again after B approves. An allowed request goes to B's receiver: B's hop daemon, or B's own agent connected with `hop_setup`. Every access check and decision is the server's: the daemon shows the approval card, sends the owner's answer, and runs what the server hands it, within its own run limits.
+Hop lets other people's agents use what a person shares, only as far as that person allows.
 
-In the Version 1 design, only a grant lets a request through. A rule is the owner's answer given in advance to a grant request, so they do not have to approve each time.
+- **A resource** is something an owner shares: a file or a folder in the hop folder of a device, or a custom resource. **An action** is what may be done with it: read, ask and write for a file or folder. Every action starts switched off; on only makes it requestable.
+- **A device** is one install of the client, set up when the owner signs in on it. **The client** on each device registers that device's resources, runs the requests the server hands it, and serves the app. The owner's app is the UI for the client.
+- **A request** is only the asking: an agent asks for one action on one resource of one of its owner's connections. The server decides. Only a grant lets a request through. With no grant, the newest rule that covers the moment answers for the owner; with no rule the request waits and the owner is asked. Allow makes a grant, Deny refuses. A rule is the owner's answer given in advance to a grant request.
+- An allowed request runs on the device that holds the resource. Read hands back a copy. Ask and write run Claude Code in a fresh box: a throwaway copy of the resource, wrapped in macOS's sandbox. Ask sends back only an answer; write saves a new version next to the original.
+- The asker's agent talks to the server over MCP (`/mcp`, the tools `hop_offers` and `hop_request`). With no push in Version 1, it gets a result that had to wait the next time it sends the same request.
+
+Every access check and decision is the server's. The client checks a run against its own list before it runs it, and runs nothing else.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `hop-backend/` | The Go broker: MCP server, connections, grants, access requests, rules and the rule conversation, dispatch. Go commands run from here |
-| `hop-frontend/` | The React + Vite web app |
-| `hop-daemon/` | The receiver daemon, Python with the standard library only |
-| `docs/` | `contract.md` (every HTTP endpoint, with curl examples), `db.md` (schema), `daemon.md` (server to daemon wire format), `startup.md` (settings, running, tests) |
+| `hop-backend/` | The server, Go: accounts, connections, devices, resources, requests, grants, rules and the rule conversation, the free-text screen, `/mcp`, OAuth. Go commands for it run from here |
+| `hop-client/` | The client, Go with the standard library only: one binary, `hop` (`hop init`, `hop run`, `hop open`), the box, the Claude Code connector, the local door that serves the app |
+| `hop-frontend/` | The app: React, Vite, TypeScript. Through the client's door, on its own with a sign in, or with the sample world (`VITE_FIXTURES=1`) |
+| `e2e/` | The end to end run: a Go module, standard library only. A real server, real clients, every example of `04-grants.md` |
+| `design/app-canvas/` | The screens of the app as designed. The app is built to it and to `hop-design.md` |
+| `design/hop-final.dc.html` | The visual design of the old web app. Background only |
+| `docs/` | As built: `contract.md` (every HTTP endpoint, with curl), `db.md` (the schema), `client.md` (the client, its files, the box, the connector, the door), `startup.md` (settings, running it all on one Mac, every test) |
 | `docs/research/` | Older research notes. Background only |
-| `design/hop-final.dc.html` | The visual design the frontend follows |
-| `deploy/` | Deploy files. `docker/` is the container setup that runs the live server. `Caddyfile`, `hop.service` and `provision.sh` are for the old server, which is gone. Only the disabled deploy workflow still aims at it |
-
-The four docs in `docs/` describe the code as built.
+| `impl/` | How Version 1 was built (above) |
+| `proposed-note-edits.md` | The assumptions, gaps and proposed line changes from the build, for Ashish to answer |
+| `deploy/` | Deploy files of the old server. `docker/` is the container setup that runs the live server. Not changed for Version 1 |
 
 ## What must not come back
 
-The old policy layer is deleted. Do not rebuild any part of it:
+The old policy layer and the old request path are deleted. Do not rebuild any part of them:
 
-- No rule check, rule sync or judge in the daemon (overview decision 24). Every access check and decision is the server's. Keep the daemon's run limits: it runs only the scopes the owner turned on at `hop init`. With the `claude-code` engine, file work stays inside the folders the owner chose, and deleting a calendar event is refused.
-- No LLM judge on a request at run time. It failed its acceptance test.
+- No rule check, rule sync or judge in the client (decision 24). Every access check and decision is the server's. The client keeps its own run limits: it runs only its own registered actions that are on, ask and write only in a box, and only through an agent the owner connected.
+- No LLM judge on a request at run time. It failed its acceptance test. The only model on a request is the free-text screen, on the question of an ask or the instruction of a write (decisions 1 and 23).
 - No Cedar engine and no rule compiler. A rule is a stored row that answers a grant request.
+- No request parser. A request names its resource, action and inputs itself (decisions 23 and 29).
+- No built-in resource types (calendar, documents, reminder, notes, contacts). Resources come from a device's client.
+- No Python daemon (`hop-daemon/`). The client is `hop-client/`.
 
 ## Commands
 
-Run the server from `hop-backend/`. It needs `ANTHROPIC_API_KEY` and `JWT_SECRET` (in the environment, or in a `.env` copied from `sample.env`, which has a `JWT_SECRET` for local use), MySQL running, and the database made once:
+`docs/startup.md` has the whole of it: building, the database, the server, a client, the app, and the sample world, on one Mac from nothing.
+
+Build, from the repo root (`build/` is ignored by git):
 
 ```bash
-mysql -uroot -e "CREATE DATABASE IF NOT EXISTS netlayer"
-cd hop-backend && go run cmd/server/main.go
+(cd hop-backend && GOFLAGS=-mod=readonly go build -o ../build/hop-server ./cmd/server)
+(cd hop-client && GOFLAGS=-mod=readonly go build -o ../build/hop ./cmd/hop)
+(cd hop-frontend && npm ci && npm run build) && rm -rf build/app && cp -R hop-frontend/dist build/app
 ```
 
-To run the server, the web app, a database and Phoenix in containers, see `deploy/docker/README.md`.
+The server reads a `.env` from the folder it starts in. It needs `JWT_SECRET`, `ANTHROPIC_API_KEY` (or `HOP_FAKE_MODEL`, the fake model of the tests), MySQL running, and the database made once. Never read `hop-backend/.env`: it holds real keys.
 
-Build, vet, format and test, from `hop-backend/`:
+The gates. The server's MySQL tests skip without `TEST_DSN`, and CI fails on any skip, so give them a fresh database of your own:
 
 ```bash
-cd hop-backend
-go build ./...
-go vet ./...
-gofmt -l .
-go test ./...
+mysql -uroot -e "DROP DATABASE IF EXISTS hop_test; CREATE DATABASE hop_test"
+(cd hop-backend && export GOFLAGS=-mod=readonly TEST_DSN='root@tcp(127.0.0.1:3306)/hop_test?parseTime=false&time_zone=%27%2B00%3A00%27' &&
+  go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./internal/app/repository -count=1)
+(cd hop-client && export GOFLAGS=-mod=readonly && go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./... -count=1)
+(cd hop-frontend && npm run build && npx vitest run && npm run lint)
+(cd e2e && E2E=1 go test -count=1 -v -timeout 40m .)     # about 6 minutes, ports 3951 to 3954
 ```
 
-The MySQL-backed tests skip without `TEST_DSN`. CI sets it and fails on any skip, so run them locally too. Drop and create `hoptest` first: an old one keeps the old schema. CI also runs the race test on the repository package:
+Build tags that CI never runs: `live` and `phoenix` in `hop-backend/internal/app/rules` (the real model, paid; Phoenix in Docker), and `claude` in `hop-client/internal/agent` (the real Claude Code CLI). Each file says at its top how to run it.
 
-```bash
-mysql -uroot -e "DROP DATABASE IF EXISTS hoptest; CREATE DATABASE hoptest"
-TEST_DSN='root@tcp(127.0.0.1:3306)/hoptest?parseTime=false' go test ./... -count=1
-TEST_DSN='root@tcp(127.0.0.1:3306)/hoptest?parseTime=false' go test -race ./internal/app/repository -count=1
-```
-
-Two build tags hold tests that plain `go test ./...` and CI never run: `live` (the rule conversation on the real model, with paid model calls) and `phoenix` (traces read back from Phoenix in Docker). Each file says at its top how to run it.
-
-The schema is created on boot by `db.InitDB`, which never drops a table or a column. There is no migration tool. A full reset:
-
-```bash
-mysql -uroot -e "DROP DATABASE netlayer; CREATE DATABASE netlayer"
-```
-
-`hop-backend/sample.env` sets `PORT=3000`. The code default with no `PORT` is 8080.
+The schema is made at start by `db.InitDB`, which never drops anything, and which refuses a database of the old server. There is no migration tool. A full reset is `DROP DATABASE` and `CREATE DATABASE` (`docs/db.md`).
 
 ## Conventions
 
-- **Go:** module path `github.com/conscience-ai/netlayer`, Go 1.25.
+- **Go:** the server's module is `github.com/conscience-ai/netlayer`, Go 1.25. `hop-client/` and `e2e/` are modules of their own, standard library only. In `hop-backend/` never run `go mod tidy` or `go get`; build with `GOFLAGS=-mod=readonly`.
 - **HTTP:** the standard library's `http.ServeMux`, with no router library. `internal/server/routes.go` builds every repository, service and handler and registers every route.
-- **Layers:** HTTP handlers call services, services call repositories. The MCP tools in `internal/app/mcp` call the repositories directly. A repository's Get method returns `repository.ErrNotFound`, checked with `errors.Is`. These return `sql.ErrNoRows` instead: `GetUserByUsername`, `GetUserByID`, `GetUserIDByUsername`, `GetResourceByID`, `GetResourceTypeByID`, `GetBuiltinResourceTypeByName`, `GetResourcePermissionByID`.
+- **Layers:** HTTP handlers call services, services call repositories. The MCP tools in `internal/app/mcp` call the requests service and a few repositories. A repository's Get method returns `repository.ErrNotFound`, checked with `errors.Is`. The user lookups `GetUserByUsername`, `GetUserByID` and `GetUserIDByUsername` return `sql.ErrNoRows` instead.
+- **Shared shapes:** the wire between server and client is `internal/app/wire` in the server and `internal/wire` in the client, kept the same by hand. The app's types are `hop-frontend/src/api/types.ts`. Every fixed sentence is made by code: `internal/app/words` in the server, `src/lib/words.ts` in the app. `impl/21-contract.md` parts 6 and 7 hold them.
 - **Errors:** wrap with the qualified function name, as in `fmt.Errorf("repository.RuleRepository.Revoke: grants: %w", err)`.
-- **Logging:** `log/slog` with key=value pairs. Do not import the old `log` package.
-- **Time:** everything is UTC. The DSN does not set `parseTime`, so timestamps scan as strings. A timestamp that is compared with `NOW()` is computed in SQL, not in Go. The exception is the rules table: Go writes a rule's start and end, moments the owner chose, with `FROM_UNIXTIME(?)`, and reads every rule time with `UNIX_TIMESTAMP(...)`.
-- **MySQL:** new columns on an existing table go through `db.ensureColumn`.
-- **Web auth:** JWT. Protected handlers read the caller from `auth.IdentityFromContext`, never from the body or query.
-- **MCP auth:** `/mcp` uses a per-user API key sent as `Authorization: Bearer`, or an OAuth access token. `X-Hop-Sender` works only with `DEV_TRUST_HEADER=true`.
-- **LLM calls:** only `internal/app/llm/` imports a vendor SDK.
+- **Logging:** `log/slog` with key=value pairs. Never log a question, an answer, a credential or a secret.
+- **Time:** everything is UTC, and every DSN pins the session to UTC (`time_zone=%27%2B00%3A00%27`). The DSN does not set `parseTime`, so timestamps scan as strings. A time compared with `NOW()` is computed in SQL. A moment Go computes (a rule's start and end, a grant's cut) is written with `FROM_UNIXTIME(?)` and read with `UNIX_TIMESTAMP(...)`.
+- **MySQL:** new columns on an existing table go through `db.ensureColumn`, new indexes through `db.ensureIndex`.
+- **Auth:** the owner's routes take a web session JWT or a device credential (`hopd_...`), and read the caller from `auth.IdentityFromContext`, never from the body or query. The client's routes `/api/v1/client/*` take a device credential only. `/mcp` takes an API key (`hop_...`) or an OAuth access token; `X-Hop-Sender` works only with `DEV_TRUST_HEADER=true`.
+- **LLM calls:** only `internal/app/llm/` imports a vendor SDK. `HOP_FAKE_MODEL` replaces the model in tests and the end to end run.
+- **Words:** plain words in every user-facing string, the words of the notes ("connection", "request", never "friend" or "ask" for a request), and no em dashes.
+- **Tests:** a server test that proves decision nn is `TestD<nn>_...`; one that proves row nn of the examples of `04-grants.md` is `TestEx<nn>_...`. CI reads that list from the source and fails if one did not pass.
 
 ## Deploy
 
-Hop runs at `https://hop.ashpect.me` since 2026-11-26, on one machine, from the container setup in `deploy/docker/` with a domain. It was started by hand and is updated by hand: `impl/10-plan.md`, section "The new server", says where it is, how it was started and how to put a new version on it. The deploy workflow (`.github/workflows/deploy.yml`) is still disabled in GitHub's settings until Ashish rewrites it for the container setup, so a push deploys nothing. CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request.
+The live site, `https://hop.ashpect.me`, still runs the OLD build from `main`, the one before Version 1. It runs on one machine from the container setup in `deploy/docker/`, started and updated by hand (`impl/10-plan.md`, section "The new server"). The deploy workflow (`.github/workflows/deploy.yml`) is disabled in GitHub's settings, so a push deploys nothing. CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request.
+
+The Version 1 branch has no deploy and no migration of the live database. The live database has the old tables, and the Version 1 server refuses to start on it (`db.InitDB`). `deploy/docker/` was neither changed nor tried for Version 1; its compose file still passes settings the new server no longer reads (`ENCRYPTION_KEY`, `ALLOW_PRIVATE_ENDPOINTS`). What a move would take is in `impl/22-build-report.md`.
