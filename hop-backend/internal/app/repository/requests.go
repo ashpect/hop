@@ -483,8 +483,13 @@ func (r *requestRepository) Activity(userID string, f ActivityFilter) ([]*Item, 
 		where += ` AND r.id = ?`
 		args = append(args, f.ID)
 	}
+	// The name: the owner's spelling for the owner, and what the asker sent
+	// for the asker, so a refused request does not tell which names exist
+	// (decision 30).
+	args = append([]any{userID}, args...)
 	rows, err := r.conn.QueryContext(context.Background(),
-		`SELECT `+requestColumns+`, au.username, au.name, ou.username, ou.name, COALESCE(x.name, r.resource_name), COALESCE(d.name, ''),
+		`SELECT `+requestColumns+`, au.username, au.name, ou.username, ou.name,
+		        IF(r.owner_id = ?, COALESCE(x.name, r.resource_name), r.resource_name), COALESCE(d.name, ''),
 		        COALESCE(g.id, 0), COALESCE(g.period, ''), COALESCE(g.made_by, ''), UNIX_TIMESTAMP(g.ends_at), COALESCE(`+live+`, 0),
 		        COALESCE(ru.id, 0), COALESCE(ru.action, ''), COALESCE(ru.access, ''), COALESCE(ru.card_sentence, ''),
 		        COALESCE(ru.card_parts, '[]'), COALESCE(UNIX_TIMESTAMP(ru.created_at), 0)

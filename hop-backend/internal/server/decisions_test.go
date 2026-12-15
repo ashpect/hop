@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -551,6 +552,29 @@ func TestD30_OffersNoDevice(t *testing.T) {
 	}
 	stranger, none := w.offers("zed", w.p["maya"].username)
 	check(t, "a stranger", []any{stranger, len(none.People)}, []any{"You are not connected to this person.", 0})
+}
+
+// D30, 02: the asker's Hop out shows a resource's name as the asker sent
+// it, so a refused request does not tell which names the owner has. The
+// owner's Hop in shows the owner's own spelling.
+func TestD30_HopOutShowsTheNameAsSent(t *testing.T) {
+	w := newWorld(t, nil)
+	sent := []string{"CLIENT-NOTES.MD", "NO-SUCH-FILE.MD"}
+	for _, name := range sent {
+		check(t, name, w.ask("dev", "maya", name, "read", nil).text, "Denied by the owner.")
+	}
+	names := func(items []any) []string { // sorted: both were sent in the same second
+		out := []string{}
+		for _, x := range items {
+			out = append(out, x.(map[string]any)["resource"].(map[string]any)["name"].(string))
+		}
+		slices.Sort(out)
+		return out
+	}
+	out, _ := w.as("dev").get("/api/v1/activity?side=out").body["items"].([]any)
+	check(t, "Dev's Hop out", names(out), sent)
+	in, _ := w.as("maya").get("/api/v1/activity?side=in").body["items"].([]any)
+	check(t, "Maya's Hop in", names(in), []string{sent[1], "client-notes.md"})
 }
 
 // D31: a waiting request runs nowhere; once allowed it runs, and the result

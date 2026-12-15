@@ -620,7 +620,7 @@ Newest first. An item:
 - `result`: `{"kind": "text", "text"}`, `{"kind": "fields", "fields": {"slots": "11:00 to 12:30, 16:00 to 17:00"}}`, `{"kind": "version", "name": "client-notes.v2.md"}`, `{"kind": "file", "name": "project-atlas.zip"}`, or `null`.
 - `told`: what the asker was told when it did not go through (the table in part 2), or `null` (ran, waiting, allowed, lapsed).
 - `rule` when a rule answered: `{"id": 7, "name": "sana-project-atlas-read-deny-7", "sentence": <Sentence>, "created_at": "2026-12-08T10:00:00Z"}`. The words "Your rule" in the line open it (decision 20).
-- On `side: "out"`: `person` is the owner who was asked, `agent` is the label of the owner's own agent that asked, and `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are `null`, because an asker never learns who answered or where it ran.
+- On `side: "out"`: `person` is the owner who was asked, `agent` is the label of the owner's own agent that asked, and `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are `null`, because an asker never learns who answered or where it ran. `resource.name` is the name as the asker sent it, never the owner's spelling of it, so a refused request does not tell which names the owner has (decision 30). On the owner's own requests and on `side: "in"` it is the owner's name of the resource.
 - "Answered today" in Requests is `side=in&basis=owner,rule&since=<the viewer's midnight>`. Rules' "Lately" is `basis=rule`. A person's "Hops" is `side=all&person=<username>`. A resource's "Lately" is `resource=<id>`. The exchange page is `id=<id>`.
 
 Errors: 400 `side must be in, out or all`, 400 `limit must be 1 to 200`, 400 `since and before must be RFC 3339 moments`. A `person` that is no account gives `{"items": []}`. Unknown words in `basis` or `state` match nothing.
@@ -2123,7 +2123,7 @@ The end to end script also needs the client's fake agent (`impl/20-v1-build.md`,
 | 27 | Only a connection can request; connecting is ask and accept | `TestD27_NotConnectedRefused` | | Ex17 |
 | 28 | Removing a connection ends grants and rules both ways and denies waiting requests | `TestD28_RemoveConnectionClearsBothWays` | | |
 | 29 | A request names resource, action, inputs and period | `TestD29_RequestValidation` | | |
-| 30 | `hop_offers` shows only actions that are on, and no device, kind, path or size | `TestD30_OffersOnlyOnActions`, `TestD30_OffersNoDevice` | | an offers step |
+| 30 | `hop_offers` shows only actions that are on, and no device, kind, path or size; the asker's Hop out shows a name as it was sent | `TestD30_OffersOnlyOnActions`, `TestD30_OffersNoDevice`, `TestD30_HopOutShowsTheNameAsSent` | | an offers step |
 | 31 | A waiting request runs nowhere; once allowed it runs; the result comes with the same request sent again | `TestD31_ResultPickedUpOnce` | | Ex02 |
 | 32 | The request sentence; Allow gives exactly the asked period | `TestD32_RequestSentence`, `TestD32_AllowGivesAskedPeriod` | | Ex02 |
 | 33 | A grant on ask does not let a read through | `TestD33_AskGrantNotRead` | | |
