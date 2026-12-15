@@ -2,6 +2,7 @@
 // No filled dark buttons, no underlined links.
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { errorText } from "../api/http";
 import { Icon } from "./marks";
 
 type B = ButtonHTMLAttributes<HTMLButtonElement>;
@@ -46,6 +47,13 @@ export function SectionHead({ label, to, link }: { label: string; to?: string; l
 }
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
+
+/** a room whose main read failed: the server's own words, in place of the room */
+export const Failed = ({ error }: { error: unknown }) => (
+  <main className="page">
+    <Empty>{errorText(error)}</Empty>
+  </main>
+);
 
 export const BackLink = ({ to, children }: { to: string; children: ReactNode }) => (
   <Link className="back" to={to}>

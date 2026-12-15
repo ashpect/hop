@@ -9,7 +9,7 @@ import { useActivity, useRevokeGrant, useWaiting } from "../lib/queries";
 import { isLive, midnight, pie, remaining, when } from "../lib/time";
 import { useNow } from "../lib/useTick";
 import { Pie } from "../ui/marks";
-import { Empty, Heading, StopButton } from "../ui/parts";
+import { Empty, Failed, Heading, StopButton } from "../ui/parts";
 import { RequestCard } from "../ui/RequestCard";
 import { Sentence } from "../ui/Sentence";
 
@@ -38,10 +38,12 @@ function Answered({ i, now, gone, onRevoke }: { i: ActivityItem; now: number; go
 
 export function Requests() {
   const now = useNow();
-  const reqs = useWaiting().data?.requests;
+  const waiting = useWaiting();
   const answered = useActivity({ side: "in", basis: "owner,rule", since: midnight(now) }).data?.items;
   const { revoke, isGone } = useRevokeGrant<{ id: number }>();
-  if (!reqs) return null;
+  if (waiting.error) return <Failed error={waiting.error} />;
+  if (!waiting.data) return null;
+  const reqs = waiting.data.requests;
   return (
     <main className="page">
       <Heading title="Waiting on you.">Nothing runs until you answer.</Heading>

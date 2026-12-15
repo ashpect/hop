@@ -11,7 +11,7 @@ import { ago, pie, remaining } from "../lib/time";
 import { useNow } from "../lib/useTick";
 import { FILE_ACTION_WORDS, deviceState, nameOf, paramWords, reachable, upperFirst } from "../lib/words";
 import { Avatar, Dot, Pie, Thing } from "../ui/marks";
-import { BackLink, Empty, StopButton, Switch } from "../ui/parts";
+import { BackLink, Empty, Failed, StopButton, Switch } from "../ui/parts";
 import { Sentence } from "../ui/Sentence";
 
 function CustomAction({ a }: { a: ResourceAction }) {
@@ -44,12 +44,14 @@ function CustomAction({ a }: { a: ResourceAction }) {
 export function ResourcePage() {
   const { id = "" } = useParams();
   const now = useNow();
-  const list = useResources().data?.resources;
+  const resources = useResources();
+  const list = resources.data?.resources;
   const devices = useDevices().data?.devices;
   const grants = useGrants({ resource: id }).data?.grants ?? [];
   const lately = useActivity({ resource: id, state: "allowed,denied,lapsed,ran,failed", limit: 5 }).data?.items ?? [];
   const flip = useChange((v: { action: string; on: boolean }) => api.switchAction(id, v.action, v.on));
   const { revoke, isGone, withGone } = useRevokeGrant<Grant>();
+  if (resources.error) return <Failed error={resources.error} />;
   if (!list) return null;
 
   const r = list.find((x) => x.id === id);

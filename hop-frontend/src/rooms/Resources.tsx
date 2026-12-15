@@ -15,7 +15,7 @@ import { useNow } from "../lib/useTick";
 import { deviceState, reachable, upperFirst } from "../lib/words";
 import { toast } from "../components/Toast";
 import { Dot, Icon, Thing } from "../ui/marks";
-import { Empty, Heading, LinkButton, MainButton } from "../ui/parts";
+import { Empty, Failed, Heading, LinkButton, MainButton } from "../ui/parts";
 
 const TABS: [View, string][] = [["on", "On"], ["off", "Off"], ["all", "All"]];
 
@@ -70,7 +70,8 @@ function Row({ r, view, now, inner }: { r: Resource; view: View; now: number; in
 export function Resources() {
   const now = useNow();
   const mode = useMode();
-  const list = useResources().data?.resources;
+  const resources = useResources();
+  const list = resources.data?.resources;
   const devices = useDevices().data?.devices ?? [];
   const local = useLocal(hasDoor(mode)).data;
   const [view, setView] = useState<View>("on");
@@ -82,6 +83,7 @@ export function Resources() {
     async () => (hasDoor(mode) ? api.openFolder() : null),
     () => toast(`Drop a file or a folder into ${local?.hop_folder ?? "the hop folder on your Mac"}. It shows here with every action off.`, "ok"),
   );
+  if (resources.error) return <Failed error={resources.error} />;
   if (!list) return null;
 
   const counts = tabCounts(list, q);
