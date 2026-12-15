@@ -44,10 +44,19 @@ The build followed the proposed answer of each open point in the notes. The full
 - The build: the owner sees the failed request in Activity with what the asker was told, "The request could not be completed." The client's own reason for it (for example "The run took more than 2 minutes.") goes to the server's log only.
 - Why: the stored request has no place for the client's detail (`impl/21-contract.md`, part 2). A column for it is a small addition if you want the detail on the exchange page.
 
-**G-S2. The rule conversation still speaks of the resources and permissions of before.**
-- `01-policy-addition.md`, "The checks", and `impl/20-v1-build.md` point 9: the preset names a resource and an action from the owner's own list, with least access and `remove_rule`.
-- The build after step 1: the checks and the tools read the owner's own resources and their actions, and a saved rule names a resource by its id and one action. The preset field is still called `permission`, an action left out is still read, the card is still the old wording, and `remove_rule` is not built. The second server step does these.
-- Why: step 1 is the requests, grants, devices and resources; the rules were kept working on the new model and no more.
+(G-S2, the rule conversation of before, was closed by the server's step 2: the preset names an action, least access is as 01 says, the card has its new wording and notes, and `remove_rule` is built.)
+
+### From the server, step 2
+
+**G-S3. Two rules on one card that overlap each other get no note between them.**
+- `01-policy-addition.md`, "When rules overlap": "Hop shows this before the second rule is saved. The card has two statements: the new rule, and what changes for the older one."
+- The build: the card compares each new rule with the rules already saved, and says what changes for them. The two rules of one card are compared only for their wording: "Maya can add reminders but cannot read them" says "cannot read" when the allow on write covers all of the block's time, and "cannot read or write" otherwise. When the allow on write covers only part of it (deny read until 13:00, allow write until 11:00), the card shows both sentences with no note on the part they share, and the line after Accept says each stretch exactly ("Until 11:00 hop will refuse Maya's read requests ... and approve Maya's write requests. From 11:00 to 13:00 hop will refuse Maya's read and write requests.").
+- Why: the note's words, "not your rule that blocks ...", speak of a rule that is saved. A rule on the same card is not yet the owner's rule. Two rules of one card that cover the same action at the same time with opposite answers are refused, and the model asks which holds when.
+
+**G-S4. The live test of the rule conversation is a sample, not a proof.**
+- `00-overview.md`, decision 5: "An LLM reads the sentence."
+- The build: the conversation is tested end to end with the fake model (`HOP_FAKE_MODEL`), which proves everything after the model: the checks, the card, its notes, Accept, the grants a deny ends or cuts, and the requests a new rule answers. The real model was run once on ten conversations, three times each (`go test -tags live`); its result is in the server's report of step 2.
+- Why: the model's answers vary from run to run, so only the code after it can be proven.
 
 ## 3. Proposed changes to a line of a note
 
@@ -112,3 +121,20 @@ The build followed the proposed answer of each open point in the notes. The full
 - Proposed, added: "When the device cannot be reached, or is halted, and nothing ran, the once grant is not used up, and the next request goes through on it."
 - Why: decision 38 keeps a grant when the device cannot be reached. A once grant used up by a run that never happened would leave the person with nothing, and the owner would be asked again for a run the owner already allowed.
 
+
+### From the server, step 2
+
+**P-S3. A remove card says "requests will come to you again" only when no older rule answers.**
+- `01-policy-addition.md`, "Intents come first": "If the rule made a grant that is still live: 'Sara's grant on calendar ends with it.' Otherwise: 'Sara's requests will come to you again.' If an older rule still covers that time, the card names it, because it answers again from now on."
+- Proposed: "If the rule made a grant that is still live: 'Sara's grant on calendar ends with it.' Otherwise, when no older rule covers that time: 'Sara's requests will come to you again.' If an older rule still covers that time, the card names it: 'This older rule answers again: <its sentence>', because it answers from now on."
+- Why: when an older rule covers that time, Sara's requests do not come to the owner: the older rule answers them. The build says the older rule's line in place of "will come to you again".
+
+**P-S4. The line after a revoke, when no rule answers any more.**
+- `01-policy-addition.md`, "After Accept": "Hop says the same after a rule is revoked, because an older rule may answer again."
+- Proposed, added: "When no rule answers any more, the line is 'Dev's requests will come to you again.' (04, 'Revoking'). When the rule's grant was live, the line starts with 'Aditya's grant on Calendar ended with it.'"
+- Why: the line after Accept has nothing to say when no rule covers any time from now on. 04 already has both sentences; this puts them where 01 describes the line.
+
+**P-S5. "See" is read.**
+- `01-policy-addition.md`, "When something is left out: least access": "The action | Hop blocks every action of the resource | ..."
+- Proposed, added under the table: "Words that name an action count as naming it: to see, look at, open or download is read; to ask questions about it is ask; to edit, change or add to is write. 'Don't let Sara see my calendar' is a deny on read, which blocks write too and not ask. 'Block Dev from project-atlas' names no action, so it blocks every action."
+- Why: the note's own example card for "Don't let Sara see my calendar" says "cannot read or write", so "see" is read; the model needs the line to tell a sentence that names an action from one that names none, since the two give different rules.

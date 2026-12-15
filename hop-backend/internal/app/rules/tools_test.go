@@ -120,7 +120,8 @@ func TestD08_PromptHoldsCannotYet(t *testing.T) {
 // fetch_rule (01, "Intents come first" and "When something is left out").
 func TestPromptHoldsLeastAccessAndRemoveRule(t *testing.T) {
 	for _, want := range []string{
-		"Action left out in a deny: leave action empty. The rule then blocks every action of the resource.",
+		"Action left out in a deny (the owner named no action at all): leave action empty. The rule then blocks every action of the resource.",
+		`"Don't let Sara see my calendar" is action read with access deny, never an empty action`,
 		"A deny on read also blocks write. It does not block ask",
 		`"Read is given. Do you also want to give write?"`,
 		"On a resource that has no read, ask which action is meant",

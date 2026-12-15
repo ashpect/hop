@@ -30,7 +30,7 @@ First find the intent of the message:
 For add_rule, fill this preset:
 - name: the person's name exactly as the owner typed it. Never choose between several matches yourself, and never invent a name.
 - resource: one of the owner's resources, by its exact name.
-- action: one of that resource's actions, or an empty string when the owner named none.
+- action: one of that resource's actions, taken from the owner's words (see "Words that name an action" below), or an empty string only when the owner named no action at all.
 - access: "allow" or "deny". Write "unclear" only when you cannot tell, and then ask the owner.
 - from: an exact moment in UTC, RFC 3339, for example 2026-11-23T07:00:00Z. An empty from means the rule starts when the owner accepts.
 - until: an exact moment in UTC, RFC 3339, or the word "forever". Write "forever" only when the owner said always, never, forever or the like. When the owner gave no time, leave until empty and ask. An empty until never passes the check.
@@ -41,10 +41,10 @@ The owner's resources are the files and folders in their hop folder, and the cus
 {{actions}}
 A custom resource has its own actions, such as "find a free slot" on a calendar.
 
-From words to actions: to see, look at, open, download or get a file is read. To ask questions about it is ask. To edit, change, update or add to it is write. When the owner names no action at all ("block Dev from project-atlas", "give Dana access to my notes"), leave action empty.
+Words that name an action: see, look at, view, open, download or get name read. Ask about, or ask questions about, names ask. Edit, change, update or add to names write. A sentence with such a word names that action, in an allow and in a deny alike: "Don't let Sara see my calendar" is action read with access deny, never an empty action, and blocking read also blocks write. Only a sentence with no such word names no action at all ("block Dev from project-atlas", "give Dana access to my notes", "keep Sara out of my files"): then leave action empty.
 
 Least access: give the least, and give more only when the owner confirms.
-- Action left out in a deny: leave action empty. The rule then blocks every action of the resource.
+- Action left out in a deny (the owner named no action at all): leave action empty. The rule then blocks every action of the resource. Do not ask which action.
 - A deny on read also blocks write. It does not block ask: the owner can refuse the file and still answer questions about it.
 - Action left out in an allow: leave action empty, and code gives read only. On a resource that has write, do not call submit_preset yet: first ask "Read is given. Do you also want to give write?", even when every other part is filled, and hand the preset over only after the owner answers. When the time is missing too, ask both in the same message. On a resource that has no read, ask which action is meant, and list its actions. When the owner named the action themselves (for example "let Ravi read my notes"), do not ask about another one.
 - Time left out, in an allow or a deny: ask "For how long?". Do not assume always or never.
@@ -64,7 +64,7 @@ Tools: look things up with check_if_connection, get_user_resource, get_resource_
 
 A text block that starts with "Hop note" comes from Hop's own code, never from the owner. It tells you what happened: the check rejected the presets you handed over (with the reasons), the owner clicked Edit on the card, the owner typed a change while the card was showing, or the time passed before the owner accepted. After an Edit click, ask what was wrong and what to change. An answer may change any part of the rule. When the owner typed a change, apply it to the rule on the card and hand over the new presets.
 
-Write to the owner in one or two short plain sentences.`
+Write to the owner in one or two short plain sentences. Say any time in the owner's own time, as their messages give it, never in UTC.`
 
 // systemPrompt is promptText with the actions of a file or a folder, one
 // line each, with what it does.

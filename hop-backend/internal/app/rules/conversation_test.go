@@ -1309,6 +1309,117 @@ func TestRuleConversationAcceptSavesTheCard(t *testing.T) {
 	})
 }
 
+// settles records what Accept asks to settle: the requests that wait.
+type settles struct{ calls []string }
+
+func (s *settles) SettleWaiting(ownerID, askerID, resourceID, action string) {
+	s.calls = append(s.calls, resourceID+" "+action)
+}
+
+// revokeAfterList revokes a rule once, right after the turn read the
+// owner's rules: a revoke from the rules list that lands while Accept runs.
+type revokeAfterList struct {
+	RuleLister
+	revoke func()
+}
+
+func (r *revokeAfterList) List(ownerID string) ([]*repository.RuleWithNames, error) {
+	list, err := r.RuleLister.List(ownerID)
+	if r.revoke != nil {
+		r.revoke()
+		r.revoke = nil
+	}
+	return list, err
+}
+
+// remove_rule in the conversation (01, "Intents come first"): fetch_rule
+// lists the owner's active rules by name, a remove preset copies one, the
+// remove card shows it as saved, and its first button revokes it, all or
+// none. A revoke that lands while Accept runs makes Accept revoke nothing,
+// and Hop asks.
+func TestRuleConversationRemovesRules(t *testing.T) {
+	w := newWorld(t)
+	until := ahead(3)
+	w.decide("accept", showing(w.msg("Don't let Sara see my calendar for 3 hours", submit(deny("Sara", "calendar", until)))).ID)
+	w.decide("accept", showing(w.msg("Never let Sara write my notes", submit(preset.Preset{Name: "Sara", Resource: "notes", Action: "write", Access: "deny", Until: preset.Forever}))).ID)
+	rules := w.saved()
+	name := func(r *repository.RuleWithNames) string {
+		return w.user["sara"] + "-" + r.Resource + "-" + r.Action + "-deny-" + fmt.Sprint(r.ID)
+	}
+
+	fetch := tools(ToolCall{Name: "fetch_rule", Input: `{"person":"Sara","resource":"calendar"}`})
+	v := w.msg("Remove my rule about Sara's calendar", fetch, submit(preset.Preset{Rule: name(rules[0])}))
+	reqs := w.fake.requests()
+	last := reqs[len(reqs)-1].History
+	if !strings.Contains(last[len(last)-1], `{\"rules\":[{\"name\":\"`+name(rules[0])+`\",\"sentence\":`) {
+		t.Errorf("fetch_rule answered %s", last[len(last)-1])
+	}
+	card := showing(v)
+	if card == nil || card.Kind != "remove" || !slices.Equal(cardTexts(card), []string{rules[0].CardSentence}) ||
+		!slices.Equal(card.Notes, []string{"Sara's requests will come to you again."}) {
+		t.Fatalf("the remove card: %+v", card)
+	}
+
+	// The rule is revoked from the rules list while Revoke runs.
+	c := *w.c
+	c.rules = &revokeAfterList{RuleLister: w.c.rules, revoke: func() {
+		if _, _, err := repository.NewRuleRepository(w.db).Revoke(rules[0].ID, w.owner); err != nil {
+			t.Error(err)
+		}
+	}}
+	w.fake.push(ask("That rule is already revoked."))
+	v, err := c.Decide(context.Background(), w.owner, "accept", card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.expect(v, "waiting_for_owner", "text", "That rule is already revoked.")
+	if got := w.fake.lastTexts(); len(got) != 1 || !strings.Contains(got[0], `"part":"rule"`) {
+		t.Errorf("the late Revoke reached Claude as %q", got)
+	}
+	if r := w.saved(); r[1].Status != "active" {
+		t.Errorf("the other rule was touched: %+v", r[1])
+	}
+
+	// Both rules on one card; one Revoke revokes all of them.
+	w.exec(`UPDATE rules SET status = 'active', revoked_at = NULL WHERE id = ?;`, rules[0].ID)
+	if err := w.c.Close(w.owner); err != nil {
+		t.Fatal(err)
+	}
+	v = w.msg("Remove my rules about Sara", submit(preset.Preset{Rule: name(rules[0])}, preset.Preset{Rule: name(rules[1])}))
+	v = w.decide("accept", showing(v).ID)
+	w.expect(v, "saved", "done", "Sara's requests will come to you again. Sara's requests will come to you again.")
+	for _, r := range w.saved() {
+		if r.Status != "revoked" {
+			t.Errorf("rule %d: %s", r.ID, r.Status)
+		}
+	}
+}
+
+// After Accept the requests that wait are answered again, for each action a
+// saved rule covers: its action, write too for a deny on read, and every
+// action for a rule with none (04 open point 3).
+func TestRuleConversationSettlesAfterAccept(t *testing.T) {
+	w := newWorld(t)
+	got := &settles{}
+	w.c.settle = got
+	w.decide("accept", showing(w.msg("Don't let Sara see my calendar for 3 hours", submit(deny("Sara", "calendar", ahead(3))))).ID)
+	w.decide("accept", showing(w.msg("Let Sara write my notes for 3 hours", submit(preset.Preset{Name: "Sara", Resource: "notes", Action: "write", Access: "allow", Until: ahead(3)}))).ID)
+	w.decide("accept", showing(w.msg("Block Sara from documents for 3 hours", submit(preset.Preset{Name: "Sara", Resource: "documents", Access: "deny", Until: ahead(3)}))).ID)
+	ids := map[string]string{}
+	for _, r := range w.saved() {
+		ids[r.Resource] = r.ResourceID
+	}
+	if want := []string{ids["calendar"] + " read", ids["calendar"] + " write", ids["notes"] + " write", ids["documents"] + " "}; !slices.Equal(got.calls, want) {
+		t.Errorf("settled %q, want %q", got.calls, want)
+	}
+	// A card that was not accepted settles nothing.
+	w.decide("edit", showing(w.msg("Let Sara read my notes for 3 hours", submit(preset.Preset{Name: "Sara", Resource: "notes", Action: "read", Access: "allow", Until: ahead(3)}))).ID,
+		ask("What should change?"))
+	if len(got.calls) != 4 {
+		t.Errorf("an Edit settled %q", got.calls[4:])
+	}
+}
+
 // The five endpoints on the test database, in the contract's shapes: the
 // conversation, or null, and the errors' statuses and words.
 func TestRuleConversationEndpoints(t *testing.T) {

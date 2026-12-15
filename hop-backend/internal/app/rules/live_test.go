@@ -16,7 +16,8 @@
 //	  go -C hop-backend test -tags live -run '^TestLiveRuleConversations$' -count=1 -v -timeout 30m ./internal/app/rules
 //
 // The key and RULES_MODEL come from hop-backend/.env through the server's own
-// config.LoadConfig, and are never printed. A wrong outcome fails the test.
+// config.LoadConfig, or from the env file LIVE_ENV_FILE names (a checkout with
+// no .env of its own), and are never printed. A wrong outcome fails the test.
 package rules_test
 
 import (
@@ -32,6 +33,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/joho/godotenv"
 
 	"github.com/conscience-ai/netlayer/internal/app/config"
 	"github.com/conscience-ai/netlayer/internal/app/db"
@@ -94,6 +96,11 @@ func TestLiveRuleConversations(t *testing.T) {
 	dsn := os.Getenv("LIVE_DSN")
 	if dsn == "" {
 		t.Fatal("LIVE_DSN is not set: give the live test a scratch database of its own")
+	}
+	if f := os.Getenv("LIVE_ENV_FILE"); f != "" {
+		if godotenv.Load(f) != nil {
+			t.Fatal("LIVE_ENV_FILE cannot be loaded") // never its contents
+		}
 	}
 	t.Chdir("../../..") // hop-backend, where config.LoadConfig reads .env
 	cfg, err := config.LoadConfig()
