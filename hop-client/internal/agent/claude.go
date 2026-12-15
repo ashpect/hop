@@ -202,7 +202,7 @@ func (c *Claude) Run(ctx context.Context, j Job) (string, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("Claude Code stopped: %s", msg)
+		return "", fmt.Errorf("Claude Code stopped: %s", strings.ReplaceAll(msg, filepath.Dir(j.Dir), "the box"))
 	}
 	return strings.TrimSpace(out.String()), nil
 }

@@ -362,3 +362,18 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+func TestAFailureHoldsNoPath(t *testing.T) {
+	s := newSetup(t)
+	os.Remove(filepath.Join(s.folder, "notes.md")) // gone after the last look at the hop folder
+	for _, action := range []string{"read", "ask", "write"} {
+		in := map[string]wire.Inputs{"read": {}, "ask": question, "write": {Instruction: "add a line"}}[action]
+		res := s.r.Handle(context.Background(), true, runOf("r-"+action, "notes.md", "file", action, true, in))
+		if res.Outcome != "failed" || res.Reason != "run_failed" || strings.Contains(res.Detail, "/") {
+			t.Fatalf("%s: %+v", action, res)
+		}
+	}
+	if got := s.r.scrub("open " + s.folder + "/notes.md: denied"); got != "open the hop folder/notes.md: denied" {
+		t.Fatalf("scrub: %q", got)
+	}
+}

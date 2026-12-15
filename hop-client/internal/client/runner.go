@@ -116,13 +116,25 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 	ctx, cancel := context.WithTimeout(ctx, r.Limit)
 	defer cancel()
 	res, err := r.do(ctx, it, run.Action.Name, run.Inputs)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return failed("timeout", "The run took more than "+durationWords(r.Limit)+".")
-	}
-	if err != nil {
-		return failed("run_failed", err.Error())
+	case ctx.Err() != nil:
+		return failed("run_failed", "The run was stopped: hop run is ending.")
+	case err != nil:
+		return failed("run_failed", r.scrub(err.Error()))
 	}
 	return res
+}
+
+// scrub keeps paths out of what the server gets: it never holds a path
+// (03-client-execution.md, "The idea").
+func (r *Runner) scrub(detail string) string {
+	detail = strings.ReplaceAll(detail, r.Folder, "the hop folder")
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		detail = strings.ReplaceAll(detail, home, "~")
+	}
+	return detail
 }
 
 func (r *Runner) do(ctx context.Context, it Item, action string, in wire.Inputs) (wire.Result, error) {
@@ -132,7 +144,7 @@ func (r *Runner) do(ctx context.Context, it Item, action string, in wire.Inputs)
 	}
 	b, err := box.New(r.TempRoot)
 	if err != nil {
-		return wire.Result{}, err
+		return wire.Result{}, errors.New("A box could not be made for the run.")
 	}
 	defer b.Remove()
 	copied := filepath.Join(b.Dir, it.Name)
@@ -140,7 +152,7 @@ func (r *Runner) do(ctx context.Context, it Item, action string, in wire.Inputs)
 		if errors.Is(err, box.ErrTooBig) {
 			return wire.Result{}, fmt.Errorf("The %s is bigger than %s, too big for a run.", it.Kind(), sizeWords(r.MaxCopy))
 		}
-		return wire.Result{}, err
+		return wire.Result{}, fmt.Errorf("The %s could not be copied into a box.", it.Kind())
 	}
 	job := agent.Job{Dir: b.Dir, Tmp: b.Tmp, Name: it.Name, Folder: it.Folder, Action: action, Text: in.Question}
 	if action == "ask" {
@@ -156,7 +168,7 @@ func (r *Runner) do(ctx context.Context, it Item, action string, in wire.Inputs)
 	job.Text = in.Instruction
 	before, err := box.Hash(copied)
 	if err != nil {
-		return wire.Result{}, err
+		return wire.Result{}, errors.New("The copy in the box could not be read.")
 	}
 	if _, err := r.Agent.Run(ctx, job); err != nil {
 		return wire.Result{}, err
@@ -170,7 +182,7 @@ func (r *Runner) do(ctx context.Context, it Item, action string, in wire.Inputs)
 	}
 	name, err := r.save(ctx, copied, it)
 	if err != nil {
-		return wire.Result{}, err
+		return wire.Result{}, errors.New("The new version could not be saved in the hop folder.")
 	}
 	return wire.Result{Outcome: "ran", Kind: "version", Name: name}, nil
 }
@@ -189,7 +201,7 @@ func (r *Runner) read(src string, it Item) (wire.Result, error) {
 		if data, err = box.Zip(src, it.Name, r.MaxFile); errors.Is(err, box.ErrTooBig) {
 			return wire.Result{}, tooBig
 		} else if err != nil {
-			return wire.Result{}, err
+			return wire.Result{}, errors.New("The folder could not be packed.")
 		}
 	} else {
 		f, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
@@ -198,7 +210,7 @@ func (r *Runner) read(src string, it Item) (wire.Result, error) {
 		}
 		defer f.Close()
 		if data, err = io.ReadAll(io.LimitReader(f, r.MaxFile+1)); err != nil {
-			return wire.Result{}, err
+			return wire.Result{}, errors.New("The file could not be read.")
 		}
 		if int64(len(data)) > r.MaxFile {
 			return wire.Result{}, tooBig
