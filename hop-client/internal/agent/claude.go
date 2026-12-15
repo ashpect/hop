@@ -69,6 +69,11 @@ const profile = `(version 1)
 
 (allow file-map-executable (subpath (param "CLI")) (subpath (param "TMP")))
 
+;; The owner's own Claude Code sessions and typed prompts stay closed.
+(deny file-read*
+  (subpath (string-append (param "HOME") "/.claude/projects"))
+  (literal (string-append (param "HOME") "/.claude/history.jsonl")))
+
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
 `
 

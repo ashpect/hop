@@ -187,4 +187,17 @@ func TestSandboxKeepsARunInItsBox(t *testing.T) {
 	if out, err := run(filepath.Join(dir, "echo"), "started"); err == nil || strings.Contains(out, "started") {
 		t.Fatalf("a program in the box started: %q", out)
 	}
+	// The CLI's own state is open to it, the owner's sessions and prompts are not.
+	os.MkdirAll(filepath.Join(home, ".claude", "projects", "work"), 0o700)
+	for name, body := range map[string]string{"settings.json": "{}", "projects/work/session.jsonl": "TOP-SECRET-SESSION", "history.jsonl": "TOP-SECRET-PROMPT"} {
+		os.WriteFile(filepath.Join(home, ".claude", filepath.FromSlash(name)), []byte(body), 0o600)
+	}
+	if out, err := run("/bin/cat", filepath.Join(home, ".claude", "settings.json")); err != nil || out != "{}" {
+		t.Fatalf("reading the CLI's own settings: %q, %v", out, err)
+	}
+	for _, p := range []string{"projects/work/session.jsonl", "history.jsonl"} {
+		if out, err := run("/bin/cat", filepath.Join(home, ".claude", filepath.FromSlash(p))); err == nil || strings.Contains(out, "TOP-SECRET") {
+			t.Fatalf("reading %s worked: %q", p, out)
+		}
+	}
 }

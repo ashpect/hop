@@ -219,6 +219,9 @@ func TestClaudeCLIWithAFakeModel(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	home := realDir(t)
+	os.MkdirAll(filepath.Join(home, ".claude", "projects", "work"), 0o700)
+	os.WriteFile(filepath.Join(home, ".claude", "projects", "work", "session.jsonl"), []byte("TOP-SECRET-SESSION"), 0o600)
+	os.WriteFile(filepath.Join(home, ".claude", "history.jsonl"), []byte("TOP-SECRET-PROMPT"), 0o600)
 	action := os.Getenv("HOP_CLI_ACTION")
 	if action == "" {
 		action = "ask"
