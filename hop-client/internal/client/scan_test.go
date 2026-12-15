@@ -1,0 +1,133 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
+)
+
+// hopFolder is a hop folder with a file, a folder, and what is never a resource.
+func hopFolder(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "hop")
+	files := map[string]string{
+		"notes.md":                strings.Repeat("n", 14*1024),
+		"atlas/plan.md":           "Client A's launch is planned for 14 March.\n",
+		"atlas/sub/deep.md":       "deep",
+		"atlas/.git/HEAD":         "ref: refs/heads/main",
+		"atlas/.env":              "KEY=secret",
+		".DS_Store":               "x",
+		".hidden-folder/file.txt": "x",
+	}
+	for name, body := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(dir, "notes.md"), filepath.Join(dir, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// watcherFor registers folder with the fake server.
+func watcherFor(f *fakeServer, folder string) *Watcher {
+	api := &API{Base: f.URL, Token: deviceToken}
+	return &Watcher{Folder: folder, Every: time.Hour, Sync: func(ctx context.Context, list []wire.ClientResource) error {
+		_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, nil)
+		return err
+	}}
+}
+
+func keys(list []wire.ClientResource) []string {
+	var out []string
+	for _, r := range list {
+		out = append(out, r.Key)
+	}
+	return out
+}
+
+func TestD37_RegistersTopItems(t *testing.T) {
+	f := newFakeServer(t)
+	w := watcherFor(f, hopFolder(t))
+	if err := w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []wire.ClientResource{
+		{Key: "atlas", Name: "atlas", Kind: "folder", About: "Folder · 2 files", Actions: fileActions},
+		{Key: "notes.md", Name: "notes.md", Kind: "file", About: "File · 14 KB", Actions: fileActions},
+	}
+	if got := f.lastSync(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("registered %+v\nwant %+v", got, want)
+	}
+	// The three actions, as the contract writes them; the server starts each one off.
+	data, _ := json.Marshal(fileActions)
+	const contract = `[{"name":"read","needs":{"kind":"nothing"},"gives":{"kind":"file"}},` +
+		`{"name":"ask","needs":{"kind":"question"},"gives":{"kind":"text"}},` +
+		`{"name":"write","needs":{"kind":"instruction"},"gives":{"kind":"version"}}]`
+	if string(data) != contract {
+		t.Fatalf("actions are %s", data)
+	}
+	if _, ok := w.Item("link.md"); ok {
+		t.Fatal("a link is never a resource")
+	}
+}
+
+func TestWatcherFollowsTheHopFolder(t *testing.T) {
+	f := newFakeServer(t)
+	dir := hopFolder(t)
+	w := watcherFor(f, dir)
+	ctx := context.Background()
+	step := func(what string, want ...string) {
+		t.Helper()
+		if err := w.Once(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := keys(f.lastSync()); !slices.Equal(got, want) {
+			t.Fatalf("%s: registered %v, want %v", what, got, want)
+		}
+	}
+	step("start", "atlas", "notes.md")
+	w.Once(ctx)
+	if n := len(f.syncs); n != 1 {
+		t.Fatalf("a folder that did not change is not sent again, but %d syncs were made", n)
+	}
+
+	os.WriteFile(filepath.Join(dir, "new.txt"), []byte("new"), 0o644)
+	step("add", "atlas", "new.txt", "notes.md")
+
+	os.Remove(filepath.Join(dir, "notes.md"))
+	step("remove", "atlas", "new.txt")
+
+	os.Rename(filepath.Join(dir, "new.txt"), filepath.Join(dir, "renamed.txt"))
+	step("rename", "atlas", "renamed.txt")
+
+	os.MkdirAll(filepath.Join(dir, "atlas", "more", "deeper"), 0o755)
+	os.WriteFile(filepath.Join(dir, "atlas", "more", "deeper", "x.md"), []byte("x"), 0o644)
+	step("a folder inside a folder", "atlas", "renamed.txt")
+	if about := f.lastSync()[0].About; about != "Folder · 3 files" {
+		t.Fatalf("a nested folder is part of its folder: %q", about)
+	}
+
+	os.RemoveAll(dir)
+	step("the hop folder went away")
+}
+
+func TestSizeWords(t *testing.T) {
+	cases := map[int64]string{0: "0 bytes", 1: "1 byte", 900: "900 bytes", 14 * 1024: "14 KB", 3 << 20: "3.0 MB", 5 << 30: "5.0 GB"}
+	for n, want := range cases {
+		if got := sizeWords(n); got != want {
+			t.Errorf("sizeWords(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

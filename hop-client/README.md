@@ -1,0 +1,71 @@
+# hop-client
+
+Hop's own client for a device (`03-client-execution.md`, `impl/21-contract.md` part 4). One Go binary, `hop`, standard library only. It replaces `hop-daemon/`.
+
+```bash
+cd hop-client
+go build -o bin/hop ./cmd/hop
+bin/hop init --server http://127.0.0.1:3931     # sign in in the browser, set this device up, make the hop folder
+bin/hop run                                     # register the hop folder, run requests, serve the app on 127.0.0.1:3941
+bin/hop open                                    # open the app through the running hop run
+```
+
+Call the binary by its full path. The command name `hop` on this Mac's PATH belongs to the old daemon.
+
+## What it does
+
+- **`hop init`** starts the device sign in (`/api/v1/device/start`), prints the code and opens the approval page (not with `--no-browser`), polls until the owner approves, registers the device (`POST /api/v1/devices`), and keeps the server address, the device and its credential in `<home>/config.json` (mode 0600). It makes the hop folder.
+- **`hop run`** registers each item at the top of the hop folder as a resource with read, ask and write, every action off, and takes it off when it leaves (it looks every 3 seconds). Hidden items and links are never resources. A folder is one resource with everything inside it. It polls `GET /api/v1/client/work` and runs four requests at a time; the rest wait on the server.
+- **Before each run** it checks by itself: this device's "Answer requests" switch is on, the resource is in its own list and is a file or folder (a custom resource is refused), the action exists and is on, and what was sent fits what the action needs. A failed check runs nothing and reports `refused` or `halted`.
+- **read** hands back the file, or the folder as one zip package (`<folder>.zip`), at most 50 MB. Nothing runs.
+- **ask and write** run in a fresh box: a temp folder holding a copy of the resource only, removed after the run, also when it fails or runs out of time. A copy leaves out `.git`, `.env` files, what the `.gitignore` files exclude, and links. A run has two minutes. Ask sends back only the answer. Write saves the changed copy next to the original as `name.v2.md` (or `name.v2/`), which then shows up as its own resource with every action off; the owner's version is never touched.
+- **The local door** (`hop run`, `127.0.0.1:3941`) serves the built app from `HOP_APP_DIR` and passes `/api/v1/*` on to the server with the device credential, so the app needs no second sign in. Every call must have `Host: 127.0.0.1:<port>`; a call other than GET and HEAD must come from `Origin: http://127.0.0.1:<port>`, and a GET that names another origin is refused too; every `/api/` and `/local/` call needs the cookie that only `hop open`'s address sets. `/api/v1/client/*` is not passed on. The door also has `GET /local/v1/status`, `POST /local/v1/agents/connect` and `/disconnect` (adds hop to Claude Code with a key of its own), and `POST /local/v1/open-folder`.
+
+## Settings
+
+| Setting | Flag | Default |
+|---|---|---|
+| `HOP_CLIENT_HOME` | `--home` | `~/.hop-client` |
+| `HOP_FOLDER` | `--folder` | `~/Desktop/hop` |
+| `HOP_DOOR_ADDR` | `--door` | `127.0.0.1:3941` (127.0.0.1 only) |
+| `HOP_APP_DIR` | `--app` | the folder `app` next to the binary |
+| `HOP_CLAUDE_BIN` | | `claude` on the PATH, else `~/.local/bin/claude` |
+| `HOP_CLAUDE_MODEL` | | `haiku` |
+| `HOP_SANDBOX` | | on; `off` runs Claude Code with its own limits only |
+| `HOP_FAKE_AGENT` | | off. A script that answers in place of Claude Code (part 8.2 of the contract); tests only |
+
+`hop open` uses the same `--door` as `hop run`.
+
+## The Claude Code connector
+
+Each ask or write starts the CLI once, in the box, with the question or instruction on standard input (never on the command line):
+
+```
+/usr/bin/sandbox-exec -p <profile> -D HOME=<home> -D CLI=<the CLI's folder> -D BOX=<box> -D TMP=<run temp> \
+  <claude> -p --model haiku \
+  --tools Read,Glob,Grep --allowedTools Read,Glob,Grep          (write: Read,Glob,Grep,Edit,Write) \
+  --permission-mode dontAsk --permission-prompts none \
+  --strict-mcp-config --safe-mode --restricted \
+  --no-session-persistence --disable-slash-commands \
+  --max-turns 16 --max-budget-usd 0.50 --output-format text \
+  --append-system-prompt <a fixed note>
+```
+
+The working folder is the box. The environment is built from nothing: `HOME`, `USER`, `PATH`, `TMPDIR` and `CLAUDE_CODE_TMPDIR` (the run's own temp), `LANG`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_AUTOUPDATER=1`, and from the client's own environment only `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. The profile (`internal/agent/claude.go`) lets the run read the box, the system and what the CLI needs, write only the box, its temp folder and the CLI's own state (`~/.claude`, `~/.claude.json`, the login keychain), start nothing inside the box, reach the network on port 443 only (and the port of `ANTHROPIC_BASE_URL` when set). It keeps `~/.claude/projects` and `~/.claude/history.jsonl` closed, and a run cannot write the files that decide how the owner's own Claude Code starts: `settings.json`, `settings.local.json`, `CLAUDE.md`, `hooks/`, `agents/`, `skills/`, `commands/` and `plugins/` in `~/.claude`.
+
+`hop run` is unattended, and an interactive Claude Code login ends after a while. For runs that keep working, make a long-lived token with `claude setup-token` and start `hop run` with `CLAUDE_CODE_OAUTH_TOKEN` set.
+
+## Tests
+
+```bash
+cd hop-client
+go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./... -count=1
+```
+
+The tests use a fake hop server (`internal/client/fakeserver_test.go`) and the fake agent, and one test runs the real `/usr/bin/sandbox-exec` with harmless commands. Two tests run the real Claude Code CLI and are never part of the gate:
+
+```bash
+go test -tags claude -run TestClaudeCLIWithAFakeModel -v ./internal/agent             # free: the CLI against a local fake model on 127.0.0.1:3943
+HOP_CLI_ACTION=write go test -tags claude -run TestClaudeCLIWithAFakeModel -v ./internal/agent
+HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeRealModel -v ./internal/agent    # paid: one question to the real model as your own Claude Code
+```

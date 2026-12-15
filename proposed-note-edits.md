@@ -58,6 +58,28 @@ The build followed the proposed answer of each open point in the notes. The full
 - The build: the conversation is tested end to end with the fake model (`HOP_FAKE_MODEL`), which proves everything after the model: the checks, the card, its notes, Accept, the grants a deny ends or cuts, and the requests a new rule answers. The real model was run once on ten conversations, three times each (`go test -tags live`); its result is in the server's report of step 2.
 - Why: the model's answers vary from run to run, so only the code after it can be proven.
 
+### From the client build (`hop-client/`)
+
+**GC1. The Claude Code run in a box is proven against a fake model, not yet against the real one.**
+- `03-client-execution.md`, "Boxed": "This is the design. It is not tested with Claude Code yet."
+- The build: the connector starts `claude -p` in the box, wrapped in `/usr/bin/sandbox-exec`. With the real CLI (2.1.323) pointed at a local fake model, an ask and a write ran to the end inside the sandbox: the CLI listed and read the copy, edited it for the write, and a path outside the box and a link to it were refused. Both runs against the real model stopped at sign in, before any model call: "Failed to authenticate: this login reached its time limit and cannot be renewed." The Claude Code login on this Mac has ended.
+- To finish it: `claude auth login` (or `claude setup-token`, and start `hop run` with `CLAUDE_CODE_OAUTH_TOKEN` set, which suits a client that runs unattended), then `cd hop-client && HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeRealModel -v ./internal/agent`.
+
+**GC2. A run's process can reach the network on port 443.**
+- `03-client-execution.md`, "Boxed": "It has no network." and "the box needs no key and no network."
+- The build: the run's tools have no network: no shell, no web tools, no MCP server. But Claude Code runs its tools in the same process that calls the model, so the sandbox lets that process connect out on port 443 (and on the port of `ANTHROPIC_BASE_URL` when the owner set one), and it uses the owner's Claude Code sign in.
+- Why: "The agent thinks outside the box" needs the model call and the tools in two processes. With Claude Code they are one.
+
+**GC3. The sandbox lets a run read Claude Code's own state.**
+- `impl/20-v1-build.md`, "The client", point 4: "so that it can read only the box and what the CLI itself needs, and write only the box."
+- The build: a run can also read and write `~/.claude`, `~/.claude.json` and the login keychain, where the CLI keeps its sign in and state. `~/.claude/projects` (the owner's Claude Code sessions) and `~/.claude/history.jsonl` (typed prompts) stay closed, and a run cannot write the files that decide how the owner's own Claude Code starts (`settings.json`, `CLAUDE.md`, hooks, agents, skills, commands, plugins). `~/.claude.json` holds the owner's MCP settings, which can carry keys: only the CLI itself reads it, since its `--restricted` check keeps the run's tools inside the box. Names and sizes of files can be looked up anywhere (not their contents, not folder listings), as macOS's own base profile allows, so that paths can be walked.
+- Why: without them the CLI cannot sign in or start.
+
+**GC4. A box copy has a size limit no note sets.**
+- `03-client-execution.md`, open point 4 sets 50 MB for a folder's package. Nothing sets a limit for the copy an ask or a write works on.
+- The build: a copy of at most 500 MB; a bigger resource fails with "The request could not be completed.", and the owner's log says why.
+- Why: each request copies the whole resource, and a run has two minutes.
+
 ## 3. Proposed changes to a line of a note
 
 (Each entry: the note, the line as it is, the line as proposed, and why.)
@@ -138,3 +160,15 @@ The build followed the proposed answer of each open point in the notes. The full
 - `01-policy-addition.md`, "When something is left out: least access": "The action | Hop blocks every action of the resource | ..."
 - Proposed, added under the table: "Words that name an action count as naming it: to see, look at, open or download is read; to ask questions about it is ask; to edit, change or add to is write. 'Don't let Sara see my calendar' is a deny on read, which blocks write too and not ask. 'Block Dev from project-atlas' names no action, so it blocks every action."
 - Why: the note's own example card for "Don't let Sara see my calendar" says "cannot read or write", so "see" is read; the model needs the line to tell a sentence that names an action from one that names none, since the two give different rules.
+
+### From the client build (`hop-client/`)
+
+**PC1. A write that changes nothing saves no version.**
+- `02-resources.md`, "Actions", the write row: "An instruction | A new version is saved. The owner's version is never touched".
+- Proposed, added under the table: "If the run changes nothing, no version is saved, and the asker is told 'The request could not be completed.'"
+- Why: an unchanged copy saved as a new resource clutters the hop folder, and telling the asker a version was saved would be false.
+
+**PC2. What in the hop folder is never a resource.**
+- `02-resources.md`, "Files and folders: the hop folder": "Anything put into it becomes a resource with three actions: read, write and ask."
+- Proposed: "Anything put into it becomes a resource with three actions: read, write and ask. Hidden items (a name that starts with a dot) and links do not."
+- Why: a link can point anywhere on the Mac, and hidden items are files like `.DS_Store`. The same holds inside a folder: a copy or a package leaves links out, beside `.git`, `.env` files and what `.gitignore` excludes.
