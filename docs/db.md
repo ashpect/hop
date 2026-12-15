@@ -175,6 +175,7 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `data` | `LONGBLOB` | The bytes, at most 50 MB |
 | `token_hash` | `CHAR(64)` unique | SHA-256 of the download link's token, once the asker is told |
 | `expires_at` | `TIMESTAMP` | 24 hours after the run; 1 hour after the asker is told |
+| `created_at` | `TIMESTAMP` | |
 
 ### `rule_conversations` and `rule_messages`
 
@@ -196,11 +197,11 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 
 ### `device_codes`
 
-A device sign in under way: `id`, `user_code_hash` and `device_secret_hash` (SHA-256 of the code `HOP-XXXXXX` and of its secret), `status` (`pending`, `approved`, `denied`, `claimed`), `user_id` (set by Approve), `hostname`, `created_at`, `expires_at` (10 minutes), `approved_at`.
+A device sign in under way: `id`, `user_code_hash` and `device_secret_hash` (SHA-256 of the code `HOP-XXXXXX` and of its secret), `status` (`pending`, `approved`, `denied`, `claimed`; the column also lists `expired`, which is never written: expiry is read from `expires_at`), `user_id` (set by Approve), `hostname`, `created_at`, `expires_at` (10 minutes), `approved_at`.
 
 ### `oauth_clients`, `oauth_codes`, `oauth_refresh_tokens`
 
-For MCP clients that sign in with OAuth. `oauth_clients`: `client_id`, `redirect_uris` (JSON), `client_name`, `created_at`. `oauth_codes`: the SHA-256 of a code, its client, user, redirect, PKCE challenge, scope, resource, `consumed`, `expires_at`. `oauth_refresh_tokens`: the SHA-256 of a token, its client, user, scope, resource, `revoked` (a token works once), `expires_at`.
+For MCP clients that sign in with OAuth. `oauth_clients`: `client_id`, `redirect_uris` (JSON), `client_name`, `created_at`. `oauth_codes`: the SHA-256 of a code, its client, user, redirect, PKCE challenge, scope, resource, `consumed`, `expires_at`, `created_at`. `oauth_refresh_tokens`: the SHA-256 of a token, its client, user, scope, resource, `revoked` (a token works once), `expires_at`, `created_at`.
 
 ## Full reset
 

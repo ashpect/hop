@@ -4,12 +4,14 @@ How to run hop on one Mac from nothing: the server, a client, and the app. Then 
 
 The server and the app run on any computer. The client runs on a Mac only: its box uses macOS's `/usr/bin/sandbox-exec`.
 
+The blocks are bash. In zsh, the Mac's own shell, run `setopt interactive_comments` first: without it every `#` line prints `command not found: #`, and the `mcp` function of `docs/contract.md` does not parse.
+
 ## What you need
 
 | What | Why |
 |---|---|
 | Go 1.25 | The server and the client |
-| Node and npm (Node 20.19 or newer) | The app |
+| Node and npm (Node 20.19, or 22.12 or newer: what Vite 8 needs) | The app |
 | MySQL 8, running locally, user `root` with no password | The server's database. Other settings: see "The server's settings" |
 | Claude Code, installed and signed in (`claude auth login`) | Only for ask and write run by a real agent. Not needed for read, and not needed with the fake agent below |
 | An Anthropic API key | Only for the real model. Not needed with the fake model below |
@@ -141,7 +143,7 @@ To sign in, open http://127.0.0.1:5191/device?code=HOP-XXXXXX
 and approve the code HOP-XXXXXX.
 ```
 
-Open that address in the browser where you are signed in as Maya, and click Approve. Without `--no-browser`, `hop init` opens it itself. It then prints:
+Open that address in the browser, sign in as Maya if it asks (it comes back to the page), and click "Approve this device". Without `--no-browser`, `hop init` opens it itself. It then prints:
 
 ```text
 This device is hop@maya-macbook. Put a file or a folder in /tmp/hop-try/maya-hop to share it; every action starts off.
@@ -177,7 +179,7 @@ HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_DOOR_ADDR=127.0.0.1:3941 build/hop 
 
 It opens `http://127.0.0.1:3941/open?k=<secret>` in the browser. That page hands the app the door's key and goes on to Home. There is no sign in: the door adds the device's credential. The address works once; run `hop open` again for a new one.
 
-What you see: Home greets Maya. Resources lists `client-notes.md` and `project-atlas` under MacBook, every action off. Switch an action on to make it requestable. Devices shows MacBook online. People is empty until someone connects.
+What you see: Home greets Maya. Resources opens on its "On" filter, which is empty while every action is off; under "Off" or "All" it lists `client-notes.md` and `project-atlas` under MacBook. Switch an action on to make it requestable. Devices shows MacBook online. People is empty until someone connects.
 
 `docs/contract.md` goes on from here: a second person, Dev, connects with Maya, and his agent sends requests over `/mcp`.
 
@@ -332,9 +334,9 @@ It needs the app built (step 1) and MySQL as `root` with no password. It builds 
 
 ## Reset
 
+Stop the server, the dev server and `hop run` first (Ctrl-C in their terminals). Then:
+
 ```bash
 mysql -uroot -e "DROP DATABASE IF EXISTS hop_local; DROP DATABASE IF EXISTS hop_test"
 rm -rf /tmp/hop-try
 ```
-
-Stop the server, the dev server and `hop run` first (Ctrl-C in their terminals).

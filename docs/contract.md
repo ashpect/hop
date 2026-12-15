@@ -2,7 +2,7 @@
 
 Every HTTP endpoint the server registers (`hop-backend/internal/server/routes.go`), as built, with a curl example of each. The full detail of each shape, and why, is `impl/21-contract.md`. Where the two differ, the code wins, and this file follows the code.
 
-The examples are one story, in order, and each block uses what the blocks before it made. They go on from `docs/startup.md`: the server runs on `127.0.0.1:3931` with the fake model, Maya has an account, and her MacBook runs `hop run` with `client-notes.md` and `project-atlas/` in its hop folder. Every example was run as written against such a server. The replies below are from that run, with ids and secrets shortened to `<uuid>`, `<token>` and the like, and long replies cut where they say `...`. They need `curl` and `jq`.
+The examples are one story, in order, and each block uses what the blocks before it made. They go on from `docs/startup.md`: the server runs on `127.0.0.1:3931` with the fake model, Maya has an account, and her MacBook runs `hop run` with `client-notes.md` and `project-atlas/` in its hop folder. Every example was run as written against such a server. The replies below are from that run, with ids and secrets shortened to `<uuid>`, `<token>` and the like, and long replies cut where they say `...`. They need bash, `curl` and `jq` (in zsh, `setopt interactive_comments` first: `docs/startup.md`).
 
 ```bash
 HOP=http://127.0.0.1:3931
@@ -383,7 +383,8 @@ claude mcp add --transport http --scope user hop http://127.0.0.1:3931/mcp --hea
 With curl, a small function keeps the examples short:
 
 ```bash
-mcp() {  # mcp <key> <tool> <arguments as JSON>
+# mcp <key> <tool> <arguments as JSON>
+mcp() {
   curl -s -X POST $HOP/mcp -H "Authorization: Bearer $1" -H "Content-Type: application/json" \
     -H "Accept: application/json, text/event-stream" \
     -d "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": {\"name\": \"$2\", \"arguments\": $3}}" \

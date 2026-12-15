@@ -146,6 +146,6 @@ cd hop-frontend && npm run build && npx vitest run
 cd e2e && E2E=1 go test -count=1 -v -timeout 40m .            # about 6 minutes
 ```
 
-The end to end run is one test, `TestE2E`, with 38 subtests: the 17 rows of the examples table of `04-grants.md` in order, and the scenarios `impl/21-contract.md` 9.3 lists. Each subtest's name carries the decision (`D<nn>`) or row (`Ex<nn>`) it proves. It uses the fake model and the fake agent: the real model for the screen and the rule conversation, and Claude Code in a box against the real model, are not part of it.
+The end to end run is one test, `TestE2E`, with 38 subtests when `E2E_DEV_SERVER=1` (37 without it, which leaves out the walk through the dev server): the 17 rows of the examples table of `04-grants.md` in order, and the scenarios `impl/21-contract.md` 9.3 lists. Each subtest's name carries the decision (`D<nn>`) or row (`Ex<nn>`) it proves. It uses the fake model and the fake agent: the real model for the screen and the rule conversation, and Claude Code in a box against the real model, are not part of it.
 
 CI (`.github/workflows/ci.yml`) runs the server's, the client's and the app's gates. The end to end run is not in CI.

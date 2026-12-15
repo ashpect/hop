@@ -41,7 +41,7 @@ You need Go 1.25, Node with npm, and MySQL running with `root` and no password. 
      build/hop init --server http://127.0.0.1:3931 --name MacBook
    ```
 
-5. Put a file in `/tmp/hop-try/maya-hop`, start `build/hop run` with the same two settings (step 9), and open the app with `build/hop open`. Switch an action on in Resources.
+5. Put a file in `/tmp/hop-try/maya-hop`, start `build/hop run` with the same two settings (step 9), and open the app with `build/hop open`, given the same `HOP_CLIENT_HOME` (step 10). Switch an action on in Resources.
 6. A second person and their agent: `docs/contract.md` walks through it with curl, from connecting to a download.
 
 To look at the app with no server at all: `cd hop-frontend && VITE_FIXTURES=1 npm run dev`, and open `http://127.0.0.1:5191`.

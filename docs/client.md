@@ -43,7 +43,7 @@ In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mod
 |---|---|
 | `config.json` | `{"server", "device_id", "ident", "name", "token", "username"}`. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password |
 | `door-secret` | The secret `hop open` puts in the address. A new one after each use. Removed when `hop run` ends |
-| `agents.json` | `{"claude-code": {"key_id": "..."}}`: the id of the API key made when Claude Code was connected. Empty when it is not connected |
+| `agents.json` | `{"claude-code": {"key_id": "..."}}`: the id of the API key made when Claude Code was connected. Missing before the first Connect, `{}` after Disconnect |
 
 The hop folder (`HOP_FOLDER`, default `~/Desktop/hop`) holds what the owner shares. `hop init` and `hop run` make it when it is missing. An existing folder is used as it is.
 

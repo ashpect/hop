@@ -311,7 +311,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 **G-S4. The live test of the rule conversation is a sample, not a proof.**
 - Note: `00-overview.md` line 61, decision 5.
 - As it is: "An LLM reads the sentence. There is no hand-written grammar."
-- The build: the conversation is tested end to end with the fake model, which proves everything after the model. The real model was run once on ten conversations, three times each (`go test -tags live`, the server's report of step 2). The free-text screen and Edit's "Change this rule:" were never run against the real model.
+- The build: the conversation is tested end to end with the fake model, which proves everything after the model. The real model was run twice on ten conversations, three times each (`go test -tags live`, the server's report of step 2): 8 of 10 passed the first time, and after a change to the prompt all 10 passed. The free-text screen and Edit's "Change this rule:" were never run against the real model.
 - Proposed: no change to the note.
 - Why: the model's answers vary from run to run, so only the code after it can be proven.
 
