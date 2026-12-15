@@ -12,7 +12,8 @@ import (
 // The examples of 04-grants.md, row by row (impl/21-contract.md, 9.3). Maya
 // is the owner. project-atlas is a folder on her Home server; the other
 // files are on her MacBook. A rule is saved straight into its row, as Accept
-// saves it: the rule conversation is the second server step.
+// saves it, with times in the past where a row needs them. Ex12 and Ex13 go
+// through the rule conversation, in rules_test.go.
 
 // endsIn reads how many seconds from now a grant ends, or -1 for no end.
 func (w *world) endsIn(grantID any) int64 {

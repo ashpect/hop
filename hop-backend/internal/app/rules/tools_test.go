@@ -10,6 +10,7 @@ import (
 
 	"github.com/conscience-ai/netlayer/internal/app/db"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
+	sentences "github.com/conscience-ai/netlayer/internal/app/words"
 )
 
 // The six tools on the owner's own data (01-policy-addition.md, "Tools";
@@ -97,12 +98,45 @@ func TestSystemPromptHoldsTheDefinitions(t *testing.T) {
 			t.Errorf("no line %q", line)
 		}
 	}
-	// Decision 8: a sentence that can never become a rule gets the note's words.
-	if !strings.Contains(systemPrompt, `say "Sorry, I can't do that yet"`) {
-		t.Error(`no "Sorry, I can't do that yet"`)
-	}
+
 	if strings.Contains(systemPrompt, "{{") || len(promptHash) != 64 {
 		t.Error("the prompt kept its placeholder, or the hash does not fit prompt_hash")
+	}
+}
+
+// D08: a sentence that can never become a rule gets "Sorry, I can't do that
+// yet": the prompt holds the note's words, for rules about content,
+// repeating times, and everyone or a group (01, "What Hop says").
+func TestD08_PromptHoldsCannotYet(t *testing.T) {
+	for _, want := range []string{`say "` + sentences.CannotYet + `"`, `rules about content ("nothing about Project Falcon")`,
+		`repeating times ("every night", "weekdays only")`, "rules for everyone or for a group"} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Errorf("the prompt does not hold %q", want)
+		}
+	}
+}
+
+// The prompt says least access as 01 now says it, and remove_rule with
+// fetch_rule (01, "Intents come first" and "When something is left out").
+func TestPromptHoldsLeastAccessAndRemoveRule(t *testing.T) {
+	for _, want := range []string{
+		"Action left out in a deny: leave action empty. The rule then blocks every action of the resource.",
+		"A deny on read also blocks write. It does not block ask",
+		`"Read is given. Do you also want to give write?"`,
+		"On a resource that has no read, ask which action is meant",
+		"Call fetch_rule for that person or resource",
+		"rule is a name copied exactly from fetch_rule",
+	} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Errorf("the prompt does not hold %q", want)
+		}
+	}
+	var names []string
+	for _, d := range toolDefs {
+		names = append(names, d.Name)
+	}
+	if got := strings.Join(names, " "); got != "check_if_connection get_user_resource get_resource_actions valid_preset submit_preset fetch_rule" {
+		t.Errorf("the tools: %s", got)
 	}
 }
 

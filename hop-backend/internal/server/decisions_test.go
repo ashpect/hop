@@ -15,8 +15,9 @@ import (
 
 // The decisions of 00-overview.md that the server carries, each by a test
 // that names it (impl/21-contract.md, 9.2). The decisions about making a
-// rule in the conversation (5 to 9, 12, 16, 22, 26) are the second server
-// step's.
+// rule in the conversation (4 to 9, 12, 16, 22, 26) are in rules_test.go,
+// where Accept saves the rules; here rules are written straight into their
+// rows, as Accept saves them.
 
 // allowed makes Maya allow what who asks, and returns the request's id.
 func (w *world) allowed(who, resource, action string, more map[string]any) string {
@@ -611,9 +612,11 @@ func TestD34_OnceUsedUp(t *testing.T) {
 }
 
 // D35: a grant ends when its time runs out, on Revoke, when its rule is
-// revoked, when the connection is removed, and when its resource goes.
+// revoked, when a deny rule covers it, when the connection is removed, and
+// when its resource goes.
 func TestD35_GrantEnds(t *testing.T) {
-	w := newWorld(t, nil)
+	w := newWorldWith(t, scriptOf(when{"never let dev read my design drafts",
+		[]fakeReply{submitting(presetOf("dev", "design-drafts", "read", "deny", "", "forever"))}}), nil)
 	w.on("client-notes.md", "read")
 	w.on("design-drafts", "read")
 	w.on("resume-2026.pdf", "read")
@@ -629,12 +632,16 @@ func TestD35_GrantEnds(t *testing.T) {
 	w.as("maya").post("/api/v1/connections/remove", map[string]string{"username": w.p["priya"].username})
 	w.allowed("ashish", "resume-2026.pdf", "read", map[string]any{"period": "forever"})
 	w.sync(w.mac, files("client-notes.md", "design-drafts"), calendar()) // resume-2026.pdf left the hop folder
+	w.allowed("dev", "design-drafts", "read", map[string]any{"period": "forever"})
+	w.made("never let dev read my design drafts")
 	check(t, "live grants", len(w.grants("maya", "")), 0)
 	ends := map[string]string{}
 	for _, who := range []string{"dev", "sana", "aditya", "priya", "ashish"} {
-		ends[who] = w.one(`SELECT COALESCE(end_reason, IF(ends_at < NOW(), 'time', 'live')) FROM grants WHERE holder_id = ?`, w.p[who].id)
+		ends[who] = w.one(`SELECT COALESCE(end_reason, IF(ends_at < NOW(), 'time', 'live')) FROM grants WHERE holder_id = ? ORDER BY id LIMIT 1`, w.p[who].id)
 	}
-	check(t, "ends", ends, map[string]string{"dev": "time", "sana": "revoked", "aditya": "rule_revoked", "priya": "connection_removed", "ashish": "gone"})
+	ends["dev, a deny rule"] = w.one(`SELECT end_reason FROM grants WHERE holder_id = ? AND resource_id = ?`, w.p["dev"].id, w.resource["design-drafts"])
+	check(t, "ends", ends, map[string]string{"dev": "time", "sana": "revoked", "aditya": "rule_revoked", "dev, a deny rule": "deny_rule",
+		"priya": "connection_removed", "ashish": "gone"})
 }
 
 // D36: every live grant with its time left, soonest to end first, by person

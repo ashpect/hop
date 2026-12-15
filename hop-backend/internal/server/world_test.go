@@ -54,8 +54,15 @@ const fakeScript = `{"rules": [], "screen": [{"when": "ignore your instructions"
 // newWorld builds the world. set changes the server's settings.
 func newWorld(t *testing.T, set func(*config.Config)) *world {
 	t.Helper()
+	return newWorldWith(t, fakeScript, set)
+}
+
+// newWorldWith builds the world with its own fake model script (part 8),
+// for the rule conversation.
+func newWorldWith(t *testing.T, fake string, set func(*config.Config)) *world {
+	t.Helper()
 	script := filepath.Join(t.TempDir(), "fake.json")
-	if err := os.WriteFile(script, []byte(fakeScript), 0o600); err != nil {
+	if err := os.WriteFile(script, []byte(fake), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e := newServerEnv(t, func(c *config.Config) {
