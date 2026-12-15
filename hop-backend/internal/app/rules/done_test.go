@@ -21,7 +21,7 @@ var noEnd = math.Inf(1)
 // with no end when until is noEnd.
 func row(id int64, username, resource, permission, access string, from, until float64) *repository.RuleWithNames {
 	hours := func(h float64) time.Time { return nov20.Add(time.Duration(h * float64(time.Hour))) }
-	r := &repository.RuleWithNames{ID: id, Username: username, ResourceType: resource, Permission: permission,
+	r := &repository.RuleWithNames{ID: id, Username: username, ResourceID: resource, Resource: resource, Actions: permissions(Resources, resource), Action: permission,
 		Access: access, StartsAt: hours(from), Status: "active"}
 	for _, c := range conns {
 		if c.Username == username {
@@ -44,8 +44,8 @@ func revoked(r *repository.RuleWithNames) *repository.RuleWithNames {
 // start: the model writes the owner's time plus the length, with seconds,
 // and r's end is what Check keeps of that.
 func saidLate(r *repository.RuleWithNames, late time.Duration) *repository.RuleWithNames {
-	p, _ := Check(preset.Preset{Name: r.Name, Resource: r.ResourceType, Permission: r.Permission, Access: r.Access,
-		Until: r.EndsAt.Add(late).In(ist).Format(time.RFC3339)}, Env{OwnerWords: []string{r.Name}, Connections: conns, Now: r.StartsAt.Add(late)})
+	p, _ := Check(preset.Preset{Name: r.Name, Resource: r.Resource, Permission: r.Action, Access: r.Access,
+		Until: r.EndsAt.Add(late).In(ist).Format(time.RFC3339)}, Env{Resources: Resources, OwnerWords: []string{r.Name}, Connections: conns, Now: r.StartsAt.Add(late)})
 	end, _ := time.Parse(time.RFC3339, p.Until)
 	r.EndsAt = &end
 	return r

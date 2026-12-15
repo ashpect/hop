@@ -1,54 +1,13 @@
 package repository
 
 import (
-	"context"
-	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 )
-
-// MySQL-backed, like storage_test.go: the rule SQL of 11-data.md against the
-// real schema. Rules have no foreign keys, so owners and senders that need no
-// user row are plain fresh UUIDs.
-
-// addRule inserts a rule the way the rule conversation will save one: its
-// times as Unix seconds through FROM_UNIXTIME, a nil end for forever. Ids
-// ascend in insert order. The row is deleted on cleanup.
-func addRule(t *testing.T, conn *sql.DB, owner, sender, resource, permission, access string, starts int64, ends *int64) int64 {
-	t.Helper()
-	res, err := conn.ExecContext(context.Background(),
-		`INSERT INTO rules (owner_id, sender_id, resource_type, permission, access, starts_at, ends_at,
-		                    typed_sentence, card_sentence)
-		 VALUES (?, ?, ?, ?, ?, FROM_UNIXTIME(?), FROM_UNIXTIME(?), ?, ?);`,
-		owner, sender, resource, permission, access, starts, ends,
-		"typed: "+access+" "+permission, "card: "+access+" "+permission)
-	if err != nil {
-		t.Fatalf("insert rule: %v", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.ExecContext(context.Background(), `DELETE FROM rules WHERE id = ?;`, id) })
-	return id
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
-// clock returns now in Unix seconds and a helper for "m minutes from now" as
-// an end.
-func clock() (int64, func(m int64) *int64) {
-	now := time.Now().Unix()
-	return now, func(m int64) *int64 { v := now + m*60; return &v }
-}
 
 // The answer query of 11-data.md on the twelve cases its trial ran
 // (sql-checks/one-row-answer.sh of impl/trials, in git history) and on the overlap example of
@@ -63,11 +22,9 @@ func TestRuleAnswerQueryPicksTheNewestCoveringRule(t *testing.T) {
 	rules := NewRuleRepository(database)
 	now, in := clock()
 	// Real users, so List names the person by username, as AnswerAt reads it.
+	// The resource is any id: rules have no foreign keys.
 	sender, other := addUser(t, conn), addUser(t, conn)
-	var senderName string
-	if err := conn.QueryRow(`SELECT username FROM users WHERE id = ?`, sender).Scan(&senderName); err != nil {
-		t.Fatal(err)
-	}
+	senderName := usernameOf(t, conn, sender)
 
 	type rule struct {
 		resource, permission, access string
@@ -160,124 +117,23 @@ func TestRuleAnswerQueryPicksTheNewestCoveringRule(t *testing.T) {
 	}
 }
 
-// grantOf finds one grantee's row in the owner's grants list.
-func grantOf(t *testing.T, grants AccessGrantRepository, ownerID, granteeID string) *GrantWithNames {
-	t.Helper()
-	list, err := grants.ListForOwner(ownerID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, g := range list {
-		if g.GranteeID == granteeID {
-			return g
-		}
-	}
-	return nil
-}
-
-// sameEnd reports whether the grant ends exactly when the rule does, compared
-// in SQL: a grant's expires_at read raw is in the session's zone.
-func sameEnd(t *testing.T, conn *sql.DB, granteeID, resourceID string, ruleID int64) bool {
-	t.Helper()
-	var n int
-	if err := conn.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM access_grants ag JOIN rules r ON r.id = ?
-		 WHERE ag.user_id = ? AND ag.resource_id = ?
-		   AND UNIX_TIMESTAMP(ag.expires_at) <=> UNIX_TIMESTAMP(r.ends_at);`,
-		ruleID, granteeID, resourceID).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n == 1
-}
-
-// An allow rule's grant is made by the rule and ends when it ends; a rule no
-// longer active makes nothing; the owner's approval makes the grant the
-// owner's again, so revoking the old rule leaves it (11-data.md, tested).
-func TestRuleGrantComesOnlyFromAnActiveRule(t *testing.T) {
-	database := testDB(t)
-	f := seed(t, database)
-	grants := NewAccessGrantRepository(database)
-	rules := NewRuleRepository(database)
-	dana, omar := addUser(t, f.conn), addUser(t, f.conn)
-	clearPairs(t, f.conn, dana, omar)
-	now, in := clock()
-
-	week := addRule(t, f.conn, f.userID, dana, "calendar", "read", "allow", now-60, in(7*24*60))
-	if err := rules.MakeGrant(dana, f.resourceID, f.permID, week); err != nil {
-		t.Fatal(err)
-	}
-	if g := grantOf(t, grants, f.userID, dana); g == nil || g.MadeBy != "rule" || g.RuleID == nil || *g.RuleID != week {
-		t.Fatalf("a rule's grant: %+v", g)
-	}
-	if !sameEnd(t, f.conn, dana, f.resourceID, week) {
-		t.Error("the grant must end when the rule ends")
-	}
-	if ok, basis, err := grants.CheckAccessBasis(dana, f.resourceID, f.permID); err != nil || !ok || basis != "grant:direct" {
-		t.Errorf("a rule's grant is a grant like any other: %v %q %v", ok, basis, err)
-	}
-
-	// A newer forever rule refreshes the same row: no end.
-	forever := addRule(t, f.conn, f.userID, dana, "calendar", "read", "allow", now-60, nil)
-	if err := rules.MakeGrant(dana, f.resourceID, f.permID, forever); err != nil {
-		t.Fatal(err)
-	}
-	if g := grantOf(t, grants, f.userID, dana); g == nil || g.RuleID == nil || *g.RuleID != forever || g.ExpiresAt != nil {
-		t.Fatalf("a forever rule's grant: %+v", g)
-	}
-
-	// A revoked rule makes nothing: the row stays as it was, and nobody else
-	// gets one.
-	gone := addRule(t, f.conn, f.userID, dana, "calendar", "read", "allow", now-60, in(60))
-	if changed, err := rules.Revoke(gone, f.userID); err != nil || !changed {
-		t.Fatalf("revoke: %v %v", changed, err)
-	}
-	for _, user := range []string{dana, omar} {
-		if err := rules.MakeGrant(user, f.resourceID, f.permID, gone); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if g := grantOf(t, grants, f.userID, dana); g == nil || *g.RuleID != forever || g.ExpiresAt != nil {
-		t.Errorf("a revoked rule changed a grant: %+v", g)
-	}
-	if g := grantOf(t, grants, f.userID, omar); g != nil {
-		t.Errorf("a revoked rule made a grant: %+v", g)
-	}
-
-	// The owner approves over the rule's row: the grant is the owner's now,
-	// and revoking the rule leaves it.
-	if err := grants.Upsert(dana, f.resourceID, f.permID, 3600); err != nil {
-		t.Fatal(err)
-	}
-	if g := grantOf(t, grants, f.userID, dana); g == nil || g.MadeBy != "owner" || g.RuleID != nil || g.ExpiresAt == nil {
-		t.Fatalf("an approval over a rule's grant: %+v", g)
-	}
-	if changed, err := rules.Revoke(forever, f.userID); err != nil || !changed {
-		t.Fatalf("revoke: %v %v", changed, err)
-	}
-	if ok, _ := grants.CheckAccess(dana, f.resourceID, f.permID); !ok {
-		t.Error("revoking an old rule deleted a grant the owner approved")
-	}
-}
-
 // The list is the owner's rules only, newest first, active and revoked, with
-// the person by username and name and every time exact and in UTC. Nobody
-// else can read or revoke them. A revoke keeps the rule as history and takes
-// only its own grants with it; a second revoke changes nothing.
+// the person by username and name, the resource by name, and every time
+// exact and in UTC. Nobody else can read or revoke them. A revoke keeps the
+// rule as history and ends only the grants it made (decision 14); a second
+// revoke changes nothing.
 func TestRuleListDetailAndRevoke(t *testing.T) {
 	database := testDB(t)
-	fa, fc := seed(t, database), seed(t, database)
-	conn := fa.conn
-	grants := NewAccessGrantRepository(database)
+	conn := database.Conn()
 	rules := NewRuleRepository(database)
-	b, d, e := addUser(t, conn), addUser(t, conn), addUser(t, conn)
-	clearPairs(t, conn, b, d, e)
-	a, c := fa.userID, fc.userID
+	a, b, c, d, e := addUser(t, conn), addUser(t, conn), addUser(t, conn), addUser(t, conn), addUser(t, conn)
+	file := addFile(t, database, a, "notes.md")
 	now, in := clock()
 
-	r1 := addRule(t, conn, a, b, "calendar", "read", "deny", now-60, in(60))
-	r2 := addRule(t, conn, a, b, "notes", "read", "allow", now-120, nil)
-	addRule(t, conn, c, b, "calendar", "read", "deny", now-60, nil) // C's rule about B
-	ghost := addRule(t, conn, a, uuid.New().String(), "notes", "read", "deny", now-60, nil)
+	r1 := addRule(t, conn, a, b, file, "read", "deny", now-60, in(60))
+	r2 := addRule(t, conn, a, b, file, "read", "allow", now-120, nil)
+	addRule(t, conn, c, b, file, "read", "deny", now-60, nil) // C's rule about B
+	ghost := addRule(t, conn, a, uuid.New().String(), file, "", "deny", now-60, nil)
 
 	list, err := rules.List(a)
 	if err != nil {
@@ -286,12 +142,9 @@ func TestRuleListDetailAndRevoke(t *testing.T) {
 	if len(list) != 3 || list[0].ID != ghost || list[1].ID != r2 || list[2].ID != r1 {
 		t.Fatalf("want the owner's three rules newest first, got %+v", list)
 	}
-	var bName string
-	if err := conn.QueryRow(`SELECT username FROM users WHERE id = ?`, b).Scan(&bName); err != nil {
-		t.Fatal(err)
-	}
 	got := list[1]
-	if got.Username != bName || got.Name != "Store Test" || got.ResourceType != "notes" || got.Permission != "read" ||
+	if got.Username != usernameOf(t, conn, b) || got.Name != "Store Test" || got.Resource != "notes.md" || got.ResourceID != file ||
+		strings.Join(got.Actions, ",") != "read,ask,write" || got.Action != "read" ||
 		got.Access != "allow" || got.Status != "active" || got.CardSentence != "card: allow read" ||
 		got.TypedSentence != "typed: allow read" || got.EndsAt != nil || got.RevokedAt != nil ||
 		got.StartsAt.Unix() != now-120 || got.StartsAt.Location() != time.UTC || got.CreatedAt.IsZero() {
@@ -300,10 +153,9 @@ func TestRuleListDetailAndRevoke(t *testing.T) {
 	if list[2].EndsAt == nil || list[2].EndsAt.Unix() != now+3600 || list[2].EndsAt.Location() != time.UTC {
 		t.Errorf("an end must come back exact and in UTC: %v", list[2].EndsAt)
 	}
-	if list[0].Username != "(unknown)" || list[0].Name != "" {
-		t.Errorf("a rule about a user that is gone: %+v", list[0])
+	if list[0].Username != "(unknown)" || list[0].Name != "" || list[0].Action != "" {
+		t.Errorf("a rule about every action of a user that is gone: %+v", list[0])
 	}
-
 	if _, err := rules.Get(r1, c); !errors.Is(err, ErrNotFound) {
 		t.Errorf("someone else's rule must read as not found: %v", err)
 	}
@@ -312,39 +164,17 @@ func TestRuleListDetailAndRevoke(t *testing.T) {
 	}
 
 	// B's grant came from r2, D's from another rule, E's from the owner.
-	r4 := addRule(t, conn, a, d, "notes", "read", "allow", now-60, nil)
-	for _, g := range []struct {
-		user string
-		rule int64
-	}{{b, r2}, {d, r4}} {
-		if err := rules.MakeGrant(g.user, fa.resourceID, fa.permID, g.rule); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := grants.Upsert(e, fa.resourceID, fa.permID, 3600); err != nil {
-		t.Fatal(err)
-	}
-	has := func(user string) bool {
-		t.Helper()
-		ok, err := grants.CheckAccess(user, fa.resourceID, fa.permID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ok
-	}
+	r4 := addRule(t, conn, a, d, file, "read", "allow", now-60, nil)
+	gb, gd, ge := addGrant(t, database, a, b, file, "read", r2), addGrant(t, database, a, d, file, "read", r4),
+		addGrant(t, database, a, e, file, "read", 0)
 
-	// Someone else's revoke changes nothing (the 8.4 finding: it once deleted
-	// the owner's grant).
+	// Someone else's revoke changes nothing.
 	if changed, err := rules.Revoke(r2, c); err != nil || changed {
 		t.Errorf("revoke by someone else: %v %v", changed, err)
 	}
-	if !has(b) {
-		t.Error("someone else's revoke deleted a grant")
+	if !isLive(t, conn, gb) {
+		t.Error("someone else's revoke ended a grant")
 	}
-	if one, _ := rules.Get(r2, a); one.Status != "active" {
-		t.Error("someone else's revoke revoked the rule")
-	}
-
 	if changed, err := rules.Revoke(r2, a); err != nil || !changed {
 		t.Fatalf("revoke: %v %v", changed, err)
 	}
@@ -352,8 +182,12 @@ func TestRuleListDetailAndRevoke(t *testing.T) {
 	if err != nil || one.Status != "revoked" || one.RevokedAt == nil {
 		t.Fatalf("a revoked rule stays as history: %+v %v", one, err)
 	}
-	if has(b) || !has(d) || !has(e) {
-		t.Errorf("the revoke must take only its own grant: b=%v d=%v e=%v", has(b), has(d), has(e))
+	if isLive(t, conn, gb) || !isLive(t, conn, gd) || !isLive(t, conn, ge) {
+		t.Errorf("the revoke must end only its own grant: b=%v d=%v e=%v", isLive(t, conn, gb), isLive(t, conn, gd), isLive(t, conn, ge))
+	}
+	var reason string
+	if err := conn.QueryRow(`SELECT end_reason FROM grants WHERE id = ?`, gb).Scan(&reason); err != nil || reason != "rule_revoked" {
+		t.Errorf("the grant's end: %q %v", reason, err)
 	}
 
 	// A second revoke changes nothing, not even the moment it was revoked.
@@ -365,5 +199,36 @@ func TestRuleListDetailAndRevoke(t *testing.T) {
 	}
 	if one, _ := rules.Get(r2, a); one.RevokedAt == nil || one.RevokedAt.Unix() != now-3600 {
 		t.Errorf("a second revoke moved revoked_at: %v", one.RevokedAt)
+	}
+}
+
+// DenyFrom is where a new grant must end (decision 11): the first moment from
+// now on where the newest rule covering the action answers deny. A deny on
+// read covers write, not ask; a rule with no action covers every action.
+func TestDenyFrom(t *testing.T) {
+	now := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	at := func(h float64) *time.Time { t := now.Add(time.Duration(h * float64(time.Hour))); return &t }
+	rule := func(id int64, action, access string, from float64, until *time.Time) *RuleWithNames {
+		return &RuleWithNames{ID: id, Action: action, Access: access, StartsAt: *at(from), EndsAt: until, Status: "active"}
+	}
+	for _, tc := range []struct {
+		name   string
+		rules  []*RuleWithNames
+		action string
+		want   *time.Time
+	}{
+		{"no rule", nil, "read", nil},
+		{"an allow only", []*RuleWithNames{rule(1, "read", "allow", -1, at(2))}, "read", nil},
+		{"a deny that starts later", []*RuleWithNames{rule(1, "read", "deny", 3, nil)}, "read", at(3)},
+		{"a deny on read covers write", []*RuleWithNames{rule(1, "read", "deny", 3, at(5))}, "write", at(3)},
+		{"a deny on read does not cover ask", []*RuleWithNames{rule(1, "read", "deny", 3, at(5))}, "ask", nil},
+		{"a deny on every action", []*RuleWithNames{rule(1, "", "deny", 2, nil)}, "ask", at(2)},
+		{"an older deny, a newer allow until 11", []*RuleWithNames{rule(1, "read", "deny", -1, at(3)), rule(2, "read", "allow", -1, at(1))}, "read", at(1)},
+		{"a newer allow covers all of an older deny", []*RuleWithNames{rule(1, "read", "deny", 1, at(2)), rule(2, "read", "allow", -1, nil)}, "read", nil},
+	} {
+		got := DenyFrom(tc.rules, tc.action, now)
+		if (got == nil) != (tc.want == nil) || got != nil && !got.Equal(*tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

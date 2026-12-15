@@ -42,7 +42,7 @@ func TestRuleConversationFinishSavesBothOrNeither(t *testing.T) {
 		t.Fatalf("Start: %v %v", ok, err)
 	}
 
-	good := NewRule{SenderID: sender, ResourceType: "calendar", Permission: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}
+	good := NewRule{SenderID: sender, ResourceID: "calendar", Action: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}
 	bad := good
 	bad.Access = "maybe" // the ENUM refuses it
 	err := repo.Finish(&TurnEnd{ConversationID: id, OwnerID: owner, Status: "saved",
@@ -120,7 +120,7 @@ func TestRuleConversationFinishAndARemoveAtOnce(t *testing.T) {
 				time.Sleep(later)
 			}
 			finishErr = repo.Finish(&TurnEnd{ConversationID: id, OwnerID: owner, Status: "saved",
-				Rules: []NewRule{{SenderID: sender, ResourceType: "calendar", Permission: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}},
+				Rules: []NewRule{{SenderID: sender, ResourceID: "calendar", Action: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}},
 				Done:  func(_, _ []*RuleWithNames) string { return "Done." }})
 		}()
 		close(start)
@@ -226,7 +226,7 @@ func TestRuleConversationFinishTriesADeadlockOnceMore(t *testing.T) {
 
 		err := repo.Finish(&TurnEnd{ConversationID: id, OwnerID: owner, Status: "saved",
 			Messages: []RuleMessage{{Role: "owner", Kind: "text", Body: "typed"}},
-			Rules:    []NewRule{{SenderID: sender, ResourceType: "calendar", Permission: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}},
+			Rules:    []NewRule{{SenderID: sender, ResourceID: "calendar", Action: "read", Access: "deny", TypedSentence: "typed", CardSentence: "card"}},
 			Done:     func(_, _ []*RuleWithNames) string { return "Done." }})
 		var mysqlErr *mysql.MySQLError
 		if tc.saved && err != nil || !tc.saved && !(errors.As(err, &mysqlErr) && mysqlErr.Number == 1213) {

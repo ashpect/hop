@@ -255,7 +255,7 @@ func TestCheck(t *testing.T) {
 			if tc.out != nil {
 				tc.out(&want)
 			}
-			env := Env{OwnerWords: tc.words, Connections: tc.conns, Now: tc.now, Typed: typedAt, AtAccept: tc.atAccept}
+			env := Env{Resources: Resources, OwnerWords: tc.words, Connections: tc.conns, Now: tc.now, Typed: typedAt, AtAccept: tc.atAccept}
 			if env.OwnerWords == nil {
 				env.OwnerWords = said
 			}
@@ -278,7 +278,7 @@ func TestCheck(t *testing.T) {
 
 // Every resource and permission of 02-onboarding.md lines 5-15 passes.
 func TestEveryBuiltInPermissionPasses(t *testing.T) {
-	env := Env{OwnerWords: []string{"Always let Dana in"}, Connections: conns, Now: nov19, Typed: typedAt}
+	env := Env{Resources: Resources, OwnerWords: []string{"Always let Dana in"}, Connections: conns, Now: nov19, Typed: typedAt}
 	for _, r := range Resources {
 		for _, perm := range r.Permissions {
 			p := preset.Preset{Name: "Dana", Resource: r.Name, Permission: perm.Name, Access: "allow", Until: preset.Forever}

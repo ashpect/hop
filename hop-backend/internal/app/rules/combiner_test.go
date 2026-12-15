@@ -124,7 +124,7 @@ func TestCombine(t *testing.T) {
 			fails: []Failure{fails("presets", "hand over one or two presets, not 3")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := Env{OwnerWords: tc.words, Connections: conns, Now: nov19, Typed: typedAt}
+			env := Env{Resources: Resources, OwnerWords: tc.words, Connections: conns, Now: nov19, Typed: typedAt}
 			if env.OwnerWords == nil {
 				env.OwnerWords = []string{"Sara, Dana and kim_t"}
 			}
@@ -168,7 +168,7 @@ func TestCombine(t *testing.T) {
 // that says which rule answers (AnswerAt, the answer query in Go) refuses
 // read and approves write, so both lines are true.
 func TestCardWithABlockOnReadAndAnAllowOnWrite(t *testing.T) {
-	env := Env{OwnerWords: []string{"Maya can add reminders but cannot read them until 6pm"}, Connections: conns, Now: nov19, Typed: typedAt}
+	env := Env{Resources: Resources, OwnerWords: []string{"Maya can add reminders but cannot read them until 6pm"}, Connections: conns, Now: nov19, Typed: typedAt}
 	block := preset.Preset{Name: "Maya", Resource: "reminder", Permission: "read", Access: "deny", Until: at19(8)}
 	add := preset.Preset{Name: "Maya", Resource: "reminder", Permission: "write", Access: "allow", Until: at19(8)}
 	want := []string{
@@ -180,8 +180,8 @@ func TestCardWithABlockOnReadAndAnAllowOnWrite(t *testing.T) {
 		var rows []*repository.RuleWithNames
 		for i, p := range presets {
 			end, _ := time.Parse(time.RFC3339, p.Until)
-			rows = append(rows, &repository.RuleWithNames{ID: int64(i + 1), Username: p.Username, Name: "Maya Rao", ResourceType: p.Resource,
-				Permission: p.Permission, Access: p.Access, StartsAt: nov19, EndsAt: &end, Status: "active"})
+			rows = append(rows, &repository.RuleWithNames{ID: int64(i + 1), Username: p.Username, Name: "Maya Rao", ResourceID: p.Resource, Resource: p.Resource, Actions: permissions(Resources, p.Resource),
+				Action: p.Permission, Access: p.Access, StartsAt: nov19, EndsAt: &end, Status: "active"})
 		}
 		return rows
 	}
@@ -272,8 +272,8 @@ func TestCardWithABlockOnReadAndAnAllowOnWrite(t *testing.T) {
 func accepted(card *Card, now time.Time) []*repository.RuleWithNames {
 	var rows []*repository.RuleWithNames
 	for i, p := range card.Presets {
-		r := &repository.RuleWithNames{ID: int64(i + 1), Username: p.Username, ResourceType: p.Resource,
-			Permission: p.Permission, Access: p.Access, StartsAt: now, Status: "active"}
+		r := &repository.RuleWithNames{ID: int64(i + 1), Username: p.Username, ResourceID: p.Resource, Resource: p.Resource, Actions: permissions(Resources, p.Resource),
+			Action: p.Permission, Access: p.Access, StartsAt: now, Status: "active"}
 		if p.From != "" {
 			r.StartsAt, _ = time.Parse(time.RFC3339, p.From)
 		}
@@ -296,7 +296,7 @@ func TestTwoPresetsOnTheSamePermission(t *testing.T) {
 	rule := func(permission, access, from, until string) preset.Preset {
 		return preset.Preset{Name: "Sara", Resource: "calendar", Permission: permission, Access: access, From: from, Until: until}
 	}
-	env := Env{OwnerWords: []string{"Block Sara from my calendar until 6pm, but let her read it this week"}, Connections: conns, Now: nov19, Typed: typedAt}
+	env := Env{Resources: Resources, OwnerWords: []string{"Block Sara from my calendar until 6pm, but let her read it this week"}, Connections: conns, Now: nov19, Typed: typedAt}
 	sixPM, nextWeek := at19(8), at19(168) // 18:00 IST today, 10:00 IST next Thursday
 	refused := []Failure{fails("presets", "the two presets allow and block the same permission at the same time. Ask the owner which one holds when, and give the later one a from where the other ends")}
 	for _, ps := range [][]preset.Preset{
@@ -328,7 +328,7 @@ func TestTwoPresetsOnTheSamePermission(t *testing.T) {
 				end = *r.EndsAt
 			}
 			for _, at := range []time.Time{r.StartsAt, end.Add(-time.Minute)} {
-				if got := repository.AnswerAt(rows, "sara_k", "calendar", r.Permission, at); got == nil || got.Access != r.Access {
+				if got := repository.AnswerAt(rows, "sara_k", "calendar", r.Action, at); got == nil || got.Access != r.Access {
 					t.Errorf("card line %q is false at %v: answered by %+v", card.Sentences[i], at, got)
 				}
 			}
@@ -353,13 +353,13 @@ func TestABadStoredNameGivesTheUsernameAlone(t *testing.T) {
 		"Sara Khan \u1455sara\u02cdk\u1450",     // Canadian Syllabics brackets and a modifier letter for "_"
 		"Sara Khan \u1455 sara\u02cdk \u1450",   // the same with spaces
 	} {
-		env := Env{OwnerWords: []string{"Block x_evil until 6pm"}, Now: nov19, Typed: typedAt,
+		env := Env{Resources: Resources, OwnerWords: []string{"Block x_evil until 6pm"}, Now: nov19, Typed: typedAt,
 			Connections: []*repository.ConnectionWithUser{{Username: "x_evil", Name: bad, Status: db.ConnectionStatusAccepted}}}
 		card, fails := Combine([]preset.Preset{{Name: "x_evil", Resource: "calendar", Permission: "read", Access: "deny", Until: at19(8)}}, env)
 		if fails != nil || !slices.Equal(card.Sentences, []string{"x_evil cannot read or write your calendar until [[2026-11-19T12:30:00Z]]"}) {
 			t.Errorf("%q: card %+v %v", bad, card, fails)
 		}
-		r := &repository.RuleWithNames{ID: 1, Username: "x_evil", Name: bad, ResourceType: "calendar", Permission: "read", Access: "deny",
+		r := &repository.RuleWithNames{ID: 1, Username: "x_evil", Name: bad, ResourceID: "calendar", Resource: "calendar", Actions: permissions(Resources, "calendar"), Action: "read", Access: "deny",
 			StartsAt: nov19, EndsAt: &end, Status: "active"}
 		if got := Done([]*repository.RuleWithNames{r}, []*repository.RuleWithNames{r}, nov19); got != "Done. Until [[2026-11-19T12:30:00Z]] I will refuse x_evil's calendar read and write requests for you." {
 			t.Errorf("%q: %s", bad, got)
@@ -425,7 +425,7 @@ func timesAreTokens(t *testing.T, s string) {
 // and time span here, on the card and in the Done sentence, also over an
 // older rule of the other access.
 func TestEverySentenceWritesTimesOnlyAsTokens(t *testing.T) {
-	env := Env{OwnerWords: []string{"Sara"}, Connections: conns, Now: nov19, Typed: typedAt}
+	env := Env{Resources: Resources, OwnerWords: []string{"Sara"}, Connections: conns, Now: nov19, Typed: typedAt}
 	spans := [][2]string{{"", at19(8)}, {at19(11), at19(20)}, {at19(11), preset.Forever}, {"", preset.Forever}, {"", "2027-02-01T10:00:00+05:30"}}
 	other := map[string]string{"allow": "deny", "deny": "allow"}
 	for _, r := range Resources {
@@ -440,8 +440,8 @@ func TestEverySentenceWritesTimesOnlyAsTokens(t *testing.T) {
 					timesAreTokens(t, card.Sentences[0])
 
 					p = card.Presets[0]
-					rule := &repository.RuleWithNames{ID: 2, Username: p.Username, Name: "Sara Khan", ResourceType: p.Resource,
-						Permission: p.Permission, Access: p.Access, StartsAt: nov19, Status: "active"}
+					rule := &repository.RuleWithNames{ID: 2, Username: p.Username, Name: "Sara Khan", ResourceID: p.Resource, Resource: p.Resource, Actions: permissions(Resources, p.Resource),
+						Action: p.Permission, Access: p.Access, StartsAt: nov19, Status: "active"}
 					if p.From != "" {
 						rule.StartsAt, _ = time.Parse(time.RFC3339, p.From)
 					}
@@ -450,8 +450,8 @@ func TestEverySentenceWritesTimesOnlyAsTokens(t *testing.T) {
 						rule.EndsAt = &end
 					}
 					threeDays := nov19.Add(72 * time.Hour)
-					older := &repository.RuleWithNames{ID: 1, Username: p.Username, Name: "Sara Khan", ResourceType: p.Resource,
-						Permission: "read", Access: other[access], StartsAt: nov19, EndsAt: &threeDays, Status: "active"}
+					older := &repository.RuleWithNames{ID: 1, Username: p.Username, Name: "Sara Khan", ResourceID: p.Resource, Resource: p.Resource, Actions: permissions(Resources, p.Resource),
+						Action: "read", Access: other[access], StartsAt: nov19, EndsAt: &threeDays, Status: "active"}
 					for _, rules := range [][]*repository.RuleWithNames{{rule}, {older, rule}} {
 						timesAreTokens(t, Done(rules, []*repository.RuleWithNames{rule}, nov19))
 					}

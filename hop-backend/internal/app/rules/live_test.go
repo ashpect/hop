@@ -144,7 +144,7 @@ func TestLiveRuleConversations(t *testing.T) {
 
 	model := &counted{Model: llm.NewAnthropicRuleModel(cfg.AnthropicAPIKey, cfg.RulesModel), t: t}
 	convs := repository.NewRuleConversationRepository(database)
-	c := rules.NewConversations(convs, conns, model)
+	c := rules.NewConversations(convs, conns, repository.NewResourceRepository(database), model)
 	// The owner is in India and it is 10:00 tomorrow there: every time in the
 	// conversations is ahead, and the same in every run.
 	ist := time.FixedZone("", 330*60)

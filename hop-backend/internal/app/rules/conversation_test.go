@@ -3,6 +3,8 @@ package rules
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +26,7 @@ import (
 	"github.com/conscience-ai/netlayer/internal/app/db"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
 	"github.com/conscience-ai/netlayer/internal/app/rules/preset"
+	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
 // MySQL-backed, like repository/storage_test.go: the rule conversation
@@ -231,7 +234,9 @@ func newWorld(t *testing.T) *world {
 	} {
 		w.connect(p.short, p.name, p.accepted)
 	}
-	w.c = NewConversations(repository.NewRuleConversationRepository(database), repository.NewConnectionRepository(database), w.fake)
+	w.register()
+	w.c = NewConversations(repository.NewRuleConversationRepository(database), repository.NewConnectionRepository(database),
+		repository.NewResourceRepository(database), w.fake)
 	now := time.Now() // the server's clock, held still so a test never crosses a minute
 	w.c.now = func() time.Time { return now }
 	w.c.callLimit, w.c.turnLimit = 100*time.Millisecond, 5*time.Second
@@ -241,6 +246,34 @@ func newWorld(t *testing.T) *world {
 		}
 	})
 	return w
+}
+
+// register gives the owner a device that registered the test resources
+// (Resources) as custom resources, each action needing nothing.
+func (w *world) register() {
+	w.t.Helper()
+	conn := w.db.Conn()
+	sum := sha256.Sum256([]byte(w.suffix))
+	d, err := repository.NewDeviceRepository(w.db).Create(w.owner, w.user["owner"], "Test Mac", hex.EncodeToString(sum[:]))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() {
+		conn.Exec(`DELETE a FROM actions a JOIN resources x ON x.id = a.resource_id WHERE x.device_id = ?;`, d.ID)
+		conn.Exec(`DELETE FROM resources WHERE device_id = ?;`, d.ID)
+		conn.Exec(`DELETE FROM devices WHERE id = ?;`, d.ID)
+	})
+	var list []wire.ClientResource
+	for _, r := range Resources {
+		c := wire.ClientResource{Key: r.Name, Name: r.Name, Kind: "custom"}
+		for _, p := range r.Permissions {
+			c.Actions = append(c.Actions, wire.Action{Name: p.Name, Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}})
+		}
+		list = append(list, c)
+	}
+	if _, err := repository.NewResourceRepository(w.db).Sync(w.owner, d.ID, d.Name, list); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 func (w *world) add(short, name string) {
@@ -499,7 +532,7 @@ func TestRuleConversationWalksEveryRoute(t *testing.T) {
 		t.Error("Accept called the model, or a card still shows")
 	}
 	rules := w.saved()
-	if len(rules) != 1 || rules[0].Username != w.user["sara"] || rules[0].ResourceType != "notes" || rules[0].Permission != "read" ||
+	if len(rules) != 1 || rules[0].Username != w.user["sara"] || rules[0].Resource != "notes" || rules[0].Action != "read" ||
 		rules[0].Access != "deny" || rules[0].EndsAt.Format(time.RFC3339) != until || rules[0].CardSentence != third.Sentences[0] ||
 		rules[0].TypedSentence != strings.Join([]string{first, "6pm", "Make it 4 hours", "My notes, not my calendar"}, "\n") {
 		t.Fatalf("saved %+v", rules)
@@ -861,7 +894,8 @@ func TestRuleConversationGuards(t *testing.T) {
 		v := w.msg("Don't let Sara see my calendar", ask("For how long?"))
 		// Another process: its own connection, repositories and model, nothing in memory.
 		database, f := testDB(t), &fake{}
-		c := NewConversations(repository.NewRuleConversationRepository(database), repository.NewConnectionRepository(database), f)
+		c := NewConversations(repository.NewRuleConversationRepository(database), repository.NewConnectionRepository(database),
+			repository.NewResourceRepository(database), f)
 		c.now = w.c.now
 		f.push(submit(deny("Sara", "calendar", ahead(3))))
 		v2, err := c.Message(ctx, w.owner, "For 3 hours", appOffset)
@@ -1055,7 +1089,7 @@ func TestRuleConversationAcceptSavesTheCard(t *testing.T) {
 		v = w.decide("accept", card.ID)
 		w.expect(v, "saved", "done", "Done. Until "+tok(until)+" I will approve Sara Khan's documents read requests for you and refuse Sara Khan's write requests. From "+tok(until)+" on I will refuse Sara Khan's write requests.")
 		r := w.saved()
-		if len(r) != 2 || r[0].ID > r[1].ID || r[0].Permission != "read" || r[0].Access != "allow" || r[1].Permission != "write" ||
+		if len(r) != 2 || r[0].ID > r[1].ID || r[0].Action != "read" || r[0].Access != "allow" || r[1].Action != "write" ||
 			r[1].Access != "deny" || r[1].EndsAt != nil || r[0].CardSentence != want[0] || r[1].CardSentence != want[1] ||
 			r[0].TypedSentence != typed || r[1].TypedSentence != typed {
 			t.Errorf("saved %+v %+v", r[0], r[1])
@@ -1080,15 +1114,15 @@ func TestRuleConversationAcceptSavesTheCard(t *testing.T) {
 		}
 		w.decide("accept", card.ID)
 		r := w.saved()
-		if len(r) != 2 || r[0].Access+" "+r[0].Permission != "deny read" || r[1].Access+" "+r[1].Permission != "allow write" || r[0].ID > r[1].ID {
+		if len(r) != 2 || r[0].Access+" "+r[0].Action != "deny read" || r[1].Access+" "+r[1].Action != "allow write" || r[0].ID > r[1].ID {
 			t.Fatalf("saved %+v %+v", r[0], r[1])
 		}
 		all, now := repository.NewRuleRepository(w.db), time.Now()
 		list, _ := all.List(w.owner)
-		if a := repository.AnswerAt(list, w.user["maya"], "reminder", "read", now); a == nil || a.Access != "deny" {
+		if a := repository.AnswerAt(list, w.user["maya"], r[0].ResourceID, "read", now); a == nil || a.Access != "deny" {
 			t.Error("a read request is not refused")
 		}
-		if a := repository.AnswerAt(list, w.user["maya"], "reminder", "write", now); a == nil || a.Access != "allow" {
+		if a := repository.AnswerAt(list, w.user["maya"], r[0].ResourceID, "write", now); a == nil || a.Access != "allow" {
 			t.Error("a write request is not approved")
 		}
 	})

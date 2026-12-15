@@ -77,7 +77,9 @@ type Handler struct {
 	resources repository.ResourceRepository
 }
 
-func NewHandler(resources repository.ResourceRepository) *Handler { return &Handler{resources: resources} }
+func NewHandler(resources repository.ResourceRepository) *Handler {
+	return &Handler{resources: resources}
+}
 
 // List is every live resource of the owner, across devices. The app filters
 // On, Off and All and searches itself.

@@ -182,9 +182,9 @@ func TestListGivesOneRowPerPersonWithItsState(t *testing.T) {
 	}}
 	rec = call(newHandler(conns).List, "", true)
 	want := `{"connections":[` +
-		`{"username":"bob","name":"Bob B","state":"connected","created_at":"2026-11-24T10:00:00Z","accepted_at":"2026-11-24T10:00:00Z"},` +
-		`{"username":"dana","name":"Dana","state":"received","created_at":"2026-11-24T10:00:00Z","accepted_at":null},` +
-		`{"username":"omar","name":"Omar","state":"sent","created_at":"2026-11-24T10:00:00Z","accepted_at":null}]}`
+		`{"username":"bob","name":"Bob B","state":"connected","created_at":"2026-11-24T10:00:00Z","accepted_at":"2026-11-24T10:00:00Z","last_asked_at":null},` +
+		`{"username":"dana","name":"Dana","state":"received","created_at":"2026-11-24T10:00:00Z","accepted_at":null,"last_asked_at":null},` +
+		`{"username":"omar","name":"Omar","state":"sent","created_at":"2026-11-24T10:00:00Z","accepted_at":null,"last_asked_at":null}]}`
 	if strings.TrimSpace(rec.Body.String()) != want {
 		t.Errorf("got  %s\nwant %s", rec.Body, want)
 	}

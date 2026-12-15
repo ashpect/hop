@@ -80,8 +80,8 @@ type Service struct {
 
 // Config is what the service takes from the server's settings.
 type Config struct {
-	RulesEnabled bool
-	AskBudget    int
+	RulesEnabled  bool
+	AskBudget     int
 	PublicBaseURL string
 }
 

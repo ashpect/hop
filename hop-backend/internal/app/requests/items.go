@@ -136,7 +136,7 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		Resource: Ref{Name: it.ResourceName}, Action: it.Action, ActPhrase: words.ActPhrase(it.Action),
 		Inputs: it.Inputs, Period: it.Period, PeriodSeconds: secondsOf(it.Period, it.Seconds),
 		TimeWords: words.TimeWords(it.Period, it.Seconds), State: it.State, Budget: budget,
-		Line: words.Line(side, it.State, it.Basis, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds),
+		Line:      words.Line(side, it.State, it.Basis, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds),
 		CreatedAt: Stamp(it.CreatedAt), DecidedAt: StampOf(it.DecidedAt), DoneAt: StampOf(it.DoneAt)}
 	if side == "in" {
 		out.Resource.ID = optional(it.ResourceID)

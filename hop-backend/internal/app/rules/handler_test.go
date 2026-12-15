@@ -56,8 +56,8 @@ var at = time.Date(2026, 11, 20, 4, 30, 0, 0, time.UTC)
 func aliceAndMallory() *fakeRules {
 	ends := at.Add(8 * time.Hour)
 	rule := func(id int64, status string) *repository.RuleWithNames {
-		r := &repository.RuleWithNames{ID: id, Username: "sara_k", Name: "Sara Khan", ResourceType: "calendar",
-			Permission: "read", Access: "deny", StartsAt: at, EndsAt: &ends, Status: status,
+		r := &repository.RuleWithNames{ID: id, Username: "sara_k", Name: "Sara Khan", ResourceID: "calendar", Resource: "calendar", Actions: permissions(Resources, "calendar"),
+			Action: "read", Access: "deny", StartsAt: at, EndsAt: &ends, Status: status,
 			CardSentence:  "Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-20T12:30:00Z]]",
 			TypedSentence: "Don't let Sara see my calendar until 6pm", CreatedAt: at}
 		if status == "revoked" {
@@ -149,11 +149,11 @@ func TestRevokeSaysWhatHopAnswersFromNowOn(t *testing.T) {
 	for _, body := range []string{`{"id":2}`, `{"id":2,"time":"2026-11-24T10:00:00+05:30"}`} {
 		rules := &fakeRules{
 			rules: map[int64]*repository.RuleWithNames{
-				1: {ID: 1, Username: "ashish", Name: "Ashish", ResourceType: "calendar", Permission: "read", Access: "deny",
+				1: {ID: 1, Username: "ashish", Name: "Ashish", ResourceID: "calendar", Resource: "calendar", Actions: permissions(Resources, "calendar"), Action: "read", Access: "deny",
 					StartsAt: started, EndsAt: &twoHours, Status: "active"},
-				2: {ID: 2, Username: "ashish", Name: "Ashish", ResourceType: "calendar", Permission: "read", Access: "allow",
+				2: {ID: 2, Username: "ashish", Name: "Ashish", ResourceID: "calendar", Resource: "calendar", Actions: permissions(Resources, "calendar"), Action: "read", Access: "allow",
 					StartsAt: started, EndsAt: &oneHour, Status: "active"},
-				3: {ID: 3, Username: "dana_m", Name: "Dana Mehta", ResourceType: "notes", Permission: "read", Access: "allow",
+				3: {ID: 3, Username: "dana_m", Name: "Dana Mehta", ResourceID: "notes", Resource: "notes", Actions: permissions(Resources, "notes"), Action: "read", Access: "allow",
 					StartsAt: started, Status: "active"},
 			},
 			owners: map[int64]string{1: "alice-id", 2: "alice-id", 3: "alice-id"},
@@ -175,7 +175,7 @@ func TestRevokeSaysWhatHopAnswersFromNowOn(t *testing.T) {
 func TestRuleListIsTheOwnersRulesInTheContractsShape(t *testing.T) {
 	rec := call(NewHandler(NewService(aliceAndMallory()), nil, true).List, "GET", "/api/v1/rules", "", true)
 	rule := func(id, status, revokedAt string) string {
-		return `{"id":` + id + `,"username":"sara_k","name":"Sara Khan","resource_type":"calendar","permission":"read",` +
+		return `{"id":` + id + `,"username":"sara_k","name":"Sara Khan","resource_id":"calendar","resource":"calendar","resource_gone":false,"action":"read",` +
 			`"access":"deny","starts_at":"2026-11-20T04:30:00Z","ends_at":"2026-11-20T12:30:00Z","status":"` + status + `",` +
 			`"card_sentence":"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-20T12:30:00Z]]",` +
 			`"typed_sentence":"Don't let Sara see my calendar until 6pm","created_at":"2026-11-20T04:30:00Z","revoked_at":` + revokedAt + `}`
