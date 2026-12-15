@@ -41,7 +41,8 @@ type Door struct {
 	Exec       func(ctx context.Context, args ...string) error    // runs the Claude Code CLI
 	Agents     func(ctx context.Context, list []wire.Agent) error // reports the agents to the server
 
-	mu sync.Mutex // agents.json, and Secret
+	mu      sync.Mutex // agents.json, and Secret
+	agentMu sync.Mutex // one Connect or Disconnect at a time
 }
 
 const keyHeader = "X-Hop-Door"
@@ -195,17 +196,23 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var err error
+		d.agentMu.Lock()
 		if strings.HasSuffix(r.URL.Path, "/connect") {
 			err = d.connect(r.Context())
 		} else {
 			err = d.disconnect(r.Context())
 		}
+		d.agentMu.Unlock()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
 		writeJSON(w, http.StatusOK, d.status(r.Context()))
 	case "POST /local/v1/open-folder":
+		if _, err := os.Stat(d.Settings.Folder); err != nil {
+			http.Error(w, "The hop folder is missing: "+d.Settings.Folder+". Put it back, or make an empty folder there to take its resources away.", http.StatusConflict)
+			return
+		}
 		if err := d.Open(d.Settings.Folder); err != nil {
 			http.Error(w, "the hop folder could not be opened", http.StatusInternalServerError)
 			return
@@ -265,7 +272,7 @@ func (d *Door) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if id, _ := d.entry(); id != "" { // connected already: one entry, one key
+	if id, name := d.entry(); id != "" || name != "" { // connected already: one entry, one key
 		if err := d.disconnect(ctx); err != nil {
 			return err
 		}
@@ -303,15 +310,17 @@ func (d *Door) connect(ctx context.Context) error {
 // disconnect takes hop's own entry out of Claude Code and stops its key. An
 // entry this client did not add is never touched.
 func (d *Door) disconnect(ctx context.Context) error {
-	if id, name := d.entry(); id != "" {
-		if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil {
-			d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
-		}
+	id, name := d.entry()
+	if id != "" { // the key first: if it cannot be stopped, nothing has changed
 		if _, err := d.API.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": id}, nil); err != nil {
 			return fmt.Errorf("could not stop Claude Code's key: %w", err)
 		}
 	}
-	if err := d.saveEntry("", ""); err != nil {
+	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil && name != "" {
+		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
+		name = ""
+	}
+	if err := d.saveEntry("", name); err != nil { // a name left: its entry is still to remove
 		return err
 	}
 	return d.Agents(ctx, []wire.Agent{{Name: "Claude Code", State: "not connected"}})
@@ -345,9 +354,6 @@ func readEntry(home string) (keyID, name string) {
 	data, _ := os.ReadFile(filepath.Join(home, "agents.json"))
 	json.Unmarshal(data, &m)
 	e := m["claude-code"]
-	if e.KeyID != "" && e.Name == "" {
-		e.Name = entryNames[0]
-	}
 	return e.KeyID, e.Name
 }
 
@@ -355,7 +361,7 @@ func (d *Door) saveEntry(id, name string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	m := map[string]map[string]string{}
-	if id != "" {
+	if id != "" || name != "" {
 		m["claude-code"] = map[string]string{"key_id": id, "name": name}
 	}
 	data, _ := json.Marshal(m)

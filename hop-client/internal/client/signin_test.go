@@ -45,12 +45,14 @@ func TestInitAsksBeforeItTakesAFullFolder(t *testing.T) {
 	f := newFakeServer(t)
 	s := Settings{Home: filepath.Join(t.TempDir(), "home"), Folder: hopFolder(t)}
 	ctx := context.Background()
-	_, err := SignIn(ctx, s, f.URL, "MacBook", nil, &strings.Builder{})
+	var out strings.Builder
+	opened := false
+	_, err := SignIn(ctx, s, f.URL, "MacBook", func(string) error { opened = true; return nil }, &out)
 	if err == nil || !strings.Contains(err.Error(), "already holds 2 things, such as atlas") || !strings.Contains(err.Error(), "--use-folder") {
 		t.Fatalf("a full folder: %v", err)
 	}
-	if f.polls != 0 {
-		t.Fatal("it was refused only after the sign in began")
+	if f.polls != 0 || opened || out.Len() != 0 {
+		t.Fatalf("it was refused only after the sign in began: polls %d, browser %v, printed %q", f.polls, opened, out.String())
 	}
 	s.UseFolder = true
 	if _, err := SignIn(ctx, s, f.URL, "MacBook", nil, &strings.Builder{}); err != nil {

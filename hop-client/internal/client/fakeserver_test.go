@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -133,7 +134,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		var req map[string]string
 		json.Unmarshal(body, &req)
 		f.keys = append(f.keys, req["label"])
-		writeJSON(w, 200, map[string]string{"id": "key-1", "key": "hop_0123456789abcdef", "prefix": "hop_01234567", "label": req["label"]})
+		writeJSON(w, 200, map[string]string{"id": fmt.Sprintf("key-%d", len(f.keys)), "key": "hop_0123456789abcdef", "prefix": "hop_01234567", "label": req["label"]})
 	case route == "POST /api/v1/keys/revoke":
 		var req map[string]string
 		json.Unmarshal(body, &req)

@@ -27,7 +27,7 @@ Every command takes `--home` (`HOP_CLIENT_HOME`) and `--folder` (`HOP_FOLDER`). 
 
 ### `hop init`
 
-First it looks at the hop folder. If one is already there and holds things, it stops before anything else: `<folder> already holds 13 things, such as client-ai. Everything in the hop folder becomes a resource.` Choose another place with `--folder`, or take it as it is with `--use-folder`. Then:
+First it looks at the hop folder. If one is already there and holds things, it stops before anything else: `<folder> already holds 13 things, such as client-ai. Everything in the hop folder becomes a resource.` Choose another place with `--folder`, or take it as it is with `--use-folder`. Then: It does not ask again for the folder it kept at an earlier `hop init`. Hidden items and links do not count as things.
 
 1. It starts the device sign in at the server (`POST /api/v1/device/start`).
 2. It prints `To sign in, open <address>` and `and approve the code HOP-XXXXXX.`, and opens the address (unless `--no-browser`). The address is the app's page `/device?code=HOP-XXXXXX`. The owner signs in there, if needed, and clicks Approve. Nothing is typed: the code is in the address.
@@ -52,7 +52,7 @@ The hop folder holds what the owner shares. It is `~/Desktop/hop` unless `--fold
 ## What `hop run` does
 
 - It calls the server once (`GET /api/v1/client/me`). A credential the server no longer knows (the device was removed) stops it.
-- Every 3 seconds it looks at the top of the hop folder and, when the list changed, sends the whole list (`PUT /api/v1/client/resources`). Each file or folder is one resource with read, ask and write. A file says `File · 14 KB`, a folder `Folder · 3 files`, counting what a copy would hold. Hidden items (a name that starts with a dot), links, and names longer than 180 characters are never resources. A file taken out of the folder leaves the list; its grants end and the rules about it stay and answer nothing (02, open point 4). A missing hop folder counts as an empty one.
+- Every 3 seconds it looks at the top of the hop folder and, when the list changed, sends the whole list (`PUT /api/v1/client/resources`). Each file or folder is one resource with read, ask and write. A file says `File · 14 KB`, a folder `Folder · 3 files`, counting what a copy would hold. Hidden items (a name that starts with a dot), links, and names longer than 180 characters are never resources. A file taken out of the folder leaves the list; its grants end and the rules about it stay and answer nothing (02, open point 4). While the hop folder itself is missing, nothing is sent (above).
 - It tells the server which agents are on this device (`PUT /api/v1/client/agents`), when it finds Claude Code.
 - It polls for work (`GET /api/v1/client/work?wait=25&max=<free slots>`) and runs at most 4 requests at a time. The rest wait on the server.
 - It serves the app on the local door.
@@ -107,7 +107,7 @@ The app's Connect (on the first run, or on the device's page) calls the door, an
 
 So the owner's Claude Code gets an MCP server named `hop`, and sends requests to the owner's connections with that key. The key's id and the entry's name go into `agents.json`. When `mcp add` fails, the key is revoked at once.
 
-A Claude Code that already has a server named `hop` which this client did not add keeps it: that entry is the owner's. Connect then takes the next free name, `hop-2` up to `hop-5`. Connect on a Claude Code that this client already connected removes its own entry and key first, so there is always one of each.
+A Claude Code that already has a server named `hop` which this client did not add keeps it: that entry is the owner's. Connect then takes the next free name, `hop-2` up to `hop-5`. Connect on a Claude Code that this client already connected removes its own entry and key first, so there is always one of each. Two Connects at once run one after the other.
 
 Disconnect runs:
 
@@ -115,7 +115,7 @@ Disconnect runs:
 <claude> mcp remove --scope user hop
 ```
 
-with the name Connect kept in `agents.json`, and revokes the key. It removes only the entry this client added. Before any Connect it removes nothing. Removing the device in the app revokes the key too.
+with the name Connect kept in `agents.json`. The key is revoked first: if that fails, nothing changes. It removes only the entry this client added. With no name kept (before any Connect, or an `agents.json` from an older client) it removes nothing from Claude Code. If the CLI cannot be found, the name stays in `agents.json`, and the next Connect or Disconnect removes that entry. Removing the device in the app revokes the key too.
 
 ### A run
 
@@ -228,6 +228,8 @@ Errors of both: 400 `Invalid JSON payload`, 400 `unknown agent` (an id other tha
 curl -s -X POST $DOOR/local/v1/open-folder -H "X-Hop-Door: $KEY" -H "Origin: $DOOR"
 # {"status":"opened"}
 ```
+
+When the hop folder is missing it answers 409: `The hop folder is missing: <path>. Put it back, or make an empty folder there to take its resources away.`
 
 ## What it logs
 

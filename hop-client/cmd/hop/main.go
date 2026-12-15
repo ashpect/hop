@@ -1,6 +1,7 @@
 // Command hop is hop's own client on a device (impl/21-contract.md, part 4).
 //
-//	hop init --server URL [--name NAME] [--no-browser]   sign in and set this device up
+//	hop init --server URL [--name NAME] [--no-browser] [--use-folder]
+//	                                                     sign in and set this device up
 //	hop run                                              register the hop folder, run requests, serve the app
 //	hop open                                             open the app through the running hop run
 //
@@ -24,7 +25,8 @@ import (
 
 const usage = `hop: hop's client for this device.
 
-  hop init --server URL [--name NAME] [--no-browser]   sign in and set this device up
+  hop init --server URL [--name NAME] [--no-browser] [--use-folder]
+                                                       sign in and set this device up
   hop run                                              register the hop folder, run requests, serve the app
   hop open                                             open the app
 

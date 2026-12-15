@@ -438,11 +438,10 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: while the hop folder itself is missing, the client sends nothing. Resources, switches and grants stay until it is back.
 - Proposed: no change to the note.
 
-**GR8. Connect fails when Claude Code already has an MCP server named hop, and Disconnect removes any.** Changes the code.
+**GR8. Connect failed when Claude Code already had an MCP server named hop, and Disconnect removed any.** Fixed on 2026-12-16.
 - Note: `05-onboarding.md` line 33 ("One click each. Nothing to copy, nothing to install.") and line 97 ("Disconnects an agent").
-- The build: Connect runs `claude mcp add --scope user hop ...`. A Claude Code that already has a user MCP server named `hop` refuses ("MCP server hop already exists in user config"), and the client revokes the new key, so step 4 cannot be done. Ashish's Mac has such an entry, from the old hop. Disconnect runs `claude mcp remove --scope user hop` whatever that entry is, also one this client never added.
-- Proposed: no change to the note; the client should say plainly that a server named hop is there, or add under a name of its own, and remove only what it added.
-- Why: review rev-client-box, finding 3.
+- The build: a server named `hop` that the client did not add is the owner's and is left alone. Connect then adds its entry as `hop-2` (up to `hop-5`) and keeps that name. Disconnect removes only that entry, and nothing when no name was kept. Tried once with Ashish's real Claude Code, which has `hop` and `hop-b` for the live site: both were still there afterwards (`impl/22-build-report.md`, "On the real thing").
+- Proposed: no change to the note. One thing to decide later: when the live site moves to Version 1, the old `hop` entry points at the same address, so Connect will add `hop-2` beside it. Replacing an entry that points at the same server would be tidier, and needs your yes because it removes an entry you made.
 
 **GR9. Two devices with the same name cannot be told apart.** Changes the code.
 - Note: `03-client-execution.md` line 248, open point 7; `02-resources.md` line 269, open point 8.

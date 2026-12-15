@@ -879,8 +879,8 @@ The door's own routes, JSON:
 | Route | Body | Reply |
 |---|---|---|
 | `POST /local/v1/agents/connect` | `{"id": "claude-code"}` | the status. The client makes an API key (`POST /api/v1/keys`, label `Claude Code on <device name>`) and adds hop to Claude Code: `<claude> mcp add --transport http --scope user hop <server>/mcp --header "Authorization: Bearer <key>"`. When a server named `hop` is already there and is not this client's, it is left alone and the entry is named `hop-2` (up to `hop-5`). Then it reports agents (4.5) |
-| `POST /local/v1/agents/disconnect` | `{"id": "claude-code"}` | the status. `<claude> mcp remove --scope user <the name Connect kept>`, and the key is revoked. Only the entry this client added is removed |
-| `POST /local/v1/open-folder` | none | `{"status": "opened"}`: the hop folder opens in Finder ("Add resource", 02 open point 5) |
+| `POST /local/v1/agents/disconnect` | `{"id": "claude-code"}` | the status. `<claude> mcp remove --scope user <the name Connect kept>`, and the key is revoked. The key is revoked first. Only the entry this client added is removed, and with no name kept nothing is removed |
+| `POST /local/v1/open-folder` | none | `{"status": "opened"}`: the hop folder opens in Finder ("Add resource", 02 open point 5). 409 with a sentence when the hop folder is missing |
 
 Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent` (an `id` other than `claude-code`), 502 with the reason when the key cannot be made or the CLI fails (`Claude Code could not add hop: <the CLI's first line>`). A failed `mcp add` revokes the key it just made. Disconnect runs `mcp remove` and ignores its failure (hop may not be there).
 

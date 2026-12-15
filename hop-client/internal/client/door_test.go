@@ -278,6 +278,9 @@ func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
 	if len(dt.execs) != 1 || !slices.Equal(dt.execs[0][2:], []string{"remove", "--scope", "user", "hop-2"}) {
 		t.Fatalf("disconnect ran %q: the owner's own hop must stay", dt.execs)
 	}
+	if !slices.Equal(dt.f.revoked, []string{"key-1", "key-2"}) {
+		t.Fatalf("disconnect stops the key of its own entry: revoked %v", dt.f.revoked)
+	}
 	// Any other failure of the CLI is not a reason to try more names.
 	dt.execs = nil
 	dt.d.Exec = func(_ context.Context, args ...string) error {
@@ -289,6 +292,9 @@ func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
 	}
 	if id, _ := readEntry(dt.d.Settings.Home); id != "" {
 		t.Fatal("a failed connect left Claude Code marked as connected")
+	}
+	if !slices.Equal(dt.f.revoked, []string{"key-1", "key-2", "key-3"}) {
+		t.Fatalf("the key of a failed connect is stopped at once: revoked %v", dt.f.revoked)
 	}
 }
 
@@ -356,8 +362,15 @@ func TestDoorStatusAndAgents(t *testing.T) {
 		t.Fatalf("an unknown agent: %d", code)
 	}
 
+	// A hop folder that is missing is said plainly, and never made again here:
+	// an empty new folder would take every resource away.
 	code, body, _ = dt.call(t, "POST", "/local/v1/open-folder", "", nil)
-	if code != 200 || body != "{\"status\":\"opened\"}\n" || !slices.Equal(dt.opened, []string{"/Users/maya/Desktop/hop"}) {
+	if code != http.StatusConflict || !strings.Contains(body, "The hop folder is missing: /Users/maya/Desktop/hop.") || len(dt.opened) != 0 {
+		t.Fatalf("open-folder with no hop folder: %d %q %v", code, body, dt.opened)
+	}
+	dt.d.Settings.Folder = t.TempDir()
+	code, body, _ = dt.call(t, "POST", "/local/v1/open-folder", "", nil)
+	if code != 200 || body != "{\"status\":\"opened\"}\n" || !slices.Equal(dt.opened, []string{dt.d.Settings.Folder}) {
 		t.Fatalf("open-folder: %d %q %v", code, body, dt.opened)
 	}
 }

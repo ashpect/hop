@@ -25,6 +25,10 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
+	if cfg.Folder == "" && s.Folder == "" {
+		// a config.json from before hop init kept the folder: never guess one
+		return errors.New("This device was set up before hop kept its hop folder. Run hop init again.")
+	}
 	if s.Folder, err = s.folder(cfg.Folder); err != nil {
 		return err
 	}
@@ -75,9 +79,7 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	}}
 	if err := watcher.Once(ctx); signedOut(err) {
 		return ErrSignedOut
-	} else if err != nil {
-		slog.Warn("the hop folder could not be registered yet; trying again", "err", err)
-	}
+	} // any other failure: the watcher says it, once, and tries again
 	go watcher.Run(ctx)
 	if _, err := agent.FindClaude(s.ClaudeBin); err == nil {
 		state := "not connected"
