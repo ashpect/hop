@@ -37,6 +37,18 @@ The build followed the proposed answer of each open point in the notes. The full
 - The build: the bytes stay on the server until one hour after the asker's agent is given a download link, and at most 24 hours when it never comes back. The agent gets a link in the reply, not the file inside it.
 - Why: with no push, the agent gets the result of a request that had to wait the next time it sends it (decision 31), so the file has to wait somewhere. A link keeps a 50 MB package out of the agent's context.
 
+### From the server, step 1
+
+**G-S1. A run's failure detail does not reach the owner.**
+- `03-client-execution.md`, open point 1: "Proposed: the asker is told 'The request could not be completed.' The owner sees it in Activity."
+- The build: the owner sees the failed request in Activity with what the asker was told, "The request could not be completed." The client's own reason for it (for example "The run took more than 2 minutes.") goes to the server's log only.
+- Why: the stored request has no place for the client's detail (`impl/21-contract.md`, part 2). A column for it is a small addition if you want the detail on the exchange page.
+
+**G-S2. The rule conversation still speaks of the resources and permissions of before.**
+- `01-policy-addition.md`, "The checks", and `impl/20-v1-build.md` point 9: the preset names a resource and an action from the owner's own list, with least access and `remove_rule`.
+- The build after step 1: the checks and the tools read the owner's own resources and their actions, and a saved rule names a resource by its id and one action. The preset field is still called `permission`, an action left out is still read, the card is still the old wording, and `remove_rule` is not built. The second server step does these.
+- Why: step 1 is the requests, grants, devices and resources; the rules were kept working on the new model and no more.
+
 ## 3. Proposed changes to a line of a note
 
 (Each entry: the note, the line as it is, the line as proposed, and why.)
@@ -87,3 +99,16 @@ The build followed the proposed answer of each open point in the notes. The full
 - `04-grants.md`, "How each request is decided": "The action must be switched on. A request for an action that is off is refused, and the owner is not asked."
 - Proposed: "A request for an action that is off, or for a resource or action the owner does not have, is refused with 'Denied by the owner.', and the owner is not asked."
 - Why: the asker sees only what is on (decision 30), so a name it was never offered looks the same as an action that is off, and the refusal tells it nothing more.
+
+### From the server, step 1
+
+**P-S1. Allow on a question past the budget.**
+- `04-grants.md`, "Grants on ask": "Each person has a weekly budget of questions. A question past the budget is refused until the week turns."
+- Proposed: "Each person has a weekly budget of questions. A question past the budget is refused until the week turns, also when the owner clicks Allow on it: the grant is made, and the question is refused."
+- Why: a question can wait while the person's other questions go through on a grant and spend the budget. When the owner then clicks Allow, the build makes the grant the owner gave, and refuses only that question with "No questions left this week."
+
+**P-S2. A once grant whose run never started is not used up.**
+- `04-grants.md`, "How long a grant lasts": "Once is also a grant. It is made, it lets one run through, and it is used up."
+- Proposed, added: "When the device cannot be reached, or is halted, and nothing ran, the once grant is not used up, and the next request goes through on it."
+- Why: decision 38 keeps a grant when the device cannot be reached. A once grant used up by a run that never happened would leave the person with nothing, and the owner would be asked again for a run the owner already allowed.
+
