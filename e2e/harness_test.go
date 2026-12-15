@@ -109,7 +109,12 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmp, err := os.MkdirTemp("", "hop-e2e-")
+	// E2E_DIR: where the run folder goes (homes, hop folders, logs); the system's temp folder by default.
+	parent := os.Getenv("E2E_DIR")
+	if parent != "" {
+		os.MkdirAll(parent, 0o700)
+	}
+	tmp, err := os.MkdirTemp(parent, "hop-e2e-")
 	if err != nil {
 		t.Fatal(err)
 	}
