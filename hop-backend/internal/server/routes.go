@@ -68,6 +68,7 @@ func (s *Server) registerRoutes() {
 	requestService := requests.NewService(userRepo, connectionRepo, resourceRepo, requestRepo, scr, requests.Config{
 		RulesEnabled: s.cfg.RulesEnabled, AskBudget: s.cfg.AskBudget, PublicBaseURL: s.cfg.PublicBaseURL})
 	requestHandler := requests.NewHandler(requestService)
+	s.requests = requestService
 	startJanitor(requestService)
 
 	connectionHandler := connection.NewHandler(connection.NewService(userRepo, connectionRepo, grantRepo))

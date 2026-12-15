@@ -8,6 +8,7 @@ import (
 
 	"github.com/conscience-ai/netlayer/internal/app/config"
 	"github.com/conscience-ai/netlayer/internal/app/db"
+	"github.com/conscience-ai/netlayer/internal/app/requests"
 )
 
 // maxRequestBytes caps every request body but two: a device's resource list
@@ -39,6 +40,7 @@ type Server struct {
 	DB         *db.DB
 	mux        *http.ServeMux
 	httpServer *http.Server
+	requests   *requests.Service // the decisions; tests run its janitor by hand
 }
 
 // New creates a new Server and wires routes
