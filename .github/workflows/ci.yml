@@ -78,18 +78,41 @@ jobs:
 
           # Every MySQL-backed test of the Version 1 decisions and examples
           # (impl/21-contract.md, part 9), read from the source so the list
-          # cannot drift, and the repository tests named below. This catches
-          # an empty or ignored TEST_DSN even if go test itself exits 0.
+          # cannot drift, and the other MySQL-backed tests named below. This
+          # catches an empty or ignored TEST_DSN even if go test exits 0.
           required=($(grep -ho '^func Test\(D[0-9]\|Ex[0-9]\)[0-9A-Za-z_]*' internal/server/*_test.go | sed 's/^func //'))
           required+=(
+            TestAGoogleEmailThatIsTakenSaysSo
+            TestASecondGoogleSignUpWithNoEmailGetsAnAccount
             TestAccountsWithNoEmailFitTheUniqueKey
+            TestConcurrentInitDBSerializesSchemaMigrations
             TestConnectionRequestAcceptAndDecline
             TestDenyFrom
-            TestRemoveConnectionAndAnAllowAtOnceBothSucceed
+            TestDeviceInfoNeedsASignedInAccount
+            TestMCPGateAnswers401ForACredentialThatIsNoGood
+            TestMCPGateAnswers500WhenItCannotCheck
+            TestMCPGateTakesTheDevHeaderWhenSwitchedOn
+            TestNoDatabaseTextLeavesTheServer
+            TestOAuthSendsSignInsOnlyToKnownPlaces
             TestRemoveConnectionAndARuleRevokeAtOnceBothSucceed
+            TestRemoveConnectionAndAnAllowAtOnceBothSucceed
             TestRemoveConnectionClearsBothDirections
             TestRuleAnswerQueryPicksTheNewestCoveringRule
+            TestRuleConversationAcceptSavesTheCard
+            TestRuleConversationBudgets
+            TestRuleConversationClicksCountForTheDailyLimit
+            TestRuleConversationEndpoints
+            TestRuleConversationFailedTurnsGiveTheTurnBack
+            TestRuleConversationFinishAndARemoveAtOnce
             TestRuleConversationFinishSavesBothOrNeither
+            TestRuleConversationFinishTriesADeadlockOnceMore
+            TestRuleConversationGivesUp
+            TestRuleConversationGuards
+            TestRuleConversationWalksEveryRoute
+            TestRuleListDetailAndRevoke
+            TestServerCutsABodyOverTheCap
+            TestTextLongerThanItsColumnIsRefusedPlainly
+            TestTooManyWrongPasswordsAreRefusedAtLoginAndConsent
           )
           if [ "${#required[@]}" -lt 80 ]; then
             echo "::error::the list of required tests is too short: ${#required[@]}"
