@@ -246,3 +246,10 @@ The build followed the proposed answer of each open point in the notes. The full
 - 3.2 "Revoke, then "Revoked" with "Undo"", 5.6 "After Revoke the line dims and reads "Revoked" with "Undo".", 6.5 "...with a green strip saying what hop will now do, and Undo.", 8 "Revoke is reversible for a moment." and "...and offers "Undo"." The build has no Undo (`impl/20-v1-build.md`, "The app"). Proposed: drop the Undo from each.
 - 6.7 "Add a device: three steps (install hop there, sign in with the same account, say yes here)." and "A device asking to join is a request: an amber row on top of the list with Allow and Deny, and a row in the menu bar notification." Decision 40 overrules both. Proposed: "Add a device: two steps (install hop there, sign in with the same account). Signing in sets it up."
 - 6.4 "Under a rule the unlimited case reads "forever"." The build shows "forever" under a rule and keeps "with no end" inside the fixed sentence (11.1). No change proposed, only noted.
+
+### From the join (`build/join`)
+
+**PJ1. A rule about a resource that went away shows as ended.**
+- `02-resources.md`, open point 4, as proposed: "the rules about it stay as history and answer nothing."
+- Proposed, added: "In the Rules room such a rule moves to Ended and reads 'its resource is gone'. It no longer shows under Active, under Ends soon, or on the person's page."
+- Why: the join found the app listing a rule about a removed file as active, with time left, though it can never answer again. The words are the app's; the notes have none for this.
