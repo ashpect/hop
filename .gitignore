@@ -10,15 +10,9 @@
 notes.md
 dump.md
 
-# hop-daemon (Python) — caches, build artifacts, local runtime data, config
-__pycache__/
-*.py[cod]
-*.egg-info/
+# build output
 build/
 dist/
-hop-daemon/hop_data/
-hop-daemon/hop.config.json
-.venv/
 
 # hop-frontend (Node) — deps + build output
 node_modules/

@@ -1,7 +1,7 @@
 name: ci
 
 # Hygiene checks on every PR (including the main → deploy release PRs)
-# and every push to main. Deploys stay in deploy.yml — this workflow
+# and every push to main. Deploys stay in deploy.yml: this workflow
 # never touches prod. Model calls stay network-free (recorded outputs); the
 # backend job starts an isolated MySQL service for its lifecycle/race tests.
 on:
@@ -76,76 +76,25 @@ jobs:
             exit 1
           fi
 
-          # Every MySQL-backed test. This catches an empty or
-          # ignored TEST_DSN even if the Go command itself exits successfully.
-          required=(
-            TestACallbackLongerThanTheColumnIsStoredCut
-            TestAConnectionBeatsAStrangersUsername
-            TestAGoogleEmailThatIsTakenSaysSo
-            TestAJobGoesOutBeforeAnAskAndAWaitingRequestNever
-            TestAPollParkedBeforeANewRegistrationGetsNothing
-            TestAPullResultLongerThanTheColumnIsStoredCut
-            TestAPushAnswerLongerThanTheColumnIsStoredCut
-            TestAQueuedRequestDoesNotGoOutAfterItsAccessEnded
-            TestARegistrationLogsTheAddressMasked
-            TestARegistrationRefusesTooLongValuesWithA400
-            TestARegistrationReplacesASecretSealedWithAnotherKey
-            TestARepeatJoinsTheWaitingAskAndARejectRefusesBoth
-            TestARepeatLinkedAfterTheAnswerGetsTheAnswer
-            TestARepeatLinkedAfterTheAnswerIsToldTheAnswer
-            TestARequestWithNoGrantWaitsAndTheOwnerIsNotifiedOnce
-            TestASecondGoogleSignUpWithNoEmailGetsAnAccount
-            TestAStrangersRuleDoesNotOpenTheDoor
+          # Every MySQL-backed test of the Version 1 decisions and examples
+          # (impl/21-contract.md, part 9), read from the source so the list
+          # cannot drift, and the repository tests named below. This catches
+          # an empty or ignored TEST_DSN even if go test itself exits 0.
+          required=($(grep -ho '^func Test\(D[0-9]\|Ex[0-9]\)[0-9A-Za-z_]*' internal/server/*_test.go | sed 's/^func //'))
+          required+=(
             TestAccountsWithNoEmailFitTheUniqueKey
-            TestAnAllowRuleRequestStillPassesTheInjectionScreen
-            TestAnApproveRunsNothingAndTellsTheSenderToSendAgain
-            TestAnAskFiledWhileTheConnectionIsRemovedNeverWaitsAlone
-            TestAnAskIsFiledAndApprovedOnlyWhileConnected
-            TestApproveAndARemoveAtOnce
-            TestClaimsOfOnePairingCodeAtOnceMakeOneKey
-            TestConcurrentInitDBSerializesSchemaMigrations
             TestConnectionRequestAcceptAndDecline
-            TestCountSentLastDayCountsOnlyTheLastDay
-            TestDaemonDecideRouteOverHTTP
-            TestDeviceInfoNeedsASignedInAccount
-            TestEachWaitingAskIsHandedOutOnce
-            TestFailDispatchedLeavesAnAnswerThatLandedFirst
-            TestGrantAccessRequestDedupAndQueue
-            TestGrantUserAndDaemonQueriesMatchTheSchema
-            TestHopSetupGivesAGenericAgentItsSecret
-            TestMCPGateAnswers401ForACredentialThatIsNoGood
-            TestMCPGateAnswers500WhenItCannotCheck
-            TestMCPGateTakesTheDevHeaderWhenSwitchedOn
-            TestNoDatabaseTextLeavesTheServer
-            TestOAuthSendsSignInsOnlyToKnownPlaces
-            TestOnlyAWaitingAskIsHandedOut
-            TestRejectMarksTheWaitingRequestDenied
-            TestRemoveConnectionAndARejectAtOnceBothSucceed
+            TestDenyFrom
+            TestRemoveConnectionAndAnAllowAtOnceBothSucceed
             TestRemoveConnectionAndARuleRevokeAtOnceBothSucceed
             TestRemoveConnectionClearsBothDirections
             TestRuleAnswerQueryPicksTheNewestCoveringRule
-            TestRuleConversationAcceptSavesTheCard
-            TestRuleConversationBudgets
-            TestRuleConversationClicksCountForTheDailyLimit
-            TestRuleConversationEndpoints
-            TestRuleConversationFailedTurnsGiveTheTurnBack
-            TestRuleConversationFinishAndARemoveAtOnce
             TestRuleConversationFinishSavesBothOrNeither
-            TestRuleConversationFinishTriesADeadlockOnceMore
-            TestRuleConversationGivesUp
-            TestRuleConversationGuards
-            TestRuleConversationWalksEveryRoute
-            TestRuleExamplesFrom03Grants
-            TestRuleGrantComesOnlyFromAnActiveRule
-            TestRuleListDetailAndRevoke
-            TestRulesOffPromptsUnlessAGrantIsLive
-            TestServerCutsABodyOverTheCap
-            TestSweepsPartitionTheRestingStates
-            TestSyncCapabilitiesSavesCutDescriptionsAndCaseTwins
-            TestTextLongerThanItsColumnIsRefusedPlainly
-            TestTooManyWrongPasswordsAreRefusedAtLoginAndConsent
-            TestTwoFirstRequestsAtOnceFileOneAsk
           )
+          if [ "${#required[@]}" -lt 80 ]; then
+            echo "::error::the list of required tests is too short: ${#required[@]}"
+            exit 1
+          fi
           for name in "${required[@]}"; do
             if ! grep -q -- "--- PASS: ${name} " "$log"; then
               echo "::error::required MySQL lifecycle test did not execute: ${name}"
@@ -156,24 +105,39 @@ jobs:
       - name: repository race tests (MySQL)
         run: go test -race ./internal/app/repository -count=1
 
-  daemon:
-    name: daemon (python unittest)
-    runs-on: ubuntu-latest
+  client:
+    name: client (gofmt · vet · build · test)
+    runs-on: macos-latest
     defaults:
       run:
-        working-directory: hop-daemon
+        working-directory: hop-client
+    env:
+      GOFLAGS: -mod=readonly
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: "3.12"
+          go-version-file: hop-client/go.mod
 
-      - name: unit tests
-        run: python3 -m unittest discover -s tests -v
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed on:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test
+        run: go test ./... -count=1 && go test -race ./... -count=1
 
   frontend:
-    name: frontend (tsc · vite build · oxlint)
+    name: frontend (tsc · vite build · vitest · oxlint)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -192,6 +156,9 @@ jobs:
 
       - name: build (tsc + vite)
         run: npm run build
+
+      - name: test (vitest)
+        run: npx vitest run
 
       - name: lint
         run: npm run lint
