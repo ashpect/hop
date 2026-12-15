@@ -669,6 +669,7 @@ The conversation routes (`GET /api/v1/rules/conversation`, `POST .../message`, `
 - `notes` is always an array, `[]` when there is nothing to say. They are the combiner's lines of part 7: what a new deny rule does to grants ("This rule ends Ashish's grant to ask about client-notes.md now. It had 6 days left.", "This rule cuts Dev's grant to read project-atlas to end at [[t]]."), what changes for an older rule, and on a remove card what follows. Equal notes are said once.
 - The overlap note (`Overrides`) is written for each saved rule, active and not ended, of the other access about the same person and resource, that covers an action the new rule covers (a deny on read covers write; no action covers every action), in the time both cover from now on. Its lead is `OverlapLead` of that shared time. The two rules of one card are not compared with each other (`proposed-note-edits.md`, G-S3); two rules of one card that cover the same action at the same time with opposite answers are refused, and the model asks which holds when.
 - On a remove card: `<First>'s grant on <resource> ends with it.` when the rule made a live grant; `This older rule answers again: <its sentence>` when an older rule still covers the removed rule's time; otherwise `<First>'s requests will come to you again.` (`proposed-note-edits.md`, P-S3).
+- Edit on a saved rule (04 open point 5, `proposed-note-edits.md` PA10): `POST .../message` may carry `"replaces": <the rule's id>` beside `text` and `time` (absent or 0: none; a negative number is 400 `replaces must be the id of the rule Edit was clicked on`). When it names a rule of the caller's that still answers (active, not ended, its resource still there), the conversation keeps it, and Claude gets a Hop note saying which rule the owner is changing. The add card that follows replaces that rule: its first note is `This replaces your rule: <its sentence>`, then `<First>'s grant on <resource> ends with it.` when that rule made a live grant, then the card's other notes, worked out without that rule and its grants. Accept saves the new rows and revokes that rule, with the grants it made (`rule_revoked`), in the same transaction, before a new deny ends or cuts grants. The `done` line then starts with `<First>'s grant on <resource> ended with it.` when one ended. A remove card, a closed conversation, or a rule that stopped answering meanwhile replaces nothing; an id that is no such rule is ignored.
 - The warning for an action that is off is a hop `text` message right before the card (01, "The checks"), said once per action, for every preset that names an action that is off, a deny too. An allow with no action names read. A deny with no action names none and gets no warning.
 - After Accept the last message is `kind: "done"` with the after-Accept line of part 7. The app shows the new rule on top of Active with "Added just now." and that line (01, "After Accept"). It finds the new rule by comparing the rules list before and after. After a Revoke on a remove card the `done` line is, for each person and resource, the `GrantEndedWithIt` line of each of its rules whose grant was live, then that group's `Stretches`, all joined with a space: the same function as the after-revoke line of `POST /api/v1/rules/revoke`.
 - A card stored in a chat line also keeps its presets and, when there are some, the warnings said before it; the view drops both, as shown above.
@@ -696,7 +697,7 @@ Anyone with the token: it is the credential, made when the asker's agent is told
 | First run | `GET /api/v1/me`, `GET /local/v1/status`, `GET /api/v1/connections`, `GET /api/v1/resources` | local agent connect |
 | Sign in and the device page (the app on its own) | | login, register, Google sign-in, device/info, approve, deny |
 
-"Set a rule" and "Edit" on a saved rule only fill the chat box (01; 04 open point 5 as assumed). The app's text: from a request, `Let <name or username> <act_phrase> <resource> ` (with a space at the end, for the time). From a person's page, `Let <name or username> `. From an exchange, that request's own sentence. From a saved rule, `Change this rule: <the rule's sentence as shown>` (the moments in the viewer's own words). Nothing is sent until the owner sends it. The app passes the text to `/rules` in its router state `{ say }`.
+"Set a rule" and "Edit" on a saved rule only fill the chat box (01; 04 open point 5). The app's text: from a request, `Let <name or username> <act_phrase> <resource> ` (with a space at the end, for the time). From a person's page, `Let <name or username> `. From an exchange, that request's own sentence. From a saved rule, `Change this rule: <the rule's sentence as shown>` (the moments in the viewer's own words). Nothing is sent until the owner sends it. The app passes the text to `/rules` in its router state `{ say }`; Edit on a saved rule also passes the rule's id, `{ say, replaces }`, and the Rules room sends `replaces` with that message, so the card that follows replaces the rule (3.10).
 
 How the app calls (no wire change):
 
@@ -1892,6 +1893,10 @@ func OlderAnswersAgain(sentence string) string {
 	return "This older rule answers again: " + sentence
 }
 
+// Replaces is the first note of a card made from Edit on a saved rule (04
+// open point 5): Accept also revokes that rule.
+func Replaces(sentence string) string { return "This replaces your rule: " + sentence }
+
 // What the rules answer from now on, after Accept and after a revoke
 // (01, "After Accept"). For each person and resource the change touched:
 //
@@ -2111,7 +2116,7 @@ The end to end script also needs the client's fake agent (`impl/20-v1-build.md`,
 | 14 | Revoking a rule ends the grants it made | `TestD14_RevokeRuleEndsItsGrants` | | Ex15 |
 | 15 | The newest rule wins | `TestD15_NewestRuleWins` | | |
 | 16 | The card shows overlaps both ways | `TestD16_OverlapNoteAllowOverDeny`, `TestD16_OverlapNoteDenyOverAllow` | | |
-| 17 | A rule row is never edited, only revoked | `TestD17_OnlyRevokeChangesARule` | | |
+| 17 | A rule row is never edited, only revoked; Edit on a saved rule saves a new rule and revokes the old one in one step (04 open point 5) | `TestD17_OnlyRevokeChangesARule`, `TestD17_EditOnASavedRuleReplacesIt` | | |
 | 18 | Rules and grants are apart; a grant records who made it | `TestD18_GrantMadeByOwnerOrRule` | | |
 | 19 | The asker sees "Denied by the owner." with no rule text, and "Access request not approved yet." while waiting | `TestD19_AskerSentences` | | Ex01, Ex08 |
 | 20 | The log line "Your rule denied Sana Kapoor read on project-atlas", with the rule | `TestD20_RuleDenyLogLine` | | Ex08 (activity) |

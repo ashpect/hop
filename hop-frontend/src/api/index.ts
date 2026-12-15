@@ -69,7 +69,8 @@ const real = {
   rule: (id: number) => get<Rule>(`${V1}/rules/detail?id=${id}`),
   revokeRule: (id: number) => post<RevokeRuleResponse>(`${V1}/rules/revoke`, { id }),
   conversation: () => get<ConversationResponse>(`${V1}/rules/conversation`),
-  say: (text: string, time: string) => post<ConversationResponse>(`${V1}/rules/conversation/message`, { text, time }),
+  /** replaces: from Edit on a saved rule, that rule's id (04 open point 5) */
+  say: (text: string, time: string, replaces?: number) => post<ConversationResponse>(`${V1}/rules/conversation/message`, { text, time, replaces }),
   acceptCard: (card_id: string) => post<ConversationResponse>(`${V1}/rules/conversation/accept`, { card_id }),
   editCard: (card_id: string) => post<ConversationResponse>(`${V1}/rules/conversation/edit`, { card_id }),
   closeConversation: () => post<ConversationResponse>(`${V1}/rules/conversation/close`),

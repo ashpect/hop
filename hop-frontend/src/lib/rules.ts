@@ -49,6 +49,10 @@ export function endsSoon(rules: Rule[], now: number): Rule[] {
 /** what Edit on a saved rule puts into the chat box: "Change this rule: <its sentence as shown>" */
 export const changeText = (r: Rule): string => `Change this rule: ${plainText(r.sentence.text)}`;
 
+/** what Edit on a saved rule hands the rule screen: that sentence, and the
+    rule, which the card that follows replaces (04 open point 5) */
+export const editState = (r: Rule) => ({ say: changeText(r), replaces: r.id });
+
 /** what "Set a rule" on a person's page puts into the chat box: "Let Ashish Gupta " */
 export const letText = (p: Person): string => `Let ${nameOf(p)} `;
 

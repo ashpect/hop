@@ -266,6 +266,8 @@ func TestRuleConversationBodiesAreChecked(t *testing.T) {
 		{h.Message, `{"text":"Block Sara","time":"6pm"}`, timeRule},
 		{h.Message, `{"text":"Block Sara","time":"2026-11-24 18:00"}`, timeRule},
 		{h.Message, `{"text":"Block Sara","time":"2026-11-24T18:00:00"}`, timeRule},
+		{h.Message, `{"text":"Block Sara","time":"2026-11-24T18:00:00+05:30","replaces":-3}`, "replaces must be the id of the rule Edit was clicked on"},
+		{h.Message, `{"text":"Block Sara","time":"2026-11-24T18:00:00+05:30","replaces":"7"}`, "Invalid JSON payload"},
 		{h.Accept, `{}`, "card_id is required"},
 		{h.Accept, `{"card_id":"  "}`, "card_id is required"},
 		{h.Edit, `{"card_id":""}`, "card_id is required"},

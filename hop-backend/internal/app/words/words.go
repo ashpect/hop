@@ -385,6 +385,10 @@ func OlderAnswersAgain(sentence string) string {
 	return "This older rule answers again: " + sentence
 }
 
+// Replaces is the first note of a card made from Edit on a saved rule (04
+// open point 5): Accept also revokes that rule.
+func Replaces(sentence string) string { return "This replaces your rule: " + sentence }
+
 // What the rules answer from now on, after Accept and after a revoke
 // (01, "After Accept"). For each person and resource the change touched:
 //

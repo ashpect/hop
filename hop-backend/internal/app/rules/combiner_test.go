@@ -520,6 +520,55 @@ func TestRemoveCard(t *testing.T) {
 	}
 }
 
+// Edit on a saved rule (04 open point 5): the add card replaces it. Its first
+// note names the rule Accept also revokes, then the grant that ends with it.
+// The card's other notes leave that rule and its grant out: the new deny
+// neither "ends" the grant the revoke ends, nor "answers, not" the allow it
+// replaces. An id that is no live rule of the owner's replaces nothing.
+func TestEditCardReplacesTheSavedRule(t *testing.T) {
+	end3 := nov19.Add(3 * time.Hour)
+	row := func(id int64, username, name, resource, action, access string, ends *time.Time, sentence string) *repository.RuleWithNames {
+		return &repository.RuleWithNames{ID: id, Username: username, Name: name, ResourceID: resource, Resource: resource, Actions: actionsOf(resource),
+			Action: action, Access: access, StartsAt: nov19.Add(-time.Hour), EndsAt: ends, Status: "active", CardSentence: sentence, CardParts: "[]"}
+	}
+	rules := []*repository.RuleWithNames{
+		row(14, "sara_k", "Sara Khan", "calendar", "read", "allow", &end3, "Sara Khan (sara_k) can read your calendar until [[2026-11-19T07:30:00Z]]."),
+		row(13, "dana_m", "Dana Mehta", "notes", "write", "deny", nil, "Dana Mehta (dana_m) cannot write to your notes, with no end."),
+	}
+	ruleID := int64(14)
+	grants := []*repository.Grant{{ID: 1, Holder: repository.Person{Username: "sara_k", Name: "Sara Khan"}, ResourceID: "calendar", ResourceName: "calendar",
+		Action: "read", RuleID: &ruleID}}
+	for _, tc := range []struct {
+		name     string
+		replaces int64
+		p        preset.Preset
+		notes    []string
+	}{
+		{"an allow edited into a deny", 14, rule("Sara", "calendar", "read", "deny", "", preset.Forever),
+			[]string{"This replaces your rule: " + rules[0].CardSentence, "Sara's grant on calendar ends with it."}},
+		{"a rule that made no grant", 13, rule("Dana", "notes", "write", "deny", "", at19(3)),
+			[]string{"This replaces your rule: " + rules[1].CardSentence}},
+		{"no such rule", 99, rule("Dana", "notes", "write", "deny", "", at19(3)), []string{}},
+	} {
+		env := Env{Resources: Resources, OwnerWords: []string{"Sara", "Dana"}, Connections: conns, Now: nov19, Typed: typedAt,
+			Rules: rules, Grants: grants, Replaces: tc.replaces}
+		card, fails := Combine([]preset.Preset{tc.p}, env)
+		if fails != nil {
+			t.Fatalf("%s: %v", tc.name, fails)
+		}
+		want := tc.replaces
+		if len(tc.notes) == 0 {
+			want = 0
+		}
+		if card.Kind != "add" || card.Replaces != want || !slices.Equal(card.Notes, tc.notes) {
+			t.Errorf("%s:\n got  %s %d %q\n want %d %q", tc.name, card.Kind, card.Replaces, card.Notes, want, tc.notes)
+		}
+	}
+	if rules[0].ID != 14 || rules[1] == nil || grants[0] == nil {
+		t.Errorf("the caller's rules or grants were changed")
+	}
+}
+
 // D3: a display name stored before the name rule may hold anything. The card
 // and the Done sentence clean it with the name rule (user.CleanName) and,
 // when nothing usable is left, name the person by username alone, so a name

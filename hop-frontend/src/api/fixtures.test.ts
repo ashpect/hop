@@ -220,6 +220,23 @@ describe("People and Rules in the sample world", () => {
     const sana = (await api.rules()).rules.filter((r) => r.person.username === "sana" && r.status === "active" && !r.ended);
     expect(sana).toEqual([]);
   });
+  it("Edit on a saved rule: the card replaces it, and Accept revokes it with the new rule saved (04 open point 5)", async () => {
+    const api = world();
+    const old = "Sana Kapoor (sana) cannot read or write your project-atlas, with no end.";
+    const asked = (await api.say(`Change this rule: ${old}`.replace(", with no end.", ""), "2026-12-10T17:13:00+05:30", 3)).conversation!;
+    expect(asked.messages.at(-1)).toMatchObject({ role: "hop", kind: "text", text: "For how long?" });
+    const { conversation } = await api.say("for 2 hours", "2026-12-10T17:13:00+05:30");
+    const card = conversation!.messages.at(-1)!.card!;
+    expect(card.sentences[0].text).toBe("Sana Kapoor (sana) cannot read or write your project-atlas until [[2026-12-10T13:43:00Z]].");
+    expect(card.notes).toEqual([`This replaces your rule: ${old}`]);
+    await api.acceptCard(card.id);
+    const rules = (await api.rules()).rules;
+    expect(rules.find((r) => r.id === 3)).toMatchObject({ status: "revoked" });
+    expect(rules[0]).toMatchObject({ person: { username: "sana" }, access: "deny", status: "active", ends_at: "2026-12-10T13:43:00Z" });
+    // a plain message, or one naming no active rule, replaces nothing
+    const plain = (await api.say("don't let sana read project atlas for 1 hour", "2026-12-10T17:13:00+05:30", 3)).conversation!;
+    expect(plain.messages.at(-1)!.card!.notes).toEqual([]);
+  });
   it("accepts a wish to connect (05 open point 4)", async () => {
     const api = world();
     expect(await api.acceptConnection("zara")).toEqual({ username: "zara", name: "Zara Ali", state: "connected" });

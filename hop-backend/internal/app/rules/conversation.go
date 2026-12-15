@@ -90,6 +90,14 @@ func (c *Conversations) Get(ownerID string) (*ConversationView, error) {
 // Edit with that text as what to change. offset is the app's UTC offset in
 // seconds: Claude needs the owner's "now" to turn "6pm" into a moment.
 func (c *Conversations) Message(ctx context.Context, ownerID, text string, offset int) (*ConversationView, error) {
+	return c.MessageEditing(ctx, ownerID, text, offset, 0)
+}
+
+// MessageEditing is Message from Edit on a saved rule (04 open point 5):
+// replaces is that rule's id, and the add card that follows replaces it, so
+// its Accept saves the new rule and revokes that one in one step. 0, or an
+// id that is no rule of the owner's that still answers, replaces nothing.
+func (c *Conversations) MessageEditing(ctx context.Context, ownerID, text string, offset int, replaces int64) (*ConversationView, error) {
 	typed := c.now()
 	if err := c.limit(ownerID); err != nil {
 		return nil, err
@@ -110,7 +118,7 @@ func (c *Conversations) Message(ctx context.Context, ownerID, text string, offse
 	} else if err := c.claim(row, ownerID, ""); err != nil {
 		return nil, err
 	}
-	return c.run(ctx, ownerID, row, OwnerInput{Kind: "message", Text: text}, typed, time.FixedZone("", offset))
+	return c.run(ctx, ownerID, row, OwnerInput{Kind: "message", Text: text, Replaces: replaces}, typed, time.FixedZone("", offset))
 }
 
 // Decide is a click on the card now showing: kind accept or edit.
@@ -213,7 +221,7 @@ func (c *Conversations) run(ctx context.Context, ownerID string, row *repository
 	// in its one transaction. A failed try writes nothing.
 	var saved []repository.NewRule
 	once := func() error {
-		t := &turn{c: c, typed: typed, loc: loc, store: rowStore{blob: row.State}}
+		t := &turn{c: c, typed: typed, loc: loc, replaces: in.Replaces, store: rowStore{blob: row.State}}
 		pause, err := t.invoke(ctx, ownerID, row, in)
 		if err != nil {
 			return err
@@ -295,6 +303,7 @@ type turn struct {
 	grants     []*repository.Grant              // the live grants on the owner's resources, read once per turn
 	typed      time.Time                        // message turns: when the message reached the server
 	loc        *time.Location                   // message turns: the owner's UTC offset
+	replaces   int64                            // message turns from Edit on a saved rule: its id
 	store      rowStore
 	calls      int // model calls in this turn
 

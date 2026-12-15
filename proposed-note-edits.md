@@ -254,6 +254,12 @@ The build followed the proposed answer of each open point in the notes. The full
 - 6.7 "Add a device: three steps (install hop there, sign in with the same account, say yes here)." and "A device asking to join is a request: an amber row on top of the list with Allow and Deny, and a row in the menu bar notification." Decision 40 overrules both. Proposed: "Add a device: two steps (install hop there, sign in with the same account). Signing in sets it up."
 - 6.4 "Under a rule the unlimited case reads "forever"." The build shows "forever" under a rule and keeps "with no end" inside the fixed sentence (11.1). No change proposed, only noted.
 
+**PA10. Edit on a saved rule replaces it, and the card says so first.**
+- `04-grants.md`, open point 5, as proposed: "Edit saves a new rule and revokes the old one in one step." `01-policy-addition.md` has no words for it.
+- The build: Edit beside a rule on a person's page puts "Change this rule: <its sentence>" into the chat box, and the app sends that rule's id with the message. The conversation runs as always, and an answer may change any part of the rule (decision 26). The card that follows says first "This replaces your rule: <the old rule's sentence>", then "Dev's grant on project-atlas ends with it." when that rule made a live grant. On Accept the new rule is saved and the old one is revoked, with the grants it made, in the same step. A remove card, Start over, or a rule that stopped answering meanwhile replaces nothing.
+- Proposed, added to `01-policy-addition.md` after "The card's wording": "Edit beside a saved rule starts a conversation about changing it. The card then says first "This replaces your rule: <its sentence>", and "Dev's grant on project-atlas ends with it." when the rule made a live grant. On Accept the new rule is saved and the old one is revoked in one step (decision 17). Its grants end with it, as on any revoke (decision 14)."
+- Why: the review found that Edit only added a rule beside the old one, which went on answering after the edited rule ended, and nothing on the card said so (finding F2). `impl/20-v1-build.md` had assumed that Edit only fills the chat box; the build now also follows the proposed answer of 04's open point 5.
+
 ### From the join (`build/join`)
 
 **PJ1. A rule about a resource that went away shows as ended.**

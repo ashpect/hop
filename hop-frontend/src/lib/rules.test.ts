@@ -3,7 +3,7 @@
 // chat box (contract 3.12).
 import { describe, expect, it } from "vitest";
 import { makeWorld } from "../api/fixtures";
-import { changeText, doneText, endedFirst, endsSoon, isActive, letText, newRuleIds, ruleDid, ruleEnded, ruleLeft, showingCard } from "./rules";
+import { changeText, doneText, editState, endedFirst, endsSoon, isActive, letText, newRuleIds, ruleDid, ruleEnded, ruleLeft, showingCard } from "./rules";
 
 const NOW = Date.parse("2026-12-10T11:43:00Z");
 const world = () => makeWorld({ now: () => NOW }).api;
@@ -51,6 +51,10 @@ describe("the chat box", () => {
     expect(changeText(await rule(3))).toBe("Change this rule: Sana Kapoor (sana) cannot read or write your project-atlas, with no end.".replace(/'/g, "’"));
     // the moment in the viewer's own words, with no [[token]] left
     expect(changeText(await rule(7))).toMatch(/^Change this rule: Aditya Rao \(aditya\) can read event titles on your Calendar until [^[\]]+\.$/);
+  });
+  it("Edit on a saved rule also names that rule, which the next message replaces (04 open point 5)", async () => {
+    const r = await rule(3);
+    expect(editState(r)).toEqual({ say: changeText(r), replaces: 3 });
   });
   it("Set a rule on a person's page starts a sentence about them", () => {
     expect(letText({ username: "ashish", name: "Ashish Gupta" })).toBe("Let Ashish Gupta ");

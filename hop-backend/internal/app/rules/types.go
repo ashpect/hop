@@ -16,8 +16,9 @@ type revokeRequest struct {
 
 // messageRequest is the body of POST /api/v1/rules/conversation/message.
 type messageRequest struct {
-	Text string `json:"text"` // what the owner typed
-	Time string `json:"time"` // the app's current time: RFC 3339 with the browser's UTC offset
+	Text     string `json:"text"`     // what the owner typed
+	Time     string `json:"time"`     // the app's current time: RFC 3339 with the browser's UTC offset
+	Replaces int64  `json:"replaces"` // Edit on a saved rule: that rule's id (04 open point 5); absent or 0 for none
 }
 
 // cardRequest is the body of POST /api/v1/rules/conversation/accept and

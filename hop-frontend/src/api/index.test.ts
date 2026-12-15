@@ -57,6 +57,10 @@ describe("the paths of contract part 3", () => {
     expect(last()).toMatchObject({ url: "/api/v1/connections/revoke-everything", body: { username: "aditya" } });
     await api.say("let dev read project atlas", "2026-12-10T17:13:00+05:30");
     expect(last()).toMatchObject({ url: "/api/v1/rules/conversation/message", body: { text: "let dev read project atlas", time: "2026-12-10T17:13:00+05:30" } });
+    expect(last().body).not.toHaveProperty("replaces");
+    // from Edit on a saved rule, the message names that rule (04 open point 5)
+    await api.say("Change this rule: Dev Mehta (dev) can read your project-atlas for 2 hours", "2026-12-10T17:13:00+05:30", 12);
+    expect(last()).toMatchObject({ url: "/api/v1/rules/conversation/message", body: { replaces: 12 } });
     await api.acceptCard("7c8d");
     expect(last()).toMatchObject({ url: "/api/v1/rules/conversation/accept", body: { card_id: "7c8d" } });
   });

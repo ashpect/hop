@@ -56,12 +56,12 @@ type TurnEnd struct {
 	CardID                  string // open and waiting for a decision: the card now showing
 	Messages                []RuleMessage
 	Rules                   []NewRule // saved, an add card: its presets, in the card's order
-	Revoke                  []int64   // saved, a remove card: its rules, revoked all or none
+	Revoke                  []int64   // saved, a remove card: its rules, revoked all or none; an add card from Edit: the rule it replaces
 	// Done writes Hop's reply after a save from the owner's rules after it
 	// (newest first) and the rules the card touched, in the card's order: the
-	// rows saved, or the rows revoked with, for each, how many live grants
-	// ended with it. It runs inside the transaction, so it sees the rows' real
-	// starts_at.
+	// rows saved, then the rows revoked, with, for each, how many live grants
+	// ended with it (0 for a row saved). It runs inside the transaction, so it
+	// sees the rows' real starts_at.
 	Done func(all, touched []*RuleWithNames, ended []int64) string
 }
 
@@ -237,11 +237,13 @@ func (r *ruleConversationRepository) Fail(id, oldPauseID string, msgs []RuleMess
 // clock. Each rule is inserted only while the two are connected, reading
 // their connection row with a shared lock: a Remove connection at the same
 // moment either commits first, and the rule is not saved, or waits, and then
-// revokes it (decision 28). A new deny rule ends or cuts the grants it covers
-// (cutForDeny). A remove card's rules are revoked, all or none, with the
-// grants they made. Then the chat, with the "Done" reply worked out from the
-// rows the card touched. When MySQL reports a deadlock (error 1213), it is
-// tried once more: MySQL has already rolled the deadlocked transaction back.
+// revokes it (decision 28). A remove card's rules are revoked, all or none,
+// with the grants they made, and so is the rule an add card from Edit
+// replaces, before a new deny rule ends or cuts the grants it covers
+// (cutForDeny), so the replaced rule does not count there. Then the chat,
+// with the "Done" reply worked out from the rows the card touched. When MySQL
+// reports a deadlock (error 1213), it is tried once more: MySQL has already
+// rolled the deadlocked transaction back.
 // A Remove connection takes the connection row first, so a card about one
 // person waits for it and does not deadlock. A card that names two people
 // can, when one of them is removed at that moment.
@@ -305,15 +307,9 @@ func (r *ruleConversationRepository) finish(end *TurnEnd) error {
 			if err != nil {
 				return fmt.Errorf("repository.RuleConversationRepository.Finish: rule id: %w", err)
 			}
-			ids = append(ids, id)
+			ids, ended = append(ids, id), append(ended, 0)
 		}
-		for _, nr := range end.Rules {
-			if nr.Access == "deny" {
-				if err := cutForDeny(ctx, tx, end.OwnerID, nr); err != nil {
-					return fmt.Errorf("repository.RuleConversationRepository.Finish: grants: %w", err)
-				}
-			}
-		}
+		// Before the cut: a rule an Edit replaces no longer answers (04 open point 5).
 		for _, id := range end.Revoke {
 			n, err := revokeRule(ctx, tx, end.OwnerID, id)
 			if errors.Is(err, ErrNotFound) {
@@ -323,6 +319,13 @@ func (r *ruleConversationRepository) finish(end *TurnEnd) error {
 				return fmt.Errorf("repository.RuleConversationRepository.Finish: revoke: %w", err)
 			}
 			ids, ended = append(ids, id), append(ended, n)
+		}
+		for _, nr := range end.Rules {
+			if nr.Access == "deny" {
+				if err := cutForDeny(ctx, tx, end.OwnerID, nr); err != nil {
+					return fmt.Errorf("repository.RuleConversationRepository.Finish: grants: %w", err)
+				}
+			}
 		}
 		all, err := listRules(ctx, tx, end.OwnerID)
 		if err != nil {

@@ -148,7 +148,8 @@ func (h *Handler) Conversation(w http.ResponseWriter, r *http.Request) {
 // Message handles POST /api/v1/rules/conversation/message with {"text":
 // "...", "time": "2026-11-24T18:00:00+05:30"}: one turn, answered when Hop
 // has answered. Only the time's UTC offset is used; the moment is the
-// server's clock.
+// server's clock. From Edit on a saved rule the body also has "replaces":
+// that rule's id.
 func (h *Handler) Message(w http.ResponseWriter, r *http.Request) {
 	ownerID, ok := h.owner(w, r)
 	if !ok {
@@ -173,8 +174,12 @@ func (h *Handler) Message(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "time must be the app's current time in RFC 3339 with its UTC offset, as 2026-11-24T18:00:00+05:30", http.StatusBadRequest)
 		return
 	}
+	if req.Replaces < 0 {
+		http.Error(w, "replaces must be the id of the rule Edit was clicked on", http.StatusBadRequest)
+		return
+	}
 	_, offset := at.Zone()
-	view, err := h.conversations.Message(r.Context(), ownerID, text, offset)
+	view, err := h.conversations.MessageEditing(r.Context(), ownerID, text, offset, req.Replaces)
 	h.turned(w, ownerID, view, err)
 }
 

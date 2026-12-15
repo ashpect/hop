@@ -26,6 +26,7 @@ type Env struct {
 	Resources   []Resource                       // the owner's live resources, read once per turn
 	Rules       []*repository.RuleWithNames      // the owner's rules, newest first, read once per turn
 	Grants      []*repository.Grant              // the live grants on the owner's resources, read once per turn
+	Replaces    int64                            // the saved rule an Edit on it started the conversation from, or 0
 }
 
 // Failure is one check that did not pass: which part, why, and the valid
@@ -182,6 +183,17 @@ func checkRemove(p preset.Preset, env Env) (preset.Preset, []Failure) {
 func ruleNamed(rules []*repository.RuleWithNames, name string, now time.Time) *repository.RuleWithNames {
 	for _, r := range rules {
 		if live(r, now) && ruleName(r) == name {
+			return r
+		}
+	}
+	return nil
+}
+
+// ruleOf is the owner's rule with this id while it still answers: active, not
+// ended at now, its resource still there. nil for 0, and for another owner's.
+func ruleOf(rules []*repository.RuleWithNames, id int64, now time.Time) *repository.RuleWithNames {
+	for _, r := range rules {
+		if r.ID == id && live(r, now) && !r.ResourceGone {
 			return r
 		}
 	}

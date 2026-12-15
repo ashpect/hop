@@ -90,7 +90,7 @@ These follow the proposed answers in the notes' "Open points". Each is listed ag
 | 04, 2 | A request waits 24 hours, then lapses |
 | 04, 3 | A rule accepted while a request waits answers that request at once |
 | 04, 4 | The four sentences as proposed |
-| 04, 5 | Edit on a saved rule opens the rule screen with a sentence in the chat box, like "Set a rule". It changes nothing by itself |
+| 04, 5 | Edit on a saved rule opens the rule screen with a sentence in the chat box, like "Set a rule". It changes nothing by itself. The card that follows replaces that rule: its Accept saves the new rule and revokes the old one in one step, as proposed (added by the fix of review finding F2) |
 | 05, 3 | Everyone installs the client. An asker with an agent alone still works over MCP with an API key, as today |
 | 05, 4 | A wish to connect shows in the People room with Accept and Decline |
 | 05, 5 | Signing in is the device login flow the server has today |

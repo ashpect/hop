@@ -13,7 +13,7 @@ import type { Grant, Rule } from "../api/types";
 import { toast } from "../components/Toast";
 import { agoShort, hopStatus } from "../lib/activity";
 import { useActivity, useChange, useConnections, useGrants, useRevokeGrant, useRules, useWaiting, soonestFirst } from "../lib/queries";
-import { changeText, isActive, letText, ruleDid, ruleLeft } from "../lib/rules";
+import { editState, isActive, letText, ruleDid, ruleLeft } from "../lib/rules";
 import { isLive, pie, timeLeft } from "../lib/time";
 import { useNow } from "../lib/useTick";
 import { firstOf, joiner, nameOf, upperFirst } from "../lib/words";
@@ -212,7 +212,7 @@ export function PersonPage() {
                       <>
                         <span className="prule-note">{ruleLeft(r, now)} · {ruleDid(r)}</span>
                         <span className="prule-acts">
-                          <Link className="link" to="/rules" state={{ say: changeText(r) }} aria-label={`Edit the rule: ${r.sentence.text}`}>Edit</Link>
+                          <Link className="link" to="/rules" state={editState(r)} aria-label={`Edit the rule: ${r.sentence.text}`}>Edit</Link>
                           <StopButton disabled={revokeRule.isPending} aria-label={`Revoke the rule: ${r.sentence.text}`} onClick={() => revokeRule.mutate(r)}>Revoke</StopButton>
                         </span>
                       </>

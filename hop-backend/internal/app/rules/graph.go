@@ -50,6 +50,7 @@ type FlowState struct {
 	BadPresetLoops int      // loop 1
 	EditLoops      int      // loop 2
 	Typed          int64    // Unix seconds: when the owner's latest message reached the server
+	Replaces       int64    // the saved rule an Edit on it started this conversation from (04 open point 5), or 0
 }
 
 // Step is what travels from one node to the next.
@@ -62,9 +63,10 @@ type Step struct {
 
 // OwnerInput is what one owner action carries into a pause.
 type OwnerInput struct {
-	Kind   string // message | accept | edit
-	Text   string
-	CardID string
+	Kind     string // message | accept | edit
+	Text     string
+	CardID   string
+	Replaces int64 // a message from Edit on a saved rule: that rule's id
 }
 
 func init() {
@@ -158,6 +160,14 @@ func (t *turn) llm(ctx context.Context, s *FlowState, in Step) (Step, error) {
 		// The owner's current time, the server's clock in the owner's UTC
 		// offset, goes in the owner's message, never in the system prompt.
 		blocks = append(blocks, UserBlock{Text: "Owner's current time: " + t.typed.In(t.loc).Format(time.RFC3339) + "\n\n" + in.Text})
+		// Edit on a saved rule (04 open point 5): an add card replaces it.
+		if r := ruleOf(t.ownerRules, t.replaces, t.c.now()); r != nil {
+			s.Replaces = r.ID
+			blocks = append(blocks, UserBlock{Text: hopNote + fmt.Sprintf("The owner clicked Edit on their saved rule %s: %q. "+
+				"Their message says what the rule should be now; the words \"Change this rule:\" come from the app and name no action. "+
+				"Hand over the whole new rule to add, and ask what is missing as always. When the owner accepts its card, "+
+				"code revokes the saved rule in the same step, so never hand that rule over to remove.", ruleName(r), r.CardSentence)})
+		}
 	}
 	if in.Note != "" { // Hop's own words: their own block, apart from the owner's
 		blocks = append(blocks, UserBlock{Text: hopNote + in.Note})
@@ -384,6 +394,9 @@ func (t *turn) saveNode(ctx context.Context, _ Step) (Step, error) {
 			}
 			t.rules = append(t.rules, r)
 		}
+		if r := ruleOf(t.ownerRules, s.Card.Replaces, t.c.now()); r != nil { // gone meanwhile: nothing left to revoke
+			t.revoke = append(t.revoke, r.ID)
+		}
 		t.final = "saved"
 		return nil
 	})
@@ -415,5 +428,5 @@ func (t *turn) giveUpNode(context.Context, Step) (Step, error) {
 
 func (t *turn) env(s *FlowState, atAccept bool) Env {
 	return Env{OwnerWords: s.OwnerWords, Connections: t.conns, Now: t.c.now(), Typed: time.Unix(s.Typed, 0), AtAccept: atAccept,
-		Resources: t.resources, Rules: t.ownerRules, Grants: t.grants}
+		Resources: t.resources, Rules: t.ownerRules, Grants: t.grants, Replaces: s.Replaces}
 }

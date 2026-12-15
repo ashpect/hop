@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -118,6 +119,13 @@ func (w *world) talk(path string, body any) conv {
 func (w *world) say(text string) conv {
 	w.t.Helper()
 	return w.talk("message", map[string]string{"text": text, "time": "2026-12-10T17:13:00+05:30"})
+}
+
+// edit is Edit on a saved rule (04 open point 5): what the app puts in the
+// chat box, sent with that rule's id.
+func (w *world) edit(rule int64, text string) conv {
+	w.t.Helper()
+	return w.talk("message", map[string]any{"text": text, "time": "2026-12-10T17:13:00+05:30", "replaces": rule})
 }
 
 // click is Accept (or Revoke on a remove card) or Edit on the card showing.
@@ -535,6 +543,67 @@ func TestD26_EditGoesBackToModel(t *testing.T) {
 		t.Fatalf("after Accept: %+v", c)
 	}
 	check(t, "the rule saved", w.one(`SELECT GROUP_CONCAT(CONCAT(access, ' ', action)) FROM rules WHERE owner_id = ?`, w.p["maya"].id), "deny write")
+}
+
+// D17 and 04 open point 5: Edit on a saved rule saves a new rule and revokes
+// the old one in one step. The app sends the saved rule's id with the words
+// it puts in the chat box; the card shows the new rule and says it replaces
+// the old one, whose grant ends with it; Accept saves the new row and revokes
+// the old one, which is not otherwise changed. Once the new rule has ended,
+// the old one answers nothing: Maya is asked (review finding F2). An id that
+// is no active rule of Maya's replaces nothing.
+func TestD17_EditOnASavedRuleReplacesIt(t *testing.T) {
+	w := newWorldWith(t, scriptOf(
+		when{"let dev read project atlas with no end", []fakeReply{submitting(presetOf("dev", "project-atlas", "read", "allow", "", "forever"))}},
+		when{"Change this rule", []fakeReply{submitting(presetOf("dev", "project-atlas", "read", "allow", "", "+1m"))}},
+	), nil)
+	w.on("project-atlas", "read")
+	w.serve(w.home)
+	w.made("let dev read project atlas with no end")
+	saved := w.rules()[0]
+	old, oldSentence := int64(saved["id"].(float64)), saved["sentence"].(map[string]any)["text"].(string)
+	check(t, "the old rule approves", w.ask("dev", "maya", "project-atlas", "read", map[string]any{"period": "forever"}).out.State, "ran")
+	row := `SELECT CONCAT_WS('|', access, action, UNIX_TIMESTAMP(starts_at), COALESCE(UNIX_TIMESTAMP(ends_at), 'none'), card_sentence, typed_sentence) FROM rules WHERE id = ?`
+	before := w.one(row, old)
+
+	c := w.edit(old, "Change this rule: Dev Mehta ("+w.p["dev"].username+") can read your project-atlas until a minute from now.")
+	_, kind, sentences, notes := c.card(t)
+	if want := "Dev Mehta (" + w.p["dev"].username + ") can read your project-atlas until " + tokenAt(1) + "."; kind != "add" || len(sentences) != 1 ||
+		!sameAsideTimes(sentences[0], want) || !slices.Equal(notes, []string{"This replaces your rule: " + oldSentence, "Dev's grant on project-atlas ends with it."}) {
+		t.Fatalf("the card: %s %q %q", kind, sentences, notes)
+	}
+	check(t, "nothing changes before Accept", w.one(`SELECT status FROM rules WHERE id = ?`, old), "active")
+	c = w.click("accept", c)
+	if kind, text := c.last(); c.State != "saved" || kind != "done" ||
+		text != "Dev's grant on project-atlas ended with it. hop will approve Dev's read requests on project-atlas for you." {
+		t.Fatalf("after Accept: %q %q", kind, text)
+	}
+	check(t, "the old rule", w.one(`SELECT CONCAT(status, revoked_at IS NOT NULL) FROM rules WHERE id = ?`, old), "revoked1")
+	check(t, "the old row as it was", w.one(row, old), before)
+	check(t, "its grant", w.one(`SELECT CONCAT(ended_at IS NOT NULL, ' ', end_reason) FROM grants WHERE rule_id = ?`, old), "1 rule_revoked")
+	edited := w.one(`SELECT id FROM rules WHERE owner_id = ? AND status = 'active'`, w.p["maya"].id)
+
+	// The edited rule's minute has passed: no rule answers, so Maya is asked.
+	w.exec(`UPDATE rules SET starts_at = NOW() - INTERVAL 2 MINUTE, ends_at = NOW() - INTERVAL 1 SECOND WHERE id = ?`, edited)
+	got := w.ask("dev", "maya", "project-atlas", "read", map[string]any{"period": "1h"})
+	check(t, "Dev is told", got.text, "Access request not approved yet.")
+	check(t, "Maya is asked", w.one(`SELECT CONCAT(state, ' ', COALESCE(rule_id, 'none')) FROM requests WHERE id = ?`, got.out.RequestID), "waiting none")
+
+	// Edit from a rule that is revoked, or is someone else's, replaces nothing.
+	res, err := w.e.conn.Exec(`INSERT INTO rules (owner_id, sender_id, resource_id, action, access, starts_at, typed_sentence, card_sentence, card_parts)
+		VALUES (?, ?, ?, 'read', 'allow', NOW(), 'typed', 'card', '[]')`, w.p["sana"].id, w.p["maya"].id, w.resource["project-atlas"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	sanas, _ := res.LastInsertId()
+	for _, id := range []int64{old, sanas} {
+		c := w.edit(id, "Change this rule: Dev Mehta ("+w.p["dev"].username+") can read your project-atlas until a minute from now.")
+		if _, _, _, notes := c.card(t); len(notes) != 0 {
+			t.Errorf("Edit from rule %d: the card's notes %q", id, notes)
+		}
+		w.as("maya").post("/api/v1/rules/conversation/close", map[string]string{})
+	}
+	check(t, "Sana's rule", w.one(`SELECT status FROM rules WHERE id = ?`, sanas), "active")
 }
 
 // Ex12: Ashish holds ask on client-notes.md with 6 days left. Maya says

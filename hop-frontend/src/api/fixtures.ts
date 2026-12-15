@@ -219,9 +219,10 @@ export function makeWorld(opts: { now?: () => number } = {}) {
 
   let convo: Conversation | null = null;
   let draft:
-    | { kind: "add"; person: string; resource: string; action: string | null; access: "allow" | "deny"; until: string | null }
+    | { kind: "add"; person: string; resource: string; action: string | null; access: "allow" | "deny"; until: string | null; replaces: number | null }
     | { kind: "remove"; person: string; ids: number[] }
     | null = null;
+  let editing: number | null = null; // the saved rule an Edit started this conversation from (04 open point 5)
   let seq = 100;
 
   /* ---- reading the world ---- */
@@ -415,11 +416,15 @@ export function makeWorld(opts: { now?: () => number } = {}) {
 
     const off = action && !res.actions.find((a) => a.name === action)!.on;
     if (off) ask(actionOff(action!, res.name));
+    // Edit on a saved rule: the card replaces it, and its grants end with it, not by this rule
+    const old = rules.find((r) => r.id === editing && activeRule(r) && resOf(r.resource));
+    const lead = !old ? [] : [`This replaces your rule: ${ruleSentence(old).text}`,
+      ...(grants.some((g) => live(g) && g.rule === old.id) ? [`${firstOf(people[old.person])}'s grant on ${resOf(old.resource)!.name} ends with it.`] : [])];
     const covered = !deny ? [] : action ? (action === "read" ? ["read", "write"] : [action]) : every;
-    const notes = grants.filter((g) => live(g) && g.holder === who.username && g.resource === res.id && covered.includes(g.action))
-      .map((g) => grantEndsNow(p, g.action, res.name, g.ends_at ? Date.parse(g.ends_at) - clock() : null));
+    const notes = lead.concat(grants.filter((g) => live(g) && g.rule !== old?.id && g.holder === who.username && g.resource === res.id && covered.includes(g.action))
+      .map((g) => grantEndsNow(p, g.action, res.name, g.ends_at ? Date.parse(g.ends_at) - clock() : null)));
     const [act, before] = ruleAction(action ?? "", every, deny && action === "read" && every.includes("write"));
-    draft = { kind: "add", person: who.username, resource: res.id, action, access: deny ? "deny" : "allow", until };
+    draft = { kind: "add", person: who.username, resource: res.id, action, access: deny ? "deny" : "allow", until, replaces: old?.id ?? null };
     hop(c, { kind: "card", card: { id: `card-${++seq}`, kind: "add", showing: true, notes,
       sentences: [cardSentence(p, !deny, act, before, res.name, null, until)] } });
   }
@@ -614,10 +619,14 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     // Like the server, only an open conversation is read back (contract 3.10).
     conversation: async () => ({ conversation: ended(convo) ? null : convo }),
 
-    say: async (text) => {
+    say: async (text, _time, replaces) => {
       const said = text.trim();
       if (!said) throw new ApiError("text is required", 400);
-      if (ended(convo)) convo = { id: `c-${++seq}`, state: "waiting_for_owner", messages: [] };
+      if (ended(convo)) {
+        convo = { id: `c-${++seq}`, state: "waiting_for_owner", messages: [] };
+        editing = null;
+      }
+      if (replaces !== undefined) editing = replaces;
       const c = convo!;
       // a message while a card shows counts as Edit, with the text as what to change
       for (const m of c.messages) if (m.card) m.card.showing = false;
@@ -641,13 +650,17 @@ export function makeWorld(opts: { now?: () => number } = {}) {
         }
         hop(c, { kind: "done", text: [...ends, comeAgain(p)].join(" ") });
       } else {
+        // the rule an Edit replaces is revoked in the same step, with the grants it made
+        const old = rules.find((r) => r.id === d.replaces && activeRule(r));
+        if (old) old.revoked_at = now();
+        const endedWith = old && endGrants((g) => g.rule === old.id) ? [grantEndedWithIt(people[old.person], resOf(old.resource)!.name)] : [];
         const res = resources.find((r) => r.id === d.resource)!;
         const every = res.actions.map((a) => a.name);
         rules.push({ id: ++seq, person: d.person, resource: d.resource, action: d.action, access: d.access, starts_at: now(), ends_at: d.until,
           revoked_at: null, typed: c.messages.filter((m) => m.role === "owner").map((m) => m.text).join("\n"), created_at: now() });
         const covered = d.access === "allow" ? [d.action!] : d.action ? (d.action === "read" && every.includes("write") ? ["read", "write"] : [d.action]) : every;
         if (d.access === "deny") endGrants((g) => g.holder === d.person && g.resource === d.resource && covered.includes(g.action));
-        hop(c, { kind: "done", text: `hop will ${d.access === "allow" ? "approve" : "refuse"} ${firstOf(p)}'s ${listWith(covered, " and ")} requests on ${res.name} for you.` });
+        hop(c, { kind: "done", text: [...endedWith, `hop will ${d.access === "allow" ? "approve" : "refuse"} ${firstOf(p)}'s ${listWith(covered, " and ")} requests on ${res.name} for you.`].join(" ") });
       }
       c.state = "saved";
       return { conversation: structuredClone(c) };

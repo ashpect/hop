@@ -19,7 +19,9 @@ import (
 // them, in that order. Sentences[i] belongs to Presets[i], so each row keeps
 // its own sentence. Kind is add (Accept and Edit) or remove (Revoke and
 // Edit). Warnings are said before the card: an action that is off. ID is
-// given when the card is shown; Accept and Edit name it.
+// given when the card is shown; Accept and Edit name it. Replaces is the
+// saved rule an add card made from Edit on it replaces: Accept revokes it in
+// the same step (04 open point 5).
 type Card struct {
 	ID        string               `json:"id"`
 	Kind      string               `json:"kind"`
@@ -27,14 +29,16 @@ type Card struct {
 	Notes     []string             `json:"notes"`
 	Warnings  []string             `json:"warnings,omitempty"`
 	Presets   []preset.Preset      `json:"presets"`
+	Replaces  int64                `json:"replaces,omitempty"`
 }
 
 // Combine checks each preset again with Check and, when every one passes,
 // writes the card. One card holds one or two rules to add, or one to ten
-// rules to remove, never both (impl/21-contract.md, 6.3). It never adds a
-// preset: a deny on read stays one preset and one row. On a failure the card
-// is nil and the failures go back to the model; with several presets each
-// reason says which one.
+// rules to remove, never both (impl/21-contract.md, 6.3); an add card made
+// from Edit on a saved rule also replaces that rule (env.Replaces). It never
+// adds a preset: a deny on read stays one preset and one row. On a failure
+// the card is nil and the failures go back to the model; with several
+// presets each reason says which one.
 func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 	removes := 0
 	for _, p := range presets {
@@ -105,6 +109,21 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 		readOnly = pair("deny read", "allow write") && !from1.After(from0) && !until1.Before(until0)
 	}
 
+	// Edit on a saved rule (04 open point 5): the card replaces it, and Accept
+	// revokes it with the grants it made in the step that saves the new rows,
+	// so the notes below leave it and its grants out.
+	lead := []string{}
+	if old := ruleOf(env.Rules, env.Replaces, env.Now); old != nil {
+		card.Replaces = old.ID
+		lead = append(lead, sentences.Replaces(old.CardSentence))
+		madeBy := func(g *repository.Grant) bool { return g.RuleID != nil && *g.RuleID == old.ID }
+		if slices.ContainsFunc(env.Grants, madeBy) {
+			lead = append(lead, sentences.GrantEndsWithIt(personOf(old), old.Resource))
+		}
+		env.Rules = slices.DeleteFunc(slices.Clone(env.Rules), func(r *repository.RuleWithNames) bool { return r == old })
+		env.Grants = slices.DeleteFunc(slices.Clone(env.Grants), madeBy)
+	}
+
 	added := rowsOf(ps, env)
 	for i, p := range ps {
 		r := findResource(env.Resources, p.Resource)
@@ -116,7 +135,7 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 			card.Warnings = appendOnce(card.Warnings, sentences.ActionOff(a.Name, r.Name))
 		}
 	}
-	card.Notes = grantNotes(added, env)
+	card.Notes = append(lead, grantNotes(added, env)...)
 	for i := range added {
 		for _, n := range overlapNotes(added[i], env) {
 			card.Notes = appendOnce(card.Notes, n)

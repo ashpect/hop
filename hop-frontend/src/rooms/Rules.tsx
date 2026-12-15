@@ -6,7 +6,9 @@
 // Accept. After Accept the new rule sits on top with "Added just now." and
 // what hop will now do. No Undo in Version 1: Revoke is the way back.
 // "Set a rule" and Edit elsewhere arrive here with a sentence in the chat box
-// (location state `say`); "Your rule" arrives with ?rule=<id>.
+// (location state `say`); Edit on a saved rule also names it (`replaces`),
+// sent with that sentence, so the card that follows replaces it (04 open
+// point 5). "Your rule" arrives with ?rule=<id>.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -103,6 +105,7 @@ export function Rules() {
   const convQ = useConversation();
   const lately = useActivity({ basis: "rule", limit: 5 }).data?.items ?? [];
   const [draft, setDraft] = useState("");
+  const [replaces, setReplaces] = useState<number | undefined>();
   const [aim, setAim] = useState(false);
   const [gaveUp, setGaveUp] = useState<Conversation | null>(null);
   const [added, setAdded] = useState<{ before: number[]; text: string } | null>(null);
@@ -117,9 +120,10 @@ export function Rules() {
 
   // "Set a rule" and Edit: their sentence goes into the chat box, and nothing is sent
   useEffect(() => {
-    const say = (location.state as { say?: string } | null)?.say;
-    if (say) {
-      setDraft(say);
+    const st = location.state as { say?: string; replaces?: number } | null;
+    if (st?.say) {
+      setDraft(st.say);
+      setReplaces(st.replaces);
       input.current?.focus();
     }
   }, [location.key, location.state]);
@@ -153,8 +157,9 @@ export function Rules() {
       qc.setQueryData(["conversation"], { conversation: null });
     } else qc.setQueryData(["conversation"], r);
   }
-  const send = useChange((text: string) => api.say(text, appTime()), (r) => {
+  const send = useChange((v: { text: string; replaces?: number }) => api.say(v.text, appTime(), v.replaces), (r) => {
     setDraft("");
+    setReplaces(undefined);
     reply(r);
   });
   const accept = useChange((card: Card) => api.acceptCard(card.id), (r, card) => reply(r, card));
@@ -179,7 +184,7 @@ export function Rules() {
   // a turn may also be running from another device of the owner
   const thinking = conv?.state === "running" || send.isPending || edit.isPending;
   const working = thinking || accept.isPending || close.isPending;
-  const pending = send.isPending ? send.variables : null;
+  const pending = send.isPending ? send.variables.text : null;
   const talking = !!conv || !!pending;
   const ph = card ? "Say what to change" : talking ? "Your answer" : "Say it the way you’d say it";
 
@@ -195,7 +200,7 @@ export function Rules() {
     if (!draft.trim() || working) return;
     setGaveUp(null);
     setAim(false);
-    send.mutate(draft.trim());
+    send.mutate({ text: draft.trim(), replaces });
   };
 
   return (
