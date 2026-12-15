@@ -1,0 +1,67 @@
+// The rooms' data. Each read is one query that polls (lib/queryClient.ts);
+// each change reads everything again when it is done, so every count on the
+// page (the badge, a section label, a heading line) agrees after an answer.
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api";
+import type { ActivityQuery, GrantsQuery } from "../api";
+import { errorText } from "../api/http";
+import { toast } from "../components/Toast";
+
+export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, refetchInterval: false, staleTime: Infinity });
+export const useWaiting = () => useQuery({ queryKey: ["requests"], queryFn: api.waiting });
+export const useGrants = (q: GrantsQuery = {}, enabled = true) => useQuery({ queryKey: ["grants", q], queryFn: () => api.grants(q), enabled });
+export const useResources = () => useQuery({ queryKey: ["resources"], queryFn: api.resources });
+export const useDevices = () => useQuery({ queryKey: ["devices"], queryFn: api.devices });
+export const useActivity = (q: ActivityQuery, enabled = true) => useQuery({ queryKey: ["activity", q], queryFn: () => api.activity(q), enabled });
+export const useConnections = () => useQuery({ queryKey: ["connections"], queryFn: api.connections });
+export const useRules = () => useQuery({ queryKey: ["rules"], queryFn: api.rules });
+/** the open rule conversation: read after every change and on focus, not polled */
+export const useConversation = () => useQuery({ queryKey: ["conversation"], queryFn: api.conversation, refetchInterval: false });
+/** the client's local door; only asked when there is one */
+export const useLocal = (enabled: boolean) =>
+  useQuery({ queryKey: ["local"], queryFn: api.localStatus, enabled, refetchInterval: false });
+
+/** a change. A failure shows the server's own words. */
+export function useChange<V, T>(fn: (v: V) => Promise<T>, onDone?: (t: T, v: V) => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: onDone,
+    onError: (e) => toast(errorText(e), "err"),
+    onSettled: () => qc.invalidateQueries(),
+  });
+}
+
+/** Revoke on a grant: the grant ends now. Its line stays, dimmed, reading
+    "Revoked", until the owner leaves the page (hop-design.md 5.6; Version 1
+    has no Undo). withGone puts the revoked lines back into a fresh list;
+    markGone does the same for lines another change ended (Revoke everything). */
+export function useRevokeGrant<T extends { id: number }>() {
+  const [gone, setGone] = useState<T[]>([]);
+  const change = useChange((g: T) => api.revokeGrant(g.id), (_r, g) => setGone((x) => [...x, g]));
+  return {
+    revoke: (g: T) => change.mutate(g),
+    markGone: (list: T[]) => setGone((x) => [...x, ...list.filter((g) => !x.some((y) => y.id === g.id))]),
+    isGone: (id: number) => gone.some((g) => g.id === id),
+    withGone: (list: T[]) => [...list.filter((x) => !gone.some((g) => g.id === x.id)), ...gone],
+  };
+}
+
+/** grants soonest to end first, no end last (decision 36) */
+export function soonestFirst(a: { ends_at: string | null }, b: { ends_at: string | null }): number {
+  const x = a.ends_at ?? "9999", y = b.ends_at ?? "9999";
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/** Allow or Deny on any device of the owner (contract 3.5) */
+export function useDecide() {
+  return useChange(
+    (v: { id: string; answer: "allow" | "deny" }) => api.decide(v.id, v.answer),
+    ({ request: r }) => {
+      // Ex16: the grant is made, but the device that holds the resource cannot run it now.
+      if (r.state === "failed" && r.reason === "unreachable")
+        toast(`Allowed, but nothing ran: ${r.device?.name ?? "the device"} cannot be reached right now.`, "warn");
+    },
+  );
+}

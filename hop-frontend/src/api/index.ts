@@ -1,0 +1,97 @@
+// The typed API of impl/21-contract.md part 3, in two ways: real (the page's
+// own origin, see http.ts) and fixtures (VITE_FIXTURES=1: the sample world of
+// hop-design.md section 9, in memory, see fixtures.ts). Both have the type Api,
+// so a room never knows which one answers it.
+import { call } from "./http";
+import { makeWorld } from "./fixtures";
+import type {
+  ActivityResponse, ClerkAuthResponse, ClerkCompleteRequest, ClerkExchangeRequest, ConnectionsResponse,
+  ConversationResponse, DecideResponse, Device, DeviceDecideResponse, DeviceInfoResponse, DevicesResponse,
+  GrantsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, RegisterRequest, RegisterResponse,
+  Resource, ResourcesResponse, RevokeEverythingResponse, RevokeRuleResponse, Rule, RulesResponse, WaitingResponse,
+} from "./types";
+
+export interface GrantsQuery { side?: "given" | "held"; person?: string; resource?: string }
+export interface ActivityQuery {
+  side?: "in" | "out" | "all"; person?: string; resource?: string;
+  basis?: string; state?: string; since?: string; before?: string; id?: string; limit?: number;
+}
+
+/** "?a=1&b=x" from the defined values, or "" */
+export function query(q: object): string {
+  const s = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") s.set(k, String(v));
+  const out = s.toString();
+  return out ? "?" + out : "";
+}
+
+const get = <T>(path: string) => call<T>("GET", path);
+const post = <T>(path: string, body?: unknown) => call<T>("POST", path, body);
+const V1 = "/api/v1";
+
+const real = {
+  /* who the owner is (3.1) */
+  me: () => get<Me>(`${V1}/me`),
+
+  /* what waits on the owner, and the answer (3.4, 3.5) */
+  waiting: () => get<WaitingResponse>(`${V1}/requests`),
+  decide: (request_id: string, answer: "allow" | "deny") => post<DecideResponse>(`${V1}/requests/decide`, { request_id, answer }),
+
+  /* grants (3.6) */
+  grants: (q: GrantsQuery = {}) => get<GrantsResponse>(`${V1}/grants${query(q)}`),
+  revokeGrant: (id: number) => post<{ status: "revoked" }>(`${V1}/grants/revoke`, { id }),
+
+  /* resources (3.7) */
+  resources: () => get<ResourcesResponse>(`${V1}/resources`),
+  switchAction: (resource_id: string, action: string, on: boolean) =>
+    post<Resource>(`${V1}/resources/switch`, { resource_id, action, on }),
+
+  /* devices (3.8) */
+  devices: () => get<DevicesResponse>(`${V1}/devices`),
+  renameDevice: (id: string, name: string) => post<Device>(`${V1}/devices/rename`, { id, name }),
+  switchDevice: (id: string, on: boolean) => post<Device>(`${V1}/devices/switch`, { id, on }),
+  removeDevice: (id: string) => post<{ status: "removed" }>(`${V1}/devices/remove`, { id }),
+
+  /* the log (3.9) */
+  activity: (q: ActivityQuery = {}) => get<ActivityResponse>(`${V1}/activity${query(q)}`),
+
+  /* people (3.1, 3.2, 3.3) */
+  connections: () => get<ConnectionsResponse>(`${V1}/connections`),
+  findPerson: (username: string) => post<PersonState>(`${V1}/getUserByUsername`, { username }),
+  askToConnect: (username: string) => post<PersonState>(`${V1}/connections/request`, { username }),
+  acceptConnection: (username: string) => post<PersonState>(`${V1}/connections/accept`, { username }),
+  declineConnection: (username: string) => post<PersonState>(`${V1}/connections/decline`, { username }),
+  removeConnection: (username: string) => post<PersonState>(`${V1}/connections/remove`, { username }),
+  revokeEverything: (username: string) => post<RevokeEverythingResponse>(`${V1}/connections/revoke-everything`, { username }),
+
+  /* rules and the rule conversation (3.10). time is appTime() of lib/time.ts */
+  rules: () => get<RulesResponse>(`${V1}/rules`),
+  rule: (id: number) => get<Rule>(`${V1}/rules/detail?id=${id}`),
+  revokeRule: (id: number) => post<RevokeRuleResponse>(`${V1}/rules/revoke`, { id }),
+  conversation: () => get<ConversationResponse>(`${V1}/rules/conversation`),
+  say: (text: string, time: string) => post<ConversationResponse>(`${V1}/rules/conversation/message`, { text, time }),
+  acceptCard: (card_id: string) => post<ConversationResponse>(`${V1}/rules/conversation/accept`, { card_id }),
+  editCard: (card_id: string) => post<ConversationResponse>(`${V1}/rules/conversation/edit`, { card_id }),
+  closeConversation: () => post<ConversationResponse>(`${V1}/rules/conversation/close`),
+
+  /* the local door, client mode only (4.9) */
+  localStatus: () => get<LocalStatus>("/local/v1/status"),
+  connectAgent: (id: string) => post<LocalStatus>("/local/v1/agents/connect", { id }),
+  disconnectAgent: (id: string) => post<LocalStatus>("/local/v1/agents/disconnect", { id }),
+  openFolder: () => post<{ status: "opened" }>("/local/v1/open-folder"),
+
+  /* signing in when the app runs on its own (3.1) */
+  login: (body: LoginRequest) => post<LoginResponse>(`${V1}/login`, body),
+  register: (body: RegisterRequest) => post<RegisterResponse>(`${V1}/register`, body),
+  clerkExchange: (body: ClerkExchangeRequest) => post<ClerkAuthResponse>(`${V1}/auth/clerk`, body),
+  clerkComplete: (body: ClerkCompleteRequest) => post<LoginResponse>(`${V1}/auth/clerk/complete`, body),
+  deviceInfo: (code: string) => get<DeviceInfoResponse>(`${V1}/device/info?code=${encodeURIComponent(code)}`),
+  approveDevice: (user_code: string) => post<DeviceDecideResponse>(`${V1}/device/approve`, { user_code }),
+  denyDevice: (user_code: string) => post<DeviceDecideResponse>(`${V1}/device/deny`, { user_code }),
+};
+
+export type Api = typeof real;
+
+export const FIXTURES = import.meta.env.VITE_FIXTURES === "1";
+
+export const api: Api = FIXTURES ? makeWorld().api : real;

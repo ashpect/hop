@@ -80,6 +80,33 @@ The build followed the proposed answer of each open point in the notes. The full
 - The build: a copy of at most 500 MB; a bigger resource fails with "The request could not be completed.", and the owner's log says why.
 - Why: each request copies the whole resource, and a run has two minutes.
 
+### From the app (`hop-frontend/`)
+
+**GA1. The first run connects Claude Code only, and the other agents show as coming later.**
+- `05-onboarding.md`, step 4: "It lists Claude Code, Hermes, Codex and OpenClaw, each with Connect. Version 1 connects Claude Code." and "Under "Other agents": "Not found on this Mac. hop looks again each time you open it.""
+- The build: Claude Code has Connect when the client found it on the Mac ("found on this Mac", or "not found on this Mac" with no button). Hermes, Codex and OpenClaw are listed with "coming later" and no Connect. The "Other agents" row is left out, and so is "hop looked on this Mac and found four".
+- Why: Version 1 connects Claude Code only (`00-overview.md`, scope), and the client looks only for Claude Code, so a Connect or a "found" on the others would promise what does not happen yet. When the app runs on its own, with no client, the row says "install hop on this Mac to connect it".
+
+**GA2. No invite link on the first run.**
+- `05-onboarding.md`, open point 1: "The first-run screen also says "Invite a friend with a link.""
+- The build: the card says "Connect a person by their username" and its button "Connect a person" opens People.
+- Why: connecting is by username (decision 27), and the proposed answer makes the link a later shortcut for someone with no account.
+
+**GA3. A device's page shows each agent's state only, with no "Connect more agents".**
+- `05-onboarding.md`, "What a device's page offers": "Agents on this device | Which agents are connected, and what each serves. Connect, Disconnect, "Connect more agents""
+- The build: each agent with "connected" or "not connected". Claude Code has Connect or Disconnect on the device the app runs on, through the client. There is no "serves Calendar, Reminders" (`03-client-execution.md`, "Devices", puts that with the client side of custom resources, later) and no "Connect more agents" (`hop-design.md` 11.5: that card is not designed). On another device the page says "Connect or disconnect them on Home server itself."
+- Why: the client connects one agent in Version 1, and only on its own device.
+
+**GA4. "Add a device" shows a command, not a link to copy.**
+- `05-onboarding.md`, "Adding another device": "1. Install Hop there. On the other computer." The canvas has a button "Copy the link" under it.
+- The build: step 1 says "On the other computer. Then run:" with `hop init --server <the server's address>` and Copy. Step 2: "Sign in as Maya. The same account. Nothing to copy, no code to type." There is no step 3 (decision 40).
+- Why: Version 1 has no installer and no download page. The client is the `hop` binary, and `hop init` is how a device signs in.
+
+**GA5. Activity holds the newest 200 of each side.**
+- `hop-design.md` 2.9: "Lists must scale."
+- The build: the room reads the newest 200 of Hop in and the newest 200 of Hop out, and searches those. A person's page and an exchange's page read their own exchanges, older ones too.
+- Why: 200 is the most one read returns (`impl/21-contract.md` 3.9). Paging comes when a log outgrows it.
+
 ## 3. Proposed changes to a line of a note
 
 (Each entry: the note, the line as it is, the line as proposed, and why.)
@@ -172,3 +199,50 @@ The build followed the proposed answer of each open point in the notes. The full
 - `02-resources.md`, "Files and folders: the hop folder": "Anything put into it becomes a resource with three actions: read, write and ask."
 - Proposed: "Anything put into it becomes a resource with three actions: read, write and ask. Hidden items (a name that starts with a dot) and links do not."
 - Why: a link can point anywhere on the Mac, and hidden items are files like `.DS_Store`. The same holds inside a folder: a copy or a package leaves links out, beside `.git`, `.env` files and what `.gitignore` excludes.
+
+### From the app (`hop-frontend/`)
+
+**PA1. The first run's words for connecting an agent.**
+- `05-onboarding.md`, step 4, as it is: "Connect your agent. One connection does both jobs: sending your asks, and answering your friends'. hop looked on this Mac and found four. One click each. Nothing to copy, nothing to install."
+- Proposed: "Connect your agent. One connection does both jobs: sending your requests, and answering your connections'. One click. Nothing to copy, nothing to install."
+- Why: the words of open point 2 ("connections", "requests"), and Version 1 finds and connects one agent (GA1). The app already says it this way.
+
+**PA2. A wish to connect, and your own wishes that wait.**
+- `05-onboarding.md`, open point 4: "Proposed: an ask to connect shows at the top of the People room and in the notification, with Accept and Decline."
+- Proposed: "A wish to connect shows at the top of the People room, under "Wants to connect", as "Zara Ali wants to connect with you", with Accept and Decline. The wishes you sent that wait show under the list, under "Waiting for them to accept", with Withdraw."
+- Why: it is what the app does. "Ask" stays the name of an action, and Withdraw keeps "Cancel" out (`hop-design.md` 3.2).
+
+**PA3. Removing a connection or a device asks once.**
+- `05-onboarding.md`, "Leaving", and the Devices canvas: Remove is one click.
+- Proposed, added to "Leaving": "Removing a connection or a device asks once, in place: "Remove Dev Mehta? It ends what each of you holds of the other, and each one's rules about the other." Removing the device the app runs on also says: "This is the device you are on: hop stops working here until you sign in on it again.""
+- Why: nothing can be undone in Version 1, and these two end the most at once.
+
+**PA4. Words for what the notes leave unworded in Activity and a person's Hops.**
+- `04-grants.md`, "What the owner sees": "A request that did not go through shows in Activity with what the asker was told, and "Nothing ran and nothing went back.""
+- Proposed: an allowed request on its way: "Running on MacBook."; a request that lapsed (open point 2): "Nobody answered it within 24 hours."; a read: "Handed over project-atlas.zip."; a write: "A new version was saved as client-notes.v2.md."; a request with no question: "Get ride status. No question with it."; an exchange's page is headed "Ashish Gupta's question." for an ask, "...'s instruction." for a write, "...'s request." otherwise; a line in a person's Hops ends in "answered", "waiting on you", "waiting on Ashish", "running" or "did not go through".
+- Why: these are the app's own words today, and they belong with the others.
+
+**PA5. The remove card's heading.**
+- `01-policy-addition.md`, "Intents come first": "The card shows each rule in its fixed wording, with Revoke and Edit."
+- Proposed: "The card is headed "This is what will be revoked" and shows each rule in its fixed wording, with Revoke and Edit."
+- Why: the add card has its heading, "This is what will be saved".
+
+**PA6. Starting over in the rule conversation.**
+- `01-policy-addition.md`, "The flow", step 5: "A button to start a new conversation appears."
+- Proposed, added after step 5: "After Hop gives up the button reads "Start a new rule". While a conversation is open, "Start over" beside Send closes it."
+- Why: without it, a conversation the owner left sits there for a day.
+
+**PA7. "Set a rule" on a person's page and on an exchange.**
+- `01-policy-addition.md`: "A rule can also start from a request. "Set a rule" on a request card opens the rule screen and puts a short sentence about that request into the chat box."
+- Proposed, added: ""Set a rule" on a person's page puts "Let Ashish Gupta " into the chat box. On an exchange in Activity it puts the sentence of that request, as from its card."
+- Why: `hop-design.md` 7 has "Set a rule" in both places, and the notes word only the card's.
+
+**PA8. What you hold of a person shows your requests that wait on them.**
+- `04-grants.md`, "What the owner sees": "A person's page | ... "What you hold of Ashish" ...". The canvas has "waiting for his approval" in that list.
+- Proposed: ""What you hold of Ashish" also lists your agents' requests that wait on him, each "waiting on Ashish"."
+- Why: Hop does not know a person's pronoun, and "approve" is for an agent's own request (`hop-design.md` 3.2).
+
+**PA9. Lines of `hop-design.md` the notes overrule, to fold in when you next edit it.**
+- 3.2 "Revoke, then "Revoked" with "Undo"", 5.6 "After Revoke the line dims and reads "Revoked" with "Undo".", 6.5 "...with a green strip saying what hop will now do, and Undo.", 8 "Revoke is reversible for a moment." and "...and offers "Undo"." The build has no Undo (`impl/20-v1-build.md`, "The app"). Proposed: drop the Undo from each.
+- 6.7 "Add a device: three steps (install hop there, sign in with the same account, say yes here)." and "A device asking to join is a request: an amber row on top of the list with Allow and Deny, and a row in the menu bar notification." Decision 40 overrules both. Proposed: "Add a device: two steps (install hop there, sign in with the same account). Signing in sets it up."
+- 6.4 "Under a rule the unlimited case reads "forever"." The build shows "forever" under a rule and keeps "with no end" inside the fixed sentence (11.1). No change proposed, only noted.

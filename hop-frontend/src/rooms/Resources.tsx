@@ -1,0 +1,206 @@
+// Resources (hop-design.md 6.3, 02-resources.md): what the owner shares, and
+// what could be shared, at a glance. Tabs On, Off and All, one search, one
+// "Add resource". Grouped by device, the current device first; custom
+// resources first, then one "Files" row per device that opens and closes,
+// four files at a time. No switches in the list: a row opens the resource.
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../api";
+import type { Resource } from "../api/types";
+import { useChange, useDevices, useLocal, useResources } from "../lib/queries";
+import { hasDoor, useMode } from "../lib/mode";
+import { filesRow, groupByDevice, hasMore, isOn, shownFiles, tabCounts, type View } from "../lib/resources";
+import { ago } from "../lib/time";
+import { useNow } from "../lib/useTick";
+import { deviceState, reachable, upperFirst } from "../lib/words";
+import { toast } from "../components/Toast";
+import { Dot, Icon, Thing } from "../ui/marks";
+import { Empty, Failed, Heading, LinkButton, MainButton } from "../ui/parts";
+
+const TABS: [View, string][] = [["on", "On"], ["off", "Off"], ["all", "All"]];
+
+const People = ({ n }: { n: number }) => (
+  <span role="img" aria-label={`Shared with ${n} ${n === 1 ? "person" : "people"}`} className="people">
+    {Icon.people()}{n}
+  </span>
+);
+
+function Row({ r, view, now, inner }: { r: Resource; view: View; now: number; inner?: boolean }) {
+  const on = r.actions.filter((a) => a.on);
+  const live = isOn(r);
+  const name = (
+    <div className={"c1" + (inner ? " in" : "")}>
+      <Thing r={r} />
+      <Link className={"row-name" + (live || view === "off" ? "" : " off")} to={`/resources/${r.id}`}>{r.name}</Link>
+      <span className="row-meta">{r.about}</span>
+    </div>
+  );
+  if (view === "off")
+    return (
+      <div className="row off">
+        {name}
+        <div className="c2">{r.actions.map((a) => upperFirst(a.name)).join(", ")}</div>
+        <span className="c3" />
+        <span className="c4" />
+        {Icon.right()}
+      </div>
+    );
+  return (
+    <div className="row">
+      {name}
+      <div className="c2">
+        {!live && <span style={{ color: "var(--meta)" }}>Nothing is accessible</span>}
+        {on.map((a) => (
+          <span key={a.name} className="act-on">
+            <span aria-hidden="true" className={"dot s7" + (a.held ? "" : " can")} />
+            {upperFirst(a.name)}
+          </span>
+        ))}
+        {live && on.length < r.actions.length && <span className="small-meta">+{r.actions.length - on.length} off</span>}
+      </div>
+      <span className="c3">{r.shared > 0 && <People n={r.shared} />}</span>
+      <span className="c4" style={r.last_accessed_at ? undefined : { color: "var(--meta)" }}>
+        {r.last_accessed_at ? ago(r.last_accessed_at, now) : live ? "Not yet" : ""}
+      </span>
+      {Icon.right()}
+    </div>
+  );
+}
+
+export function Resources() {
+  const now = useNow();
+  const mode = useMode();
+  const resources = useResources();
+  const list = resources.data?.resources;
+  const devices = useDevices().data?.devices ?? [];
+  const local = useLocal(hasDoor(mode)).data;
+  const [view, setView] = useState<View>("on");
+  const [q, setQ] = useState("");
+  const [more, setMore] = useState<Record<string, boolean>>({});
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  // "Add resource" opens the hop folder and says where it is (02 open point 5).
+  const add = useChange(
+    async () => (hasDoor(mode) ? api.openFolder() : null),
+    () => toast(`Drop a file or a folder into ${local?.hop_folder ?? "the hop folder on your Mac"}. It shows here with every action off.`, "ok"),
+  );
+  if (resources.error) return <Failed error={resources.error} />;
+  if (!list) return null;
+
+  const counts = tabCounts(list, q);
+  const current = mode.kind === "client" ? mode.status.device.id : local?.device.id;
+  const groups = groupByDevice(list, view, q, current);
+  const shown = groups.filter((g) => g.custom.length + g.files.length > 0);
+  const searching = !!q.trim();
+
+  return (
+    <main className="page wide">
+      <Heading title="Your resources." size="room-h">
+        The things you can share with your network. Others see only what a resource is and what they may do with it.
+      </Heading>
+
+      <div className="section" style={{ gap: 2 }}>
+        <div className="tabs-bar">
+          <div role="tablist" aria-label="Show" className="tabs">
+            {TABS.map(([v, label]) => (
+              <button key={v} type="button" role="tab" aria-selected={view === v} className="tab" onClick={() => setView(v)}>
+                {label}<span className="tab-count">{counts[v]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="tools">
+            <label className="search">
+              {Icon.search()}
+              <input type="search" aria-label="Find a resource or a file" placeholder="Find a resource or a file" value={q} onChange={(e) => setQ(e.target.value)} />
+            </label>
+            <MainButton style={{ padding: "0 20px 0 16px", gap: 8 }} disabled={add.isPending} onClick={() => add.mutate(undefined)}>
+              {Icon.plus()}Add resource
+            </MainButton>
+          </div>
+        </div>
+        {groups.length > 0 && (
+          <nav aria-label="Your devices" className="jump">
+            <span>Your devices:</span>
+            {groups.map((g) => (
+              <a key={g.id} href={`#dev-${g.id}`}>
+                <Dot up={reachable(devices.find((d) => d.id === g.id))} />
+                {g.name}<span>{g.custom.length + g.files.length}</span>
+                {Icon.down("#756A5C", 14)}
+              </a>
+            ))}
+          </nav>
+        )}
+      </div>
+
+      {shown.map((g) => {
+        const d = devices.find((x) => x.id === g.id);
+        const up = reachable(d);
+        const open = !closed[g.id] || searching;
+        const flip = () => setClosed({ ...closed, [g.id]: open });
+        const row = filesRow(g, view, q);
+        const all = !!more[g.id];
+        return (
+          <section key={g.id} id={`dev-${g.id}`} aria-label={g.name} className="group">
+            <div className="group-head">
+              <h2 className="h2">{g.name}</h2>
+              {d && <span className={"pill" + (up ? "" : " down")}><Dot up={up} />{deviceState(d, now)}</span>}
+            </div>
+            <div className={"glance" + (up ? "" : " dashed")}>
+              <div className="glance-cols">
+                <span style={{ flex: "1 1 300px" }}>Resource</span>
+                <span style={{ flex: "2 1 360px" }}>{view === "off" ? "Actions available" : "Actions enabled"}</span>
+                <span style={{ flex: "0 0 72px" }}>{view === "off" ? "" : "Shared"}</span>
+                <span style={{ flex: "0 0 110px" }}>{view === "off" ? "" : "Last accessed"}</span>
+                <span style={{ flex: "0 0 20px" }} />
+              </div>
+              {g.custom.map((r) => <Row key={r.id} r={r} view={view} now={now} />)}
+              {g.files.length > 0 && (
+                <>
+                  <div className={"row" + (open ? " open-band" : "")}>
+                    <div className="c1">
+                      <span aria-hidden="true" className="thing" style={open ? { background: "var(--card)" } : undefined}>{Icon.files()}</span>
+                      <button type="button" className="row-name" aria-expanded={open} onClick={flip}>Files</button>
+                      <span className="row-meta" style={{ color: "var(--body)" }}>{row.items}</span>
+                    </div>
+                    <div className="c2">
+                      {row.text && <span>{row.text}</span>}
+                      {!open && view !== "off" && row.peek && <span style={{ color: "var(--meta)" }}>{row.peek}</span>}
+                    </div>
+                    <span className="c3">{row.people > 0 && <People n={row.people} />}</span>
+                    <span className="c4">{row.lastUsed ? ago(row.lastUsed, now) : ""}</span>
+                    <button type="button" className="fold" aria-label={`${open ? "Close" : "Open"} Files on ${g.name}`} onClick={flip}>
+                      {open ? Icon.down("#27211A") : Icon.right("#27211A")}
+                    </button>
+                  </div>
+                  {open && shownFiles(g, all, q).map((r) => <Row key={r.id} r={r} view={view} now={now} inner />)}
+                  {open && hasMore(g, q) && (
+                    <div className="more-row">
+                      <LinkButton className="small" aria-expanded={all} onClick={() => setMore({ ...more, [g.id]: !all })}>
+                        {all ? "Show fewer" : "Show all"}
+                      </LinkButton>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </section>
+        );
+      })}
+
+      {!shown.length &&
+        (searching ? (
+          <div className="nothing">
+            <span>Nothing here by that name.</span>
+            {view !== "all" && <LinkButton className="small" onClick={() => setView("all")}>Look in All</LinkButton>}
+          </div>
+        ) : (
+          <Empty>{view === "on" ? "Nothing is shared yet." : view === "off" ? "Nothing is off." : "Nothing is here yet."}</Empty>
+        ))}
+
+      <p className="legend">
+        <span><span aria-hidden="true" className="dot s7" />Actively shared</span>
+        <span><span aria-hidden="true" className="dot s7 can" />Can be requested</span>
+        <span>Click on a resource to modify it.</span>
+      </p>
+    </main>
+  );
+}

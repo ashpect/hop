@@ -1,0 +1,198 @@
+// impl/21-contract.md, parts 3 and 4. Times are RFC 3339 in UTC, or null.
+// The block from Mark to LocalStatus is part 6.2 of the contract, word for
+// word; the server builds its JSON to match it. The shapes after it are the
+// routes the contract keeps from docs/contract.md (sign in, people, devices).
+
+export type Mark = "who" | "act" | "res" | "time" | "rule";
+export interface Part { t: string; m?: Mark }
+// A sentence made by the server. Render parts in order; "'" shows as "’";
+// a [[moment]] token shows in the viewer's own time.
+export interface Sentence { text: string; parts: Part[] }
+
+export interface Person { username: string; name: string } // name may be ""
+
+export type NeedsKind = "nothing" | "question" | "instruction" | "params";
+export type GivesKind = "text" | "file" | "version" | "fields";
+export interface Param { name: string; type: "date" | "number" | "one_of"; choices?: string[] }
+export interface Field { name: string; about: string }
+export interface Needs { kind: NeedsKind; params?: Param[] }
+export interface Gives { kind: GivesKind; fields?: Field[] }
+export interface Inputs { question?: string; instruction?: string; params?: Record<string, string> }
+
+export type Period = "once" | "span" | "forever";
+export type RequestState = "waiting" | "allowed" | "denied" | "lapsed" | "ran" | "failed";
+export type Basis = "own" | "grant" | "rule" | "owner";
+
+export interface Me { id: string; username: string; name: string; email: string; timezone: string }
+
+export interface ConnectionRow {
+  username: string; name: string;
+  state: "connected" | "received" | "sent";
+  created_at: string; accepted_at: string | null; last_asked_at: string | null;
+}
+
+export interface WaitingRequest {
+  id: string;
+  person: Person;
+  resource: { id: string; name: string };
+  device: { id: string; name: string };
+  action: string; act_phrase: string;
+  inputs: Inputs;
+  period: Period; period_seconds: number | null;
+  time_words: string;  // "for 1 hour" | "once" | "forever"
+  allow_words: string; // "1 hour" | "once" | "forever"
+  sentence: Sentence;
+  created_at: string;
+}
+export interface WaitingResponse {
+  requests: WaitingRequest[];
+  connections: { username: string; name: string; created_at: string }[];
+}
+
+export interface GrantRef {
+  id: number; period: Period; made_by: "owner" | "rule"; ends_at: string | null; live: boolean;
+}
+export interface RuleRef { id: number; name: string; sentence: Sentence; created_at: string }
+
+export type StoredResult =
+  | { kind: "text"; text: string }
+  | { kind: "fields"; fields: Record<string, string> }
+  | { kind: "version"; name: string }
+  | { kind: "file"; name: string };
+
+export interface ActivityItem {
+  id: string;
+  side: "in" | "out";
+  person: Person;               // in: who asked; out: whose resource
+  agent: string;                // out: the label of the owner's agent that asked
+  resource: { id: string | null; name: string };
+  action: string; act_phrase: string;
+  inputs: Inputs;
+  period: Period; period_seconds: number | null; time_words: string;
+  state: RequestState;
+  reason: string | null;        // in only
+  basis: Basis | null;          // in only
+  rule: RuleRef | null;         // in only
+  grant: GrantRef | null;       // in only
+  device: { id: string; name: string } | null; // in only
+  question_no: number | null;   // in only
+  budget: number;
+  result: StoredResult | null;
+  told: string | null;          // what the asker was told when it did not go through
+  line: Sentence;
+  created_at: string; decided_at: string | null; done_at: string | null;
+}
+export interface ActivityResponse { items: ActivityItem[] }
+export interface DecideResponse { request: ActivityItem }
+
+export interface Grant {
+  id: number;
+  person: Person;
+  resource: { id: string | null; name: string };
+  action: string; act_phrase: string;
+  period: Period;
+  created_at: string; ends_at: string | null;
+  made_by?: "owner" | "rule";              // side=given only
+  rule?: { id: number; name: string } | null; // side=given only
+  line?: Sentence;                         // side=given only
+}
+export interface GrantsResponse { grants: Grant[] }
+
+export interface ResourceAction {
+  name: string; needs: Needs; gives: Gives; on: boolean; held: number;
+  needs_words: string; gives_words: string;
+}
+export interface Resource {
+  id: string; name: string;
+  kind: "file" | "folder" | "custom";
+  about: string;
+  device: { id: string; name: string };
+  actions: ResourceAction[];
+  shared: number;
+  last_accessed_at: string | null;
+  created_at: string;
+}
+export interface ResourcesResponse { resources: Resource[] }
+
+export interface Agent { name: string; state: "connected" | "not connected" }
+export interface Device {
+  id: string; ident: string; name: string;
+  online: boolean; last_seen: string | null; answer_requests: boolean;
+  agents: Agent[];
+  resources: number; resources_on: number;
+  last_request_at: string | null; created_at: string;
+}
+export interface DevicesResponse { devices: Device[] }
+
+export interface Rule {
+  id: number; name: string;
+  person: Person;
+  resource: { id: string; name: string; gone: boolean };
+  action: string | null;
+  access: "allow" | "deny";
+  starts_at: string; ends_at: string | null;
+  status: "active" | "revoked"; ended: boolean;
+  sentence: Sentence;
+  typed: string;
+  answered: number; refused: number; grants_made: number;
+  created_at: string; revoked_at: string | null;
+}
+export interface RulesResponse { rules: Rule[] }
+export interface RevokeRuleResponse { status: "revoked"; sentence: string }
+
+export interface Card {
+  id: string;
+  kind: "add" | "remove";
+  sentences: Sentence[];
+  notes: string[];
+  showing: boolean;
+}
+export interface Message {
+  id: number;
+  role: "owner" | "hop";
+  kind: "text" | "card" | "done" | "give_up";
+  text?: string;
+  card?: Card;
+}
+export interface Conversation {
+  id: string;
+  state: "waiting_for_owner" | "waiting_for_decision" | "running" | "saved" | "given_up" | "closed";
+  messages: Message[];
+}
+export interface ConversationResponse { conversation: Conversation | null }
+
+// The local door (client mode only).
+export interface LocalStatus {
+  server: string;
+  username: string;
+  device: { id: string; ident: string; name: string };
+  hop_folder: string;
+  agents: { id: string; name: string; found: boolean; connected: boolean }[];
+}
+
+/* ---- Kept routes (contract part 3.1, shapes from docs/contract.md) ---- */
+
+// POST /getUserByUsername and the four connection POSTs answer this.
+export interface PersonState {
+  username: string;
+  name: string;
+  state: "none" | "sent" | "received" | "connected" | "self";
+}
+export interface ConnectionsResponse { connections: ConnectionRow[] }
+export interface RevokeEverythingResponse { grants_ended: number; rules_revoked: number }
+
+export interface RegisterRequest { username: string; name: string; email: string; password: string }
+export interface RegisterResponse { id: string; username: string; name: string; email: string }
+export interface LoginRequest { username: string; password: string }
+export interface LoginResponse { id: string; username: string; name: string; email: string; token: string }
+
+// Google sign-in: a Clerk session token in, a hop session (or "pick a
+// username first") out.
+export interface ClerkExchangeRequest { clerk_token: string }
+export interface NeedsUsernameResponse { needs_username: true; signup_token: string }
+export type ClerkAuthResponse = (LoginResponse & { needs_username?: false }) | NeedsUsernameResponse;
+export interface ClerkCompleteRequest { signup_token: string; username: string; name?: string }
+
+// The browser half of a device's sign-in (hop init).
+export interface DeviceInfoResponse { hostname: string; expires_at: string }
+export interface DeviceDecideResponse { status: "approved" | "denied" }

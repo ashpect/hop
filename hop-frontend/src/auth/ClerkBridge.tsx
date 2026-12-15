@@ -1,4 +1,4 @@
-// ClerkBridge — the seam between "signed into Google" and "signed into hop".
+// ClerkBridge: the seam between "signed into Google" and "signed into hop".
 // It renders nothing. It watches for a live Clerk session with no hop session
 // and trades one for the other exactly once per page load, wherever the user
 // happens to be standing (the OAuth callback, a reload, a deep link).
@@ -9,8 +9,8 @@
 import { useEffect, useRef } from "react";
 import { useAuth, useUser } from "@clerk/clerk-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { clerkExchange } from "../api/auth";
-import { ApiError, apiErrorMessage } from "../lib/api";
+import { api } from "../api";
+import { ApiError, errorText } from "../api/http";
 import { setSession, useSession } from "../lib/auth";
 import {
   AUTH_PATHS,
@@ -54,10 +54,10 @@ export function ClerkBridge() {
       try {
         const clerkToken = await getToken();
         if (!clerkToken) throw new Error("Google sign-in returned no session token.");
-        const res = await clerkExchange({ clerk_token: clerkToken });
+        const res = await api.clerkExchange({ clerk_token: clerkToken });
         if (res.needs_username) {
-          // First time here. Keep the ticket in memory and go name yourself —
-          // this one is not optional, so we navigate from anywhere.
+          // First time here. Keep the ticket in memory and go name yourself:
+          // this step is not optional, so we navigate from anywhere.
           setSignupToken(
             res.signup_token,
             suggestUsername(user?.primaryEmailAddress?.emailAddress, user?.username),
@@ -68,10 +68,10 @@ export function ClerkBridge() {
         }
         setSession(res);
         setExchangeIdle();
-        if (steer) navigate("/home", { replace: true });
+        if (steer) navigate("/", { replace: true });
       } catch (e) {
         const status = e instanceof ApiError ? e.status : 0;
-        setExchangeError(apiErrorMessage(e), status === 501);
+        setExchangeError(errorText(e), status === 501);
         // Land the reader on the page that shows the notice, then drop the
         // Clerk session so the button is clickable again rather than erroring
         // with "already signed in".
