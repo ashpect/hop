@@ -140,6 +140,11 @@ func (d *Door) static(w http.ResponseWriter, r *http.Request) {
 	if info, err := os.Stat(file); err != nil || info.IsDir() {
 		file = index
 	}
+	if file == index {
+		// The page names the build's hashed files: a browser must ask again
+		// each time, or it keeps an old app after the app is updated.
+		w.Header().Set("Cache-Control", "no-cache")
+	}
 	http.ServeFile(w, r, file)
 }
 

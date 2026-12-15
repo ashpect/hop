@@ -996,6 +996,18 @@ func TestE2E(t *testing.T) {
 	if !ok {
 		t.Logf("logs: server %s, clients %s %s %s", w.server.log, w.mac.log, w.home.log, w.mac2.log)
 	}
+	// E2E_HOLD=<file>: keep the world up to look at the app, until the file is removed.
+	if hold := os.Getenv("E2E_HOLD"); hold != "" {
+		writeFile(t, hold, "remove this file to end the run\n")
+		secret := strings.TrimSpace(readFile(t, filepath.Join(w.mac.home, "door-secret")))
+		t.Logf("holding: open %s/open?k=%s as Maya, and remove %s to end the run", w.mac.base(), secret, hold)
+		for {
+			if _, err := os.Stat(hold); err != nil {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+	}
 }
 
 // ---- checks ----

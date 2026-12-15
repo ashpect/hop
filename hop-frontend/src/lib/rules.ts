@@ -5,8 +5,10 @@ import type { Conversation, Person, Rule } from "../api/types";
 import { dayMonth, momentWords, plainText, remaining } from "./time";
 import { nameOf } from "./words";
 
-/** a rule that still answers: not revoked, and its end not passed */
-export const isActive = (r: Rule): boolean => r.status === "active" && !r.ended;
+/** a rule that still answers: not revoked, its end not passed, and its
+    resource still there (a rule about a resource that went away stays as
+    history and answers nothing, 02 open point 4) */
+export const isActive = (r: Rule): boolean => r.status === "active" && !r.ended && !r.resource.gone;
 
 const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
 
@@ -23,9 +25,13 @@ export function ruleLeft(r: Rule, now: number): string {
   return remaining(r.ends_at, now);
 }
 
-/** how a rule that no longer answers ended: "revoked on 30 Nov", "ran out on 5 Dec" */
+/** how a rule that no longer answers ended: "revoked on 30 Nov", "ran out on 5 Dec", "its resource is gone" */
 export const ruleEnded = (r: Rule): string =>
-  r.revoked_at ? `revoked on ${dayMonth(r.revoked_at)}` : `ran out on ${dayMonth(r.ends_at ?? r.created_at)}`;
+  r.revoked_at
+    ? `revoked on ${dayMonth(r.revoked_at)}`
+    : r.resource.gone && !r.ended
+      ? "its resource is gone"
+      : `ran out on ${dayMonth(r.ends_at ?? r.created_at)}`;
 
 /** the rules that no longer answer, the one that stopped last first */
 export const endedFirst = (rules: Rule[]): Rule[] =>

@@ -26,6 +26,13 @@ describe("a rule in the list", () => {
     expect(ruleEnded(await rule(17))).toMatch(/^revoked on /);
     expect(ruleEnded(await rule(16))).toMatch(/^ran out on /);
   });
+  it("does not answer once its resource went away, and says so", async () => {
+    const gone = { ...(await rule(7)), resource: { ...(await rule(7)).resource, gone: true } };
+    expect(isActive(gone)).toBe(false);
+    expect(ruleEnded(gone)).toBe("its resource is gone");
+    expect(endsSoon([gone], NOW)).toEqual([]);
+    expect(endedFirst([gone]).map((r) => r.id)).toEqual([7]);
+  });
   it("lists ended rules by when they stopped answering, the latest first", async () => {
     const { rules } = await world().rules();
     const ended = endedFirst(rules);

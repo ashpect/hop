@@ -197,12 +197,13 @@ func TestDoorPassesCallsOnAsTheDevice(t *testing.T) {
 
 func TestDoorServesTheApp(t *testing.T) {
 	dt := newDoorTest(t)
-	if code, body, _ := dt.call(t, "GET", "/assets/app.js", "", nil); code != 200 || body != "console.log('hop')" {
-		t.Fatalf("a file: %d %q", code, body)
+	if code, body, h := dt.call(t, "GET", "/assets/app.js", "", nil); code != 200 || body != "console.log('hop')" || h.Get("Cache-Control") != "" {
+		t.Fatalf("a file: %d %q %q", code, body, h.Get("Cache-Control"))
 	}
 	for _, p := range []string{"/", "/people/dev"} {
-		if code, body, _ := dt.call(t, "GET", p, "", nil); code != 200 || !strings.Contains(body, "<title>hop</title>") {
-			t.Fatalf("%s: %d %q", p, code, body)
+		// The page is asked for again each time, so an updated app shows at once.
+		if code, body, h := dt.call(t, "GET", p, "", nil); code != 200 || !strings.Contains(body, "<title>hop</title>") || h.Get("Cache-Control") != "no-cache" {
+			t.Fatalf("%s: %d %q %q", p, code, body, h.Get("Cache-Control"))
 		}
 	}
 	for _, p := range []string{"/../../../../etc/passwd", "/assets/../../../../etc/passwd"} {
