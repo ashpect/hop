@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -119,8 +120,24 @@ func TestWatcherFollowsTheHopFolder(t *testing.T) {
 		t.Fatalf("a nested folder is part of its folder: %q", about)
 	}
 
-	os.RemoveAll(dir)
-	step("the hop folder went away")
+	// The hop folder itself is gone, as when it was moved: nothing is sent, so
+	// no resource, switch or grant is lost, and it goes on when it is back.
+	away := dir + "-moved"
+	os.Rename(dir, away)
+	before := len(f.syncs)
+	if err := w.Once(ctx); !errors.Is(err, errNoFolder) {
+		t.Fatalf("a missing hop folder: %v", err)
+	}
+	os.Rename(away, dir)
+	if err := w.Once(ctx); err != nil || len(f.syncs) != before {
+		t.Fatalf("a missing hop folder made %d syncs, %v", len(f.syncs)-before, err)
+	}
+
+	// An empty hop folder is the owner's doing, and takes its resources away.
+	os.RemoveAll(filepath.Join(dir, "atlas"))
+	os.Remove(filepath.Join(dir, "renamed.txt"))
+	os.Remove(filepath.Join(dir, "link.md"))
+	step("the hop folder was emptied")
 }
 
 func TestSizeWords(t *testing.T) {

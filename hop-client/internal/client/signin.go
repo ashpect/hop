@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,6 +27,15 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 		return Config{}, errors.New("--server must be the hop server's address, such as http://127.0.0.1:3931")
 	}
 	server = strings.TrimRight(server, "/")
+	kept, _ := LoadConfig(s.Home) // signing in again keeps the folder of last time
+	if s.Folder, err = s.folder(kept.Folder); err != nil {
+		return Config{}, err
+	}
+	if s.Folder != kept.Folder && !s.UseFolder {
+		if err := emptyFolder(s.Folder); err != nil {
+			return Config{}, err
+		}
+	}
 	if name == "" {
 		name = computerName()
 	}
@@ -84,7 +94,7 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 		return Config{}, fmt.Errorf("Could not add this device: %w", err)
 	}
 	cfg := Config{Server: server, DeviceID: reg.Device.ID, Ident: reg.Device.Ident, Name: reg.Device.Name,
-		Token: reg.Token, Username: sess.Username}
+		Token: reg.Token, Username: sess.Username, Folder: s.Folder}
 	if err := SaveConfig(s.Home, cfg); err != nil {
 		return Config{}, err
 	}
@@ -94,6 +104,24 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 	fmt.Fprintf(out, "This device is %s. Put a file or a folder in %s to share it; every action starts off.\n",
 		cfg.Ident, s.Folder)
 	return cfg, nil
+}
+
+// emptyFolder refuses a hop folder that already holds things: everything at
+// its top would become a resource, its name and size known to the server.
+func emptyFolder(folder string) error {
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	items := slices.DeleteFunc(entries, func(e os.DirEntry) bool { return !shareable(e) })
+	if len(items) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s already holds %d things, such as %s. Everything in the hop folder becomes a resource.\n"+
+		"Choose another place with --folder, or take this one as it is with --use-folder.", folder, len(items), items[0].Name())
 }
 
 // computerName is the name the owner gave this Mac, such as "Maya's MacBook".

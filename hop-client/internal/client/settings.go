@@ -15,7 +15,8 @@ import (
 // Settings are the client's settings (impl/21-contract.md, part 4.10).
 type Settings struct {
 	Home      string // HOP_CLIENT_HOME, --home: everything the client owns
-	Folder    string // HOP_FOLDER, --folder: the hop folder
+	Folder    string // HOP_FOLDER, --folder: the hop folder; empty: the one hop init kept, or ~/Desktop/hop
+	UseFolder bool   // --use-folder: hop init may take a folder that already holds things
 	Door      string // HOP_DOOR_ADDR, --door: the local door, on 127.0.0.1 only
 	App       string // HOP_APP_DIR, --app: the built app
 	ClaudeBin string // HOP_CLAUDE_BIN: the Claude Code CLI
@@ -36,7 +37,7 @@ func FromEnv(getenv func(string) string) Settings {
 	}
 	return Settings{
 		Home:      or("HOP_CLIENT_HOME", filepath.Join(home, ".hop-client")),
-		Folder:    or("HOP_FOLDER", filepath.Join(home, "Desktop", "hop")),
+		Folder:    getenv("HOP_FOLDER"),
 		Door:      or("HOP_DOOR_ADDR", "127.0.0.1:3941"),
 		App:       or("HOP_APP_DIR", filepath.Join(filepath.Dir(exe), "app")),
 		ClaudeBin: or("HOP_CLAUDE_BIN", "claude"),
@@ -54,6 +55,24 @@ type Config struct {
 	Name     string `json:"name"`
 	Token    string `json:"token"` // the device credential, hopd_...
 	Username string `json:"username"`
+	Folder   string `json:"folder"` // the hop folder hop init set up
+}
+
+// folder is the hop folder as an absolute path: the one given, else the one
+// hop init kept, else ~/Desktop/hop.
+func (s Settings) folder(kept string) (string, error) {
+	f := s.Folder
+	if f == "" {
+		f = kept
+	}
+	if f == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		f = filepath.Join(home, "Desktop", "hop")
+	}
+	return filepath.Abs(f)
 }
 
 // ErrNotSetUp is the answer of every command but init before hop init ran.

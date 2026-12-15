@@ -25,6 +25,9 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
+	if s.Folder, err = s.folder(cfg.Folder); err != nil {
+		return err
+	}
 	api := &API{Base: cfg.Server, Token: cfg.Token}
 	var me wire.ClientMe
 	if _, err := api.Call(ctx, "GET", "/api/v1/client/me", nil, &me); err != nil {
@@ -32,9 +35,6 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 			return ErrSignedOut
 		}
 		slog.Warn("the hop server cannot be reached yet; hop keeps trying", "server", cfg.Server, "err", err)
-	}
-	if err := os.MkdirAll(s.Folder, 0o755); err != nil {
-		return err
 	}
 	var runAgent agent.Agent = &claudeAgent{s: s}
 	if s.FakeAgent != "" {

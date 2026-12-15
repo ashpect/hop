@@ -24,7 +24,7 @@ func TestD40_InitSignsIn(t *testing.T) {
 		t.Fatalf("polled %d times, want a wait and an answer", f.polls)
 	}
 	want := Config{Server: f.URL, DeviceID: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", Ident: "hop@maya-macbook",
-		Name: "MacBook", Token: deviceToken, Username: "maya"}
+		Name: "MacBook", Token: deviceToken, Username: "maya", Folder: s.Folder}
 	if cfg != want {
 		t.Fatalf("got %+v", cfg)
 	}
@@ -37,6 +37,29 @@ func TestD40_InitSignsIn(t *testing.T) {
 	}
 	if info, err := os.Stat(s.Folder); err != nil || !info.IsDir() {
 		t.Fatalf("the hop folder was not made: %v", err)
+	}
+}
+
+// A hop folder that already holds things is taken only when the owner says so.
+func TestInitAsksBeforeItTakesAFullFolder(t *testing.T) {
+	f := newFakeServer(t)
+	s := Settings{Home: filepath.Join(t.TempDir(), "home"), Folder: hopFolder(t)}
+	ctx := context.Background()
+	_, err := SignIn(ctx, s, f.URL, "MacBook", nil, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "already holds 2 things, such as atlas") || !strings.Contains(err.Error(), "--use-folder") {
+		t.Fatalf("a full folder: %v", err)
+	}
+	if f.polls != 0 {
+		t.Fatal("it was refused only after the sign in began")
+	}
+	s.UseFolder = true
+	if _, err := SignIn(ctx, s, f.URL, "MacBook", nil, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	// Signing in again, with no folder named, keeps the folder of last time.
+	again, err := SignIn(ctx, Settings{Home: s.Home}, f.URL, "MacBook", nil, &strings.Builder{})
+	if err != nil || again.Folder != s.Folder {
+		t.Fatalf("signing in again: %q, %v", again.Folder, err)
 	}
 }
 

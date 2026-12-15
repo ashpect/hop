@@ -44,12 +44,17 @@ var fileActions = []wire.Action{
 	{Name: "write", Needs: wire.Needs{Kind: "instruction"}, Gives: wire.Gives{Kind: "version"}},
 }
 
+// errNoFolder: the hop folder itself is not there (renamed, moved, or on a
+// disk that is not connected).
+var errNoFolder = errors.New("the hop folder is missing; its resources stay as they are until it is back")
+
 // Scan lists the items at the top of the hop folder. Hidden items, links,
-// and names the server cannot take are left out. A missing folder is empty.
+// and names the server cannot take are left out. A missing folder is
+// errNoFolder, never an empty list: that would take every resource away.
 func Scan(folder string) ([]Item, error) {
 	entries, err := os.ReadDir(folder)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, errNoFolder
 	}
 	if err != nil {
 		return nil, err
@@ -57,7 +62,7 @@ func Scan(folder string) ([]Item, error) {
 	var items []Item
 	for _, e := range entries {
 		name := e.Name()
-		if strings.HasPrefix(name, ".") || !usableName(name) {
+		if !shareable(e) {
 			continue
 		}
 		switch {
@@ -77,6 +82,11 @@ func Scan(folder string) ([]Item, error) {
 		}
 	}
 	return items, nil
+}
+
+// shareable says whether an item at the top of the hop folder is a resource.
+func shareable(e fs.DirEntry) bool {
+	return !strings.HasPrefix(e.Name(), ".") && usableName(e.Name()) && (e.Type().IsRegular() || e.IsDir())
 }
 
 // usableName holds to the server's rule for a name: 1 to 180 characters
@@ -133,9 +143,14 @@ type Watcher struct {
 func (w *Watcher) Run(ctx context.Context) {
 	t := time.NewTicker(w.Every)
 	defer t.Stop()
+	said := ""
 	for {
-		if err := w.Once(ctx); err != nil && ctx.Err() == nil {
-			slog.Warn("the hop folder could not be registered; trying again", "err", err)
+		err := w.Once(ctx)
+		if err == nil {
+			said = ""
+		} else if ctx.Err() == nil && err.Error() != said { // said once, not on every look
+			said = err.Error()
+			slog.Warn("the hop folder could not be registered; trying again", "hop_folder", w.Folder, "err", err)
 		}
 		select {
 		case <-ctx.Done():
