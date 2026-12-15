@@ -16,7 +16,8 @@ export const useDevices = () => useQuery({ queryKey: ["devices"], queryFn: api.d
 export const useActivity = (q: ActivityQuery, enabled = true) => useQuery({ queryKey: ["activity", q], queryFn: () => api.activity(q), enabled });
 export const useConnections = () => useQuery({ queryKey: ["connections"], queryFn: api.connections });
 export const useRules = () => useQuery({ queryKey: ["rules"], queryFn: api.rules });
-export const useConversation = () => useQuery({ queryKey: ["conversation"], queryFn: api.conversation });
+/** the open rule conversation: read after every change and on focus, not polled */
+export const useConversation = () => useQuery({ queryKey: ["conversation"], queryFn: api.conversation, refetchInterval: false });
 /** the client's local door; only asked when there is one */
 export const useLocal = (enabled: boolean) =>
   useQuery({ queryKey: ["local"], queryFn: api.localStatus, enabled, refetchInterval: false });
