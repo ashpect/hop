@@ -3,49 +3,46 @@ package server
 
 import (
 	"net/http"
-	"strings"
 
-	"github.com/conscience-ai/netlayer/connectors"
-	"github.com/conscience-ai/netlayer/internal/app/access"
-	"github.com/conscience-ai/netlayer/internal/app/ai"
 	"github.com/conscience-ai/netlayer/internal/app/apikey"
-	"github.com/conscience-ai/netlayer/internal/app/callback"
 	"github.com/conscience-ai/netlayer/internal/app/clerkauth"
+	"github.com/conscience-ai/netlayer/internal/app/client"
 	"github.com/conscience-ai/netlayer/internal/app/connection"
-	"github.com/conscience-ai/netlayer/internal/app/daemon"
 	"github.com/conscience-ai/netlayer/internal/app/device"
-	"github.com/conscience-ai/netlayer/internal/app/dispatch"
+	"github.com/conscience-ai/netlayer/internal/app/devices"
+	"github.com/conscience-ai/netlayer/internal/app/fakemodel"
+	"github.com/conscience-ai/netlayer/internal/app/grants"
 	"github.com/conscience-ai/netlayer/internal/app/llm"
 	"github.com/conscience-ai/netlayer/internal/app/mcp"
 	"github.com/conscience-ai/netlayer/internal/app/oauth"
-	"github.com/conscience-ai/netlayer/internal/app/pairing"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
-	"github.com/conscience-ai/netlayer/internal/app/resource"
+	"github.com/conscience-ai/netlayer/internal/app/requests"
+	"github.com/conscience-ai/netlayer/internal/app/resources"
 	"github.com/conscience-ai/netlayer/internal/app/rules"
+	"github.com/conscience-ai/netlayer/internal/app/screen"
 	"github.com/conscience-ai/netlayer/internal/app/user"
 )
 
+// registerRoutes builds every repository, service and handler and registers
+// every route (impl/21-contract.md, parts 3 to 5).
 func (s *Server) registerRoutes() {
 	// Repositories
 	userRepo := repository.NewUserRepository(s.DB)
-	resourceRepo := repository.NewResourceRepository(s.DB)
-	grantRepo := repository.NewAccessGrantRepository(s.DB)
-	requestRepo := repository.NewAccessRequestRepository(s.DB)
 	connectionRepo := repository.NewConnectionRepository(s.DB)
-	hopRepo := repository.NewHopRepository(s.DB)
-	daemonRepo := repository.NewDaemonRepository(s.DB, s.cfg.Cipher)
 	apiKeyRepo := repository.NewApiKeyRepository(s.DB)
-	capabilityRepo := repository.NewCapabilityRepository(s.DB)
 	ruleRepo := repository.NewRuleRepository(s.DB)
+	deviceRepo := repository.NewDeviceRepository(s.DB)
+	resourceRepo := repository.NewResourceRepository(s.DB)
+	grantRepo := repository.NewGrantRepository(s.DB)
+	requestRepo := repository.NewRequestRepository(s.DB)
 
-	// User services / handlers
-	userService := user.NewUserService(userRepo, resourceRepo, s.cfg.JWTSecret, s.cfg.JWTExpiration)
+	// Accounts and sign in.
+	userService := user.NewUserService(userRepo, s.cfg.JWTSecret, s.cfg.JWTExpiration)
 	userHandler := user.NewUserHandler(userService)
 
 	// "Sign in with Google via Clerk": verify Clerk's RS256 session JWT
-	// against the issuer's JWKS, then mint hop's OWN session token. Unset
-	// CLERK_ISSUER leaves the endpoints answering 501 (main.go warns once) —
-	// password login is unaffected either way.
+	// against the issuer's JWKS, then mint hop's own session token. Unset
+	// CLERK_ISSUER leaves the endpoints answering 501.
 	clerkHandler := clerkauth.NewHandler(clerkauth.NewService(
 		clerkauth.NewVerifier(clerkauth.Config{
 			Issuer:            s.cfg.ClerkIssuer,
@@ -56,100 +53,63 @@ func (s *Server) registerRoutes() {
 		s.cfg.JWTSecret,
 	))
 
-	// Deterministic access flow (request → approve/reject → grant → check)
-	accessService := access.NewAccessService(userRepo, resourceRepo, grantRepo, requestRepo, hopRepo)
-	accessHandler := access.NewAccessHandler(accessService)
+	// The free-text screen (decisions 1 and 23): Claude, or the fake model's
+	// script with HOP_FAKE_MODEL (main.go checked that it loads).
+	var scr screen.Screener = llm.NewAnthropicScreener(s.cfg.AnthropicAPIKey, s.cfg.AnthropicModel)
+	if s.cfg.FakeModel != "" {
+		fake, err := fakemodel.Load(s.cfg.FakeModel)
+		if err != nil {
+			panic(err)
+		}
+		scr = fake
+	}
 
-	// Connections: ask, accept, decline, remove. Only a connection can ask
-	// for access. The user search lives here too, for the connection state.
-	connectionHandler := connection.NewHandler(connection.NewService(userRepo, connectionRepo))
+	// Requests: every decision, Allow and Deny, the log, the run hand-off.
+	requestService := requests.NewService(userRepo, connectionRepo, resourceRepo, requestRepo, scr, requests.Config{
+		RulesEnabled: s.cfg.RulesEnabled, AskBudget: s.cfg.AskBudget, PublicBaseURL: s.cfg.PublicBaseURL})
+	requestHandler := requests.NewHandler(requestService)
+	startJanitor(requestService)
 
-	// Rules: the owner's answers given in advance. List, one rule, revoke, and
-	// the rule conversation that creates them, on Claude (RULES_MODEL);
-	// RULES_ENABLED=false turns these off and skips the rule check in /mcp.
+	connectionHandler := connection.NewHandler(connection.NewService(userRepo, connectionRepo, grantRepo))
+	grantHandler := grants.NewHandler(grantRepo, userRepo)
+	resourceHandler := resources.NewHandler(resourceRepo)
+	deviceHandler := devices.NewHandler(deviceRepo)
+	clientHandler := client.NewHandler(userRepo, deviceRepo, resourceRepo, requestRepo, requestService.Hub)
+
+	// Rules: the owner's answers given in advance, and the conversation that
+	// creates them (RULES_MODEL). RULES_ENABLED=false turns these off and
+	// skips the rule step of every request.
 	ruleModel := llm.NewAnthropicRuleModel(s.cfg.AnthropicAPIKey, s.cfg.RulesModel)
-	ruleConversations := rules.NewConversations(repository.NewRuleConversationRepository(s.DB), connectionRepo, ruleModel)
+	ruleConversations := rules.NewConversations(repository.NewRuleConversationRepository(s.DB), connectionRepo, resourceRepo, ruleModel)
 	rulesHandler := rules.NewHandler(rules.NewService(ruleRepo), ruleConversations, s.cfg.RulesEnabled)
 
-	// Daemon registration (endpoint URL + rotating shared secret, shown once).
-	// AllowPrivateEndpoints=false (hosted broker) arms the SSRF guard. The
-	// user, hop and request repos back the pull-transport job routes
-	// (secret-authed long-poll claiming, docs/daemon.md §3.5).
-	daemonService := daemon.NewDaemonService(daemonRepo, userRepo, hopRepo, requestRepo, s.cfg.AllowPrivateEndpoints)
-	daemonHandler := daemon.NewDaemonHandler(daemonService)
+	// Per-user API keys for /mcp. The client makes Claude Code's with its
+	// device credential.
+	apiKeyHandler := apikey.NewApiKeyHandler(apikey.NewApiKeyService(apiKeyRepo))
 
-	// Per-user API keys for the /mcp connection (shown once, hashed at rest)
-	apiKeyService := apikey.NewApiKeyService(apiKeyRepo)
-	apiKeyHandler := apikey.NewApiKeyHandler(apiKeyService)
+	// The device sign-in (internal/app/device): how a client signs in. Its
+	// verify_url points at the app (APP_BASE_URL).
+	deviceCodeHandler := device.NewHandler(device.NewService(repository.NewDeviceCodeRepository(s.DB), userService, s.cfg.AppBaseURL))
 
-	// Pairing codes (device-flow-style connect): mint a short code on the
-	// dashboard, the agent claims it for a fresh key — the raw key never
-	// rides the paste-prompt. Claim stores the key with the claim, in one
-	// transaction.
-	pairingRepo := repository.NewPairingRepository(s.DB)
-	pairingService := pairing.NewService(pairingRepo, s.cfg.PublicBaseURL)
-	pairingHandler := pairing.NewHandler(pairingService)
-
-	// Device flow (internal/app/device): how a CLI signs in when it holds no
-	// credential — `hop init` starts a login, the human approves the short code
-	// in an already-signed-in browser, and the CLI's poll claims a normal
-	// session. The reason it exists: Google/Clerk accounts have NO password, so
-	// the old username+password prompt could never onboard them.
-	deviceRepo := repository.NewDeviceCodeRepository(s.DB)
-	deviceService := device.NewService(deviceRepo, userService, s.cfg.PublicBaseURL)
-	deviceHandler := device.NewHandler(deviceService)
-
-	// OAuth 2.1 for /mcp — the only path the no-custom-header UIs (claude.ai
-	// connectors, ChatGPT) can take. hop is both AS (issues tokens against its
-	// own accounts; userService verifies the consent-step password) and RS
-	// (the verifier validates tokens at /mcp).
-	oauthRepo := repository.NewOAuthRepository(s.DB)
-	oauthService := oauth.NewService(oauthRepo, userService, s.cfg.PublicBaseURL, s.cfg.OAuthSigningKey, s.cfg.OAuthRedirectHosts)
+	// OAuth 2.1 for /mcp: hop is both the authorization server and the
+	// resource server.
+	oauthService := oauth.NewService(repository.NewOAuthRepository(s.DB), userService, s.cfg.PublicBaseURL, s.cfg.OAuthSigningKey, s.cfg.OAuthRedirectHosts)
 	oauthHandler := oauth.NewHandler(oauthService)
 	oauthVerifier := oauth.NewVerifier(s.cfg.OAuthSigningKey, oauthService.Resource())
 
-	// Async-reply callback for agent receivers (per-hop capability token —
-	// not JWT-gated) + the babysitter that fails hops whose callback never
-	// comes.
-	callbackHandler := callback.NewHandler(callback.NewService(hopRepo))
-	startHopJanitor(hopRepo)
-
-	// The request parser's model.
-	sampler := llm.NewAnthropicSampler(s.cfg.AnthropicAPIKey, s.cfg.AnthropicModel)
-
-	// Custom resource types (real, DB-backed — tier1_implementation §2.3):
-	// type + verbs + the owner's instance; GetCatalogForUser then serves the
-	// enriched catalog to the parser.
-	resourceService := resource.NewService(resourceRepo)
-	resourceHandler := resource.NewHandler(resourceService)
-
-	// MCP endpoint — the full deterministic hop flow needs the parser, the
-	// sampler, and every repo the decision table touches.
-	parser := ai.New()
+	// The asker's MCP tools.
 	mcpServer := mcp.New(mcp.Deps{
-		Parser:         parser,
-		Sampler:        sampler,
 		Users:          userRepo,
-		Resources:      resourceRepo,
 		Connections:    connectionRepo,
-		Grants:         grantRepo,
-		Requests:       requestRepo,
-		Hops:           hopRepo,
-		Daemons:        daemonRepo,
+		Resources:      resourceRepo,
 		APIKeys:        apiKeyRepo,
-		Rules:          ruleRepo,
-		RulesEnabled:   s.cfg.RulesEnabled,
-		Dispatcher:     dispatch.New(s.cfg.AllowPrivateEndpoints),
+		Requests:       requestService,
 		DevTrustHeader: s.cfg.DevTrustHeader,
-		PublicBaseURL:  s.cfg.PublicBaseURL,
-		DaemonSvc:      daemonService,
-		Capabilities:   capabilityRepo,
 		OAuth:          oauthVerifier,
 	})
 
 	mux := s.mux
 
-	// Root + health
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -161,143 +121,91 @@ func (s *Server) registerRoutes() {
 		}
 		w.Write([]byte("Hello, World!"))
 	})
-
 	mux.HandleFunc("/health", CORSHandler(MethodHandler([]string{http.MethodGet}, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	})))
 
-	// Public user API — these bootstrap auth, so they take NO token: you
-	// can't have a token before you have an account / before you log in.
+	// Public: these make the credential, so they take none.
 	mux.HandleFunc("/api/v1/register", CORSHandler(MethodHandler([]string{http.MethodPost}, userHandler.CreateUser)))
 	mux.HandleFunc("/api/v1/login", CORSHandler(MethodHandler([]string{http.MethodPost}, userHandler.LoginUser)))
-	// Clerk sign-in — public for the same reason: the Clerk token (and then
-	// the 5-minute signup ticket) IS the credential. /auth/clerk either
-	// returns a hop session or asks for a username; /auth/clerk/complete
-	// spends the ticket and returns the session.
 	mux.HandleFunc("/api/v1/auth/clerk", CORSHandler(MethodHandler([]string{http.MethodPost}, clerkHandler.Exchange)))
 	mux.HandleFunc("/api/v1/auth/clerk/complete", CORSHandler(MethodHandler([]string{http.MethodPost}, clerkHandler.Complete)))
 
-	// Protected web API — every call requires a valid Bearer JWT (issued by
-	// /login). The acting identity is taken from the token, never the body.
+	// The owner's API (part 3): a web session or a device credential, which
+	// acts as its owner. The caller always comes from the credential.
 	// Order: CORS outermost so preflight OPTIONS needs no token; then Auth;
 	// then Method.
 	secret := s.cfg.JWTSecret
 	protected := func(methods []string, h http.HandlerFunc) http.HandlerFunc {
-		return CORSHandler(AuthHandler(secret, MethodHandler(methods, h)))
+		return CORSHandler(AuthHandler(secret, deviceRepo, MethodHandler(methods, h)))
 	}
-	mux.HandleFunc("/api/v1/getUserByUsername", protected([]string{http.MethodPost}, connectionHandler.Lookup))
-	mux.HandleFunc("/api/v1/connections", protected([]string{http.MethodGet}, connectionHandler.List))
-	mux.HandleFunc("/api/v1/connections/request", protected([]string{http.MethodPost}, connectionHandler.Request))
-	mux.HandleFunc("/api/v1/connections/accept", protected([]string{http.MethodPost}, connectionHandler.Accept))
-	mux.HandleFunc("/api/v1/connections/decline", protected([]string{http.MethodPost}, connectionHandler.Decline))
-	mux.HandleFunc("/api/v1/connections/remove", protected([]string{http.MethodPost}, connectionHandler.Remove))
-	mux.HandleFunc("/api/v1/requests", protected([]string{http.MethodGet}, accessHandler.Requests))
-	mux.HandleFunc("/api/v1/requests/decide", protected([]string{http.MethodPost}, accessHandler.Decide))
-	mux.HandleFunc("/api/v1/grants", protected([]string{http.MethodGet}, accessHandler.Grants))
-	mux.HandleFunc("/api/v1/grants/revoke", protected([]string{http.MethodPost}, accessHandler.RevokeGrant))
-	mux.HandleFunc("/api/v1/access/check", protected([]string{http.MethodGet}, accessHandler.Check))
-	mux.HandleFunc("/api/v1/resources", protected([]string{http.MethodGet}, accessHandler.Resources))
-	mux.HandleFunc("/api/v1/hops", protected([]string{http.MethodGet}, accessHandler.Hops))
-	mux.HandleFunc("/api/v1/rules", protected([]string{http.MethodGet}, rulesHandler.List))
-	mux.HandleFunc("/api/v1/rules/detail", protected([]string{http.MethodGet}, rulesHandler.Detail))
-	mux.HandleFunc("/api/v1/rules/revoke", protected([]string{http.MethodPost}, rulesHandler.Revoke))
-	mux.HandleFunc("/api/v1/rules/conversation", protected([]string{http.MethodGet}, rulesHandler.Conversation))
-	mux.HandleFunc("/api/v1/rules/conversation/message", protected([]string{http.MethodPost}, rulesHandler.Message))
-	mux.HandleFunc("/api/v1/rules/conversation/accept", protected([]string{http.MethodPost}, rulesHandler.Accept))
-	mux.HandleFunc("/api/v1/rules/conversation/edit", protected([]string{http.MethodPost}, rulesHandler.Edit))
-	mux.HandleFunc("/api/v1/rules/conversation/close", protected([]string{http.MethodPost}, rulesHandler.Close))
-	// Async-reply callback (docs/contract.md): the receiving agent POSTs
-	// its answer here, authenticated by the per-hop callback token minted at
-	// dispatch — deliberately NOT JWT-gated (the caller is a third-party
-	// agent) and no CORS (server-to-server). Method-qualified pattern, so the
-	// mux enforces POST.
-	mux.HandleFunc("POST /api/v1/hops/{id}/response", callbackHandler.Respond)
-	mux.HandleFunc("/api/v1/daemon", protected([]string{http.MethodGet, http.MethodPost}, daemonHandler.Daemon))
-	// Pull-transport job routes (docs/daemon.md §3.5): the daemon dials
-	// OUT. It parks on /jobs until a queued hop is claimed (or, with asks=1,
-	// a waiting ask is handed out for a notification), and posts the answer
-	// to /result. Secret-authed (X-Hop-User + X-Hop-Secret), deliberately NOT
-	// JWT-gated (the daemon is a long-lived process; JWTs expire) and no CORS
-	// (server-to-server).
-	mux.HandleFunc("GET /api/v1/daemon/jobs", daemonHandler.Jobs)
-	mux.HandleFunc("POST /api/v1/daemon/jobs/{id}/result", daemonHandler.Result)
-	// Secret-authed answer on the notification: the pull daemon POSTs the
-	// owner's approve or reject here, decided by the same AccessService the
-	// dashboard uses. Nothing runs: after an approve the sender sends again.
-	// Owner = the authenticated daemon; no JWT (long-lived daemon), no CORS
-	// (server-to-server).
-	mux.HandleFunc("POST /api/v1/daemon/requests/{id}/decide", daemonHandler.AsOwner(accessHandler.DecideOnDevice))
-
-	mux.HandleFunc("/api/v1/keys", protected([]string{http.MethodGet, http.MethodPost}, apiKeyHandler.Keys))
-	mux.HandleFunc("/api/v1/keys/revoke", protected([]string{http.MethodPost}, apiKeyHandler.Revoke))
-
-	// Pairing: start + status are JWT-gated (the dashboard owner); claim is
-	// PUBLIC — the pairing code IS the credential (CORS so the agent, and the
-	// dashboard SPA, can call it cross-origin).
-	mux.HandleFunc("/api/v1/pair/start", protected([]string{http.MethodPost}, pairingHandler.Start))
-	mux.HandleFunc("/api/v1/pair/status", protected([]string{http.MethodGet}, pairingHandler.Status))
-	mux.HandleFunc("/api/v1/pair/claim", CORSHandler(MethodHandler([]string{http.MethodPost}, pairingHandler.Claim)))
-
-	// Device flow (CLI login through the browser): start/poll are PUBLIC — the
-	// caller is a terminal with no credential, and the code+secret pair is what
-	// authenticates the poll. info/approve/deny are JWT-gated: the browser
-	// session is the only thing that can bind an account to a pending code, and
-	// the short code is guessed against a per-account count of wrong codes.
-	mux.HandleFunc("/api/v1/device/start", CORSHandler(MethodHandler([]string{http.MethodPost}, deviceHandler.Start)))
-	mux.HandleFunc("/api/v1/device/poll", CORSHandler(MethodHandler([]string{http.MethodPost}, deviceHandler.Poll)))
-	mux.HandleFunc("/api/v1/device/info", protected([]string{http.MethodGet}, deviceHandler.Info))
-	mux.HandleFunc("/api/v1/device/approve", protected([]string{http.MethodPost}, deviceHandler.Approve))
-	mux.HandleFunc("/api/v1/device/deny", protected([]string{http.MethodPost}, deviceHandler.Deny))
-
-	// Profile + settings (real, DB-backed): the name and users.timezone, which
-	// only this route stores and shows (docs/contract.md).
+	get, post := []string{http.MethodGet}, []string{http.MethodPost}
 	mux.HandleFunc("/api/v1/me", protected([]string{http.MethodGet, http.MethodPut}, userHandler.Me))
+	mux.HandleFunc("/api/v1/getUserByUsername", protected(post, connectionHandler.Lookup))
+	mux.HandleFunc("/api/v1/connections", protected(get, connectionHandler.List))
+	mux.HandleFunc("/api/v1/connections/request", protected(post, connectionHandler.Request))
+	mux.HandleFunc("/api/v1/connections/accept", protected(post, connectionHandler.Accept))
+	mux.HandleFunc("/api/v1/connections/decline", protected(post, connectionHandler.Decline))
+	mux.HandleFunc("/api/v1/connections/remove", protected(post, connectionHandler.Remove))
+	mux.HandleFunc("/api/v1/connections/revoke-everything", protected(post, connectionHandler.RevokeEverything))
+	mux.HandleFunc("/api/v1/requests", protected(get, requestHandler.Waiting))
+	mux.HandleFunc("/api/v1/requests/decide", protected(post, requestHandler.Decide))
+	mux.HandleFunc("/api/v1/activity", protected(get, requestHandler.Activity))
+	mux.HandleFunc("/api/v1/grants", protected(get, grantHandler.List))
+	mux.HandleFunc("/api/v1/grants/revoke", protected(post, grantHandler.Revoke))
+	mux.HandleFunc("/api/v1/resources", protected(get, resourceHandler.List))
+	mux.HandleFunc("/api/v1/resources/switch", protected(post, resourceHandler.Switch))
+	mux.HandleFunc("/api/v1/devices", protected([]string{http.MethodGet, http.MethodPost}, deviceHandler.Devices))
+	mux.HandleFunc("/api/v1/devices/rename", protected(post, deviceHandler.Rename))
+	mux.HandleFunc("/api/v1/devices/switch", protected(post, deviceHandler.Switch))
+	mux.HandleFunc("/api/v1/devices/remove", protected(post, deviceHandler.Remove))
+	mux.HandleFunc("/api/v1/rules", protected(get, rulesHandler.List))
+	mux.HandleFunc("/api/v1/rules/detail", protected(get, rulesHandler.Detail))
+	mux.HandleFunc("/api/v1/rules/revoke", protected(post, rulesHandler.Revoke))
+	mux.HandleFunc("/api/v1/rules/conversation", protected(get, rulesHandler.Conversation))
+	mux.HandleFunc("/api/v1/rules/conversation/message", protected(post, rulesHandler.Message))
+	mux.HandleFunc("/api/v1/rules/conversation/accept", protected(post, rulesHandler.Accept))
+	mux.HandleFunc("/api/v1/rules/conversation/edit", protected(post, rulesHandler.Edit))
+	mux.HandleFunc("/api/v1/rules/conversation/close", protected(post, rulesHandler.Close))
+	mux.HandleFunc("/api/v1/keys", protected([]string{http.MethodGet, http.MethodPost}, apiKeyHandler.Keys))
+	mux.HandleFunc("/api/v1/keys/revoke", protected(post, apiKeyHandler.Revoke))
 
-	// Custom resource types (real, DB-backed).
-	mux.HandleFunc("/api/v1/resources/types", protected([]string{http.MethodPost}, resourceHandler.CreateType))
+	// The device sign-in: start and poll are public, the terminal has no
+	// credential yet; info, approve and deny need the signed-in browser.
+	mux.HandleFunc("/api/v1/device/start", CORSHandler(MethodHandler(post, deviceCodeHandler.Start)))
+	mux.HandleFunc("/api/v1/device/poll", CORSHandler(MethodHandler(post, deviceCodeHandler.Poll)))
+	mux.HandleFunc("/api/v1/device/info", protected(get, deviceCodeHandler.Info))
+	mux.HandleFunc("/api/v1/device/approve", protected(post, deviceCodeHandler.Approve))
+	mux.HandleFunc("/api/v1/device/deny", protected(post, deviceCodeHandler.Deny))
 
-	// Connector packs (docs/contract.md) — public per-agent connect
-	// guides, fetched and executed by the agent itself from the dashboard's
-	// paste-prompt. No auth (they contain no secrets); {{BROKER_URL}} is
-	// substituted at serve time.
-	mux.HandleFunc("GET /connect/{agent}", CORSHandler(func(w http.ResponseWriter, r *http.Request) {
-		slug := strings.TrimSuffix(r.PathValue("agent"), ".md")
-		doc, ok := connectors.Get(slug, s.cfg.PublicBaseURL)
-		if !ok {
-			http.Error(w, "unknown agent — known guides: "+strings.Join(connectors.List(), ", "), http.StatusNotFound)
-			return
-		}
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Write([]byte(doc))
-	}))
+	// The asker's download (3.11): the token is the credential. No CORS.
+	mux.HandleFunc("GET /api/v1/results/{token}", requestHandler.Download)
 
-	// OAuth 2.1 for /mcp (docs/contract.md). Metadata + register + token are
-	// CORS-wrapped (browser MCP clients fetch them cross-origin); authorize is
-	// a top-level browser navigation that renders the login/consent HTML, so
-	// no CORS. All are public — OAuth manages its own auth.
-	corsGet := func(h http.HandlerFunc) http.HandlerFunc {
-		return CORSHandler(MethodHandler([]string{http.MethodGet}, h))
+	// The client's API (part 4): a device credential only. No CORS: a
+	// device calls from its own process, never from a page.
+	device := func(methods []string, h http.HandlerFunc) http.HandlerFunc {
+		return DeviceHandler(secret, deviceRepo, MethodHandler(methods, h))
 	}
-	corsPost := func(h http.HandlerFunc) http.HandlerFunc {
-		return CORSHandler(MethodHandler([]string{http.MethodPost}, h))
-	}
-	// RFC 9728 protected-resource metadata (root + the /mcp-suffixed path some
-	// clients derive from the resource path).
-	mux.HandleFunc("/.well-known/oauth-protected-resource", corsGet(oauthHandler.ProtectedResourceMetadata))
-	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", corsGet(oauthHandler.ProtectedResourceMetadata))
-	// RFC 8414 authorization-server metadata.
-	mux.HandleFunc("/.well-known/oauth-authorization-server", corsGet(oauthHandler.AuthServerMetadata))
-	mux.HandleFunc("/.well-known/oauth-authorization-server/mcp", corsGet(oauthHandler.AuthServerMetadata))
-	mux.HandleFunc("/oauth/register", corsPost(oauthHandler.Register))
-	mux.HandleFunc("/oauth/token", corsPost(oauthHandler.Token))
+	mux.HandleFunc("/api/v1/client/me", device(get, clientHandler.Me))
+	mux.HandleFunc("/api/v1/client/resources", device([]string{http.MethodPut}, clientHandler.Resources))
+	mux.HandleFunc("/api/v1/client/agents", device([]string{http.MethodPut}, clientHandler.Agents))
+	mux.HandleFunc("/api/v1/client/work", device(get, clientHandler.Work))
+	mux.HandleFunc("POST /api/v1/client/results/{request_id}", device(post, clientHandler.Result))
+
+	// OAuth 2.1 for /mcp. Metadata, register and token are CORS-wrapped
+	// (browser MCP clients fetch them cross-origin); authorize is a top-level
+	// browser page, so no CORS.
+	mux.HandleFunc("/.well-known/oauth-protected-resource", CORSHandler(MethodHandler(get, oauthHandler.ProtectedResourceMetadata)))
+	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", CORSHandler(MethodHandler(get, oauthHandler.ProtectedResourceMetadata)))
+	mux.HandleFunc("/.well-known/oauth-authorization-server", CORSHandler(MethodHandler(get, oauthHandler.AuthServerMetadata)))
+	mux.HandleFunc("/.well-known/oauth-authorization-server/mcp", CORSHandler(MethodHandler(get, oauthHandler.AuthServerMetadata)))
+	mux.HandleFunc("/oauth/register", CORSHandler(MethodHandler(post, oauthHandler.Register)))
+	mux.HandleFunc("/oauth/token", CORSHandler(MethodHandler(post, oauthHandler.Token)))
 	mux.HandleFunc("/oauth/authorize", MethodHandler([]string{http.MethodGet, http.MethodPost}, oauthHandler.Authorize))
 
-	// MCP endpoint — sender's Claude (or any MCP-capable client) connects here
-	// via Streamable HTTP. CORS is intentionally NOT applied: this endpoint is
-	// MCP-only, not browser-facing, and the SDK manages its own session/transport.
-	// The challenge wrapper checks the credential of every request. With none,
-	// or a bad one, it answers 401 with a WWW-Authenticate header, so OAuth
-	// clients can discover the AS and know when to refresh a token.
+	// MCP: the asker's agent connects here over Streamable HTTP. No CORS. The
+	// gate answers a request with no good credential 401 with a
+	// WWW-Authenticate header, so OAuth clients find the authorization server.
 	mux.Handle("/mcp", mcpAuthChallenge(s.cfg.PublicBaseURL, mcpServer.Authenticate, mcpServer.HTTPHandler()))
 }

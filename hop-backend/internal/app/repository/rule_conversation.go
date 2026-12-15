@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -33,12 +34,15 @@ type RuleMessage struct {
 	Body string // the text, or the card as JSON
 }
 
-// NewRule is one preset of the card as Accept saves it.
+// NewRule is one preset of the card as Accept saves it. Action "" is every
+// action of the resource. CardParts is the card sentence's parts as JSON,
+// "[]" when the card has none.
 type NewRule struct {
-	SenderID, ResourceType, Permission, Access string
-	StartsAt                                   *int64 // Unix seconds; nil starts the rule at Accept, by the database's NOW()
-	EndsAt                                     *int64 // Unix seconds; nil is forever
-	TypedSentence, CardSentence                string
+	SenderID, ResourceID, Action, Access string
+	StartsAt                             *int64 // Unix seconds; nil starts the rule at Accept, by the database's NOW()
+	EndsAt                               *int64 // Unix seconds; nil is forever
+	TypedSentence, CardSentence          string
+	CardParts                            string
 }
 
 // TurnEnd is everything one finished turn writes, in one transaction
@@ -268,14 +272,14 @@ func (r *ruleConversationRepository) finish(end *TurnEnd) error {
 		var ids []int64
 		for _, nr := range end.Rules {
 			res, err := tx.ExecContext(ctx,
-				`INSERT INTO rules (owner_id, sender_id, resource_type, permission, access, starts_at, ends_at,
-				                    typed_sentence, card_sentence, conversation_id)
-				 SELECT ?, ?, ?, ?, ?, COALESCE(FROM_UNIXTIME(?), NOW()), FROM_UNIXTIME(?), ?, ?, ?
+				`INSERT INTO rules (owner_id, sender_id, resource_id, action, access, starts_at, ends_at,
+				                    typed_sentence, card_sentence, card_parts, conversation_id)
+				 SELECT ?, ?, ?, NULLIF(?, ''), ?, COALESCE(FROM_UNIXTIME(?), NOW()), FROM_UNIXTIME(?), ?, ?, ?, ?
 				 FROM connections
 				 WHERE user_low = LEAST(?, ?) AND user_high = GREATEST(?, ?) AND status = 'accepted'
 				 FOR SHARE;`,
-				end.OwnerID, nr.SenderID, nr.ResourceType, nr.Permission, nr.Access, nr.StartsAt, nr.EndsAt,
-				nr.TypedSentence, nr.CardSentence, end.ConversationID,
+				end.OwnerID, nr.SenderID, nr.ResourceID, nr.Action, nr.Access, nr.StartsAt, nr.EndsAt,
+				nr.TypedSentence, nr.CardSentence, cmp.Or(nr.CardParts, "[]"), end.ConversationID,
 				end.OwnerID, nr.SenderID, end.OwnerID, nr.SenderID)
 			if err != nil {
 				return fmt.Errorf("repository.RuleConversationRepository.Finish: rule: %w", err)

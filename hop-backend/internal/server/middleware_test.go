@@ -19,7 +19,7 @@ const middlewareSecret = "middleware-test-secret"
 func call(t *testing.T, authz string) (int, *auth.Identity) {
 	t.Helper()
 	var seen *auth.Identity
-	h := AuthHandler(middlewareSecret, func(w http.ResponseWriter, r *http.Request) {
+	h := AuthHandler(middlewareSecret, nil, func(w http.ResponseWriter, r *http.Request) {
 		if id, ok := auth.IdentityFromContext(r.Context()); ok {
 			seen = id
 		}

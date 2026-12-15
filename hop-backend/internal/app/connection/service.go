@@ -22,12 +22,27 @@ var (
 // the login token and names the other person by username, so the pair it
 // acts on always contains the caller.
 type Service struct {
-	users repository.UserRepository
-	conns repository.ConnectionRepository
+	users  repository.UserRepository
+	conns  repository.ConnectionRepository
+	grants repository.GrantRepository
 }
 
-func NewService(users repository.UserRepository, conns repository.ConnectionRepository) *Service {
-	return &Service{users: users, conns: conns}
+func NewService(users repository.UserRepository, conns repository.ConnectionRepository, grants repository.GrantRepository) *Service {
+	return &Service{users: users, conns: conns, grants: grants}
+}
+
+// RevokeEverything ends the named person's access to the caller's
+// resources: every live grant, and every active allow rule about them.
+func (s *Service) RevokeEverything(callerID, username string) (grants, rules int64, err error) {
+	u, err := s.other(username)
+	if err != nil {
+		return 0, 0, err
+	}
+	grants, rules, err = s.grants.RevokeEverything(callerID, u.ID)
+	if err != nil {
+		return 0, 0, fmt.Errorf("connection.Service.RevokeEverything: %w", err)
+	}
+	return grants, rules, nil
 }
 
 func (s *Service) other(username string) (*db.User, error) {
@@ -87,7 +102,8 @@ func (s *Service) List(callerID string) ([]Row, error) {
 	out := []Row{}
 	for _, c := range rows {
 		out = append(out, Row{Username: c.Username, Name: c.Name,
-			State: stateOf(c.Status, c.RequestedBy, callerID), CreatedAt: c.CreatedAt, AcceptedAt: c.AcceptedAt})
+			State: stateOf(c.Status, c.RequestedBy, callerID), CreatedAt: c.CreatedAt, AcceptedAt: c.AcceptedAt,
+			LastAskedAt: c.LastAskedAt})
 	}
 	return out, nil
 }
@@ -139,9 +155,9 @@ func (s *Service) Decline(callerID, username string) (*Person, error) {
 	return s.act(callerID, username, StateNone, ErrNoRequest, s.conns.Decline)
 }
 
-// Remove ends a connection: each one's rules about the other and the grants
-// each holds on the other's resources are revoked, and the asks still waiting
-// between them are rejected, with the requests waiting on them.
+// Remove ends a connection (decision 28): each one's rules about the other
+// are revoked, the grants each holds on the other's resources end, and the
+// requests between them that have not run are denied, in both directions.
 func (s *Service) Remove(callerID, username string) (*Person, error) {
 	return s.act(callerID, username, StateNone, ErrNotConnected, s.conns.Remove)
 }

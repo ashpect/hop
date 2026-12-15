@@ -22,7 +22,7 @@ func Done(rules, about []*repository.RuleWithNames, now time.Time) string {
 	out := []string{"Done."}
 	var seen []string
 	for _, a := range about {
-		if key := a.Username + " " + a.ResourceType; !slices.Contains(seen, key) {
+		if key := a.Username + " " + a.ResourceID; !slices.Contains(seen, key) {
 			seen = append(seen, key)
 			out = append(out, fromNow(rules, a, now)...)
 		}
@@ -38,10 +38,10 @@ func Done(rules, about []*repository.RuleWithNames, now time.Time) string {
 // is named as on the card: the display name, or the username when
 // user.DisplayName drops the display name.
 func fromNow(rules []*repository.RuleWithNames, a *repository.RuleWithNames, now time.Time) []string {
-	name, resource, perms := cmp.Or(user.DisplayName(a.Name), a.Username), a.ResourceType, permissions(a.ResourceType)
+	name, resource, perms := cmp.Or(user.DisplayName(a.Name), a.Username), a.Resource, a.Actions
 	cuts := []time.Time{now}
 	for _, r := range rules {
-		if r.Username == a.Username && r.ResourceType == resource && r.Status == "active" {
+		if r.Username == a.Username && r.ResourceID == a.ResourceID && r.Status == "active" {
 			if r.StartsAt.After(now) {
 				cuts = append(cuts, r.StartsAt)
 			}
@@ -65,7 +65,7 @@ func fromNow(rules []*repository.RuleWithNames, a *repository.RuleWithNames, now
 		}
 		for _, p := range perms {
 			answer := ""
-			if r := repository.AnswerAt(rules, a.Username, resource, p, c); r != nil {
+			if r := repository.AnswerAt(rules, a.Username, a.ResourceID, p, c); r != nil {
 				answer = r.Access
 			}
 			s.answers = append(s.answers, answer)

@@ -122,24 +122,13 @@ func (s *stubUserRepo) AddUser(u *db.User) (*db.User, error) {
 	return &out, nil
 }
 
-type stubResourceRepo struct {
-	repository.ResourceRepository
-	provisioned []string
-}
-
-func (s *stubResourceRepo) EnsureDefaultResources(ownerID string) error {
-	s.provisioned = append(s.provisioned, ownerID)
-	return nil
-}
-
-func newTestService() (*UserService, *stubUserRepo, *stubResourceRepo) {
+func newTestService() (*UserService, *stubUserRepo) {
 	users := &stubUserRepo{existing: map[string]bool{}}
-	resources := &stubResourceRepo{}
-	return NewUserService(users, resources, "s3cret", time.Hour), users, resources
+	return NewUserService(users, "s3cret", time.Hour), users
 }
 
 func TestRegisterAppliesUsernameValidation(t *testing.T) {
-	svc, users, resources := newTestService()
+	svc, users := newTestService()
 
 	if _, err := svc.CreateUser(createUserRequest{Username: "admin", Password: "pw"}); !errors.Is(err, ErrUsernameReserved) {
 		t.Fatalf("reserved username registered: %v", err)
@@ -151,8 +140,7 @@ func TestRegisterAppliesUsernameValidation(t *testing.T) {
 		t.Fatal("a rejected registration still wrote a user")
 	}
 
-	// The happy path stores the folded name and provisions the account
-	// through the shared path.
+	// The happy path stores the folded name.
 	created, err := svc.CreateUser(createUserRequest{Username: "  Alice ", Name: "Alice", Email: "a@example.com", Password: "alice's password"})
 	if err != nil {
 		t.Fatalf("register: %v", err)
@@ -166,15 +154,12 @@ func TestRegisterAppliesUsernameValidation(t *testing.T) {
 	if users.added[0].Password == "" {
 		t.Error("a password registration must store a hash")
 	}
-	if len(resources.provisioned) != 1 {
-		t.Errorf("provisioning: resources=%v", resources.provisioned)
-	}
 }
 
 // Existing accounts are grandfathered: validation guards creation only, so a
 // legacy name that would now be refused still logs in and still resolves.
 func TestGrandfatheredUsernamesStillResolve(t *testing.T) {
-	svc, users, _ := newTestService()
+	svc, users := newTestService()
 	users.existing["admin"] = true
 
 	if _, err := svc.GetUserByUsername("admin"); err != nil {
@@ -187,7 +172,7 @@ func TestGrandfatheredUsernamesStillResolve(t *testing.T) {
 }
 
 func TestRegisterHandlerReturns400WithTheRule(t *testing.T) {
-	svc, _, _ := newTestService()
+	svc, _ := newTestService()
 	h := NewUserHandler(svc)
 
 	for _, username := range []string{"admin", "ab", "9x"} {
@@ -207,7 +192,7 @@ func TestRegisterHandlerReturns400WithTheRule(t *testing.T) {
 // Passwordless (Clerk-created) accounts must be unreachable through the
 // password paths, whatever password is presented.
 func TestLoginRejectsPasswordlessAccounts(t *testing.T) {
-	svc, users, _ := newTestService()
+	svc, users := newTestService()
 	sess, err := svc.CreateClerkUser("user_clerk_1", "a@example.com", "alice", "Alice")
 	if err != nil {
 		t.Fatalf("CreateClerkUser: %v", err)

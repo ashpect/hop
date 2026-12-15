@@ -1,141 +1,154 @@
+// Package mcp is the asker's side of hop (03-client-execution.md, "The
+// asker's side"): an agent reads what a connection offers with hop_offers,
+// and sends a request with hop_request, whose reply is the answer. The same
+// request sent again picks up an answer stored later.
 package mcp
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
+	"strings"
 
-	"github.com/conscience-ai/netlayer/internal/app/ai"
-	"github.com/conscience-ai/netlayer/internal/app/daemon"
-	"github.com/conscience-ai/netlayer/internal/app/dispatch"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/conscience-ai/netlayer/internal/app/oauth"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/conscience-ai/netlayer/internal/app/requests"
+	"github.com/conscience-ai/netlayer/internal/app/resources"
+	"github.com/conscience-ai/netlayer/internal/app/wire"
+	"github.com/conscience-ai/netlayer/internal/app/words"
 )
 
-// Server is hop's MCP endpoint. It owns one *mcpsdk.Server with the hop_send
-// tool registered and exposes it as an http.Handler via the Streamable HTTP
-// transport. A single Server can be safely shared across HTTP requests; the
-// SDK makes a session for each request and closes it when the request ends.
-//
-// Dependencies are injected at construction; nothing in this package reaches
-// into globals. Add new repos / modules here as later phases (4d policy,
-// 4e dispatch, 4f audit) come online.
-//
-// `sampler` is the parser's LLM port. It used to be constructed per-call from
-// the MCP session (sampling/createMessage back to the client), but mainstream
-// MCP clients don't implement sampling and the spec deprecated it. We now
-// inject a server-side sampler (see internal/app/llm).
+// Server is hop's MCP endpoint: Streamable HTTP, stateless, server name hop.
 type Server struct {
 	deps Deps
 	mcp  *mcpsdk.Server
 }
 
-// Deps is everything the hop_send flow needs, injected by the composition
-// root (routes.go). A struct rather than positional args — the flow touches
-// six repos and two parser ports.
+// Deps is what the tools need, injected by routes.go.
 type Deps struct {
-	Parser      *ai.Parser
-	Sampler     ai.Sampler
 	Users       repository.UserRepository
-	Resources   repository.ResourceRepository
 	Connections repository.ConnectionRepository
-	Grants      repository.AccessGrantRepository
-	Requests    repository.AccessRequestRepository
-	Hops        repository.HopRepository
-	Daemons     repository.DaemonRepository
+	Resources   repository.ResourceRepository
 	APIKeys     repository.ApiKeyRepository
-	Rules       repository.RuleRepository
-	Dispatcher  *dispatch.Dispatcher
-	// RulesEnabled mirrors config.RulesEnabled. False skips the rule check, so
-	// every request without a live grant prompts the owner (classic Hop).
-	RulesEnabled bool
-	// DevTrustHeader mirrors config.DevTrustHeader: when true, resolveSender
-	// falls back to the bare X-Hop-Sender username if no API key is presented
-	// (local testing only).
+	Requests    *requests.Service
+	// DevTrustHeader mirrors config.DevTrustHeader: the bare X-Hop-Sender
+	// username is taken with no credential (local testing only).
 	DevTrustHeader bool
-	// PublicBaseURL mirrors config.PublicBaseURL — the base for the async
-	// callback URLs handed to agent receivers.
-	PublicBaseURL string
-	// DaemonSvc backs the hop_setup onboarding tool (registration +
-	// validation live in one place; the HTTP route uses the same service).
-	DaemonSvc *daemon.DaemonService
-	// Capabilities backs hop_sync_capabilities (the agent's advisory tool
-	// manifest).
-	Capabilities repository.CapabilityRepository
-	// OAuth validates OAuth access tokens presented at /mcp (the path the
-	// no-custom-header UIs take). Nil disables the OAuth credential path,
-	// leaving only hop_ keys.
+	// OAuth validates OAuth access tokens; nil leaves only hop_ keys.
 	OAuth *oauth.Verifier
 }
 
-// New constructs a Server with the hop_send tool registered.
+// New builds the server with its two tools.
 func New(deps Deps) *Server {
 	s := &Server{deps: deps}
-
-	mcpServer := mcpsdk.NewServer(&mcpsdk.Implementation{
-		Name:    "hop",
-		Version: "0.1.0",
-	}, nil)
-
-	// The tool is named just "hop" so invocation feels natural — users say
-	// "hey hop, ask ashish…", not "hop_send". Internally the flow keeps the
-	// hop_send name (handler, docs, hops table).
-	mcpsdk.AddTool(mcpServer, &mcpsdk.Tool{
-		Name: "hop",
-		Description: "Send a request to another person's agent through hop. Use this whenever " +
-			"the user says things like \"hey hop…\", \"hop to ashish and…\", \"hop over to dana " +
-			"for…\", or asks for something that lives with another person (their calendar, " +
-			"documents, notes, reminders, contacts). " +
-			"Pass the user's request as one natural-language message; it must imply the " +
-			"recipient and what should happen. " +
-			"The recipient must be one of the user's hop connections, named by username or by name. " +
-			"hop resolves the recipient, classifies the " +
-			"request against their resource catalog, enforces the receiver's access grants, " +
-			"and dispatches to their agent. Sender identity is taken from the hop API key " +
-			"or OAuth access token the MCP client presents as an Authorization: Bearer header.",
-	}, s.hopSendHandler)
-
-	// The async companion: a hop that outran the bounded wait returns its
-	// hop_id; this fetches the eventual outcome (and doubles as a general
-	// "what happened to that hop" lookup for the sender).
-	mcpsdk.AddTool(mcpServer, &mcpsdk.Tool{
-		Name: "hop_status",
-		Description: "Check the outcome of a hop you sent earlier. Use this when a hop reply gave you " +
-			"a hop_id and told you to call hop_status: call it with that hop_id to fetch the answer " +
-			"once it lands. Only works for hops your own account sent.",
-	}, s.hopStatusHandler)
-
-	// Onboarding tools (docs/contract.md): the connecting agent runs
-	// these itself over the /mcp transport it just configured — identity is
-	// the API key's owner, so "whose receiver is this" comes for free.
-	mcpsdk.AddTool(mcpServer, &mcpsdk.Tool{
-		Name: "hop_setup",
-		Description: "Register YOUR agent as this hop account's receiver and verify the connection " +
-			"with a live test dispatch. Call this while following a hop connect guide " +
-			"(/connect/<agent>.md): pass your trigger webhook URL, the adapter (openclaw | hermes " +
-			"| generic), and your agent's own inbound token (OpenClaw hooks.token / Hermes " +
-			"API_SERVER_KEY). The registration is saved first and stays saved when the test fails; " +
-			"fix the problem and run hop_setup again.",
-	}, s.hopSetupHandler)
-	mcpsdk.AddTool(mcpServer, &mcpsdk.Tool{
-		Name: "hop_sync_capabilities",
-		Description: "Report the tools/connectors your agent can use (calendar, documents, notes, …). " +
-			"hop stores the list. Advisory only: grants are " +
-			"never changed by this. Re-run after your agent's configuration changes; each call " +
-			"replaces the previous manifest.",
-	}, s.hopSyncHandler)
-
-	s.mcp = mcpServer
+	m := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "hop", Version: "1.0.0"}, nil)
+	mcpsdk.AddTool(m, &mcpsdk.Tool{
+		Name: "hop_offers",
+		Description: "See what a connection offers you: the resources they share and the actions you may request on each, " +
+			"with what each action needs. Name the person by username or by name.",
+	}, s.offers)
+	mcpsdk.AddTool(m, &mcpsdk.Tool{
+		Name: "hop_request",
+		Description: "Send a request to a connection: name the person, one of the resources and actions hop_offers lists, " +
+			"what the action needs, and for how long you want access in case it has to be asked for (once, a time span " +
+			"such as 1h, or forever). If the reply says to wait, send the same request again later to get the answer.",
+	}, s.request)
+	s.mcp = m
 	return s
 }
 
-// HTTPHandler returns the http.Handler that should be mounted at /mcp on the
-// outer mux. Uses MCP's Streamable HTTP transport, stateless: every tool reads
-// the caller from its own request's headers and none uses a session, so the
-// server keeps no session between requests and a client that never ends one
-// costs nothing. POST carries JSON-RPC; GET answers 405 and DELETE 204.
+// HTTPHandler is mounted at /mcp. Stateless: every tool reads the caller
+// from its own request's headers, so no session is kept.
 func (s *Server) HTTPHandler() http.Handler {
 	return mcpsdk.NewStreamableHTTPHandler(
 		func(*http.Request) *mcpsdk.Server { return s.mcp },
 		&mcpsdk.StreamableHTTPOptions{Stateless: true},
 	)
+}
+
+// toolError is a call that could not be read, or a fault on hop's side.
+func toolError(text string) *mcpsdk.CallToolResult {
+	return &mcpsdk.CallToolResult{IsError: true, Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: "hop error: " + text}}}
+}
+
+func textResult(text string) *mcpsdk.CallToolResult {
+	return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: text}}}
+}
+
+// whoCalls is the caller of one tool call, from the HTTP request that
+// carried it; a failed check is answered as a tool error.
+func (s *Server) whoCalls(req *mcpsdk.CallToolRequest) (requests.Caller, *mcpsdk.CallToolResult) {
+	if req == nil || req.Extra == nil || req.Extra.Header == nil {
+		return requests.Caller{}, toolError("missing transport-level HTTP headers")
+	}
+	c, err := s.caller(req.Extra.Header)
+	var bad Unauthenticated
+	switch {
+	case errors.As(err, &bad):
+		return c, toolError(bad.Error())
+	case err != nil:
+		slog.Error("mcp credential check", "err", err)
+		return c, toolError("something went wrong on hop's side. Try again in a moment.")
+	}
+	return c, nil
+}
+
+// offers is hop_offers (impl/21-contract.md, 5.2): what each person the text
+// names offers the caller (decision 30).
+func (s *Server) offers(_ context.Context, req *mcpsdk.CallToolRequest, in wire.OffersArgs) (*mcpsdk.CallToolResult, wire.Offers, error) {
+	out := wire.Offers{People: []wire.Offer{}}
+	c, fail := s.whoCalls(req)
+	if fail != nil {
+		return fail, out, nil
+	}
+	text := strings.TrimSpace(in.Person)
+	if text == "" {
+		return toolError("person is required"), out, nil
+	}
+	found, err := s.deps.Requests.Match(c.ID, text)
+	if err != nil {
+		slog.Error("hop_offers", "err", err)
+		return toolError("something went wrong on hop's side. Try again in a moment."), out, nil
+	}
+	for _, u := range found {
+		if u.ID != c.ID {
+			ok, err := s.deps.Connections.AreConnected(c.ID, u.ID)
+			if err != nil {
+				slog.Error("hop_offers", "err", err)
+				return toolError("something went wrong on hop's side. Try again in a moment."), out, nil
+			}
+			if !ok {
+				continue
+			}
+		}
+		list, err := s.deps.Resources.List(u.ID)
+		if err != nil {
+			slog.Error("hop_offers", "err", err)
+			return toolError("something went wrong on hop's side. Try again in a moment."), out, nil
+		}
+		p := requests.Person(u.Username, u.Name)
+		out.People = append(out.People, wire.Offer{Username: p.Username, Name: p.Name, Resources: resources.Offered(list)})
+	}
+	if len(out.People) == 0 {
+		return textResult(words.NotConnected), out, nil
+	}
+	b, _ := json.Marshal(out) // the tool's own shapes: they always encode
+	return textResult(string(b)), out, nil
+}
+
+// request is hop_request (5.3): the order of checks of 5.4 runs in the
+// requests service, and its reply is told as it is.
+func (s *Server) request(ctx context.Context, req *mcpsdk.CallToolRequest, in wire.RequestArgs) (*mcpsdk.CallToolResult, wire.RequestOutcome, error) {
+	c, fail := s.whoCalls(req)
+	if fail != nil {
+		return fail, wire.RequestOutcome{Said: "authentication failed"}, nil
+	}
+	r := s.deps.Requests.Ask(ctx, c, in)
+	res := textResult(r.Text)
+	res.IsError = r.Bad
+	return res, r.Outcome, nil
 }

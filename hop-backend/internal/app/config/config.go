@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
-
-	"github.com/conscience-ai/netlayer/internal/app/crypto"
 )
 
 // Config holds all configuration for the application
@@ -21,7 +19,7 @@ import (
 type Config struct {
 	Port            string
 	AnthropicAPIKey string
-	AnthropicModel  string // optional; defaults to a sensible Claude Haiku model
+	AnthropicModel  string // ANTHROPIC_MODEL: the free-text screen's model, default claude-haiku-4-5
 	RulesModel      string // RULES_MODEL: the rule conversation's model, default claude-haiku-5-5
 	TracesEndpoint  string // OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: Phoenix's full /v1/traces address; empty turns tracing off
 	DBHost          string
@@ -36,32 +34,26 @@ type Config struct {
 	// trusting the bare X-Hop-Sender username if no API key is presented. For
 	// local single-machine testing ONLY — never on a shared/exposed broker.
 	DevTrustHeader bool
-	// AllowPrivateEndpoints (ALLOW_PRIVATE_ENDPOINTS, default true): whether
-	// daemon/agent endpoint URLs may point at loopback/private/link-local
-	// targets. True is right for local dev (the daemon advertises a LAN IP);
-	// set false (or 0, off, no, in any case) on a hosted broker — it turns on
-	// the SSRF guard so a user can't register the broker's own metadata
-	// service or internal hosts as their "agent". main.go logs at boot whether
-	// they are allowed. The guard is two checks: the URL at registration
-	// (daemon.validateEndpoint), and the address of every connection a
-	// dispatch opens (dispatch.New).
-	AllowPrivateEndpoints bool
 	// RulesEnabled (RULES_ENABLED, default true): false, 0, off or no, in any
 	// case, switch rules off. Every request without a live grant then prompts
 	// the owner (classic Hop), and the rule endpoints answer 503 "rules are
 	// off". main.go logs at boot whether rules are on, at any LOG_LEVEL.
 	RulesEnabled bool
 	// PublicBaseURL (PUBLIC_BASE_URL) is how the outside world reaches THIS
-	// broker — the base for the async callback URLs handed to agent receivers
-	// ({base}/api/v1/hops/{id}/response), the OAuth issuer/endpoints, and the
-	// connector docs' paste prompts. Defaults to http://127.0.0.1:<port>
-	// (local dev); a hosted broker must set its public https URL or async
-	// agents can't reply and OAuth discovery points at the wrong host.
+	// server: the OAuth issuer and endpoints, and the asker's download links
+	// (/api/v1/results/{token}). Defaults to http://127.0.0.1:<port>.
 	PublicBaseURL string
-	// Cipher seals the few at-rest secrets the server must present back
-	// (daemon secret, agent inbound_token). Built from ENCRYPTION_KEY (base64
-	// 32 bytes); absent => dev pass-through (plaintext, warned at boot).
-	Cipher *crypto.Cipher
+	// AppBaseURL (APP_BASE_URL) is where the app runs, for the device
+	// sign-in's verify_url (<APP_BASE_URL>/device?code=...). Defaults to
+	// PublicBaseURL.
+	AppBaseURL string
+	// FakeModel (HOP_FAKE_MODEL) is the path of a fake model's script
+	// (impl/21-contract.md, part 8). When set, the free-text screen answers
+	// from it and ANTHROPIC_API_KEY may be empty. Empty: the real model.
+	FakeModel string
+	// AskBudget (ASK_BUDGET_PER_WEEK, default 10) is how many questions each
+	// person may ask on each resource in a week (02-resources.md, open point 1).
+	AskBudget int
 	// OAuthSigningKey signs OAuth access tokens for /mcp. Kept DISTINCT from
 	// JWTSecret (which signs web sessions) so an access token can never be
 	// replayed as a web-session token or vice versa. Derived from JWTSecret
@@ -97,12 +89,28 @@ func LoadConfig() (*Config, error) {
 		portStr = "8080"
 	}
 
-	// Anthropic — used by the request parser.
+	// HOP_FAKE_MODEL: the fake model of the tests. With it the key may be empty.
+	fakeModel := strings.TrimSpace(os.Getenv("HOP_FAKE_MODEL"))
+
+	// Anthropic: the free-text screen and the rule conversation.
 	anthropicAPIKey := os.Getenv("ANTHROPIC_API_KEY")
-	if anthropicAPIKey == "" {
-		return nil, errors.New("ANTHROPIC_API_KEY is not set (used by the ai parser sampler)")
+	if anthropicAPIKey == "" && fakeModel == "" {
+		return nil, errors.New("ANTHROPIC_API_KEY is not set (used by the free-text screen and the rule conversation)")
 	}
-	anthropicModel := os.Getenv("ANTHROPIC_MODEL") // optional override
+	anthropicModel := strings.TrimSpace(os.Getenv("ANTHROPIC_MODEL"))
+	if anthropicModel == "" {
+		anthropicModel = "claude-haiku-4-5"
+	}
+
+	// ASK_BUDGET_PER_WEEK: the weekly question budget, default 10.
+	askBudget := 10
+	if v := strings.TrimSpace(os.Getenv("ASK_BUDGET_PER_WEEK")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return nil, errors.New("ASK_BUDGET_PER_WEEK must be a whole number, 0 or more")
+		}
+		askBudget = n
+	}
 
 	// RULES_MODEL: the rule conversation's Claude model, with the same key.
 	rulesModel := strings.TrimSpace(os.Getenv("RULES_MODEL"))
@@ -174,11 +182,6 @@ func LoadConfig() (*Config, error) {
 	// The words that switch off a setting whose default is true, in any case.
 	off := []string{"false", "0", "off", "no"}
 
-	// ALLOW_PRIVATE_ENDPOINTS: default true (local dev); an off word arms the
-	// SSRF guard on daemon/agent endpoint registration and on every dispatch
-	// connection (see Config field).
-	allowPrivateEndpoints := !slices.Contains(off, strings.ToLower(strings.TrimSpace(os.Getenv("ALLOW_PRIVATE_ENDPOINTS"))))
-
 	// RULES_ENABLED: default true; an off word switches rules off (see Config
 	// field).
 	rulesEnabled := !slices.Contains(off, strings.ToLower(strings.TrimSpace(os.Getenv("RULES_ENABLED"))))
@@ -190,11 +193,10 @@ func LoadConfig() (*Config, error) {
 		publicBaseURL = "http://127.0.0.1:" + portStr
 	}
 
-	// ENCRYPTION_KEY: base64 32-byte AES-256 key sealing at-rest secrets.
-	// Absent => dev pass-through (main.go WARNs); malformed => hard boot error.
-	cipher, err := crypto.New(os.Getenv("ENCRYPTION_KEY"))
-	if err != nil {
-		return nil, err
+	// APP_BASE_URL: where the app runs, for the device sign-in's verify_url.
+	appBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("APP_BASE_URL")), "/")
+	if appBaseURL == "" {
+		appBaseURL = publicBaseURL
 	}
 
 	// OAUTH_SIGNING_KEY: signs /mcp OAuth access tokens. Kept distinct from
@@ -247,10 +249,11 @@ func LoadConfig() (*Config, error) {
 		LogLevel:        logLevel,
 		DevTrustHeader:  devTrustHeader,
 
-		AllowPrivateEndpoints:  allowPrivateEndpoints,
 		RulesEnabled:           rulesEnabled,
 		PublicBaseURL:          publicBaseURL,
-		Cipher:                 cipher,
+		AppBaseURL:             appBaseURL,
+		FakeModel:              fakeModel,
+		AskBudget:              askBudget,
 		OAuthSigningKey:        oauthSigningKey,
 		OAuthRedirectHosts:     oauthRedirectHosts,
 		ClerkIssuer:            clerkIssuer,

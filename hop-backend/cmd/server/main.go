@@ -14,6 +14,7 @@ import (
 
 	"github.com/conscience-ai/netlayer/internal/app/config"
 	"github.com/conscience-ai/netlayer/internal/app/db"
+	"github.com/conscience-ai/netlayer/internal/app/fakemodel"
 	"github.com/conscience-ai/netlayer/internal/app/rules"
 	"github.com/conscience-ai/netlayer/internal/server"
 )
@@ -33,17 +34,21 @@ func main() {
 		Level: config.LogLevel,
 	})))
 
-	// Loud-but-non-fatal boot warnings for dev-grade secrets. Fine locally;
-	// a hosted broker must set these (see sample.env).
-	if !config.Cipher.Active() {
-		slog.Warn("ENCRYPTION_KEY not set — daemon secrets and agent inbound tokens are stored in plaintext (fine for local dev; set it on a hosted broker)")
-	}
 	if config.ClerkIssuer == "" {
-		slog.Warn("CLERK_ISSUER not set — sign in with Google via Clerk is disabled; /api/v1/auth/clerk* answer 501 (password login is unaffected)")
+		slog.Warn("CLERK_ISSUER not set: sign in with Google via Clerk is off; /api/v1/auth/clerk* answer 501 (password login is unaffected)")
 	}
-	// Its own handler, so LOG_LEVEL cannot hide it: a RULES_ENABLED or
-	// ALLOW_PRIVATE_ENDPOINTS value the server did not take shows at boot.
-	slog.New(slog.NewTextHandler(os.Stderr, nil)).Info("settings", "rules_enabled", config.RulesEnabled, "allow_private_endpoints", config.AllowPrivateEndpoints)
+	// Its own handler, so LOG_LEVEL cannot hide it: a RULES_ENABLED value the
+	// server did not take, or a fake model, shows at boot.
+	boot := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	boot.Info("settings", "rules_enabled", config.RulesEnabled, "ask_budget_per_week", config.AskBudget)
+	if config.FakeModel != "" {
+		// A script that cannot be read or parsed stops the server here.
+		if _, err := fakemodel.Load(config.FakeModel); err != nil {
+			slog.Error("loading the fake model", "err", err)
+			os.Exit(1)
+		}
+		boot.Info("settings", "fake_model", config.FakeModel)
+	}
 
 	// The rule conversation's traces go to Phoenix when
 	// OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is its full /v1/traces address.
@@ -61,21 +66,6 @@ func main() {
 			slog.Error("closing db", "err", err)
 		}
 	}()
-
-	// Seed the builtin resource taxonomy and backfill every user's builtin
-	// resource instances. All three calls are idempotent — safe on every boot.
-	if err := database.PopulateDefaultResources(); err != nil {
-		slog.Error("seeding resource types", "err", err)
-		os.Exit(1)
-	}
-	if err := database.PopulateDefaultPermissions(); err != nil {
-		slog.Error("seeding resource permissions", "err", err)
-		os.Exit(1)
-	}
-	if err := database.PopulateDefaultUserResources(); err != nil {
-		slog.Error("backfilling user resources", "err", err)
-		os.Exit(1)
-	}
 
 	// Create and start server
 	srv := server.New(config, database)

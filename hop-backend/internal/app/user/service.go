@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -36,10 +35,9 @@ var (
 // UserService handles user-related business logic. jwtSecret/jwtTTL are used
 // to mint a session token on successful login.
 type UserService struct {
-	userRepo     repository.UserRepository
-	resourceRepo repository.ResourceRepository
-	jwtSecret    string
-	jwtTTL       time.Duration
+	userRepo  repository.UserRepository
+	jwtSecret string
+	jwtTTL    time.Duration
 	// passwordFails counts password tries per account and client address, and
 	// accountFails per account alone, for /login and the OAuth consent page
 	// alike; a right password clears both.
@@ -48,28 +46,14 @@ type UserService struct {
 }
 
 // NewUserService creates a new user service
-func NewUserService(userRepo repository.UserRepository, resourceRepo repository.ResourceRepository, jwtSecret string, jwtTTL time.Duration) *UserService {
+// A new account has no resources until a device registers some.
+func NewUserService(userRepo repository.UserRepository, jwtSecret string, jwtTTL time.Duration) *UserService {
 	return &UserService{
 		userRepo:      userRepo,
-		resourceRepo:  resourceRepo,
 		jwtSecret:     jwtSecret,
 		jwtTTL:        jwtTTL,
 		passwordFails: auth.NewAttempts(auth.PasswordTries, auth.PasswordWindow),
 		accountFails:  auth.NewAttempts(auth.AccountPasswordTries, auth.PasswordWindow),
-	}
-}
-
-// provisionNewAccount runs everything a brand-new account needs beyond its
-// users row. EVERY account-creation path must call it — password
-// registration and the Clerk signup completion alike — so a federated user is
-// never a second-class account missing its resources.
-func (s *UserService) provisionNewAccount(userID string) {
-	// Provision the builtin resources (calendar/file/reminder/notes/contacts)
-	// so the new user immediately has instances others can be granted access
-	// to. Failure doesn't fail registration — the boot-time backfill
-	// (db.PopulateDefaultUserResources) self-heals on next restart.
-	if err := s.resourceRepo.EnsureDefaultResources(userID); err != nil {
-		slog.Error("provisioning default resources", "user_id", userID, "err", err)
 	}
 }
 
@@ -124,8 +108,6 @@ func (s *UserService) CreateUser(req createUserRequest) (*createUserResponse, er
 	if err != nil {
 		return nil, err
 	}
-
-	s.provisionNewAccount(createdUser.ID)
 
 	// Return response without password
 	return &createUserResponse{
@@ -213,7 +195,6 @@ func (s *UserService) CreateClerkUser(clerkUserID, email, rawUsername, name stri
 		return nil, err
 	}
 
-	s.provisionNewAccount(created.ID)
 	return s.sessionFor(created)
 }
 

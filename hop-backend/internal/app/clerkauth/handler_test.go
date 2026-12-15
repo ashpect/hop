@@ -65,32 +65,19 @@ func (f *fakeUserRepo) GetUserByClerkID(clerkUserID string) (*db.User, error) {
 	return nil, repository.ErrNotFound
 }
 
-// fakeResourceRepo records that provisioning happened.
-type fakeResourceRepo struct {
-	repository.ResourceRepository
-	provisioned []string
-}
-
-func (f *fakeResourceRepo) EnsureDefaultResources(ownerID string) error {
-	f.provisioned = append(f.provisioned, ownerID)
-	return nil
-}
-
 type harness struct {
-	issuer    *fakeIssuer
-	users     *fakeUserRepo
-	resources *fakeResourceRepo
-	handler   *Handler
+	issuer  *fakeIssuer
+	users   *fakeUserRepo
+	handler *Handler
 }
 
 func newHarness(t *testing.T, configured bool) *harness {
 	t.Helper()
 	h := &harness{
-		issuer:    newFakeIssuer(t),
-		users:     newFakeUserRepo(),
-		resources: &fakeResourceRepo{},
+		issuer: newFakeIssuer(t),
+		users:  newFakeUserRepo(),
 	}
-	userSvc := user.NewUserService(h.users, h.resources, testJWTSecret, time.Hour)
+	userSvc := user.NewUserService(h.users, testJWTSecret, time.Hour)
 
 	cfg := Config{}
 	if configured {
@@ -168,9 +155,6 @@ func TestExchangeSignsInLinkedAccount(t *testing.T) {
 		t.Fatalf("status %d: %v", code, body)
 	}
 	assertSession(t, body, "dana")
-	if len(h.resources.provisioned) != 0 {
-		t.Error("signing an existing account in must not re-provision it")
-	}
 }
 
 func TestNeedsUsernameFlowEndToEnd(t *testing.T) {
@@ -203,8 +187,8 @@ func TestNeedsUsernameFlowEndToEnd(t *testing.T) {
 		t.Errorf("email must come from the ticket, got %v", body["email"])
 	}
 
-	// 3. The account is passwordless, linked, and fully provisioned — the
-	//    same provisioning classic registration performs.
+	// 3. The account is passwordless and linked. A new account has no
+	//    resources until a device registers some.
 	created := h.users.byUsername["alice"]
 	if created == nil {
 		t.Fatal("no user stored")
@@ -214,9 +198,6 @@ func TestNeedsUsernameFlowEndToEnd(t *testing.T) {
 	}
 	if created.ClerkUserID != "user_clerk_123" {
 		t.Errorf("clerk_user_id: %q", created.ClerkUserID)
-	}
-	if len(h.resources.provisioned) != 1 || h.resources.provisioned[0] != created.ID {
-		t.Errorf("default resources not provisioned: %v", h.resources.provisioned)
 	}
 
 	// 4. A later exchange with the same Clerk identity now signs straight in.
@@ -437,7 +418,7 @@ func TestPasswordLoginCannotEnterAClerkAccount(t *testing.T) {
 		t.Fatalf("complete: %d %v", code, out)
 	}
 
-	svc := user.NewUserService(h.users, h.resources, testJWTSecret, time.Hour)
+	svc := user.NewUserService(h.users, testJWTSecret, time.Hour)
 	for _, pw := range []string{"", " ", "password", "$2a$10$"} {
 		if _, _, err := svc.VerifyPassword("alice", pw, "192.0.2.1"); err == nil {
 			t.Fatalf("password %q authenticated a passwordless account", pw)

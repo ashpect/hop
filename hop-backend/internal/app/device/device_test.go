@@ -159,7 +159,7 @@ func newHarness(t *testing.T) *harness {
 			"u-2": {ID: "u-2", Username: "sam", Name: "Sam", Email: "sam@example.com"},
 		}},
 	}
-	userSvc := user.NewUserService(h.users, nil, testJWTSecret, time.Hour)
+	userSvc := user.NewUserService(h.users, testJWTSecret, time.Hour)
 	h.handler = NewHandler(NewService(h.repo, userSvc, "https://hop.example"))
 	return h
 }

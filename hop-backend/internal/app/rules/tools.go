@@ -33,8 +33,8 @@ func (t *turn) runTool(call ToolCall, s *FlowState) (result string, isErr bool, 
 			found = append(found, match{c.Username, user.DisplayName(c.Name)})
 		}
 		return mustJSON(map[string]any{"matches": found}), false, nil
-	case "get_user_resource": // Version 1: every owner has all five (02-onboarding.md)
-		return mustJSON(map[string]any{"resources": resourceNames()}), false, nil
+	case "get_user_resource": // the owner's live resources, read for this turn
+		return mustJSON(map[string]any{"resources": resourceNames(t.resources)}), false, nil
 	case "get_resource_permissions":
 		var in struct {
 			Resource string `json:"resource"`
@@ -42,12 +42,10 @@ func (t *turn) runTool(call ToolCall, s *FlowState) (result string, isErr bool, 
 		if err := json.Unmarshal([]byte(call.Input), &in); err != nil {
 			return bad(err)
 		}
-		for _, r := range Resources {
-			if r.Name == in.Resource {
-				return mustJSON(map[string]any{"resource": r.Name, "permissions": r.Permissions}), false, nil
-			}
+		if r := findResource(t.resources, in.Resource); r != nil {
+			return mustJSON(map[string]any{"resource": r.Name, "permissions": r.Permissions}), false, nil
 		}
-		return fmt.Sprintf("no resource %q. The owner's resources are: %s", in.Resource, strings.Join(resourceNames(), ", ")), true, nil
+		return fmt.Sprintf("no resource %q. The owner's resources are: %s", in.Resource, strings.Join(resourceNames(t.resources), ", ")), true, nil
 	case "valid_preset":
 		var p preset.Preset
 		if err := json.Unmarshal([]byte(call.Input), &p); err != nil {

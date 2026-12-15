@@ -1,0 +1,187 @@
+package requests
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/conscience-ai/netlayer/internal/app/repository"
+	"github.com/conscience-ai/netlayer/internal/app/wire"
+	"github.com/conscience-ai/netlayer/internal/app/words"
+)
+
+// The JSON of the owner's API (impl/21-contract.md, part 3).
+
+// Ref is a thing by id and name. A nil ID is null.
+type Ref struct {
+	ID   *string `json:"id"`
+	Name string  `json:"name"`
+}
+
+// IDName is a thing by id and name, the id always set.
+type IDName struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// WaitingItem is one request card (3.4).
+type WaitingItem struct {
+	ID            string         `json:"id"`
+	Person        wire.Person    `json:"person"`
+	Resource      IDName         `json:"resource"`
+	Device        IDName         `json:"device"`
+	Action        string         `json:"action"`
+	ActPhrase     string         `json:"act_phrase"`
+	Inputs        wire.Inputs    `json:"inputs"`
+	Period        string         `json:"period"`
+	PeriodSeconds *int64         `json:"period_seconds"`
+	TimeWords     string         `json:"time_words"`
+	AllowWords    string         `json:"allow_words"`
+	Sentence      words.Sentence `json:"sentence"`
+	CreatedAt     string         `json:"created_at"`
+}
+
+// GrantRef is the grant of an activity item.
+type GrantRef struct {
+	ID     int64   `json:"id"`
+	Period string  `json:"period"`
+	MadeBy string  `json:"made_by"`
+	EndsAt *string `json:"ends_at"`
+	Live   bool    `json:"live"`
+}
+
+// RuleRef is the rule of an activity item: the words "Your rule" open it.
+type RuleRef struct {
+	ID        int64          `json:"id"`
+	Name      string         `json:"name"`
+	Sentence  words.Sentence `json:"sentence"`
+	CreatedAt string         `json:"created_at"`
+}
+
+// Item is one exchange of the activity log (3.9).
+type Item struct {
+	ID            string         `json:"id"`
+	Side          string         `json:"side"`
+	Person        wire.Person    `json:"person"`
+	Agent         string         `json:"agent"`
+	Resource      Ref            `json:"resource"`
+	Action        string         `json:"action"`
+	ActPhrase     string         `json:"act_phrase"`
+	Inputs        wire.Inputs    `json:"inputs"`
+	Period        string         `json:"period"`
+	PeriodSeconds *int64         `json:"period_seconds"`
+	TimeWords     string         `json:"time_words"`
+	State         string         `json:"state"`
+	Reason        *string        `json:"reason"`
+	Basis         *string        `json:"basis"`
+	Rule          *RuleRef       `json:"rule"`
+	Grant         *GrantRef      `json:"grant"`
+	Device        *IDName        `json:"device"`
+	QuestionNo    *int           `json:"question_no"`
+	Budget        int            `json:"budget"`
+	Result        any            `json:"result"`
+	Told          *string        `json:"told"`
+	Line          words.Sentence `json:"line"`
+	CreatedAt     string         `json:"created_at"`
+	DecidedAt     *string        `json:"decided_at"`
+	DoneAt        *string        `json:"done_at"`
+}
+
+// Stamp is a moment on the wire: RFC 3339 in UTC.
+func Stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// StampOf is a moment that may be missing, or null.
+func StampOf(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := Stamp(*t)
+	return &s
+}
+
+func optional[T comparable](v T) *T {
+	var zero T
+	if v == zero {
+		return nil
+	}
+	return &v
+}
+
+func secondsOf(period string, seconds int64) *int64 {
+	if period != "span" {
+		return nil
+	}
+	return &seconds
+}
+
+// WaitingOf is the card of a request that waits on the owner.
+func WaitingOf(w *repository.Waiting) WaitingItem {
+	asker := Person(w.Asker.Username, w.Asker.Name)
+	return WaitingItem{ID: w.ID, Person: asker,
+		Resource: IDName{w.ResourceID, w.ResourceName}, Device: IDName{w.DeviceID, w.DeviceName},
+		Action: w.Action, ActPhrase: words.ActPhrase(w.Action), Inputs: w.Inputs,
+		Period: w.Period, PeriodSeconds: secondsOf(w.Period, w.Seconds),
+		TimeWords: words.TimeWords(w.Period, w.Seconds), AllowWords: words.AllowWords(w.Period, w.Seconds),
+		Sentence:  words.Request(asker, w.Action, w.ResourceName, w.Period, w.Seconds),
+		CreatedAt: Stamp(w.CreatedAt)}
+}
+
+// ItemOf is one exchange as userID sees it. An asker never learns who
+// answered or where it ran, so side out leaves those out (3.9).
+func ItemOf(userID string, it *repository.Item, budget int) Item {
+	side, person := "in", Person(it.Asker.Username, it.Asker.Name)
+	if it.AskerID == userID {
+		side, person = "out", Person(it.Owner.Username, it.Owner.Name)
+	}
+	out := Item{ID: it.ID, Side: side, Person: person, Agent: it.Agent,
+		Resource: Ref{Name: it.ResourceName}, Action: it.Action, ActPhrase: words.ActPhrase(it.Action),
+		Inputs: it.Inputs, Period: it.Period, PeriodSeconds: secondsOf(it.Period, it.Seconds),
+		TimeWords: words.TimeWords(it.Period, it.Seconds), State: it.State, Budget: budget,
+		Line: words.Line(side, it.State, it.Basis, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds),
+		CreatedAt: Stamp(it.CreatedAt), DecidedAt: StampOf(it.DecidedAt), DoneAt: StampOf(it.DoneAt)}
+	if side == "in" {
+		out.Resource.ID = optional(it.ResourceID)
+		out.Reason, out.Basis, out.QuestionNo = optional(it.Reason), optional(it.Basis), optional(it.QuestionNo)
+		if it.DeviceID != "" {
+			out.Device = &IDName{it.DeviceID, it.DeviceName}
+		}
+		if g := it.Grant; g != nil {
+			out.Grant = &GrantRef{ID: g.ID, Period: g.Period, MadeBy: g.MadeBy, EndsAt: StampOf(g.EndsAt), Live: g.Live}
+		}
+		if r := it.Rule; r != nil {
+			out.Rule = &RuleRef{ID: r.ID, Name: words.RuleName(it.Asker.Username, it.ResourceName, r.Action, r.Access, r.ID),
+				Sentence: SentenceOf(r.Sentence, r.Parts), CreatedAt: Stamp(r.CreatedAt)}
+		}
+	}
+	if it.State == "denied" || it.State == "failed" {
+		told := words.Told(it.Reason)
+		out.Told = &told
+	}
+	if it.State == "ran" {
+		out.Result = resultOf(&it.Request)
+	}
+	return out
+}
+
+// SentenceOf is a stored sentence and its parts. A rule saved before its
+// parts were kept shows as one plain part.
+func SentenceOf(text, parts string) words.Sentence {
+	s := words.Sentence{Text: text}
+	if json.Unmarshal([]byte(parts), &s.Parts) != nil || len(s.Parts) == 0 {
+		s.Parts = []words.Part{{T: text}}
+	}
+	return s
+}
+
+// resultOf is a stored result as the owner sees it. A file shows its name
+// only: the file itself passes through (03 open point 4).
+func resultOf(q *repository.Request) any {
+	switch q.ResultKind {
+	case "fields":
+		fields := map[string]string{}
+		_ = json.Unmarshal([]byte(q.ResultText), &fields) // written by Finish from a map
+		return map[string]any{"kind": "fields", "fields": fields}
+	case "version", "file":
+		return map[string]any{"kind": q.ResultKind, "name": q.ResultName}
+	}
+	return map[string]any{"kind": "text", "text": q.ResultText}
+}

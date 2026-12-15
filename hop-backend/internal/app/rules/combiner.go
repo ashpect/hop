@@ -78,7 +78,7 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 				name = c.Name
 			}
 		}
-		card.Sentences = append(card.Sentences, sentence(p, name, readOnly))
+		card.Sentences = append(card.Sentences, sentence(p, name, readOnly, slices.Contains(permissions(env.Resources, p.Resource), "write")))
 	}
 	return card, nil
 }
@@ -89,13 +89,13 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 // the display name. A deny on read says "read or write" when the resource has
 // write, because blocking read blocks write (01 line 110), unless the card
 // also allows write for all of the block's time (readOnly).
-func sentence(p preset.Preset, name string, readOnly bool) string {
+func sentence(p preset.Preset, name string, readOnly, hasWrite bool) string {
 	who := p.Username
 	if name = user.DisplayName(name); name != "" {
 		who = name + " (" + p.Username + ")"
 	}
 	what := p.Permission
-	if p.Access == "deny" && p.Permission == "read" && !readOnly && slices.Contains(permissions(p.Resource), "write") {
+	if p.Access == "deny" && p.Permission == "read" && !readOnly && hasWrite {
 		what = "read or write"
 	}
 	what += " your " + p.Resource

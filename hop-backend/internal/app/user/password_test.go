@@ -59,7 +59,7 @@ func loginFrom(h *UserHandler, addr, username, pw string) *httptest.ResponseReco
 // rule, and nothing is stored.
 func TestSignUpRefusesAPasswordOrEmailOutsideTheRule(t *testing.T) {
 	signUp := func(pw, email string) (*httptest.ResponseRecorder, *stubUserRepo) {
-		svc, users, _ := newTestService()
+		svc, users := newTestService()
 		return post(NewUserHandler(svc).CreateUser, "/api/v1/register", map[string]string{
 			"username": "alice", "name": "Alice", "email": email, "password": pw,
 		}), users
@@ -93,7 +93,7 @@ func TestSignUpRefusesAPasswordOrEmailOutsideTheRule(t *testing.T) {
 // trimmed, as sign-up trims it. A lookup that fails is a 500 "internal error"
 // that carries no database text.
 func TestLoginSaysUserNotFoundOnlyForAMissingUser(t *testing.T) {
-	svc, users, _ := newTestService()
+	svc, users := newTestService()
 	users.withPassword(t, "dana", "dana's password")
 	h := NewUserHandler(svc)
 
@@ -129,7 +129,7 @@ func TestLoginSaysUserNotFoundOnlyForAMissingUser(t *testing.T) {
 // who knows the username, and keeps trying, shuts out only their own address.
 // The owner gets in from another, and that does not open the stranger's.
 func TestTooManyWrongPasswordsAreRefused(t *testing.T) {
-	svc, users, _ := newTestService()
+	svc, users := newTestService()
 	users.withPassword(t, "dana", "dana's password")
 	users.withPassword(t, "sam", "sam's password")
 	h := NewUserHandler(svc)
@@ -178,7 +178,7 @@ func TestTooManyWrongPasswordsAreRefused(t *testing.T) {
 // sign-in is refused from every address, the right password too. Another
 // account is not touched.
 func TestWrongPasswordsFromManyAddressesShutTheAccount(t *testing.T) {
-	svc, users, _ := newTestService()
+	svc, users := newTestService()
 	users.withPassword(t, "dana", "dana's password")
 	users.withPassword(t, "sam", "sam's password")
 	for i := 0; i < auth.AccountPasswordTries; i++ {
@@ -201,7 +201,7 @@ func TestWrongPasswordsFromManyAddressesShutTheAccount(t *testing.T) {
 // Wrong passwords sent at the same moment cannot pass the limit: each try is
 // counted before bcrypt runs, so at most auth.PasswordTries of them run it.
 func TestWrongPasswordsAtOnceRunBcryptTenTimesAtMost(t *testing.T) {
-	svc, users, _ := newTestService()
+	svc, users := newTestService()
 	users.withPassword(t, "dana", "dana's password")
 	var wrong, refused atomic.Int32
 	var wg sync.WaitGroup
@@ -227,7 +227,7 @@ func TestWrongPasswordsAtOnceRunBcryptTenTimesAtMost(t *testing.T) {
 // A right password clears the count, so a person who mistypes now and then is
 // never locked out.
 func TestARightPasswordClearsTheCount(t *testing.T) {
-	svc, users, _ := newTestService()
+	svc, users := newTestService()
 	users.withPassword(t, "dana", "dana's password")
 	for round := 0; round < 3; round++ {
 		for i := 0; i < auth.PasswordTries-1; i++ {
@@ -245,7 +245,7 @@ func TestARightPasswordClearsTheCount(t *testing.T) {
 // many addresses before it are forgiven: they and the ones after it do not
 // add up to auth.AccountPasswordTries.
 func TestARightPasswordClearsTheAccountsCount(t *testing.T) {
-	svc, users, _ := newTestService()
+	svc, users := newTestService()
 	users.withPassword(t, "dana", "dana's password")
 	wrong := func(addr string) {
 		t.Helper()

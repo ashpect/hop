@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/go-sql-driver/mysql"
-
 	"github.com/conscience-ai/netlayer/internal/app/db"
 )
 
@@ -22,6 +20,7 @@ type ConnectionWithUser struct {
 	RequestedBy string
 	CreatedAt   time.Time
 	AcceptedAt  *time.Time
+	LastAskedAt *time.Time // the newest request the other person sent the user
 }
 
 // ConnectionRepository persists the connections table. Every statement orders
@@ -97,94 +96,43 @@ func (r *connectionRepository) Decline(userID, otherID string) error {
 	return oneRow("repository.ConnectionRepository.Decline", res, err)
 }
 
-// Remove runs the clearing transaction, up to three times in all while MySQL
-// reports a deadlock (error 1213), as 11-data.md asks. MySQL has already
-// rolled the deadlocked transaction back, so each try starts clean.
+// Remove clears both directions in one transaction, tried up to three times
+// while MySQL reports a deadlock (decision 28): the connection row first, so
+// a rule being saved, which reads that row with a shared lock, either commits
+// first and is revoked here or finds no connection; then each one's rules
+// about the other; then the requests between the two that have not run; then
+// the grants each holds on the other's resources.
 func (r *connectionRepository) Remove(userID, otherID string) error {
-	err := r.remove(userID, otherID)
-	var mysqlErr *mysql.MySQLError
-	for try := 2; try <= 3 && errors.As(err, &mysqlErr) && mysqlErr.Number == 1213; try++ {
-		err = r.remove(userID, otherID)
-	}
-	return err
-}
-
-// remove clears both directions in one transaction, in this order: the
-// connection row, each one's rules about the other, the grants each holds on
-// the other's resources, the requests waiting on the asks between the two,
-// then the asks themselves. The connection row goes first: an ask being filed
-// or approved, and a rule being saved, read that row with a shared lock, so
-// each one either commits first and is cleared below, or waits and then finds
-// no connection. Rules go before grants: with grants first, a rule answering
-// at the same moment deadlocked (11-data.md, tested). One statement per table
-// covers both directions, so two removes of the same pair take their locks in
-// the same order.
-func (r *connectionRepository) remove(userID, otherID string) error {
-	ctx := context.Background()
-	tx, err := r.conn.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("repository.ConnectionRepository.Remove: begin: %w", err)
-	}
-	defer tx.Rollback()
-
-	res, err := tx.ExecContext(ctx,
-		`DELETE FROM connections
-		 WHERE user_low = LEAST(?, ?) AND user_high = GREATEST(?, ?) AND status = 'accepted';`,
-		userID, otherID, userID, otherID,
-	)
-	// Not connected: nothing has changed.
-	if err := oneRow("repository.ConnectionRepository.Remove: connection", res, err); err != nil {
-		return err
-	}
-
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE rules SET status = 'revoked', revoked_at = NOW()
-		 WHERE status = 'active'
-		   AND ((owner_id = ? AND sender_id = ?) OR (owner_id = ? AND sender_id = ?));`,
-		userID, otherID, otherID, userID,
-	); err != nil {
-		return fmt.Errorf("repository.ConnectionRepository.Remove: rules: %w", err)
-	}
-
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM access_grants
-		 WHERE (user_id = ? AND resource_id IN (SELECT id FROM resources WHERE owner_id = ?))
-		    OR (user_id = ? AND resource_id IN (SELECT id FROM resources WHERE owner_id = ?));`,
-		userID, otherID, otherID, userID,
-	); err != nil {
-		return fmt.Errorf("repository.ConnectionRepository.Remove: grants: %w", err)
-	}
-
-	// The requests waiting on the asks below are refused like a rejected
-	// prompt's (AccessRequestRepository.Reject), while the asks still read
-	// pending. A hop whose ask was answered before is left as it is.
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE hops h JOIN access_requests ar ON h.id = ar.hop_id OR h.approval_request_id = ar.id
-		 SET h.status = 'denied', h.status_reason = ?, h.decision_basis = 'connection-removed'
-		 WHERE h.to_user_id IN (?, ?) AND h.status = 'pending_approval'
-		   AND ar.status = 'pending'
-		   AND ((ar.requester_id = ? AND ar.resource_id IN (SELECT id FROM resources WHERE owner_id = ?))
-		     OR (ar.requester_id = ? AND ar.resource_id IN (SELECT id FROM resources WHERE owner_id = ?)));`,
-		db.NotConnected, userID, otherID, userID, otherID, otherID, userID,
-	); err != nil {
-		return fmt.Errorf("repository.ConnectionRepository.Remove: waiting requests: %w", err)
-	}
-
-	// approver_id stays NULL: nobody decided these asks by hand.
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE access_requests SET status = 'rejected', decided_at = CURRENT_TIMESTAMP
-		 WHERE status = 'pending'
-		   AND ((requester_id = ? AND resource_id IN (SELECT id FROM resources WHERE owner_id = ?))
-		     OR (requester_id = ? AND resource_id IN (SELECT id FROM resources WHERE owner_id = ?)));`,
-		userID, otherID, otherID, userID,
-	); err != nil {
-		return fmt.Errorf("repository.ConnectionRepository.Remove: asks: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("repository.ConnectionRepository.Remove: commit: %w", err)
-	}
-	return nil
+	return inTx(r.conn, "repository.ConnectionRepository.Remove", func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`DELETE FROM connections
+			 WHERE user_low = LEAST(?, ?) AND user_high = GREATEST(?, ?) AND status = 'accepted';`,
+			userID, otherID, userID, otherID,
+		)
+		// Not connected: nothing has changed.
+		if err := oneRow("repository.ConnectionRepository.Remove: connection", res, err); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE rules SET status = 'revoked', revoked_at = NOW()
+			 WHERE status = 'active'
+			   AND ((owner_id = ? AND sender_id = ?) OR (owner_id = ? AND sender_id = ?));`,
+			userID, otherID, otherID, userID,
+		); err != nil {
+			return fmt.Errorf("repository.ConnectionRepository.Remove: rules: %w", err)
+		}
+		if err := deny(ctx, tx, "connection_removed",
+			`(r.asker_id = ? AND r.owner_id = ?) OR (r.asker_id = ? AND r.owner_id = ?)`,
+			userID, otherID, otherID, userID); err != nil {
+			return fmt.Errorf("repository.ConnectionRepository.Remove: requests: %w", err)
+		}
+		if _, err := endAs(ctx, tx, "connection_removed",
+			`(g.owner_id = ? AND g.holder_id = ?) OR (g.owner_id = ? AND g.holder_id = ?)`,
+			userID, otherID, otherID, userID); err != nil {
+			return fmt.Errorf("repository.ConnectionRepository.Remove: grants: %w", err)
+		}
+		return nil
+	})
 }
 
 func (r *connectionRepository) Get(a, b string) (*db.Connection, error) {
@@ -235,12 +183,14 @@ func (r *connectionRepository) AreConnected(a, b string) (bool, error) {
 func (r *connectionRepository) List(userID string) ([]*ConnectionWithUser, error) {
 	rows, err := r.conn.QueryContext(
 		context.Background(),
-		`SELECT u.id, u.username, u.name, c.status, c.requested_by, c.created_at, c.accepted_at
+		`SELECT u.id, u.username, u.name, c.status, c.requested_by, c.created_at, c.accepted_at,
+		        (SELECT UNIX_TIMESTAMP(MAX(q.created_at)) FROM requests q
+		         WHERE q.asker_id = u.id AND q.owner_id = ? AND (q.reason IS NULL OR q.reason <> 'not_connected'))
 		 FROM connections c
 		 JOIN users u ON u.id = IF(c.user_low = ?, c.user_high, c.user_low)
 		 WHERE c.user_low = ? OR c.user_high = ?
 		 ORDER BY u.username;`,
-		userID, userID, userID,
+		userID, userID, userID, userID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("repository.ConnectionRepository.List: %w", err)
@@ -252,7 +202,8 @@ func (r *connectionRepository) List(userID string) ([]*ConnectionWithUser, error
 		var c ConnectionWithUser
 		var createdAt string
 		var acceptedAt sql.NullString
-		if err := rows.Scan(&c.UserID, &c.Username, &c.Name, &c.Status, &c.RequestedBy, &createdAt, &acceptedAt); err != nil {
+		var asked sql.NullInt64
+		if err := rows.Scan(&c.UserID, &c.Username, &c.Name, &c.Status, &c.RequestedBy, &createdAt, &acceptedAt, &asked); err != nil {
 			return nil, fmt.Errorf("repository.ConnectionRepository.List: %w", err)
 		}
 		if c.CreatedAt, err = parseMySQLTime(createdAt); err != nil {
@@ -261,6 +212,7 @@ func (r *connectionRepository) List(userID string) ([]*ConnectionWithUser, error
 		if c.AcceptedAt, err = parseMySQLTimeNullable(acceptedAt); err != nil {
 			return nil, err
 		}
+		c.LastAskedAt = unixTime(asked)
 		out = append(out, &c)
 	}
 	return out, rows.Err()

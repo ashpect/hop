@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/conscience-ai/netlayer/internal/app/auth"
+	hopdevices "github.com/conscience-ai/netlayer/internal/app/devices"
 	"github.com/conscience-ai/netlayer/internal/app/mcp"
+	"github.com/conscience-ai/netlayer/internal/app/repository"
 )
 
 // For only allowing specific HTTP methods
@@ -24,28 +26,66 @@ func MethodHandler(allowedMethods []string, handler http.HandlerFunc) http.Handl
 	}
 }
 
-// AuthHandler requires a valid Bearer JWT and injects the authenticated
-// Identity into the request context for downstream handlers. Wrap protected
-// web endpoints with it; do NOT wrap /mcp (that surface authenticates via a
-// per-user API key) or the public bootstrap routes (health, register, login).
+// identify reads the caller of an owner route: a web session JWT, or a
+// device credential (hopd_...) that acts as its owner with DeviceID set
+// (impl/21-contract.md, 4.2). On failure it answers and returns nil.
+func identify(w http.ResponseWriter, r *http.Request, secret string, devices repository.DeviceRepository) *auth.Identity {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if token = strings.TrimSpace(token); !ok || token == "" {
+		http.Error(w, "missing or malformed Authorization: Bearer <token>", http.StatusUnauthorized)
+		return nil
+	}
+	if strings.HasPrefix(token, hopdevices.TokenPrefix) {
+		if devices == nil {
+			http.Error(w, "unknown or removed device", http.StatusUnauthorized)
+			return nil
+		}
+		c, err := devices.Authenticate(hopdevices.HashToken(token))
+		if errors.Is(err, repository.ErrNotFound) {
+			http.Error(w, "unknown or removed device", http.StatusUnauthorized)
+			return nil
+		}
+		if err != nil {
+			slog.Error("device credential check", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return nil
+		}
+		return &auth.Identity{UserID: c.OwnerID, Username: c.Username, DeviceID: c.DeviceID}
+	}
+	identity, err := auth.ParseToken(token, secret)
+	if err != nil {
+		http.Error(w, "invalid or expired token", http.StatusUnauthorized)
+		return nil
+	}
+	return identity
+}
+
+// AuthHandler requires a web session or a device credential and puts the
+// caller in the request's context. The acting identity always comes from
+// the credential, never from the body or the query.
 //
 // Layer it inside CORS so preflight OPTIONS (handled by CORSHandler) never
 // needs a token: CORSHandler(AuthHandler(MethodHandler(...))).
-func AuthHandler(secret string, handler http.HandlerFunc) http.HandlerFunc {
+func AuthHandler(secret string, devices repository.DeviceRepository, handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		authz := r.Header.Get("Authorization")
-		token, ok := strings.CutPrefix(authz, "Bearer ")
-		if !ok || strings.TrimSpace(token) == "" {
-			http.Error(w, "missing or malformed Authorization: Bearer <token>", http.StatusUnauthorized)
-			return
+		if id := identify(w, r, secret, devices); id != nil {
+			handler(w, r.WithContext(auth.ContextWithIdentity(r.Context(), id)))
 		}
-		identity, err := auth.ParseToken(strings.TrimSpace(token), secret)
-		if err != nil {
-			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
-			return
+	}
+}
+
+// DeviceHandler is AuthHandler for /api/v1/client/*: only a device
+// credential is taken (impl/21-contract.md, part 4).
+func DeviceHandler(secret string, devices repository.DeviceRepository, handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := identify(w, r, secret, devices)
+		switch {
+		case id == nil:
+		case id.DeviceID == "":
+			http.Error(w, "this route is for a device", http.StatusForbidden)
+		default:
+			handler(w, r.WithContext(auth.ContextWithIdentity(r.Context(), id)))
 		}
-		r = r.WithContext(auth.ContextWithIdentity(r.Context(), identity))
-		handler(w, r)
 	}
 }
 

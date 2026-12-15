@@ -21,6 +21,7 @@ type Env struct {
 	Now         time.Time                        // the server's clock
 	Typed       time.Time                        // when the owner's latest message reached the server
 	AtAccept    bool                             // the re-check at Accept: a From that has passed is fine
+	Resources   []Resource                       // the owner's live resources, read once per turn
 }
 
 // Failure is one check that did not pass: which part, why, and the valid
@@ -83,10 +84,10 @@ func Check(p preset.Preset, env Env) (preset.Preset, []Failure) {
 	if p.Permission == "" {
 		p.Permission = "read"
 	}
-	if perms := permissions(p.Resource); perms == nil {
-		fail("resource", fmt.Sprintf("%q is not one of the owner's resources", p.Resource), resourceNames()...)
-	} else if !slices.Contains(perms, p.Permission) {
-		fail("permission", fmt.Sprintf("%s does not have %q", p.Resource, p.Permission), perms...)
+	if r := findResource(env.Resources, p.Resource); r == nil {
+		fail("resource", fmt.Sprintf("%q is not one of the owner's resources", p.Resource), resourceNames(env.Resources)...)
+	} else if p.Resource = r.Name; !slices.Contains(permissions(env.Resources, r.Name), p.Permission) {
+		fail("permission", fmt.Sprintf("%s does not have %q", p.Resource, p.Permission), permissions(env.Resources, r.Name)...)
 	}
 
 	// Time. From and Until are kept to the minute, as the card and the Done

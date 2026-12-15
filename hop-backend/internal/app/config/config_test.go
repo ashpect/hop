@@ -11,7 +11,8 @@ import (
 func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 	t.Helper()
 	t.Chdir(t.TempDir())
-	for _, k := range []string{"JWT_SECRET", "JWT_EXPIRATION", "LOG_LEVEL", "ENCRYPTION_KEY", "OAUTH_SIGNING_KEY", "OAUTH_REDIRECT_HOSTS", "RULES_ENABLED", "ALLOW_PRIVATE_ENDPOINTS"} {
+	for _, k := range []string{"JWT_SECRET", "JWT_EXPIRATION", "LOG_LEVEL", "OAUTH_SIGNING_KEY", "OAUTH_REDIRECT_HOSTS", "RULES_ENABLED",
+		"HOP_FAKE_MODEL", "ANTHROPIC_MODEL", "ASK_BUDGET_PER_WEEK", "APP_BASE_URL", "PUBLIC_BASE_URL", "PORT"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "a-key-for-the-test")
@@ -57,18 +58,28 @@ func TestRulesOffTakesTheUsualWords(t *testing.T) {
 	}
 }
 
-// ALLOW_PRIVATE_ENDPOINTS takes the same words. Here off arms the SSRF guard,
-// so a word it did not take would leave private addresses open. Rules stay on,
-// so neither setting reads the other's name.
-func TestPrivateEndpointsOffTakesTheUsualWords(t *testing.T) {
-	for env, want := range offWords {
-		cfg, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "ALLOW_PRIVATE_ENDPOINTS": env})
-		if err != nil {
-			t.Fatalf("ALLOW_PRIVATE_ENDPOINTS %q: %v", env, err)
-		}
-		if cfg.AllowPrivateEndpoints != want || !cfg.RulesEnabled {
-			t.Errorf("ALLOW_PRIVATE_ENDPOINTS %q: private endpoints allowed %v, want %v; rules on %v, want true", env, cfg.AllowPrivateEndpoints, want, cfg.RulesEnabled)
-		}
+// The settings of impl/21-contract.md, part 10: with HOP_FAKE_MODEL the
+// model key may be empty, the screen's model and the question budget have
+// their defaults, and APP_BASE_URL falls back to PUBLIC_BASE_URL.
+func TestVersionOneSettings(t *testing.T) {
+	cfg, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "ANTHROPIC_API_KEY": ""})
+	if err == nil {
+		t.Fatalf("no key and no fake model: %+v, want an error", cfg)
+	}
+	cfg, err = loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "ANTHROPIC_API_KEY": "", "HOP_FAKE_MODEL": "/tmp/fake.json", "PORT": "3931"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FakeModel != "/tmp/fake.json" || cfg.AnthropicModel != "claude-haiku-4-5" || cfg.AskBudget != 10 ||
+		cfg.PublicBaseURL != "http://127.0.0.1:3931" || cfg.AppBaseURL != cfg.PublicBaseURL {
+		t.Errorf("defaults: %+v", cfg)
+	}
+	cfg, err = loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "ASK_BUDGET_PER_WEEK": "2", "APP_BASE_URL": "http://127.0.0.1:5191/"})
+	if err != nil || cfg.AskBudget != 2 || cfg.AppBaseURL != "http://127.0.0.1:5191" {
+		t.Errorf("set: %v %+v", err, cfg)
+	}
+	if _, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "ASK_BUDGET_PER_WEEK": "ten"}); err == nil {
+		t.Error("ASK_BUDGET_PER_WEEK=ten was taken")
 	}
 }
 

@@ -33,9 +33,10 @@ const (
 // the graph and writes back in one transaction, so a restart between two
 // messages loses nothing.
 type Conversations struct {
-	convs repository.RuleConversationRepository
-	conns repository.ConnectionRepository
-	model Model
+	convs     repository.RuleConversationRepository
+	conns     repository.ConnectionRepository
+	resources ResourceLister
+	model     Model
 	// Set by NewConversations; tests change them.
 	hash      string           // prompt_hash of this server
 	now       func() time.Time // the server's clock: "now" and the moment the owner typed
@@ -43,8 +44,13 @@ type Conversations struct {
 	turnLimit time.Duration    // one owner message, under the two-minute dead-turn close
 }
 
-func NewConversations(convs repository.RuleConversationRepository, conns repository.ConnectionRepository, model Model) *Conversations {
-	return &Conversations{convs: convs, conns: conns, model: model,
+// ResourceLister lists an owner's live resources (repository.ResourceRepository).
+type ResourceLister interface {
+	List(ownerID string) ([]*repository.Resource, error)
+}
+
+func NewConversations(convs repository.RuleConversationRepository, conns repository.ConnectionRepository, resources ResourceLister, model Model) *Conversations {
+	return &Conversations{convs: convs, conns: conns, resources: resources, model: model,
 		hash: promptHash, now: time.Now, callLimit: 30 * time.Second, turnLimit: 100 * time.Second}
 }
 
@@ -235,12 +241,13 @@ func (c *Conversations) run(ctx context.Context, ownerID string, row *repository
 // turn is one owner action: what the nodes need, and what they make for the
 // turn's one transaction. The nodes write nothing to the database.
 type turn struct {
-	c     *Conversations
-	conns []*repository.ConnectionWithUser // the owner's, read once per turn
-	typed time.Time                        // message turns: when the message reached the server
-	loc   *time.Location                   // message turns: the owner's UTC offset
-	store rowStore
-	calls int // model calls in this turn
+	c         *Conversations
+	conns     []*repository.ConnectionWithUser // the owner's, read once per turn
+	resources []Resource                       // the owner's live resources, read once per turn
+	typed     time.Time                        // message turns: when the message reached the server
+	loc       *time.Location                   // message turns: the owner's UTC offset
+	store     rowStore
+	calls     int // model calls in this turn
 
 	msgs    []repository.RuleMessage // what Hop says, in order
 	rules   []repository.NewRule     // what Accept saves, in the card's order
@@ -263,6 +270,11 @@ func (t *turn) invoke(ctx context.Context, ownerID string, row *repository.RuleC
 	if t.conns, err = t.c.conns.List(ownerID); err != nil {
 		return "", err
 	}
+	list, err := t.c.resources.List(ownerID)
+	if err != nil {
+		return "", err
+	}
+	t.resources = ResourcesOf(list)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.c.turnLimit)
 	defer cancel()
 	flow, err := t.graph(ctx)

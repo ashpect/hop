@@ -347,7 +347,11 @@ func (t *turn) saveNode(ctx context.Context, _ Step) (Step, error) {
 	err := compose.ProcessState[*FlowState](ctx, func(_ context.Context, s *FlowState) error {
 		typed := lastBytes(strings.Join(s.OwnerWords, "\n"), typedMax)
 		for i, p := range s.Card.Presets {
-			r := repository.NewRule{ResourceType: p.Resource, Permission: p.Permission, Access: p.Access,
+			res := findResource(t.resources, p.Resource)
+			if res == nil {
+				return fmt.Errorf("rules: %s is no longer one of the owner's resources", p.Resource)
+			}
+			r := repository.NewRule{ResourceID: res.ID, Action: p.Permission, Access: p.Access,
 				TypedSentence: typed, CardSentence: s.Card.Sentences[i]}
 			for _, c := range t.conns {
 				if c.Username == p.Username && c.Status == db.ConnectionStatusAccepted {
@@ -395,5 +399,6 @@ func (t *turn) giveUpNode(context.Context, Step) (Step, error) {
 }
 
 func (t *turn) env(s *FlowState, atAccept bool) Env {
-	return Env{OwnerWords: s.OwnerWords, Connections: t.conns, Now: t.c.now(), Typed: time.Unix(s.Typed, 0), AtAccept: atAccept}
+	return Env{OwnerWords: s.OwnerWords, Connections: t.conns, Now: t.c.now(), Typed: time.Unix(s.Typed, 0), AtAccept: atAccept,
+		Resources: t.resources}
 }

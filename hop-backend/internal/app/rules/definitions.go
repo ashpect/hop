@@ -1,45 +1,60 @@
 package rules
 
-// The definitions file (01-policy-addition.md, "Words used here"): the
-// permissions of each resource and the intents. The checks read it, and the
-// rule conversation's system prompt and tools will read it too.
+import (
+	"strings"
 
-// Permission is one thing that can be done on a resource, with what it
-// allows, from 02-onboarding.md.
+	"github.com/conscience-ai/netlayer/internal/app/repository"
+	sentences "github.com/conscience-ai/netlayer/internal/app/words"
+)
+
+// The definitions file (01-policy-addition.md, "Words used here"): the
+// actions of a file or a folder, and the intents. The system prompt reads it;
+// the checks and the tools read the owner's own resources (Env.Resources).
+
+// Permission is one action of a resource, with what it allows.
 type Permission struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
 
-// Resource is one built-in resource and its permissions.
+// Resource is one of the owner's live resources as the rule conversation
+// sees it: its name and its actions. ID is the server's, and never goes to
+// the model.
 type Resource struct {
+	ID          string       `json:"-"`
 	Name        string       `json:"name"`
 	Permissions []Permission `json:"permissions"`
 }
 
-// Resources is the table in 02-onboarding.md, word for word and in its order.
-// Version 1 treats every owner as having all five, and rules cover these only:
-// custom kinds made on the Sharing page are not here.
-var Resources = []Resource{
-	{"calendar", []Permission{
-		{"read", "Ask about the owner's schedule: events, free/busy, availability"},
-		{"write", "Create or change events on the owner's calendar. Deleting or cancelling an event is refused"},
-	}},
-	{"documents", []Permission{
-		{"read", "Look up and read files in the owner's documents folder"},
-		{"write", "Create or edit files in the owner's documents folder"},
-	}},
-	{"reminder", []Permission{
-		{"read", "See the owner's existing reminders"},
-		{"write", "Add reminders for the owner, or add to existing ones. Existing reminders are never removed"},
-	}},
-	{"notes", []Permission{
-		{"read", "Read the owner's notes"},
-		{"write", "Add to or edit the owner's notes"},
-	}},
-	{"contacts", []Permission{
-		{"read", "Look up people in the owner's address book (no `write` by design)"},
-	}},
+// FileActions are the three actions of a file or a folder in the hop folder,
+// with what each does (02-resources.md, "Actions"; the words of the
+// resource's page).
+var FileActions = []Permission{
+	{"read", "Hands over the file itself, to keep."},
+	{"ask", "Sends back only an answer. Each person has a weekly budget of questions."},
+	{"write", "Saves a new version. Yours is never touched."},
+}
+
+// ResourcesOf is the owner's live resources for one turn of the
+// conversation. A custom action is described by what it needs and gives.
+func ResourcesOf(list []*repository.Resource) []Resource {
+	out := []Resource{}
+	for _, x := range list {
+		r := Resource{ID: x.ID, Name: x.Name}
+		for _, a := range x.Actions {
+			desc := "Needs " + strings.ToLower(sentences.NeedsWords(a.Needs)) + ". Gives " + sentences.GivesWords(a.Gives) + "."
+			if x.Kind != "custom" {
+				for _, f := range FileActions {
+					if f.Name == a.Name {
+						desc = f.Description
+					}
+				}
+			}
+			r.Permissions = append(r.Permissions, Permission{a.Name, desc})
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // Intent is what the owner wants from a message: its name, when it applies,
@@ -58,26 +73,36 @@ var Intents = []Intent{
 	{"something_else", "A question, or anything not about rules", "Hop says what it can do"},
 }
 
-// resourceNames returns the built-in resources' names, in the table's order.
-func resourceNames() []string {
+// resourceNames returns the names of the owner's resources, in their order.
+func resourceNames(rs []Resource) []string {
 	var out []string
-	for _, r := range Resources {
+	for _, r := range rs {
 		out = append(out, r.Name)
 	}
 	return out
 }
 
-// permissions returns a built-in resource's permission names, read before
-// write, or nil when there is no such resource.
-func permissions(resource string) []string {
-	for _, r := range Resources {
-		if r.Name == resource {
-			var out []string
-			for _, p := range r.Permissions {
-				out = append(out, p.Name)
-			}
-			return out
+// findResource is the owner's resource with this name, case ignored as the
+// database compares names, or nil.
+func findResource(rs []Resource, name string) *Resource {
+	for i := range rs {
+		if strings.EqualFold(rs[i].Name, name) {
+			return &rs[i]
 		}
 	}
 	return nil
+}
+
+// permissions returns a resource's action names, in order, or nil when the
+// owner has no such resource.
+func permissions(rs []Resource, resource string) []string {
+	r := findResource(rs, resource)
+	if r == nil {
+		return nil
+	}
+	out := []string{}
+	for _, p := range r.Permissions {
+		out = append(out, p.Name)
+	}
+	return out
 }

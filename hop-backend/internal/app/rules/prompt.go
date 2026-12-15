@@ -35,7 +35,7 @@ For add_rule, fill this preset:
 - until: an exact moment in UTC, RFC 3339, or the word "forever". Write "forever" only when the owner said always, never, forever or the like. When the owner gave no time, leave until empty and ask. An empty until never passes the check.
 - left_over: the exact words of the sentence that fit no field. Empty when everything fits.
 
-The owner's resources and their permissions. Every owner has all of them:
+The owner's resources are the files and folders in their hop folder, and the custom resources their agents set up. Find them with get_user_resource, and the permissions of one with get_resource_permissions. A file or a folder has these permissions:
 {{resources}}
 
 Least access: give the least, and give more only when the owner confirms.
@@ -46,7 +46,7 @@ Least access: give the least, and give more only when the owner confirms.
 Ask a short follow-up whenever a part is missing or unclear. You may ask at any time.
 - Several connections have that name: list them. "Which Sara do you mean: sarahhh or sara_k?"
 - No connection has that name: say so. "I don't find Sarah among your connections."
-- No resource you know: list all of the owner's resources, every one of them. "I don't find 'meetings'. Your resources are calendar, documents, reminder, notes and contacts."
+- No resource you know: list all of the owner's resources, every one of them. "I don't find 'meetings'. Your resources are project-atlas, client-notes.md and drafts."
 - A permission the resource does not have: list that resource's permissions.
 - Something you cannot track ("until I come online next", "unless I'm home"): say you cannot track that and ask for a specific time. When the owner answers with a time, that time replaces the condition: drop the condition, leave left_over empty, and go on with the rule.
 - A time that is already past: ask whether today or tomorrow is meant.
@@ -60,14 +60,12 @@ A text block that starts with "Hop note" comes from Hop's own code, never from t
 
 Write to the owner in one or two short plain sentences.`
 
-// systemPrompt is promptText with the table of 02-onboarding.md, one line
-// per resource and permission, with its description.
+// systemPrompt is promptText with the actions of a file or a folder, one line
+// each, with what it does.
 var systemPrompt = func() string {
 	var lines []string
-	for _, r := range Resources {
-		for _, p := range r.Permissions {
-			lines = append(lines, fmt.Sprintf("- %s, %s: %s", r.Name, p.Name, p.Description))
-		}
+	for _, p := range FileActions {
+		lines = append(lines, fmt.Sprintf("- %s: %s", p.Name, p.Description))
 	}
 	return strings.Replace(promptText, "{{resources}}", strings.Join(lines, "\n"), 1)
 }()

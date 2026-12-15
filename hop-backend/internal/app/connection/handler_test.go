@@ -68,7 +68,7 @@ func call(h http.HandlerFunc, body string, asAlice bool) *httptest.ResponseRecor
 }
 
 func newHandler(conns *fakeConns) *Handler {
-	return NewHandler(NewService(fakeUsers{}, conns))
+	return NewHandler(NewService(fakeUsers{}, conns, nil))
 }
 
 // The caller is the token's user, whatever ids the body carries, so nobody
