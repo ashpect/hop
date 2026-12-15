@@ -56,8 +56,8 @@ type DeviceRepository interface {
 	// Switch sets "Answer requests". Off fails the requests allowed for the
 	// device and not yet sent, as unreachable.
 	Switch(ownerID, id string, on bool) error
-	// Remove ends the credential, and the device's resources go with their
-	// grants and requests (part 2).
+	// Remove ends the credential and the API keys it made, and the device's
+	// resources go with their grants and requests (part 2).
 	Remove(ownerID, id string) error
 	// SetAgents keeps the agents the client reports.
 	SetAgents(id string, agents []wire.Agent) error
@@ -247,6 +247,10 @@ func (r *deviceRepository) Remove(ownerID, id string) error {
 			`UPDATE devices SET removed_at = NOW() WHERE id = ? AND owner_id = ? AND removed_at IS NULL;`, id, ownerID)
 		if err := oneRow("repository.DeviceRepository.Remove", res, err); err != nil {
 			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE api_keys SET revoked_at = NOW() WHERE device_id = ? AND revoked_at IS NULL;`, id); err != nil {
+			return fmt.Errorf("repository.DeviceRepository.Remove: keys: %w", err)
 		}
 		ids, err := liveResourceIDs(ctx, tx, `device_id = ?`, id)
 		if err != nil {

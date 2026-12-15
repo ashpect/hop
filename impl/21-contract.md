@@ -93,7 +93,7 @@ New packages, names suggested (the server builder may name them otherwise):
 | `rule_messages` | KEEP, unchanged columns. A card's body JSON gains `kind` and `notes` |
 | `daemons` | REMOVE: replaced by `devices` |
 | `daemon_capabilities` | REMOVE |
-| `api_keys` | KEEP, unchanged |
+| `api_keys` | KEEP, with `device_id` added: the device whose credential made the key |
 | `pairing_codes` | REMOVE |
 | `device_codes` | KEEP, unchanged |
 | `oauth_clients`, `oauth_codes`, `oauth_refresh_tokens` | KEEP, unchanged |
@@ -114,7 +114,7 @@ New packages, names suggested (the server builder may name them otherwise):
 
 ### The tables
 
-`users`, `connections`, `rule_conversations`, `rule_messages`, `api_keys`, `device_codes` and the three `oauth_` tables keep the exact `CREATE TABLE` they have in `db.go` today. The others:
+`users`, `connections`, `rule_conversations`, `rule_messages`, `device_codes` and the three `oauth_` tables keep the exact `CREATE TABLE` they have in `db.go` today. `api_keys` keeps it with one column and its index added, through `ensureColumn` and `ensureIndex` on a database made before: `device_id CHAR(36) NULL`, the device whose credential made the key, NULL for a key made with a web session. The others:
 
 ```sql
 -- One device of an owner: one install of a client.
@@ -416,7 +416,7 @@ These keep their path, body, reply and errors exactly as `docs/contract.md` desc
 | `POST /api/v1/getUserByUsername` | owner | "Connect a person" |
 | `POST /api/v1/connections/request`, `/accept`, `/decline` | owner | 05 open point 4: Accept and Decline in People |
 | `POST /api/v1/connections/remove` | owner | Same body and reply. The clean-up is the one of part 2 |
-| `GET /api/v1/keys`, `POST /api/v1/keys`, `POST /api/v1/keys/revoke` | owner | The client makes Claude Code's key with its device credential |
+| `GET /api/v1/keys`, `POST /api/v1/keys`, `POST /api/v1/keys/revoke` | owner | The client makes Claude Code's key with its device credential. A key made with a device credential keeps that device, and removing the device revokes it (3.8) |
 | `POST /api/v1/device/start`, `POST /api/v1/device/poll` | anyone | Part 4.1 |
 | `GET /api/v1/device/info`, `POST /api/v1/device/approve`, `POST /api/v1/device/deny` | owner | The app's page `/device?code=HOP-XXXXXX` |
 | The OAuth routes and the two `.well-known` documents | as today | For MCP clients that use OAuth |
@@ -577,7 +577,7 @@ The app writes "online", "last seen 8h ago" and "requests halted" from these fie
 | `POST /api/v1/devices/switch` | `{"id": "a7d2e1c4-5b9f-4e3a-8c6d-2f1b0e9a7c55", "on": false}` | the device item | 404 `device not found` |
 | `POST /api/v1/devices/remove` | `{"id": "a7d2e1c4-5b9f-4e3a-8c6d-2f1b0e9a7c55"}` | `{"status": "removed"}` | 404 `device not found` |
 
-Remove sets `removed_at`, ends its credential, and its resources go (part 2). Nothing on the device is deleted. `POST /api/v1/devices` (register) is in part 4.
+Remove sets `removed_at`, ends its credential, revokes the API keys that credential made (so Claude Code on a lost device stops acting as the owner), and its resources go (part 2). `/mcp` also refuses a key whose device was removed, for one made in the moment before the remove. Nothing on the device is deleted. `POST /api/v1/devices` (register) is in part 4.
 
 ### 3.9 `GET /api/v1/activity`
 
@@ -2133,7 +2133,7 @@ The end to end script also needs the client's fake agent (`impl/20-v1-build.md`,
 | 37 | A resource is a name and actions; files get read, ask and write; all start off; switching on makes it requestable | `TestD37_RegisterStartsOff`, `TestD37_SwitchMakesRequestable` | `TestD37_RegistersTopItems` | the setup steps |
 | 38 | A resource runs on its device; unreachable means nothing runs and the asker is told | `TestD38_UnreachableNothingRuns`, `TestD38_GrantStaysWhenUnreachable` | | Ex16 |
 | 39 | Ask sends back only an answer; the weekly budget; every question and answer in Activity | `TestD39_BudgetRefuses`, `TestD39_QuestionNumber` | `TestD39_AskReturnsTextOnly`, the real box test with `sandbox-exec` | Ex11, the budget step |
-| 40 | A device joins by sign in; it may hold nothing | `TestD40_RegisterDevice`, `TestD40_IdentNumbered` | `TestD40_InitSignsIn` (test server) | the setup steps |
+| 40 | A device joins by sign in; it may hold nothing; removing it revokes the API keys its credential made | `TestD40_RegisterDevice`, `TestD40_IdentNumbered`, `TestD40_RemovingADeviceEndsItsKeys` | `TestD40_InitSignsIn` (test server) | the setup steps |
 | 41 | Files and custom resources through the same endpoints; Hop's client runs files only | `TestD41_CustomResourceFlow` | `TestD41_RefusesCustom` | the custom step (test client) |
 
 ### 9.3 The examples of `04-grants.md`

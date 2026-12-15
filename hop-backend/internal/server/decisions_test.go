@@ -815,6 +815,28 @@ func TestD40_IdentNumbered(t *testing.T) {
 	}
 }
 
+// D40, 05 "Leaving": removing a device ends the API keys made with its
+// credential, as the client makes Claude Code's, so the agent on a lost Mac
+// no longer acts as the owner. A key made with a web session stays.
+func TestD40_RemovingADeviceEndsItsKeys(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("project-atlas", "read")
+	home := w.serve(w.home)
+	made := w.dev(w.mac).post("/api/v1/keys", map[string]string{"label": "Claude Code on MacBook"})
+	w.p["macbook"] = &person{id: w.p["maya"].id, username: w.p["maya"].username, key: made.str("key")}
+	check(t, "before the remove", w.ask("macbook", "maya", "project-atlas", "read", nil).out.State, "ran")
+	if r := w.as("maya").post("/api/v1/devices/remove", map[string]string{"id": w.mac.id}); r.status != http.StatusOK {
+		t.Fatalf("remove: %d %s", r.status, r.text)
+	}
+	w.e.refused("the removed MacBook's key", whyBadKey, "Authorization", "Bearer "+made.str("key"))
+	check(t, "revoked", w.one(`SELECT revoked_at IS NOT NULL FROM api_keys WHERE id = ?`, made.str("id")), "1")
+	// A key made in the moment between the device's check and its removal.
+	w.exec(`UPDATE api_keys SET revoked_at = NULL WHERE id = ?`, made.str("id"))
+	w.e.refused("a key of the removed MacBook that missed the revoke", whyBadKey, "Authorization", "Bearer "+made.str("key"))
+	check(t, "Maya's key from a web session", w.ask("maya", "maya", "project-atlas", "read", nil).out.State, "ran")
+	check(t, "runs", home.count(), 2)
+}
+
 // D41: a custom resource comes through the same endpoints as a file: a test
 // client registers it, a connection requests it with typed params, and the
 // client answers with the fields the action gives.

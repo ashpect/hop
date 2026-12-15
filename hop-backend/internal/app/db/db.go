@@ -467,7 +467,10 @@ func InitDB(dsn string) (database *DB, err error) {
 	// its SHA-256 hash (key_hash, UNIQUE so validation is an O(1) lookup) plus a
 	// short display prefix. A user may hold several (one per device), each
 	// revocable independently (revoked_at). The sender's MCP client presents the
-	// key as `Authorization: Bearer <key>`; see internal/app/mcp/hop_send.go.
+	// key as `Authorization: Bearer <key>`; see internal/app/mcp/auth.go.
+	// device_id is the device whose credential made the key, as the client
+	// makes Claude Code's: removing the device revokes it. NULL for a key made
+	// with a web session.
 	_, err = conn.ExecContext(
 		context.Background(),
 		`CREATE TABLE IF NOT EXISTS api_keys (
@@ -476,13 +479,21 @@ func InitDB(dsn string) (database *DB, err error) {
 			key_hash CHAR(64) NOT NULL UNIQUE,
 			prefix VARCHAR(16) NOT NULL,
 			label VARCHAR(100) NOT NULL DEFAULT '',
+			device_id CHAR(36) NULL,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			last_used_at TIMESTAMP NULL,
 			revoked_at TIMESTAMP NULL,
+			INDEX idx_api_keys_device (device_id),
 			FOREIGN KEY (user_id) REFERENCES users(id)
 		)`,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err = ensureColumn(conn, "api_keys", "device_id", "CHAR(36) NULL"); err != nil {
+		return nil, err
+	}
+	if err = ensureIndex(conn, "api_keys", "idx_api_keys_device", "INDEX idx_api_keys_device (device_id)"); err != nil {
 		return nil, err
 	}
 

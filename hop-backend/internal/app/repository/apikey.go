@@ -15,7 +15,8 @@ type ApiKeyRepository interface {
 	Create(key *db.APIKey) error
 	ListByUser(userID string) ([]*db.APIKey, error)
 	// GetActiveByKeyHash returns the non-revoked key with this hash, or
-	// ErrNotFound (unknown or revoked) — the /mcp authentication lookup.
+	// ErrNotFound (unknown, revoked, or made by a device that was removed) —
+	// the /mcp authentication lookup.
 	GetActiveByKeyHash(keyHash string) (*db.APIKey, error)
 	// Revoke marks a key dead, scoped to userID so a caller can only revoke
 	// their own. Idempotent: revoking an absent/already-revoked key is success.
@@ -35,8 +36,8 @@ func NewApiKeyRepository(database *db.DB) ApiKeyRepository {
 func (r *apiKeyRepository) Create(key *db.APIKey) error {
 	_, err := r.conn.ExecContext(
 		context.Background(),
-		`INSERT INTO api_keys (id, user_id, key_hash, prefix, label) VALUES (?, ?, ?, ?, ?);`,
-		key.ID, key.UserID, key.KeyHash, key.Prefix, key.Label,
+		`INSERT INTO api_keys (id, user_id, key_hash, prefix, label, device_id) VALUES (?, ?, ?, ?, ?, ?);`,
+		key.ID, key.UserID, key.KeyHash, key.Prefix, key.Label, nullStr(key.DeviceID),
 	)
 	return err
 }
@@ -65,10 +66,13 @@ func (r *apiKeyRepository) ListByUser(userID string) ([]*db.APIKey, error) {
 }
 
 func (r *apiKeyRepository) GetActiveByKeyHash(keyHash string) (*db.APIKey, error) {
+	// DeviceRepository.Remove revokes a device's keys; the NOT EXISTS also
+	// refuses one its credential made in the moment before that commit.
 	row := r.conn.QueryRowContext(
 		context.Background(),
-		`SELECT id, user_id, prefix, label, created_at, last_used_at, revoked_at
-		 FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL;`,
+		`SELECT k.id, k.user_id, k.prefix, k.label, k.created_at, k.last_used_at, k.revoked_at
+		 FROM api_keys k WHERE k.key_hash = ? AND k.revoked_at IS NULL
+		   AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = k.device_id AND d.removed_at IS NOT NULL);`,
 		keyHash,
 	)
 	k, err := scanKey(row)

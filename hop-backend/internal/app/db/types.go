@@ -55,6 +55,7 @@ type APIKey struct {
 	KeyHash    string     `json:"-" db:"key_hash"`
 	Prefix     string     `json:"prefix" db:"prefix"`
 	Label      string     `json:"label" db:"label"`
+	DeviceID   string     `json:"-" db:"device_id"` // the device whose credential made it; "" for a web session
 	CreatedAt  time.Time  `json:"created_at" db:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at" db:"last_used_at"`
 	RevokedAt  *time.Time `json:"revoked_at" db:"revoked_at"`

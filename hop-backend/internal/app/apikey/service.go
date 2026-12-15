@@ -74,12 +74,15 @@ func NewKey(userID, label string) (*db.APIKey, string, error) {
 	}, fullKey, nil
 }
 
-// Create mints a new key for the user and returns the full key ONCE.
-func (s *ApiKeyService) Create(userID, label string) (*createKeyResponse, error) {
+// Create mints a new key for the user and returns the full key ONCE. deviceID
+// is the device whose credential asked for it, "" for a web session: removing
+// that device revokes the key.
+func (s *ApiKeyService) Create(userID, deviceID, label string) (*createKeyResponse, error) {
 	rec, fullKey, err := NewKey(userID, label)
 	if err != nil {
 		return nil, err
 	}
+	rec.DeviceID = deviceID
 	if err := s.keyRepo.Create(rec); err != nil {
 		return nil, err
 	}

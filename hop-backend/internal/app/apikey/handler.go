@@ -42,7 +42,7 @@ func (h *ApiKeyHandler) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp, err := h.service.Create(id.UserID, req.Label)
+	resp, err := h.service.Create(id.UserID, id.DeviceID, req.Label)
 	if err != nil {
 		writeServiceError(w, err)
 		return
