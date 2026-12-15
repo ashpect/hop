@@ -147,6 +147,34 @@ func TestD39_AskReturnsTextOnly(t *testing.T) {
 	}
 }
 
+// TestClaudeCodeRunsOnlyWhenConnected: the client invokes Claude Code only
+// after Connect, and no longer after Disconnect (05, step 4 and "Leaving").
+func TestClaudeCodeRunsOnlyWhenConnected(t *testing.T) {
+	s := newSetup(t)
+	dir, home := t.TempDir(), t.TempDir()
+	started, claude := filepath.Join(dir, "started"), filepath.Join(dir, "claude")
+	os.WriteFile(claude, []byte("#!/bin/sh\ntouch '"+started+"'\necho Client A launches on 14 March.\n"), 0o755)
+	s.r.Agent = &claudeAgent{s: Settings{Home: home, ClaudeBin: claude}}
+	for _, run := range []wire.Run{runOf("ask", "notes.md", "file", "ask", true, question),
+		runOf("write", "notes.md", "file", "write", true, wire.Inputs{Instruction: "add a line"})} {
+		res := s.r.Handle(context.Background(), true, run)
+		if res.Outcome != "failed" || res.Reason != "refused" || res.Detail != "Claude Code is not connected on this device." {
+			t.Fatalf("%s, not connected: %+v", run.RequestID, res)
+		}
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Fatal("Claude Code was started while it is not connected")
+	}
+	// Connect keeps the id of Claude Code's key in agents.json (door.go).
+	writePrivate(filepath.Join(home, "agents.json"), []byte(`{"claude-code":{"key_id":"key-1"}}`))
+	if res := s.r.Handle(context.Background(), true, runOf("ask-2", "notes.md", "file", "ask", true, question)); res.Outcome != "ran" || res.Text != "Client A launches on 14 March." {
+		t.Fatalf("connected: %+v", res)
+	}
+	if _, err := os.Stat(started); err != nil {
+		t.Fatal("Claude Code did not start once connected")
+	}
+}
+
 func TestReadAFile(t *testing.T) {
 	s := newSetup(t)
 	res := s.r.Handle(context.Background(), true, runOf("r1", "notes.md", "file", "read", true, wire.Inputs{}))

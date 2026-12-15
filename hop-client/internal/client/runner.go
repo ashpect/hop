@@ -51,6 +51,12 @@ type Runner struct {
 // needs is what each action of a file or a folder needs from the asker.
 var needs = map[string]string{"read": "nothing", "ask": "question", "write": "instruction"}
 
+// refusedError is a check the agent makes before it starts. The run fails as
+// refused, since nothing ran.
+type refusedError string
+
+func (r refusedError) Error() string { return string(r) }
+
 func failed(reason, detail string) wire.Result {
 	if r := []rune(detail); len(r) > 500 {
 		detail = string(r[:500])
@@ -116,11 +122,14 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 	ctx, cancel := context.WithTimeout(ctx, r.Limit)
 	defer cancel()
 	res, err := r.do(ctx, it, run.Action.Name, run.Inputs)
+	var no refusedError
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return failed("timeout", "The run took more than "+durationWords(r.Limit)+".")
 	case ctx.Err() != nil:
 		return failed("run_failed", "The run was stopped: hop run is ending.")
+	case errors.As(err, &no):
+		return failed("refused", string(no))
 	case err != nil:
 		return failed("run_failed", r.scrub(err.Error()))
 	}

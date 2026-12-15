@@ -112,6 +112,11 @@ func listenLoopback(addr string) (net.Listener, error) {
 type claudeAgent struct{ s Settings }
 
 func (c *claudeAgent) Run(ctx context.Context, j agent.Job) (string, error) {
+	// Only a Claude Code the owner connected through the door may be invoked
+	// (05, step 4 and "Leaving"); connect keeps its key's id in agents.json.
+	if readKeyID(c.s.Home) == "" {
+		return "", refusedError("Claude Code is not connected on this device.")
+	}
 	bin, err := agent.FindClaude(c.s.ClaudeBin)
 	if err != nil {
 		return "", err
