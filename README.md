@@ -16,7 +16,6 @@ Hop lets other people's agents use what you share, only as far as you allow.
 | `hop-client/` | The client, one Go binary named `hop`, for each of your devices. It registers your hop folder, runs requests, and serves the app |
 | `hop-frontend/` | The app, React. Home, Requests, Resources, People, Rules, Activity, Devices |
 | `e2e/` | The end to end run of all three |
-| `selfhost/` | One command that starts the server and its database on a computer of your own |
 
 The design is the notes at the repo root, starting with `00-overview.md`, and `hop-design.md` for the app. How it was built, tested and what is left open: `impl/22-build-report.md`. As-built references: `docs/`.
 
