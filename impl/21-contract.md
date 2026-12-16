@@ -929,12 +929,12 @@ Events, one JSON object a line on standard output (the log is on standard error)
 {"event": "waiting", "count": 3}
 ```
 
-`door` is first and once. `busy`: another `hop run` or `hop app` holds `<client home>/lock` (or a `hop run` from before the lock keeps `door-secret` and answers on 3941); it goes on by itself. `setup`: not set up, or the device was removed. `running` again after Change server. `waiting` is `len(requests) + len(connections)` of 4.8, every 5 seconds while running, sent on a change, and 0 when the state leaves running. `hop run` that cannot take the lock ends with `hop is already running on this Mac. Quit it there first.`
+`door` is first and once. `busy`: another `hop run` or `hop app` holds `<client home>/lock` (or a `hop run` from before the lock keeps a `door-secret` that opens the door on 3941); it goes on by itself. `setup`: not set up, or the device was removed. `running` again after Change server. `waiting` is `len(requests) + len(connections)` of 4.8, every 5 seconds while running, sent on a change, and 0 when the state leaves running. `hop run` that cannot take the lock ends with `hop is already running on this Mac. Quit it there first.`
 
 `GET /local/v1/status` in each state (running: 4.9's status, with `"app": true`):
 
 ```json
-{ "app": true, "setup": true, "server": "https://hop.ashpect.me", "hop_folder": "/Users/maya/Desktop/hop", "message": "" }
+{ "app": true, "setup": true, "server": "https://hop.ashpect.me", "username": "", "hop_folder": "/Users/maya/Desktop/hop", "new_folder": "/Users/maya/Desktop/hop", "message": "" }
 { "app": true, "busy": true }
 ```
 
@@ -944,7 +944,9 @@ In setup and busy every other `/api/` and `/local/` route is 409 `hop is not set
 |---|---|---|
 | `POST /local/v1/setup` | `{"server", "username", "password"}`, plus `"new": true, "name", "email"` to make the account first | 200, the running status. The door calls 3.1's `POST /api/v1/register` (with `new`) and `POST /api/v1/login`, then 4.1 step 4 with the computer's name; it writes `config.json` and makes the hop folder (`docs/client.md`). A server's refusal: its own status and line. Else 502 `hop cannot reach <server>.` or `<server> did not answer as a hop server.` 400 `Invalid JSON payload`, 400 the address sentence of Change server, 409 when not in setup, 409 with a sentence when no hop folder can be taken |
 
-In the app's pages: `window.webkit.messageHandlers.hop.postMessage({open: "/requests"})` asks the shell to show the window at that path, and `postMessage({height: N})` tells it the height of the `/menu` page in CSS pixels; both only when that handler exists. The shell reloads the window at `/` and the popover at `/menu` on every `state` event.
+`username` is the account `config.json` was made for ("" when none). `hop_folder` and the Claude Code entry it kept are for that account on that server only; any other account gets `new_folder` and no connected agent.
+
+In the app's pages: `window.webkit.messageHandlers.hop.postMessage({open: "/requests"})` asks the shell to show the window at that path, and `postMessage({height: N})` tells it the height of the `/menu` page in CSS pixels; both only when that handler exists. The shell reloads the window at `/` and the popover at `/menu` on every `state` event. On a `waiting` event it fires `hop:waiting` on the window of both pages, which then read everything again: a page that does not show does not poll.
 
 ---
 

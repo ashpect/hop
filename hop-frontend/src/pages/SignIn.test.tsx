@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import type { SetupStatus } from "../api/types";
 import { ModeContext, type Mode } from "../lib/mode";
+import { setupFolder } from "../lib/server";
 import { SignIn } from "./SignIn";
 
 // Google sign in on, to see that setup leaves it out
@@ -13,7 +14,8 @@ vi.mock("../lib/sso", async (orig) => ({ ...(await orig<typeof import("../lib/ss
 
 const setup = (o: Partial<SetupStatus> = {}): Mode => ({
   kind: "setup",
-  status: { app: true, setup: true, server: "https://hop.ashpect.me", hop_folder: "/Users/maya/Desktop/hop-shared", message: "", ...o },
+  status: { app: true, setup: true, server: "https://hop.ashpect.me", username: "", hop_folder: "/Users/maya/Desktop/hop-shared",
+    new_folder: "/Users/maya/Desktop/hop-shared", message: "", ...o },
 });
 
 function page(mode: Mode) {
@@ -37,9 +39,17 @@ describe("sign in, setting up the Hop app", () => {
     expect(words).toContain("New here? Make an account");
   });
   it("names the kept server, and a folder outside the home folder as it is", () => {
-    const { words } = page(setup({ server: "http://192.168.1.20:3931", hop_folder: "/Volumes/Shared/hop" }));
+    const { words, html } = page(setup({ server: "http://192.168.1.20:3931", username: "maya", hop_folder: "/Volumes/Shared/hop" }));
+    expect(html).toContain('value="maya"');
     expect(words).toContain("On 192.168.1.20:3931");
     expect(words).toContain("hop folder at /Volumes/Shared/hop .");
+  });
+  it("offers the folder of before to the same account only", () => {
+    const s: SetupStatus = { app: true, setup: true, server: "https://hop.ashpect.me", username: "maya", hop_folder: "/d/hop", new_folder: "/d/hop-shared", message: "" };
+    expect(setupFolder(s, " maya ", s.server, false)).toBe("/d/hop");
+    expect(setupFolder(s, "nina", s.server, false)).toBe("/d/hop-shared");
+    expect(setupFolder(s, "maya", "https://hop.example.com", false)).toBe("/d/hop-shared");
+    expect(setupFolder(s, "maya", s.server, true)).toBe("/d/hop-shared");
   });
   it("says why it asks again when the device was removed", () => {
     const said = "This device was removed, or its sign in ended. Sign in again.";

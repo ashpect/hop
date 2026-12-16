@@ -28,6 +28,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // One Hop: a second copy (the one in the disk image, say) shows the first and goes.
+        if let id = Bundle.main.bundleIdentifier,
+           let first = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current })
+        {
+            first.activate()
+            exit(0)
+        }
         NSApp.mainMenu = mainMenu()
         makeWindow()
         makeStatusItem()
@@ -52,25 +59,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func handle(_ e: HopEvent) {
         switch e {
-        case .door(let url):
+        case .door(let url):  // a new child: nothing of the one before holds
             door = url
             keyReady = false
+            state = ""
+            showCount(0)
             hideFailure()
             web.load(URLRequest(url: url))
         case .state(let s):
+            let changed = s != state
             state = s
             hideFailure()
-            if s != "running" { popover.performClose(nil) }
+            if s != "running" { popover.close() }
             if keyReady {
-                load(web, "/")
+                // Running again after Change server: the device's page goes on by itself.
+                if changed { load(web, "/") }
                 load(menuWeb, "/menu")
             }
             if s == "running" { openAtLoginOnce() }
         case .waiting(let n):
-            let t = menuTitle(n)
-            status.button?.attributedTitle = trayTitle(t.title)
-            status.button?.setAccessibilityLabel(t.label)
+            showCount(n)
+            // A web view that does not show stops asking by itself, so both are told to ask now.
+            for view in [web, menuWeb] {
+                view?.evaluateJavaScript("window.dispatchEvent(new Event('hop:waiting'))", completionHandler: nil)
+            }
         }
+    }
+
+    func showCount(_ n: Int) {
+        let t = menuTitle(n)
+        status.button?.attributedTitle = trayTitle(t.title)
+        status.button?.setAccessibilityLabel(t.label)
     }
 
     func load(_ view: WKWebView, _ path: String) {
@@ -134,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         stack.edgeInsets = NSEdgeInsets(top: 40, left: 40, bottom: 40, right: 40)
         failure = stack
         window.contentView = stack
+        showCount(0)
         showWindow(nil)
     }
 
@@ -158,7 +178,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             decisionHandler(.allow)
             return
         }
-        if let url, url.scheme == "http" || url.scheme == "https" { NSWorkspace.shared.open(url) }
+        // Back to a page of a child that has ended: its address is gone, also for the browser.
+        if action.navigationType != .backForward, let url, url.scheme == "http" || url.scheme == "https" {
+            NSWorkspace.shared.open(url)
+        }
         decisionHandler(.cancel)
     }
 
@@ -214,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
               o.protocol == door.scheme, o.host == door.host, o.port == (door.port ?? 0),
               let body = message.body as? [String: Any] else { return }
         if let u = openTarget(body["open"], door: door) {
-            popover.performClose(nil)
+            popover.close()
             if failure == nil { web.load(URLRequest(url: u)) }
             showWindow(nil)
         }
@@ -227,9 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func makeStatusItem() {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let t = menuTitle(0)
-        status.button?.attributedTitle = trayTitle(t.title)
-        status.button?.setAccessibilityLabel(t.label)
+        showCount(0)
         status.button?.target = self
         status.button?.action = #selector(statusClicked)
         status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -251,14 +272,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     @objc func statusClicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
-            popover.performClose(nil)
+            popover.close()
             status.menu = trayMenu()
             sender.performClick(nil)
             status.menu = nil
             return
         }
-        if popover.isShown {
-            popover.performClose(nil)
+        // Its window, not isShown, which can still say true after a close.
+        if popover.contentViewController?.view.window?.isVisible == true {
+            popover.close()
         } else if state == "running" && keyReady {
             popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()

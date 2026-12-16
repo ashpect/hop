@@ -11,7 +11,7 @@ import { Navigate } from "react-router-dom";
 import { api } from "../api";
 import { errorText } from "../api/http";
 import { setSession, useSession } from "../lib/auth";
-import { caution, homeWords } from "../lib/server";
+import { caution, homeWords, setupFolder } from "../lib/server";
 import { useMode } from "../lib/mode";
 import { peekNext } from "../lib/next";
 import { clerkEnabled, useClerkState } from "../lib/sso";
@@ -27,12 +27,14 @@ export function SignIn() {
   const [isNew, setNew] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [f, setF] = useState({ username: "", name: "", email: "", password: "" });
   const setup = mode.kind === "setup" ? mode.status : null;
+  const [f, setF] = useState({ username: setup?.username ?? "", name: "", email: "", password: "" });
   const [server, setServer] = useState(setup?.server ?? "");
   const [other, setOther] = useState(false);
 
   if (!setup && (mode.kind !== "standalone" || session)) return <Navigate to={peekNext()} replace />;
+
+  const folder = setup && setupFolder(setup, f.username, server, isNew);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -105,7 +107,7 @@ export function SignIn() {
 
       {setup && (
         <div className="setup-notes">
-          <p>This Mac becomes one of your devices, with its hop folder at <span className="mono">{homeWords(setup.hop_folder)}</span>. Nothing is shared until you switch it on.</p>
+          <p>This Mac becomes one of your devices{folder && <>, with its hop folder at <span className="mono">{homeWords(folder)}</span></>}. Nothing is shared until you switch it on.</p>
           {other ? (
             <>
               <label className="field-label" htmlFor="si-server">Server address</label>

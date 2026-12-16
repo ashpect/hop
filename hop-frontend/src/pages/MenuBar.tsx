@@ -2,7 +2,7 @@
 // 6.9, design/app-canvas/Notif.dc.html): what waits, each with its answer,
 // and "Open hop". No menu and no page around the card. The shell sizes the
 // popover to the height this page posts (postHeight, lib/mode.ts).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import type { Period, WaitingRequest } from "../api/types";
@@ -48,7 +48,6 @@ export function MenuBar() {
   const mode = useMode();
   const session = useSession();
   const navigate = useNavigate();
-  const card = useRef<HTMLDivElement>(null);
   const ready = mode.kind !== "setup" && mode.kind !== "busy" && !(mode.kind === "standalone" && !session);
   const waiting = useWaiting(ready);
   const decide = useDecide();
@@ -60,8 +59,8 @@ export function MenuBar() {
     document.documentElement.classList.add("popover");
     return () => document.documentElement.classList.remove("popover");
   }, []);
-  // tell the shell how tall the card is whenever that changes
-  useEffect(() => (card.current ? postHeight(card.current) : undefined), []);
+  // tell the shell how tall the page is whenever that changes: the card, and a failure under it
+  useEffect(() => postHeight(document.body), []);
 
   if (mode.kind === "standalone" && !session) return <Navigate to="/signin" replace />;
 
@@ -71,11 +70,11 @@ export function MenuBar() {
   const busy = decide.isPending || accept.isPending || decline.isPending;
   const quiet =
     mode.kind === "setup" ? "hop is not set up on this Mac yet." :
-    mode.kind === "busy" ? "hop is already running on this Mac, in a terminal." :
+    mode.kind === "busy" ? "hop is already running on this Mac." :
     waiting.error ? errorText(waiting.error) : waiting.data ? "Nothing waits on you." : "";
 
   return (
-    <div ref={card} className="mcard">
+    <div className="mcard">
       <div className="mhead">
         {n > 0 ? (
           <span className="mcount"><span aria-hidden="true" className="dot amber pulse" />{n} waiting</span>

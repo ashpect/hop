@@ -15,7 +15,7 @@ export function Busy() {
   return (
     <AuthWaiting
       title="hop is already running on this Mac."
-      line="It runs in a terminal. Stop it there with Ctrl+C in that window, and hop goes on here by itself."
+      line="Most likely in a terminal, as hop run. Stop it there with Ctrl+C, and hop goes on here by itself."
     />
   );
 }

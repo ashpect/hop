@@ -28,7 +28,7 @@ export async function detectMode(fixtures: boolean, get: typeof fetch = fetch): 
     const status = (await res.json()) as LocalStatus | SetupStatus | { app: true; busy: true };
     if (status && "app" in status && status.app && "busy" in status && status.busy) return { kind: "busy" };
     if (status && "setup" in status && status.setup && typeof status.server === "string") return { kind: "setup", status };
-    return status && "username" in status && typeof status.username === "string" && status.device ? { kind: "client", status } : { kind: "standalone" };
+    return status && "device" in status && typeof status.username === "string" && status.device ? { kind: "client", status } : { kind: "standalone" };
   } catch {
     return { kind: "standalone" };
   }

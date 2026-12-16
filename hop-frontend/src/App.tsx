@@ -17,6 +17,13 @@ export default function App() {
   useEffect(() => {
     void detectMode(FIXTURES).then(setMode);
   }, []);
+  // The Hop app says when what waits has changed. A page that does not show,
+  // such as the closed popover, does not poll, and would open with an old list.
+  useEffect(() => {
+    const again = () => void queryClient.invalidateQueries();
+    window.addEventListener("hop:waiting", again);
+    return () => window.removeEventListener("hop:waiting", again);
+  }, []);
 
   if (!mode) return null;
   // Opened from the client's door without its key: the one thing to say. The

@@ -305,13 +305,13 @@ The client inside Hop.app, the Mac app (03, "Hop's macOS client"). The app's she
 | `{"event":"state","state":"running"}` | Signed in and running. Again after Change server |
 | `{"event":"waiting","count":N}` | How many things wait on the owner: requests plus people who ask to connect (`GET /api/v1/requests` with the device credential, every 5 seconds while running). Sent when the number changes, and 0 when the state leaves running |
 
-One hop at a time: `hop run` and `hop app` both hold `<home>/lock`. `hop run` without it ends with `hop is already running on this Mac. Quit it there first.` A `hop run` from before the lock holds none, so `hop app` is also busy while `<home>/door-secret` is there and `http://127.0.0.1:3941/local/v1/status` answers 401 `run hop open to open hop`.
+One hop at a time: `hop run` and `hop app` both hold `<home>/lock`. `hop run` without it ends with `hop is already running on this Mac. Quit it there first.` A `hop run` from before the lock holds none, so `hop app` also waits while `<home>/door-secret` opens the door on `127.0.0.1:3941`: that proves it is this home's hop. A `door-secret` left by a killed run opens nothing, and is not waited for.
 
 In setup and busy, `GET /local/v1/status` answers what the app needs, and every other `/api/` and `/local/` call is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`):
 
 ```bash
 curl -s $DOOR/local/v1/status -H "X-Hop-Door: $KEY"
-# {"app":true,"setup":true,"server":"https://hop.ashpect.me","hop_folder":"/Users/maya/Desktop/hop","message":""}
+# {"app":true,"setup":true,"server":"https://hop.ashpect.me","username":"","hop_folder":"/Users/maya/Desktop/hop","new_folder":"/Users/maya/Desktop/hop","message":""}
 # {"app":true,"busy":true}
 ```
 
@@ -331,7 +331,9 @@ The door calls the server itself: with `new`, `POST /api/v1/register` first; the
 
 The hop folder of a sign in: the one `config.json` kept; else the first of `~/Desktop/hop`, `~/Desktop/hop-shared`, `~/Desktop/hop-shared-2` to `-9` that is missing or holds nothing shareable. `HOP_FOLDER` or `--folder` wins, when it is the kept one or holds nothing (409 with `hop init`'s sentence otherwise). It never takes a folder that holds things.
 
-A device removed while `hop app` runs sends it back to setup, with `config.json` kept so its server and folder are offered again; at the next start the same happens through `GET /api/v1/client/me`. A server that cannot be reached at start is not a removal: it runs and keeps trying, as `hop run`.
+A device removed while `hop app` runs sends it back to setup, with `config.json` kept; at the next start the same happens with its first call. Then `username` is the account this Mac was set up for, and what is kept is that account's only: signing in as the same account on the same server takes its hop folder back, and connects Claude Code again when it was connected. Any other account gets `new_folder`, and the Claude Code entry of before is taken out. A server that cannot be reached is not a removal: `hop app` runs and keeps trying.
+
+When macOS keeps hop out of the Desktop, the sign in says so and adds no device: `macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.`
 
 ## What it logs
 

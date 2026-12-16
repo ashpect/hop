@@ -39,7 +39,7 @@ describe("how the app was opened", () => {
     expect(await detectMode(true, answer(500, ""))).toEqual({ kind: "fixtures" });
   });
   it("knows the Hop app before this Mac is set up, with what the sign in needs", async () => {
-    const body = { app: true, setup: true, server: "https://hop.ashpect.me", hop_folder: "/Users/maya/Desktop/hop", message: "" };
+    const body = { app: true, setup: true, server: "https://hop.ashpect.me", username: "maya", hop_folder: "/Users/maya/Desktop/hop", new_folder: "/Users/maya/Desktop/hop-shared", message: "" };
     const m = await detectMode(false, answer(200, JSON.stringify(body)));
     expect(m).toEqual({ kind: "setup", status: body });
     expect(inApp(m)).toBe(true);

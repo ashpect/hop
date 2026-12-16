@@ -569,7 +569,9 @@ button.row-name { padding: 0; border: 0; background: none; cursor: pointer; }
 .setup-notes .link { min-height: 32px; padding: 0 2px; vertical-align: baseline; }
 
 /* ---- 5.11 and 6.9: the menu bar popover (/menu), only the card ---- */
-html.popover, html.popover body { background: transparent; }
+html.popover, html.popover body { background: transparent; min-height: 0; }
+html.popover .toasts { position: static; transform: none; width: auto; }
+html.popover .toast { margin: 8px; }
 .mcard { width: 460px; max-width: 100%; background: var(--card); border: 1px solid var(--edge); border-radius: 14px; overflow: hidden; }
 .mhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 8px 2px 16px; }
 .mcount { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--amber-text); }

@@ -171,7 +171,9 @@ export interface LocalStatus {
   app?: true; // the door belongs to the Hop app ("hop app"), not to hop run
 }
 // The Hop app's door before this Mac is set up, or while another hop runs here.
-export interface SetupStatus { app: true; setup: true; server: string; hop_folder: string; message: string }
+// username and hop_folder are the account this Mac was set up for before ("" when none);
+// any other account gets new_folder.
+export interface SetupStatus { app: true; setup: true; server: string; username: string; hop_folder: string; new_folder: string; message: string }
 // POST /local/v1/setup: sign in, or with new make the account first.
 export interface SetupRequest { server: string; username: string; password: string; new?: boolean; name?: string; email?: string }
 // Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).

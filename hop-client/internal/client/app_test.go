@@ -363,11 +363,14 @@ func TestAppWaitsForAnOlderHopRun(t *testing.T) {
 	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gone.Lock()
 		defer gone.Unlock()
-		if !older {
+		switch {
+		case !older:
 			http.NotFound(w, r)
-			return
+		case r.URL.String() == "/open?k=6b1f": // its secret opens it: it is this home's
+			io.WriteString(w, "hop")
+		default:
+			http.Error(w, "run hop open to open hop", http.StatusUnauthorized)
 		}
-		http.Error(w, "run hop open to open hop", http.StatusUnauthorized)
 	}))
 	defer old.Close()
 	defer func(was string) { olderDoor = was }(olderDoor)
@@ -381,6 +384,102 @@ func TestAppWaitsForAnOlderHopRun(t *testing.T) {
 	older = false
 	gone.Unlock()
 	a.next("state", "setup")
+	a.quit()
+
+	// A door-secret left by a killed hop run, and another home's hop on that port: nothing to wait for.
+	gone.Lock()
+	older = true
+	gone.Unlock()
+	os.WriteFile(filepath.Join(s.Home, "door-secret"), []byte("left-behind\n"), 0o600)
+	startApp(t, s).next("state", "setup")
+}
+
+// TestAppGivesAnotherAccountNothingOfTheOneBefore: the folder of before holds
+// that account's files, and its Claude Code entry was that owner's click.
+func TestAppGivesAnotherAccountNothingOfTheOneBefore(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	home, _ := os.UserHomeDir()
+	mayas := filepath.Join(home, "Desktop", "hop")
+	f := newFakeServer(t)
+	s := appSettings(t)
+	calls := filepath.Join(t.TempDir(), "calls")
+	s.ClaudeBin = filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(s.ClaudeBin, []byte("#!/bin/sh\necho \"$@\" >> "+calls+"\n"), 0o755)
+	s.Folder = mayas
+	if _, err := SignIn(context.Background(), s, f.URL, "MacBook", nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(mayas, "mayas-diary.txt"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(s.Home, "agents.json"), []byte(`{"claude-code":{"key_id":"key-old","name":"hop-2"}}`), 0o600)
+	f.mu.Lock()
+	f.removed = true
+	f.accounts["nina"] = "nina-password-1"
+	f.mu.Unlock()
+	s.Folder = "" // as Hop.app starts it
+	a := startApp(t, s)
+	a.next("state", "setup")
+	ninas := filepath.Join(home, "Desktop", "hop-shared")
+	_, body := a.call("GET", "/local/v1/status", "")
+	if !strings.Contains(body, `"username":"maya"`) || !strings.Contains(body, `"hop_folder":"`+mayas+`"`) || !strings.Contains(body, `"new_folder":"`+ninas+`"`) {
+		t.Fatalf("status: %s", body)
+	}
+	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"nina","password":"nina-password-1"}`); code != 200 ||
+		!strings.Contains(body, `"hop_folder":"`+ninas+`"`) || !strings.Contains(body, `"connected":false`) {
+		t.Fatalf("nina signs in: %d %s", code, body)
+	}
+	a.next("state", "running")
+	if got := keys(f.lastSync()); len(got) != 0 {
+		t.Fatalf("nina's device registered %v", got)
+	}
+	f.mu.Lock()
+	made := len(f.keys)
+	f.mu.Unlock()
+	if id, name := readEntry(s.Home); made != 0 || id != "" || name != "" {
+		t.Fatalf("Claude Code is connected for nina: keys %d, entry %q %q", made, id, name)
+	}
+	if said, _ := os.ReadFile(calls); string(said) != "mcp remove --scope user hop-2\n" {
+		t.Fatalf("the Claude Code CLI was asked: %q", said)
+	}
+}
+
+// TestAppSaysWhenMacOSKeepsItOut: a refused Desktop is not a folder that
+// holds things, and it adds no device.
+func TestAppSaysWhenMacOSKeepsItOut(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	home, _ := os.UserHomeDir()
+	desk := filepath.Join(home, "Desktop")
+	os.Mkdir(desk, 0o500) // it can be looked at, and nothing can be made there
+	defer os.Chmod(desk, 0o700)
+	f := newFakeServer(t)
+	s := appSettings(t)
+	s.Folder = ""
+	a := startApp(t, s)
+	a.next("state", "setup")
+	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"maya","password":"maya-password-1"}`); code != 409 || body != errKeptOut.Error() {
+		t.Fatalf("a Desktop where nothing can be made: %d %s", code, body)
+	}
+	if _, err := LoadConfig(s.Home); err != ErrNotSetUp {
+		t.Fatalf("a device was added: %v", err)
+	}
+	os.Chmod(desk, 0)
+	if _, body := a.call("GET", "/local/v1/status", ""); !strings.Contains(body, "macOS does not let hop use your Desktop") {
+		t.Fatalf("status with the Desktop shut: %s", body)
+	}
+}
+
+// TestAppIsNeverBusyForASlowServer: only another hop makes it busy.
+func TestAppIsNeverBusyForASlowServer(t *testing.T) {
+	hang := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-hang }))
+	defer slow.Close()
+	defer close(hang)
+	s := appSettings(t)
+	os.MkdirAll(s.Folder, 0o755)
+	SaveConfig(s.Home, Config{Server: slow.URL, Token: deviceToken, Folder: s.Folder, Username: "maya"})
+	a := startApp(t, s)
+	if _, body := a.call("GET", "/local/v1/status", ""); !strings.Contains(body, `"username":"maya"`) {
+		t.Fatalf("status while the server hangs: %s", body)
+	}
 }
 
 func TestAppSignsInAgainOnceTheDeviceIsRemoved(t *testing.T) {

@@ -48,12 +48,14 @@ its stderr reaches the log, it is started again when it ends, and quitting ends 
 | `{"event":"door","url":"http://127.0.0.1:<port>/open?k=<key>"}` | the door listens (once, first) | loads it in the window |
 | `{"event":"state","state":"setup"}` | not set up, or the device was removed | reloads `/` and `/menu` |
 | `{"event":"state","state":"busy"}` | another hop runs on this Mac | reloads `/` and `/menu` |
-| `{"event":"state","state":"running"}` | signed in and running | reloads `/` and `/menu` |
-| `{"event":"waiting","count":N}` | requests and people waiting on the owner | shows N in the menu bar |
+| `{"event":"state","state":"running"}` | signed in and running; again after Change server | reloads `/` and `/menu` (only `/menu` when it was running already) |
+| `{"event":"waiting","count":N}` | requests and people waiting on the owner | shows N in the menu bar, and fires `hop:waiting` in both pages, which read again |
 
 The pages talk back with `window.webkit.messageHandlers.hop.postMessage(...)`:
 `{open: "/requests"}` shows the window at that path, `{height: N}` sizes the popover (80 to 600).
 Only the door's own pages are heard. Any other address opens in the default browser.
+
+Only one Hop.app runs: a second copy, such as the one in the disk image, shows the first and ends.
 
 When the shell quits, it sends the child SIGTERM and kills it after 5 seconds. The child's stdin is
 a pipe the shell holds, so if the shell crashes the child sees its end and stops too. A child that

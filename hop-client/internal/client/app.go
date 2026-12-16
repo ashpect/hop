@@ -6,11 +6,13 @@ package client
 // the owner signs in through the door itself (POST /local/v1/setup).
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -23,8 +25,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
 // defaultServer is the server the sign in offers when this Mac kept none.
@@ -63,23 +63,30 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 	go srv.Serve(ln)
 	defer srv.Close()
 	defer door.stopChange()
-	ev.send(map[string]any{"event": "door", "url": fmt.Sprintf("http://127.0.0.1:%s/open?k=%s", port, door.Secret)})
+	told := false
+	tellDoor := func() { // once, when the state is known: the page never shows a state that is not so
+		if !told {
+			told = true
+			ev.send(map[string]any{"event": "door", "url": fmt.Sprintf("http://127.0.0.1:%s/open?k=%s", port, door.Secret)})
+		}
+	}
 
 	// One hop at a time on this Mac: this one waits for the other to end.
 	var unlock func()
-	for said := false; ; said = true {
+	for older := false; ; {
 		u, err := lockHome(s.Home)
 		if err != nil {
 			return err
 		}
-		if u != nil && !olderRun(s.Home) {
-			unlock = u
-			break
-		}
 		if u != nil {
+			if older = olderRun(s.Home, older); !older {
+				unlock = u
+				break
+			}
 			u()
 		}
-		if !said {
+		if !told {
+			tellDoor()
 			ev.state("busy")
 			slog.Info("another hop runs on this Mac; this one waits for it to end")
 		}
@@ -99,23 +106,13 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 	message := ""
 	cfg, err := LoadConfig(s.Home)
 	setUp := err == nil && (cfg.Folder != "" || given != "")
-	if setUp {
-		api := &API{Base: cfg.Server, Token: cfg.Token}
-		var me wire.ClientMe
-		meCtx, cancelMe := context.WithTimeout(ctx, 15*time.Second)
-		_, err := api.Call(meCtx, "GET", "/api/v1/client/me", nil, &me)
-		cancelMe()
-		if signedOut(err) {
-			setUp, message = false, removedWords
-		} else if err != nil {
-			slog.Warn("the hop server cannot be reached yet; hop keeps trying", "server", cfg.Server, "err", err)
-		}
+	if setUp { // a device the server no longer knows comes back from work as ErrSignedOut
 		folder, err := s.folder(cfg.Folder)
 		if err != nil {
 			return err
 		}
 		door.mu.Lock()
-		door.Config, door.API, door.Settings.Folder = cfg, api, folder
+		door.Config, door.API, door.Settings.Folder = cfg, &API{Base: cfg.Server, Token: cfg.Token}, folder
 		door.mu.Unlock()
 	}
 	for {
@@ -126,13 +123,17 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 			door.Settings.Folder = given
 			door.mu.Unlock()
 			door.setState("setup", message)
+			tellDoor()
 			ev.state("setup")
 			select {
 			case <-ctx.Done():
 				return nil
 			case <-signedIn:
+			case <-moved: // a Change server the owner had approved before the device was removed
+				door.setState("", "")
 			}
 		}
+		tellDoor()
 		ev.state("running")
 		s.Folder = door.folder()
 
@@ -170,6 +171,7 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 			return err
 		}
 		slog.Warn("the server no longer knows this device; hop asks to sign in again")
+		door.stopChange()
 		setUp, message = false, removedWords
 	}
 }
@@ -233,24 +235,52 @@ func lockHome(home string) (func(), error) {
 	return func() { f.Close() }, nil
 }
 
-// olderRun says whether a hop run from before the lock runs with this home:
-// it keeps door-secret there, and its door refuses a call with no key so.
-func olderRun(home string) bool {
-	if _, err := os.Stat(filepath.Join(home, "door-secret")); err != nil {
-		return false
-	}
-	resp, err := (&http.Client{Timeout: 2 * time.Second}).Get("http://" + olderDoor + "/local/v1/status")
+// olderRun says whether a hop run from before the lock runs with this home.
+// Such a run keeps door-secret there and answers on olderDoor. Its secret
+// opening that door proves it is this home's; proven, it is asked no more. A
+// door-secret that opens nothing was left by a run that was killed.
+func olderRun(home string, proven bool) bool {
+	secret, err := os.ReadFile(filepath.Join(home, "door-secret"))
 	if err != nil {
 		return false
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-	return resp.StatusCode == http.StatusUnauthorized && strings.TrimSpace(string(body)) == "run hop open to open hop"
+	get := func(path string) (int, string) {
+		resp, err := (&http.Client{Timeout: 2 * time.Second}).Get("http://" + olderDoor + path)
+		if err != nil {
+			return 0, ""
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		return resp.StatusCode, strings.TrimSpace(string(body))
+	}
+	if status, body := get("/local/v1/status"); status == http.StatusUnauthorized && body == "run hop open to open hop" {
+		if proven {
+			return true
+		}
+		if status, _ := get("/open?k=" + url.QueryEscape(strings.TrimSpace(string(secret)))); status == http.StatusOK {
+			return true
+		}
+	}
+	return false
 }
+
+// free says whether hop may take f as its folder: it is missing or holds
+// nothing shareable. Where macOS keeps hop out, it says so.
+func free(f string) error {
+	err := emptyFolder(f)
+	if errors.Is(err, fs.ErrPermission) {
+		return errKeptOut
+	}
+	return err
+}
+
+var errKeptOut = errors.New("macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.")
 
 // chooseFolder is the hop folder a sign in of hop app takes: the one given,
 // when it is the one kept or holds nothing shareable; else the one kept; else
-// the first of ~/Desktop/hop, hop-shared, hop-shared-2 to -9 that holds nothing.
+// the first of ~/Desktop/hop, hop-shared, hop-shared-2 to -9 that holds
+// nothing. kept is the folder of this same account, or "": another account's
+// folder holds that account's things.
 func chooseFolder(given, kept string) (string, error) {
 	if given != "" {
 		f, err := filepath.Abs(given)
@@ -258,7 +288,7 @@ func chooseFolder(given, kept string) (string, error) {
 			return "", err
 		}
 		if f != kept {
-			if err := emptyFolder(f); err != nil {
+			if err := free(f); err != nil {
 				return f, err
 			}
 		}
@@ -272,11 +302,31 @@ func chooseFolder(given, kept string) (string, error) {
 		return "", err
 	}
 	for _, top := range folderTops {
-		if f := filepath.Join(home, "Desktop", top); emptyFolder(f) == nil {
+		f := filepath.Join(home, "Desktop", top)
+		switch err := free(f); err {
+		case nil:
 			return f, nil
+		case errKeptOut:
+			return f, err
 		}
 	}
 	return "", errors.New("Every place hop looks for its folder holds things already: hop, hop-shared and hop-shared-2 to hop-shared-9 on the Desktop. Empty one of them.")
+}
+
+// setupStatus is GET /local/v1/status before this Mac is set up. hop_folder
+// is the kept account's, new_folder the one another account gets.
+func (d *Door) setupStatus(message string) map[string]any {
+	kept, _ := LoadConfig(d.Settings.Home)
+	fresh, err := chooseFolder(d.folder(), "")
+	folder := fresh
+	if kept.Username != "" {
+		folder, err = chooseFolder(d.folder(), kept.Folder)
+	}
+	if err != nil && message == "" {
+		message = err.Error()
+	}
+	return map[string]any{"app": true, "setup": true, "server": cmp.Or(kept.Server, defaultServer), "username": kept.Username,
+		"hop_folder": folder, "new_folder": fresh, "message": message}
 }
 
 // setupRequest is the body of POST /local/v1/setup. The password goes to the
@@ -306,8 +356,15 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 	if !ok {
 		return http.StatusBadRequest, errAddress
 	}
+	// The folder and the Claude Code entry of before are this account's only
+	// when the same account signs in again on the same server.
 	kept, _ := LoadConfig(d.Settings.Home)
-	folder, err := chooseFolder(d.folder(), kept.Folder)
+	same := !in.New && kept.Server == server && kept.Username == in.Username
+	keptFolder := ""
+	if same {
+		keptFolder = kept.Folder
+	}
+	folder, err := chooseFolder(d.folder(), keptFolder)
 	if err != nil {
 		return http.StatusConflict, err
 	}
@@ -330,6 +387,11 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 	if session.Token == "" {
 		return http.StatusBadGateway, errors.New(server + " did not answer as a hop server.")
 	}
+	if err := os.MkdirAll(folder, 0o755); errors.Is(err, fs.ErrPermission) {
+		return http.StatusConflict, errKeptOut
+	} else if err != nil {
+		return http.StatusConflict, fmt.Errorf("The hop folder could not be made at %s.", folder)
+	}
 	cfg, err := addDevice(ctx, server, session.Username, session.Token, computerName())
 	if err != nil {
 		return setupWords(server, err)
@@ -339,16 +401,23 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 		slog.Warn("the sign in could not be kept in config.json", "err", err)
 		return http.StatusInternalServerError, errors.New("This Mac could not keep its sign in.")
 	}
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		return http.StatusInternalServerError, fmt.Errorf("The hop folder could not be made at %s.", folder)
-	}
 	d.mu.Lock()
 	d.Config, d.API, d.Settings.Folder = cfg, &API{Base: cfg.Server, Token: cfg.Token}, folder
 	d.state, d.message = "", ""
 	d.mu.Unlock()
 	slog.Info("this Mac is set up", "server", server, "device", cfg.Ident, "hop_folder", folder)
-	if id, _ := d.entry(); id != "" { // Claude Code was connected for the device of before
+	if id, name := d.entry(); id != "" && same { // Claude Code was connected for the device of before
 		d.moveAgent(ctx, &API{Base: kept.Server, Token: kept.Token})
+	} else if id != "" || name != "" { // it was another account's: this owner has connected nothing
+		d.agentMu.Lock()
+		err := d.saveEntry("", name) // its key ended with its device
+		if err == nil {
+			err = d.disconnect(ctx)
+		}
+		d.agentMu.Unlock()
+		if err != nil {
+			slog.Warn("the Claude Code entry of the account before could not be taken out", "err", err)
+		}
 	}
 	if d.SignedIn != nil {
 		d.SignedIn()

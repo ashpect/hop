@@ -58,8 +58,8 @@ describe("the menu bar popover", () => {
     expect(html).not.toContain("mrow");
   });
   it("says why there is nothing before this Mac is set up, or while another hop runs", () => {
-    const setup: Mode = { kind: "setup", status: { app: true, setup: true, server: "https://hop.ashpect.me", hop_folder: "/Users/maya/Desktop/hop", message: "" } };
+    const setup: Mode = { kind: "setup", status: { app: true, setup: true, server: "https://hop.ashpect.me", username: "", hop_folder: "/Users/maya/Desktop/hop", new_folder: "/Users/maya/Desktop/hop", message: "" } };
     expect(popover(null, setup).words).toBe("hop is not set up on this Mac yet. Open hop");
-    expect(popover(null, { kind: "busy" }).words).toBe("hop is already running on this Mac, in a terminal. Open hop");
+    expect(popover(null, { kind: "busy" }).words).toBe("hop is already running on this Mac. Open hop");
   });
 });

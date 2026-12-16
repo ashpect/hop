@@ -1,7 +1,6 @@
 package client
 
 import (
-	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -227,10 +226,7 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 		case "busy":
 			writeJSON(w, http.StatusOK, map[string]any{"app": true, "busy": true})
 		case "setup":
-			kept, _ := LoadConfig(d.Settings.Home)
-			folder, _ := chooseFolder(d.folder(), kept.Folder)
-			writeJSON(w, http.StatusOK, map[string]any{"app": true, "setup": true, "server": cmp.Or(kept.Server, defaultServer),
-				"hop_folder": folder, "message": message})
+			writeJSON(w, http.StatusOK, d.setupStatus(message))
 		default:
 			writeJSON(w, http.StatusOK, d.status(r.Context()))
 		}
