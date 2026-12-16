@@ -99,6 +99,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		var req map[string]string
 		json.Unmarshal(body, &req)
 		f.logins = append(f.logins, string(body))
+		req["username"] = strings.ToLower(req["username"]) // MySQL compares names in any case
 		switch pw, ok := f.accounts[req["username"]]; {
 		case !ok:
 			http.Error(w, "User not found", http.StatusNotFound)

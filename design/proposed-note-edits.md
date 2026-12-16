@@ -44,6 +44,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A05-4 | A wish to connect shows in People | yes (G1) |
 | A05-5 | Sign in: approve in the browser, no code typed | no |
 | A05-6 | The hop folder's place | no (A02-9) |
+| A05-7 to A05-9 | Hop.app: its folder, opening at login, one person at a time | no |
 | G1 to G5, G-S1, G-S3, G-S4, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
 | GR1 to GR14 | Gaps from the reviews, not fixed | see each |
 | P1 to P9, P-S1 to P-S5, PC1, PC2, PA1 to PA10, PJ1, PF1, PF2 | Proposed lines from the builders | see each |
@@ -248,6 +249,22 @@ The build followed the proposed answer of most open points. Where it did not, or
 
 **A05-6. Where the hop folder goes.**
 - Note: `05-onboarding.md` line 119, open point 6. As A02-9.
+
+**A05-7. Hop.app picks the hop folder by itself.**
+- Note: `05-onboarding.md` line 119, open point 6.
+- The build: the hop folder is `~/Desktop/hop`. When that one holds things already, it is `~/Desktop/hop-shared`, then `hop-shared-2` to `-9`. Nothing asks; the sign in screen names the folder.
+- Proposed: add to the note: "When `~/Desktop/hop` holds things already, hop takes `~/Desktop/hop-shared`."
+- Why: the person does nothing in step 3.
+
+**A05-8. Hop.app opens at login.**
+- The build: "Open at Login" switches itself on once, the first time hop runs signed in from Applications. The Hop menu switches it off.
+- Proposed: a new line in `05-onboarding.md`: "Hop opens when you sign in to the Mac. You can switch that off."
+- Why: a device that is not running answers nothing.
+
+**A05-9. One person at a time for each Mac user.**
+- The build: another account that signs in gets a hop folder of its own and no connected agent, never the files or the Claude Code entry of the account before.
+- Proposed: a new line in `05-onboarding.md` that says so.
+- Why: the second person must never share the first one's files.
 
 ## 2. Gaps: where the build does less than a note says
 

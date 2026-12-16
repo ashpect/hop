@@ -27,5 +27,5 @@ export const homeWords = (path: string): string => path.replace(/^\/Users\/[^/]+
 /** the hop folder a sign in of the Hop app takes: the account this Mac was set
     up for keeps its own, and any other gets a new one, never that one's files */
 export function setupFolder(s: SetupStatus, username: string, server: string, isNew: boolean): string {
-  return !isNew && username.trim() === s.username && server.trim() === s.server ? s.hop_folder : s.new_folder;
+  return !isNew && username.trim().toLowerCase() === s.username && server.trim() === s.server ? s.hop_folder : s.new_folder;
 }

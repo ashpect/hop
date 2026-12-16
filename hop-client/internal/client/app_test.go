@@ -511,8 +511,9 @@ func TestAppSignsInAgainOnceTheDeviceIsRemoved(t *testing.T) {
 		!strings.Contains(body, `"message":"`+removedWords+`"`) {
 		t.Fatalf("status once removed: %d %s", code, body)
 	}
-	// The kept folder holds a.txt: signing in again takes it all the same.
-	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"maya","password":"maya-password-1"}`); code != 200 {
+	// The kept folder holds a.txt: signing in again takes it all the same,
+	// also when the name is typed in another case.
+	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"Maya","password":"maya-password-1"}`); code != 200 {
 		t.Fatalf("signing in again: %d %s", code, body)
 	}
 	a.next("state", "running")

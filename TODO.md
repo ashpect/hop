@@ -9,7 +9,7 @@ The one list of what is left. Last change: 2026-12-16. Points about the live ser
 | 1 | Set a monthly spend limit on the Anthropic key, in the Anthropic Console | Anyone can sign up on the live site, and every account uses that key |
 | 2 | Make the public copy of the repo: a fresh repo with today's files and no history | The history holds two data sets with no licence, which may not be passed on |
 | 3 | Pick a licence for the public copy | With none, people may read the code but not use it |
-| 4 | Answer `design/proposed-note-edits.md`: 94 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
+| 4 | Answer `design/proposed-note-edits.md`: 97 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
 | 5 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
 | 6 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
 
@@ -34,6 +34,8 @@ Found by the reviews of the build, all rated low. The ids are entries of `design
 15. The deny card does not mention a once run that waits (PF2).
 16. After Change server, the old server still lists the device's resources until the device is removed there.
 17. Change server to the same server under a new address adds the Mac a second time.
+18. Moving Hop.app while it runs breaks its pages until it is quit and opened again.
+19. An account made with Google cannot sign in to Hop.app. Google sign in is off on the live site.
 
 ## Not tried yet
 

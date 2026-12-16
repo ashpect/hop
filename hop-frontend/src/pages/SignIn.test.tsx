@@ -47,6 +47,7 @@ describe("sign in, setting up the Hop app", () => {
   it("offers the folder of before to the same account only", () => {
     const s: SetupStatus = { app: true, setup: true, server: "https://hop.ashpect.me", username: "maya", hop_folder: "/d/hop", new_folder: "/d/hop-shared", message: "" };
     expect(setupFolder(s, " maya ", s.server, false)).toBe("/d/hop");
+    expect(setupFolder(s, "Maya", s.server, false)).toBe("/d/hop");
     expect(setupFolder(s, "nina", s.server, false)).toBe("/d/hop-shared");
     expect(setupFolder(s, "maya", "https://hop.example.com", false)).toBe("/d/hop-shared");
     expect(setupFolder(s, "maya", s.server, true)).toBe("/d/hop-shared");

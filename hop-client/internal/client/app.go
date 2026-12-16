@@ -130,6 +130,9 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 				return nil
 			case <-signedIn:
 			case <-moved: // a Change server the owner had approved before the device was removed
+				door.mu.Lock()
+				door.Settings.Folder = door.Config.Folder // emptied above, for a sign in
+				door.mu.Unlock()
 				door.setState("", "")
 			}
 		}
@@ -357,9 +360,10 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 		return http.StatusBadRequest, errAddress
 	}
 	// The folder and the Claude Code entry of before are this account's only
-	// when the same account signs in again on the same server.
+	// when the same account signs in again on the same server. The server takes
+	// a name in any case.
 	kept, _ := LoadConfig(d.Settings.Home)
-	same := !in.New && kept.Server == server && kept.Username == in.Username
+	same := !in.New && kept.Server == server && strings.EqualFold(kept.Username, strings.TrimSpace(in.Username))
 	keptFolder := ""
 	if same {
 		keptFolder = kept.Folder
