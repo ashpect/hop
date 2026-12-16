@@ -18,6 +18,7 @@ import (
 
 func TestMain(m *testing.M) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	openOnMac = func(string) error { return nil } // hop run's door opens Change server's page: never in a test
 	os.Exit(m.Run())
 }
 

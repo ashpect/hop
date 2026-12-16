@@ -429,7 +429,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// openOnMac opens a folder in Finder, or an address in the browser.
-func openOnMac(target string) error {
+// openOnMac opens a folder in Finder, or an address in the browser. Tests
+// replace it: they never open anything on this Mac.
+var openOnMac = func(target string) error {
 	return exec.Command("/usr/bin/open", target).Run()
 }
