@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,8 +36,8 @@ func TestSelfHost(t *testing.T) {
 		t.Fatal("selfhost/.env is there already, so a home server may run from this folder: move it away first, this run makes its own")
 	}
 	project := cmp.Or(os.Getenv("COMPOSE_PROJECT_NAME"), "hop-selfhost-test")
-	if project == "hop-selfhost" {
-		t.Fatal("COMPOSE_PROJECT_NAME is the name of a real home server")
+	if regexp.MustCompile(`^hop-selfhost(-[0-9]+)?$`).MatchString(project) {
+		t.Fatal("COMPOSE_PROJECT_NAME is a name up.sh gives a real home server")
 	}
 	port := envPort("HOP_PORT", 3957)
 	tmp := runFolder(t)
@@ -50,10 +51,12 @@ func TestSelfHost(t *testing.T) {
 	writeJSON(t, w.agentPath, fakeAgentScript())
 
 	// The scripts run with only what Docker needs, so no key of this shell
-	// reaches the server; the project name keeps a real home server apart.
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "HOP_PORT=" + strconv.Itoa(port),
-		"HOP_ADDRESS=127.0.0.1", "COMPOSE_PROJECT_NAME=" + project, "HOP_FAKE_MODEL=" + fakeModel}
-	script := func(t *testing.T, name, stdin string, args ...string) (string, error) {
+	// reaches the server. The project's name is given to the first run only,
+	// which keeps it in .env: from then on every script and every docker
+	// compose in selfhost/ takes it from there, as for a real home server.
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "HOP_FAKE_MODEL=" + fakeModel}
+	firstRun := append(slices.Clip(env), "COMPOSE_PROJECT_NAME="+project, "HOP_PORT="+strconv.Itoa(port), "HOP_ADDRESS=127.0.0.1")
+	script := func(t *testing.T, env []string, name, stdin string, args ...string) (string, error) {
 		t.Helper()
 		cmd := exec.Command(filepath.Join(dir, name), args...)
 		cmd.Env, cmd.Stdin = env, strings.NewReader(stdin)
@@ -61,9 +64,9 @@ func TestSelfHost(t *testing.T) {
 		t.Logf("%s %s:\n%s", name, strings.Join(args, " "), out)
 		return string(out), err
 	}
-	must := func(t *testing.T, name, stdin string, args ...string) string {
+	must := func(t *testing.T, env []string, name, stdin string, args ...string) string {
 		t.Helper()
-		out, err := script(t, name, stdin, args...)
+		out, err := script(t, env, name, stdin, args...)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -120,7 +123,7 @@ func TestSelfHost(t *testing.T) {
 
 	var settings map[string]string
 	step("Up_MakesItsSettings_BuildsAndStarts", func(t *testing.T) {
-		out := must(t, "up.sh", "")
+		out := must(t, firstRun, "up.sh", "")
 		info, err := os.Stat(envFile)
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Fatalf("selfhost/.env: %v %v", info, err)
@@ -131,6 +134,9 @@ func TestSelfHost(t *testing.T) {
 				settings[k] = v
 			}
 		}
+		// .env names the project, so another copy of the repo, with a .env of
+		// its own, is another hop in Docker.
+		equal(t, "the project's name", settings["COMPOSE_PROJECT_NAME"], project)
 		equal(t, "the address for other computers", settings["PUBLIC_BASE_URL"], w.url)
 		equal(t, "on this computer only", settings["HOP_BIND"]+" "+settings["HOP_PORT"], "127.0.0.1 "+strconv.Itoa(port))
 		equal(t, "no key with the fake model", settings["ANTHROPIC_API_KEY"], "")
@@ -207,10 +213,10 @@ func TestSelfHost(t *testing.T) {
 
 	step("StopAndStart_TheAccountsAndTheGrantStay", func(t *testing.T) {
 		before := readFile(t, envFile)
-		contains(t, "down.sh", must(t, "down.sh", ""), "hop is stopped. Its data is kept")
+		contains(t, "down.sh", must(t, env, "down.sh", ""), "hop is stopped. Its data is kept")
 		equal(t, "containers after down.sh", len(left(t, "container")), 0)
 		equal(t, "the database's volume after down.sh", len(left(t, "volume")), 1)
-		out := must(t, "up.sh", "")
+		out := must(t, env, "up.sh", "")
 		equal(t, "selfhost/.env is used as it is", readFile(t, envFile), before)
 		if strings.Contains(out, "Made selfhost/.env") {
 			t.Fatal("up.sh made a new .env")
@@ -232,8 +238,8 @@ func TestSelfHost(t *testing.T) {
 		contains(t, "the backup", dump, "CREATE TABLE `grants`")
 		contains(t, "the backup", dump, "'maya'")
 		mac.stop() // a fresh server does not know its credential, and would end it
-		must(t, "down.sh", "wipe\n", "--wipe")
-		must(t, "up.sh", "")
+		must(t, env, "down.sh", "wipe\n", "--wipe")
+		must(t, env, "up.sh", "")
 		equal(t, "maya on a new, empty hop", signIn(t, "maya"), http.StatusNotFound)
 		// Back, with hop's server stopped while the backup goes in.
 		docker(t, "", "compose", "stop", "server")
@@ -256,12 +262,12 @@ func TestSelfHost(t *testing.T) {
 	})
 
 	step("Wipe_AsksFirst_ThenLeavesNothing", func(t *testing.T) {
-		out, err := script(t, "down.sh", "no\n", "--wipe")
+		out, err := script(t, env, "down.sh", "no\n", "--wipe")
 		if err == nil || !strings.Contains(out, "Nothing was removed.") {
 			t.Fatalf("down.sh --wipe without wipe typed: %v", err)
 		}
 		equal(t, "the volume after a no", len(left(t, "volume")), 1)
-		contains(t, "down.sh --wipe", must(t, "down.sh", "wipe\n", "--wipe"), "hop is stopped, and its data is removed.")
+		contains(t, "down.sh --wipe", must(t, env, "down.sh", "wipe\n", "--wipe"), "hop is stopped, and its data is removed.")
 		for _, kind := range []string{"container", "volume", "network"} {
 			if l := left(t, kind); len(l) != 0 {
 				t.Fatalf("a %s of %s is left: %v", kind, project, l)

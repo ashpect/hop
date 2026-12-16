@@ -10,6 +10,7 @@ if [ ! -e .env ]; then
   echo "There is no selfhost/.env, so hop was not started from this folder." >&2
   exit 1
 fi
+unset COMPOSE_PROJECT_NAME # .env names this folder's hop, as for up.sh
 case "${1:-}" in
   "")
     docker compose down

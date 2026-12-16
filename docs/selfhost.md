@@ -14,7 +14,7 @@ selfhost/up.sh
 
 The first time, it:
 
-1. Makes `selfhost/.env`, readable by you only: new random secrets, the database's password, the port `3931`, and the address the other computers use, which is this computer's address on the network, such as `http://192.168.1.10:3931`.
+1. Makes `selfhost/.env`, readable by you only: this hop's name in Docker (`COMPOSE_PROJECT_NAME`, `hop-selfhost-` and a number made from the folder, so another copy of the repo is another hop), new random secrets, the database's password, the port `3931`, and the address the other computers use, which is this computer's address on the network, such as `http://192.168.1.10:3931`.
 2. Asks for your Anthropic API key, once, and does not show it as you type. The server uses it for two things: the conversation in which you write a rule, and the check of each question and instruction that another person's agent sends. The server does not start without one. The key stays in `selfhost/.env`.
 3. Builds the server and the app in Docker, starts the server and its database, and waits until hop answers.
 4. Prints the address to open, the line to run on each Mac, and how to stop it.
@@ -76,7 +76,7 @@ A Mac that is set up on another hop server moves here with Change server, on its
 
 | To | Run | What happens |
 |---|---|---|
-| Stop | `selfhost/down.sh` | The data stays in Docker's volume `hop-selfhost_db` |
+| Stop | `selfhost/down.sh` | The data stays in Docker's volume `<name>_db`, where `<name>` is `COMPOSE_PROJECT_NAME` in `selfhost/.env` |
 | Start | `selfhost/up.sh` | As above. Docker also starts hop again after the computer restarts, as long as Docker itself starts (Docker Desktop: "Start Docker Desktop when you sign in") |
 | Update | `git pull`, then `selfhost/up.sh` | Builds the new server and app, and starts them on the same data. Build the client again on each Mac too |
 | Remove everything | `selfhost/down.sh --wipe` | Asks first, then removes the data for good. `selfhost/.env` stays; remove it too for new secrets and a new address |
@@ -105,7 +105,7 @@ docker compose start server
 
 | File | What |
 |---|---|
-| `selfhost/compose.yaml` | Two services: the server, and MySQL 8.4 with its data in the named volume `db`. The server waits for the database, has a health check on `/health`, and both restart unless stopped. Only the server's port is published: on every interface, or on `127.0.0.1` only when the address is `127.0.0.1` |
+| `selfhost/compose.yaml` | Two services: the server, and MySQL 8.4 with its data in the named volume `db`. The project's name is `COMPOSE_PROJECT_NAME` in `selfhost/.env`, so each folder's hop has containers and a volume of its own. The server waits for the database, has a health check on `/health`, and both restart unless stopped. Only the server's port is published: on every interface, or on `127.0.0.1` only when the address is `127.0.0.1` |
 | `selfhost/Dockerfile` | Builds the app (Node 22) and the server (Go 1.25), and ends in a small Alpine image that holds both. The server serves the app from the folder `app` next to it. The build context is the repo root, whose `.dockerignore` lets in only the sources of the two |
 | `selfhost/up.sh`, `selfhost/down.sh` | The two commands above |
 | `selfhost/compose.test.yaml` | For tests only: with `HOP_FAKE_MODEL=<the absolute path of a fake model's script>`, `up.sh` adds it, the server answers from the script in place of Claude (`impl/21-contract.md`, part 8) and needs no key. `up.sh` says so at the start and at the end |

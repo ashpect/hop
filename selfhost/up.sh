@@ -21,6 +21,8 @@ fi
 
 umask 077
 if [ ! -e .env ]; then
+  # This hop's name in Docker, one for each folder: another copy of the repo is another hop.
+  project=${COMPOSE_PROJECT_NAME:-hop-selfhost-$(pwd -P | cksum | cut -d ' ' -f 1)}
   port=${HOP_PORT:-3931}
   address=${HOP_ADDRESS:-}
   if [ -z "$address" ]; then
@@ -42,6 +44,7 @@ if [ ! -e .env ]; then
   esac
   {
     echo "# Made by up.sh. Keep this file: it holds the secrets of this hop server and the password of its database."
+    echo "COMPOSE_PROJECT_NAME=$project"
     echo "HOP_PORT=$port"
     echo "HOP_BIND=$bind"
     echo "PUBLIC_BASE_URL=http://$address:$port"
@@ -53,7 +56,7 @@ if [ ! -e .env ]; then
   echo "Made selfhost/.env."
 fi
 # From here on .env decides, not this shell.
-unset HOP_PORT HOP_BIND PUBLIC_BASE_URL JWT_SECRET OAUTH_SIGNING_KEY DB_PASSWORD
+unset COMPOSE_PROJECT_NAME HOP_PORT HOP_BIND PUBLIC_BASE_URL JWT_SECRET OAUTH_SIGNING_KEY DB_PASSWORD
 
 files="-f compose.yaml"
 if [ -n "${HOP_FAKE_MODEL:-}" ]; then
