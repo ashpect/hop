@@ -56,11 +56,14 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	}
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	secretFile := filepath.Join(s.Home, "door-secret")
+	moved := make(chan struct{}, 1)
 	door := &Door{Port: port, Secret: randomHex(32), SecretFile: secretFile, Key: randomHex(32),
 		Settings: s, Config: cfg, API: api, Open: openOnMac, Exec: runCLI,
-		Agents: func(ctx context.Context, list []wire.Agent) error {
-			_, err := api.Call(ctx, "PUT", "/api/v1/client/agents", wire.AgentsRequest{Agents: list}, nil)
-			return err
+		Moved: func() {
+			select {
+			case moved <- struct{}{}:
+			default:
+			}
 		}}
 	if err := writePrivate(secretFile, []byte(door.Secret+"\n")); err != nil {
 		ln.Close()
@@ -70,35 +73,57 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	srv := &http.Server{Handler: door.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 	defer srv.Close()
+	defer door.stopChange() // a change of server that waits ends with hop run
 
-	watcher := &Watcher{Folder: s.Folder, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) error {
-		ctx, cancel := context.WithTimeout(ctx, time.Minute)
-		defer cancel()
-		_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, nil)
-		return err
-	}}
-	if err := watcher.Once(ctx); signedOut(err) {
-		return ErrSignedOut
-	} // any other failure: the watcher says it, once, and tries again
-	go watcher.Run(ctx)
-	if _, err := agent.FindClaude(s.ClaudeBin); err == nil {
-		state := "not connected"
-		if readKeyID(s.Home) != "" {
-			state = "connected"
+	// The watcher and the runner work with one server. After Change server
+	// they start again at the new one; the door stays, with its key.
+	for first := true; ; first = false {
+		_, api := door.server()
+		work, stop := context.WithCancel(ctx)
+		watcher := &Watcher{Folder: s.Folder, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) error {
+			ctx, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, nil)
+			return err
+		}}
+		if err := watcher.Once(work); signedOut(err) {
+			stop()
+			return ErrSignedOut
+		} // any other failure: the watcher says it, once, and tries again
+		go watcher.Run(work)
+		if first {
+			if _, err := agent.FindClaude(s.ClaudeBin); err == nil {
+				state := "not connected"
+				if readKeyID(s.Home) != "" {
+					state = "connected"
+				}
+				if err := door.report(ctx, state); err != nil {
+					slog.Warn("could not report the agents", "err", err)
+				}
+			}
+			slog.Info("hop is running", "device", cfg.Ident, "hop_folder", s.Folder, "door", "http://"+ln.Addr().String(),
+				"sandbox", s.Sandbox, "model", s.Model)
+			if ready != nil {
+				ready(ln.Addr().String())
+			}
+		} else {
+			slog.Info("hop goes on at the new server", "server", api.Base)
 		}
-		if err := door.Agents(ctx, []wire.Agent{{Name: "Claude Code", State: state}}); err != nil {
-			slog.Warn("could not report the agents", "err", err)
+		runner := &Runner{API: api, Folder: s.Folder, Own: watcher.Item, Agent: runAgent, Saved: watcher.Kick,
+			Limit: RunLimit, Slots: Slots, MaxFile: MaxFile, MaxCopy: MaxCopy}
+		ended := make(chan error, 1)
+		go func() { ended <- runner.Loop(work) }()
+		select {
+		case err := <-ended:
+			stop()
+			return err
+		case <-moved:
+			// A run in the middle stops here, and its result goes nowhere:
+			// never to the new server, which did not hand it out.
+			stop()
+			<-ended
 		}
 	}
-
-	slog.Info("hop is running", "device", cfg.Ident, "hop_folder", s.Folder, "door", "http://"+ln.Addr().String(),
-		"sandbox", s.Sandbox, "model", s.Model)
-	if ready != nil {
-		ready(ln.Addr().String())
-	}
-	runner := &Runner{API: api, Folder: s.Folder, Own: watcher.Item, Agent: runAgent, Saved: watcher.Kick,
-		Limit: RunLimit, Slots: Slots, MaxFile: MaxFile, MaxCopy: MaxCopy}
-	return runner.Loop(ctx)
 }
 
 // listenLoopback opens the door on 127.0.0.1 and nowhere else.
