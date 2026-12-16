@@ -98,7 +98,7 @@ It starts in a folder of its own because it reads a `.env` file from the folder 
 
 For the real model, put `ANTHROPIC_API_KEY=<your key>` in place of `HOP_FAKE_MODEL=...`.
 
-The server serves the app from `build/app`, the folder `app` next to it: `http://127.0.0.1:3931` opens it. `hop init` sends you to `<APP_BASE_URL>/device?code=...`, and `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the device sign in page opens on the server too. Another computer reaches the server at this Mac's address on the network, such as `http://192.168.1.10:3931`: for it, set `PUBLIC_BASE_URL` to that address, or `hop init` there sends it to `127.0.0.1`, which is itself.
+The server serves the app from `build/app`, the folder `app` next to it: `http://127.0.0.1:3931` opens it. `hop init` sends you to `<APP_BASE_URL>/device?code=...`, and `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the device sign in page opens on the server too. Another computer on the same network reaches the server at this computer's address, such as `http://192.168.1.10:3931`. For `hop init` there, start the server with `PUBLIC_BASE_URL` set to that address: without it, the sign in page is at `http://127.0.0.1:3931`, which on the other computer is not the server.
 
 It prints, among other lines:
 
