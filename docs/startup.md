@@ -20,9 +20,9 @@ The blocks are bash. In zsh, the Mac's own shell, run `setopt interactive_commen
 
 | Part | Address |
 |---|---|
-| The server | `http://127.0.0.1:3931` (it listens on every interface) |
+| The server, which serves the app too | `http://127.0.0.1:3931` (it listens on every interface) |
 | A client's local door, which serves the app | `http://127.0.0.1:3941` (127.0.0.1 only) |
-| The app's dev server | `http://127.0.0.1:5191` |
+| The app's dev server, only to work on the app | `http://127.0.0.1:5191` |
 
 The code's own defaults are 8080 for the server (`PORT`), 3941 for the door and 5191 for the dev server. The dev server passes `/api` on to `http://127.0.0.1:3931` unless `VITE_API_BASE` says otherwise, so 3931 is the server's port in every example of `docs/`.
 
@@ -37,7 +37,7 @@ From the repo root. `build/` is in `.gitignore`.
 rm -rf build/app && cp -R hop-frontend/dist build/app
 ```
 
-The client serves the app from the folder `app` next to its binary, so the built app goes to `build/app`. `HOP_APP_DIR` can point somewhere else.
+The server and the client each serve the app from the folder `app` next to their binary, so the built app goes to `build/app`. `APP_DIR` (the server) and `HOP_APP_DIR` (the client) can point somewhere else.
 
 Call the client by its path, `build/hop`. A `hop` on your PATH may be another program: on Ashish's Mac it is the old daemon.
 
@@ -91,7 +91,6 @@ REPO=$(pwd)
 mkdir -p /tmp/hop-try/server && cd /tmp/hop-try/server
 PORT=3931 DB_NAME=hop_local JWT_SECRET=local-only-change-me \
   HOP_FAKE_MODEL=/tmp/hop-try/fake-model.json \
-  APP_BASE_URL=http://127.0.0.1:5191 \
   "$REPO/build/hop-server"
 ```
 
@@ -99,28 +98,31 @@ It starts in a folder of its own because it reads a `.env` file from the folder 
 
 For the real model, put `ANTHROPIC_API_KEY=<your key>` in place of `HOP_FAKE_MODEL=...`.
 
-`APP_BASE_URL` is where the device sign in page is: `hop init` sends you to `<APP_BASE_URL>/device?code=...`. Before a client runs, that is the app's dev server.
+The server serves the app from `build/app`, the folder `app` next to it: `http://127.0.0.1:3931` opens it. `hop init` sends you to `<APP_BASE_URL>/device?code=...`, and `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the device sign in page opens on the server too. Another computer on the same network reaches the server at this computer's address, such as `http://192.168.1.10:3931`. For `hop init` there, start the server with `PUBLIC_BASE_URL` set to that address: without it, the sign in page is at `http://127.0.0.1:3931`, which on the other computer is not the server.
 
 It prints, among other lines:
 
 ```text
 level=INFO msg=settings rules_enabled=true ask_budget_per_week=10
 level=INFO msg=settings fake_model=/tmp/hop-try/fake-model.json
+level=INFO msg=settings app=<repo>/build/app
 level=INFO msg=listening addr=:3931
 ```
 
-## 5. Start the app's dev server
+## 5. The app's dev server, only to work on the app
+
+You do not need it to sign up or to approve a device: the server serves the app. The dev server shows a change to the app's code at once:
 
 ```bash
 # In a terminal of its own, from the repo root:
 cd hop-frontend && VITE_API_BASE=http://127.0.0.1:3931 VITE_PORT=5191 npm run dev
 ```
 
-You need it once, to sign up and to approve the first device. After that the client serves the app.
+For `hop init` to send you to the dev server's device page instead, start the server with `APP_BASE_URL=http://127.0.0.1:5191`.
 
 ## 6. Make an account
 
-Open `http://127.0.0.1:5191`, choose to make an account, and fill it in. Or with curl:
+Open `http://127.0.0.1:3931`, choose "Make an account", and fill it in. The form calls `POST /api/v1/register`, then signs you in. Or with curl:
 
 ```bash
 curl -s -X POST http://127.0.0.1:3931/api/v1/register -H "Content-Type: application/json" \
@@ -139,7 +141,7 @@ HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_FOLDER=/tmp/hop-try/maya-hop \
 It prints:
 
 ```text
-To sign in, open http://127.0.0.1:5191/device?code=HOP-XXXXXX
+To sign in, open http://127.0.0.1:3931/device?code=HOP-XXXXXX
 and approve the code HOP-XXXXXX.
 ```
 
@@ -210,8 +212,9 @@ The server reads the environment, and a `.env` in the folder it starts in. The e
 | `RULES_ENABLED` | `true` | `false`, `0`, `off` or `no` switch rules off: every request with no live grant goes to the owner, and the rule routes answer 503 `rules are off` |
 | `ASK_BUDGET_PER_WEEK` | `10` | Questions each person may ask on each resource in a week |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306`, `root`, empty, `netlayer` | The MySQL database. It must exist |
-| `PUBLIC_BASE_URL` | `http://127.0.0.1:<PORT>` | How others reach this server: the asker's download links, the OAuth issuer, the `/mcp` sign in challenge |
-| `APP_BASE_URL` | `PUBLIC_BASE_URL` | Where the app is, for the device sign in page (`<APP_BASE_URL>/device?code=...`) |
+| `PUBLIC_BASE_URL` | `http://127.0.0.1:<PORT>` | How others reach this server: the asker's download links, the OAuth issuer, the `/mcp` sign in challenge, and the device sign in page unless `APP_BASE_URL` is set |
+| `APP_BASE_URL` | `PUBLIC_BASE_URL` | Where the app is, for the device sign in page (`<APP_BASE_URL>/device?code=...`). Leave it unset when the server serves the app |
+| `APP_DIR` | the folder `app` next to the server's binary, when it holds `index.html` | The built app (`hop-frontend/dist`). The server serves it on every `GET` outside its own paths (`/api/`, `/mcp`, `/oauth/`, `/.well-known/`, `/health`, `/connect/`), and a path that is no file gets `index.html`. Set, but with no `index.html` in it: the server does not start. No app: `/` answers `Hello, World!` and other paths 404, as before |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `DEV_TRUST_HEADER` | `false` | `true` lets `/mcp` take a bare `X-Hop-Sender: <username>` with no key. Anyone can then act as anyone. Local tests only. The server does not say at start that it is on |
 | `OAUTH_SIGNING_KEY` | derived from `JWT_SECRET` | Signs OAuth access tokens for `/mcp` |
@@ -221,7 +224,7 @@ The server reads the environment, and a `.env` in the folder it starts in. The e
 
 `hop-backend/sample.env` lists them with comments.
 
-At every start the server logs `msg=settings rules_enabled=<true|false> ask_budget_per_week=<n>`, and `msg=settings fake_model=<path>` when the fake model is on, whatever `LOG_LEVEL` says.
+At every start the server logs `msg=settings rules_enabled=<true|false> ask_budget_per_week=<n>`, `msg=settings fake_model=<path>` when the fake model is on, and `msg=settings app=<folder>`, or `app="not served: ..."` with no app, whatever `LOG_LEVEL` says.
 
 ## The client's settings
 

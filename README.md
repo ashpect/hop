@@ -32,8 +32,8 @@ You need Go 1.25, Node with npm, and MySQL running with `root` and no password. 
    mysql -uroot -e "CREATE DATABASE IF NOT EXISTS hop_local"
    ```
 
-2. Write the two scripts (`docs/startup.md`, step 3), then start the server and the app's dev server, each in a terminal of its own (steps 4 and 5).
-3. Open `http://127.0.0.1:5191` and make an account.
+2. Write the two scripts (`docs/startup.md`, step 3), then start the server in a terminal of its own (step 4). It serves the app from `build/app`.
+3. Open `http://127.0.0.1:3931` and make an account.
 4. Set this Mac up as a device, and approve it in the browser:
 
    ```bash
