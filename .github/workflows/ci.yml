@@ -185,3 +185,32 @@ jobs:
 
       - name: lint
         run: npm run lint
+
+  mac:
+    name: mac app (build · self-check)
+    runs-on: macos-latest
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the app's version counts the commits
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hop-client/go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hop-frontend/package-lock.json
+
+      - name: build Hop.app
+        run: hop-mac/build.sh --no-dmg
+
+      - name: self-check
+        run: |
+          lipo -archs build/Hop.app/Contents/MacOS/Hop
+          lipo -archs build/Hop.app/Contents/Resources/hop
+          build/Hop.app/Contents/MacOS/Hop --check hop-mac/check-child.sh

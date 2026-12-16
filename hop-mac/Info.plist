@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Hop</string>
+	<key>CFBundleDisplayName</key>
+	<string>Hop</string>
+	<key>CFBundleIdentifier</key>
+	<string>me.ashpect.hop</string>
+	<key>CFBundleExecutable</key>
+	<string>Hop</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Hop lets other people's agents use what you share, only as far as you allow.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Hop keeps its hop folder on your Desktop. It shares only what is in the hop folder, and nothing until you say so.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Hop shares only what is in the hop folder, and nothing until you say so.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Hop shares only what is in the hop folder, and nothing until you say so.</string>
+</dict>
+</plist>

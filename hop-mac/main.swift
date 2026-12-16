@@ -1,0 +1,85 @@
+import AppKit
+
+// "Hop --check" tests the pure parts and exits; "Hop --check <stand-in>" also runs the child
+// handling against a stand-in script. Neither opens a window.
+@MainActor func check() -> Never {
+    var failed: [String] = []
+    func expect(_ ok: Bool, _ what: String) { if !ok { failed.append(what) } }
+
+    var lines = EventLines()
+    let door = URL(string: "http://127.0.0.1:5000/open?k=abc")!
+    expect(lines.feed(Data(#"{"event":"door","url":"http://127.0.0.1:5000/open?k=abc"}"#.utf8)).isEmpty, "a partial line waits")
+    expect(lines.feed(Data("\n{\"event\":\"sta".utf8)) == [.door(door)], "the door event")
+    expect(lines.feed(Data("te\",\"state\":\"running\"}\n{\"event\":\"waiting\",\"count\":3}\n".utf8))
+        == [.state("running"), .waiting(3)], "two events across reads")
+    expect(lines.feed(Data("{\"event\":\"later\",\"x\":1}\nnot json\n{}\n[1]\n\n".utf8)).isEmpty, "unknown events and junk")
+    expect(lines.feed(Data(#"{"event":"door","url":"https://example.com/"}"# .utf8 + Data("\n".utf8))).isEmpty, "a door off this Mac")
+    expect(lines.feed(Data(#"{"event":"waiting","count":-1}"#.utf8 + Data("\n".utf8))).isEmpty, "a count below zero")
+    expect(lines.feed(Data(#"{"event":"waiting","count":0}"#.utf8 + Data("\n".utf8))) == [.waiting(0)], "a count of zero")
+
+    expect(openTarget("/requests", door: door)?.absoluteString == "http://127.0.0.1:5000/requests", "a path opens")
+    expect(openTarget("/", door: door) != nil, "the root opens")
+    for bad: Any in ["//evil.com/x", "/\\evil.com", "https://evil.com/", "requests", "", 5, "javascript:alert(1)"] {
+        expect(openTarget(bad, door: door) == nil, "refuses \(bad)")
+    }
+    expect(openTarget("/x", door: nil) == nil, "nothing before the door")
+
+    expect(sameOrigin(URL(string: "http://127.0.0.1:5000/menu"), door), "the door's origin")
+    expect(!sameOrigin(URL(string: "http://127.0.0.1:5001/"), door), "another port")
+    expect(!sameOrigin(URL(string: "http://localhost:5000/"), door), "another host name")
+    expect(!sameOrigin(URL(string: "https://127.0.0.1:5000/"), door), "another scheme")
+
+    expect(menuTitle(0) == ("hop.", "hop, nothing waiting on you"), "title for 0")
+    expect(menuTitle(3) == ("hop. 3", "hop, 3 waiting on you"), "title for 3")
+    expect(menuTitle(120) == ("hop. 99+", "hop, 120 waiting on you"), "title for 120")
+    expect(clampHeight(10.0) == 80 && clampHeight(900.0) == 600 && clampHeight(300.0) == 300 && clampHeight("x") == nil,
+           "the popover height")
+
+    if CommandLine.arguments.count > 2 { failed += checkChild(URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL) }
+
+    if failed.isEmpty {
+        print("hop check: ok")
+        exit(0)
+    }
+    print("hop check: failed: " + failed.joined(separator: "; "))
+    exit(1)
+}
+
+// Runs the stand-in as the child: its events arrive, it is started again when it ends, and stop ends it.
+@MainActor func checkChild(_ binary: URL) -> [String] {
+    let log = FileManager.default.temporaryDirectory.appendingPathComponent("hop-check-\(getpid()).log")
+    let child = Child(binary: binary, logURL: log)
+    var events: [HopEvent] = []
+    child.onEvent = { events.append($0) }
+    child.start()
+    let deadline = Date().addingTimeInterval(8)
+    while Date() < deadline && events.filter({ if case .door = $0 { true } else { false } }).count < 2 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+    var stopped = false
+    child.stop { stopped = true }
+    while !stopped { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    var failed: [String] = []
+    let doors = events.filter { if case .door = $0 { true } else { false } }.count
+    if doors < 2 { failed.append("the stand-in child was not started again (events: \(events))") }
+    if !events.contains(.state("running")) || !events.contains(.waiting(2)) { failed.append("the stand-in's events: \(events)") }
+    if (try? String(contentsOf: log, encoding: .utf8))?.contains("stand-in log line") != true {
+        failed.append("stderr did not reach the log")
+    }
+    try? FileManager.default.removeItem(at: log)
+    return failed
+}
+
+if CommandLine.arguments.dropFirst().first == "--check" { MainActor.assumeIsolated { check() } }
+
+MainActor.assumeIsolated {
+    let res = Bundle.main.resourceURL ?? URL(fileURLWithPath: ".")
+    let env = ProcessInfo.processInfo.environment
+    let log = env["HOP_LOG"].map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Hop/hop.log")
+    let app = NSApplication.shared
+    let delegate = AppDelegate(binary: res.appendingPathComponent("hop"), logURL: log)
+    app.delegate = delegate
+    app.setActivationPolicy(.regular)
+    app.run()
+}

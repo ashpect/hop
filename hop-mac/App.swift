@@ -1,0 +1,363 @@
+import AppKit
+import ServiceManagement
+import WebKit
+
+let paper = NSColor(srgbRed: 0xFB / 255, green: 0xF7 / 255, blue: 0xEF / 255, alpha: 1)
+
+// The window with the rooms, the menu bar item with its popover, and the child behind both.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate,
+    WKUIDelegate, WKScriptMessageHandler, NSMenuItemValidation
+{
+    let child: Child
+    let logURL: URL
+    var door: URL?
+    var state = ""
+    var keyReady = false  // the window's page has put the door key in localStorage
+
+    var window: NSWindow!
+    var web: WKWebView!
+    var menuWeb: WKWebView!
+    var popover = NSPopover()
+    var status: NSStatusItem!
+    var failure: NSView?
+
+    init(binary: URL, logURL: URL) {
+        child = Child(binary: binary, logURL: logURL)
+        self.logURL = logURL
+    }
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        NSApp.mainMenu = mainMenu()
+        makeWindow()
+        makeStatusItem()
+        child.onEvent = { [weak self] in self?.handle($0) }
+        child.onGaveUp = { [weak self] in self?.showFailure() }
+        child.start()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showWindow(nil)
+        return true
+    }
+
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        child.stop { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
+    // MARK: the child's events
+
+    func handle(_ e: HopEvent) {
+        switch e {
+        case .door(let url):
+            door = url
+            keyReady = false
+            hideFailure()
+            web.load(URLRequest(url: url))
+        case .state(let s):
+            state = s
+            hideFailure()
+            if s != "running" { popover.performClose(nil) }
+            if keyReady {
+                load(web, "/")
+                load(menuWeb, "/menu")
+            }
+            if s == "running" { openAtLoginOnce() }
+        case .waiting(let n):
+            let t = menuTitle(n)
+            status.button?.attributedTitle = trayTitle(t.title)
+            status.button?.setAccessibilityLabel(t.label)
+        }
+    }
+
+    func load(_ view: WKWebView, _ path: String) {
+        if let u = openTarget(path, door: door) { view.load(URLRequest(url: u)) }
+    }
+
+    // MARK: the window
+
+    func makeWindow() {
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = "Hop"
+        window.minSize = NSSize(width: 900, height: 600)
+        window.appearance = NSAppearance(named: .aqua)
+        window.backgroundColor = paper
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        window.setFrameAutosaveName("HopWindow")
+
+        // One store for both views, so the door key the window's page keeps is the popover's too.
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(self, name: "hop")
+        web = WKWebView(frame: .zero, configuration: config)
+        web.allowsBackForwardNavigationGestures = true
+        web.underPageBackgroundColor = paper
+        web.isHidden = true  // until the first page is drawn, the paper shows, not white
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        window.contentView = web
+
+        menuWeb = WKWebView(frame: NSRect(x: 0, y: 0, width: 460, height: 120), configuration: config)
+        menuWeb.underPageBackgroundColor = paper
+        menuWeb.navigationDelegate = self
+        menuWeb.uiDelegate = self
+        let vc = NSViewController()
+        vc.view = menuWeb
+        popover.contentViewController = vc
+        popover.contentSize = NSSize(width: 460, height: 120)
+        popover.behavior = .transient
+        popover.appearance = NSAppearance(named: .aqua)
+    }
+
+    @objc func showWindow(_ sender: Any?) {
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func showFailure() {
+        let text = NSTextField(wrappingLabelWithString:
+            "Hop could not start.\nIt tried five times. What went wrong is in the log:\n\(logURL.path)")
+        text.alignment = .center
+        text.isSelectable = true
+        text.textColor = NSColor(srgbRed: 0x27 / 255, green: 0x21 / 255, blue: 0x1A / 255, alpha: 1)
+        let button = NSButton(title: "Try again", target: self, action: #selector(tryAgain))
+        let stack = NSStackView(views: [text, button])
+        stack.orientation = .vertical
+        stack.spacing = 16
+        stack.edgeInsets = NSEdgeInsets(top: 40, left: 40, bottom: 40, right: 40)
+        failure = stack
+        window.contentView = stack
+        showWindow(nil)
+    }
+
+    func hideFailure() {
+        guard failure != nil else { return }
+        failure = nil
+        window.contentView = web
+    }
+
+    @objc func tryAgain() {
+        hideFailure()
+        child.retry()
+    }
+
+    // MARK: navigation: the door only; the web opens in the browser
+
+    func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void)
+    {
+        let url = action.request.url
+        if sameOrigin(url, door) && action.targetFrame != nil {
+            decisionHandler(.allow)
+            return
+        }
+        if let url, url.scheme == "http" || url.scheme == "https" { NSWorkspace.shared.open(url) }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ view: WKWebView, createWebViewWith config: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView?
+    {
+        if let url = action.request.url, url.scheme == "http" || url.scheme == "https" {
+            NSWorkspace.shared.open(url)
+        }
+        return nil
+    }
+
+    func webView(_ view: WKWebView, didFinish nav: WKNavigation!) {
+        guard view === web else { return }
+        web.isHidden = false
+        if !keyReady && sameOrigin(web.url, door) && web.url?.path != "/open" {
+            keyReady = true
+            load(menuWeb, "/menu")
+        }
+    }
+
+    func webView(_ view: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError error: Error) {
+        retryLoad(view, error)
+    }
+
+    func webView(_ view: WKWebView, didFail nav: WKNavigation!, withError error: Error) {
+        retryLoad(view, error)
+    }
+
+    func retryLoad(_ view: WKWebView, _ error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        let was = door
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard was == self.door, let door = self.door else { return }
+            if view === self.web && !self.keyReady {
+                self.web.load(URLRequest(url: door))
+            } else {
+                self.load(view, view === self.web ? (self.web.url?.path ?? "/") : "/menu")
+            }
+        }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        view.reload()
+    }
+
+    // MARK: the bridge (window.webkit.messageHandlers.hop)
+
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        let o = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame, let door,
+              o.protocol == door.scheme, o.host == door.host, o.port == (door.port ?? 0),
+              let body = message.body as? [String: Any] else { return }
+        if let u = openTarget(body["open"], door: door) {
+            popover.performClose(nil)
+            if failure == nil { web.load(URLRequest(url: u)) }
+            showWindow(nil)
+        }
+        if let h = clampHeight(body["height"]) {
+            popover.contentSize = NSSize(width: 460, height: h)
+        }
+    }
+
+    // MARK: the menu bar item
+
+    func makeStatusItem() {
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let t = menuTitle(0)
+        status.button?.attributedTitle = trayTitle(t.title)
+        status.button?.setAccessibilityLabel(t.label)
+        status.button?.target = self
+        status.button?.action = #selector(statusClicked)
+        status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    }
+
+    func trayTitle(_ s: String) -> NSAttributedString {
+        // No colour is set, so the menu bar draws it in its own ink, light or dark.
+        let size = NSFont.systemFontSize(for: .regular) + 1
+        let serif = NSFont.systemFont(ofSize: size).fontDescriptor.withDesign(.serif)?
+            .withSymbolicTraits(.italic)
+        let font = serif.flatMap { NSFont(descriptor: $0, size: size) } ?? NSFont.systemFont(ofSize: size)
+        let out = NSMutableAttributedString(string: s, attributes: [.font: font])
+        if s.count > 4 {
+            out.addAttribute(.font, value: NSFont.monospacedDigitSystemFont(ofSize: size - 1, weight: .medium),
+                             range: NSRange(location: 4, length: s.count - 4))
+        }
+        return out
+    }
+
+    @objc func statusClicked(_ sender: NSStatusBarButton) {
+        if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
+            popover.performClose(nil)
+            status.menu = trayMenu()
+            sender.performClick(nil)
+            status.menu = nil
+            return
+        }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else if state == "running" && keyReady {
+            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        } else {
+            showWindow(nil)
+        }
+    }
+
+    func trayMenu() -> NSMenu {
+        let m = NSMenu()
+        m.addItem(withTitle: "Open Hop", action: #selector(showWindow), keyEquivalent: "")
+        m.addItem(withTitle: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
+        m.addItem(.separator())
+        m.addItem(withTitle: "Quit Hop", action: #selector(NSApplication.terminate), keyEquivalent: "")
+        return m
+    }
+
+    // MARK: Open at Login
+
+    var inApplications: Bool {
+        let path = Bundle.main.bundleURL.deletingLastPathComponent().standardizedFileURL.path
+        return path == "/Applications"
+            || path == FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path
+    }
+
+    func openAtLoginOnce() {
+        let done = "openAtLoginOffered"
+        guard inApplications, !UserDefaults.standard.bool(forKey: done) else { return }
+        UserDefaults.standard.set(true, forKey: done)  // the owner's "off" stays off after this
+        try? SMAppService.mainApp.register()
+    }
+
+    @objc func toggleLogin() {
+        let app = SMAppService.mainApp
+        do {
+            if app.status == .enabled { try app.unregister() } else { try app.register() }
+        } catch {
+            NSLog("Open at Login: %@", error.localizedDescription)
+        }
+    }
+
+    // Read each time a menu opens, so the tick follows a change made in System Settings.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(toggleLogin) else { return true }
+        item.title = inApplications ? "Open at Login" : "Open at Login (move Hop to Applications first)"
+        item.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        return inApplications
+    }
+
+    // MARK: the main menu
+
+    func mainMenu() -> NSMenu {
+        let bar = NSMenu()
+        func sub(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+            let m = NSMenu(title: title)
+            items.forEach(m.addItem)
+            let holder = NSMenuItem()
+            holder.submenu = m
+            bar.addItem(holder)
+            return m
+        }
+        func item(_ t: String, _ a: Selector?, _ k: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let i = NSMenuItem(title: t, action: a, keyEquivalent: k)
+            i.keyEquivalentModifierMask = mods
+            return i
+        }
+        _ = sub("Hop", [
+            item("About Hop", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            .separator(),
+            item("Open at Login", #selector(toggleLogin)),
+            .separator(),
+            item("Hide Hop", #selector(NSApplication.hide(_:)), "h"),
+            item("Quit Hop", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        _ = sub("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        _ = sub("View", [
+            item("Reload", #selector(reloadPage), "r"),
+            item("Back", #selector(goBack), "["),
+            item("Forward", #selector(goForward), "]"),
+        ])
+        let win = sub("Window", [
+            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Close", #selector(NSWindow.performClose(_:)), "w"),
+            .separator(),
+            item("Open Hop", #selector(showWindow), "0"),
+        ])
+        NSApp.windowsMenu = win
+        return bar
+    }
+
+    @objc func reloadPage() { if failure == nil { web.reload() } }
+    @objc func goBack() { web.goBack() }
+    @objc func goForward() { web.goForward() }
+}
