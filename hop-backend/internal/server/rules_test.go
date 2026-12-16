@@ -15,7 +15,7 @@ import (
 
 // The rules of 01-policy-addition.md and the rule rows of 04-grants.md, made
 // through the rule conversation on the whole server, with the fake model of
-// impl/21-contract.md, part 8, in place of Claude. Each test names the
+// docs/internals.md, part 8, in place of Claude. Each test names the
 // decision of 00-overview.md, the example of 04 or the part of 01 it proves.
 
 // fakeReply is one reply of the fake model: a text, or a tool call.

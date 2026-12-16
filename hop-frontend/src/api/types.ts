@@ -1,4 +1,4 @@
-// impl/21-contract.md, parts 3 and 4. Times are RFC 3339 in UTC, or null.
+// docs/internals.md, parts 3 and 4. Times are RFC 3339 in UTC, or null.
 // The block from Mark to LocalStatus is part 6.2 of the contract, word for
 // word; the server builds its JSON to match it. The shapes after it are the
 // routes the contract keeps from docs/contract.md (sign in, people, devices).

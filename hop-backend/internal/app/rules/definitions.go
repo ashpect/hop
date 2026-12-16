@@ -145,7 +145,7 @@ const maxNames = 200
 
 // similar is the failure choices for a resource the owner does not have: up
 // to 10 names that share a word with it, or all of them when none does
-// (impl/21-contract.md, 6.3), at most maxNames.
+// (docs/internals.md, 6.3), at most maxNames.
 func similar(rs []Resource, name string) []string {
 	want := nameWords(name)
 	var out []string

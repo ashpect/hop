@@ -1,6 +1,6 @@
 # hop-client
 
-Hop's own client for a device (`03-client-execution.md`, `impl/21-contract.md` part 4). One Go binary, `hop`, standard library only. It replaces `hop-daemon/`.
+Hop's own client for a device (`03-client-execution.md`, `docs/internals.md` part 4). One Go binary, `hop`, standard library only. It replaces `hop-daemon/`.
 
 ```bash
 cd hop-client

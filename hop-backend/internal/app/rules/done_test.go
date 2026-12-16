@@ -52,7 +52,7 @@ func saidLate(r *repository.RuleWithNames, late time.Duration) *repository.RuleW
 }
 
 // The line after Accept and after a revoke (01, "After Accept";
-// impl/21-contract.md, part 7, Stretches), worked out from the rule rows,
+// docs/internals.md, part 7, Stretches), worked out from the rule rows,
 // with each moment as a token in UTC (D1). The overlap example says what the
 // note says, in the contract's words, with its two times as tokens:
 // [[2026-11-20T05:30:00Z]] is 11:00 and [[2026-11-20T07:30:00Z]] is 13:00 in

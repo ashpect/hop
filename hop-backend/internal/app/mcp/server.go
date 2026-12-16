@@ -97,7 +97,7 @@ func (s *Server) whoCalls(req *mcpsdk.CallToolRequest) (requests.Caller, *mcpsdk
 	return c, nil
 }
 
-// offers is hop_offers (impl/21-contract.md, 5.2): what each person the text
+// offers is hop_offers (docs/internals.md, 5.2): what each person the text
 // names offers the caller (decision 30).
 func (s *Server) offers(_ context.Context, req *mcpsdk.CallToolRequest, in wire.OffersArgs) (*mcpsdk.CallToolResult, wire.Offers, error) {
 	out := wire.Offers{People: []wire.Offer{}}

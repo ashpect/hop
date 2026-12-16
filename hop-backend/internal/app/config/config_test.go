@@ -60,7 +60,7 @@ func TestRulesOffTakesTheUsualWords(t *testing.T) {
 	}
 }
 
-// The settings of impl/21-contract.md, part 10: with HOP_FAKE_MODEL the
+// The settings of docs/internals.md, part 10: with HOP_FAKE_MODEL the
 // model key may be empty, the screen's model and the question budget have
 // their defaults, and APP_BASE_URL falls back to PUBLIC_BASE_URL.
 func TestVersionOneSettings(t *testing.T) {

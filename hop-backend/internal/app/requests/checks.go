@@ -17,7 +17,7 @@ import (
 // maxText is the longest question or instruction, in characters.
 const maxText = 4000
 
-// Period reads the period of a request (impl/21-contract.md, 5.3): once when
+// Period reads the period of a request (docs/internals.md, 5.3): once when
 // none is named, forever, or a whole number and m, h or d, from 1 minute to
 // 365 days. seconds is set for a span only.
 func Period(s string) (period string, seconds int64, problem string) {

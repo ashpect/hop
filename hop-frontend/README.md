@@ -2,7 +2,7 @@
 
 The owner's app: the UI for the client (`00-overview.md`, "Who does what").
 It is built to the canvas in `../design/app-canvas/` and the rules in
-`../hop-design.md`, and it speaks the owner's API of `../impl/21-contract.md`
+`../hop-design.md`, and it speaks the owner's API of `../docs/internals.md`
 part 3. Stack: Vite, React 19, TypeScript, TanStack Query, react-router, and
 `@clerk/clerk-react` for the optional Google sign-in. No UI kit.
 

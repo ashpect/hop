@@ -43,7 +43,7 @@ type MessageView struct {
 	Card *CardView `json:"card,omitempty"` // kind card only
 }
 
-// CardView is a card in the chat (impl/21-contract.md, 3.10). Its presets
+// CardView is a card in the chat (docs/internals.md, 3.10). Its presets
 // never leave the server.
 type CardView struct {
 	ID        string               `json:"id"`        // Accept and Edit send it back
@@ -53,7 +53,7 @@ type CardView struct {
 	Showing   bool                 `json:"showing"`   // the card now showing: the only one with its buttons
 }
 
-// RuleView is a rule as the owner's screens show it (impl/21-contract.md,
+// RuleView is a rule as the owner's screens show it (docs/internals.md,
 // 3.10): the rules list, one rule, a person's rules.
 type RuleView struct {
 	ID         int64              `json:"id"`

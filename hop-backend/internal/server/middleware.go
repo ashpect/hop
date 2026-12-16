@@ -28,7 +28,7 @@ func MethodHandler(allowedMethods []string, handler http.HandlerFunc) http.Handl
 
 // identify reads the caller of an owner route: a web session JWT, or a
 // device credential (hopd_...) that acts as its owner with DeviceID set
-// (impl/21-contract.md, 4.2). On failure it answers and returns nil.
+// (docs/internals.md, 4.2). On failure it answers and returns nil.
 func identify(w http.ResponseWriter, r *http.Request, secret string, devices repository.DeviceRepository) *auth.Identity {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if token = strings.TrimSpace(token); !ok || token == "" {
@@ -75,7 +75,7 @@ func AuthHandler(secret string, devices repository.DeviceRepository, handler htt
 }
 
 // DeviceHandler is AuthHandler for /api/v1/client/*: only a device
-// credential is taken (impl/21-contract.md, part 4).
+// credential is taken (docs/internals.md, part 4).
 func DeviceHandler(secret string, devices repository.DeviceRepository, handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := identify(w, r, secret, devices)

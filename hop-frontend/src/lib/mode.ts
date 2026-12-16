@@ -1,4 +1,4 @@
-// How the app was opened (impl/21-contract.md 4.9, "GET /local/v1/status"):
+// How the app was opened (docs/internals.md 4.9, "GET /local/v1/status"):
 //  - fixtures: VITE_FIXTURES=1, the sample world, signed in as Maya;
 //  - client: through the client's local door, already signed in;
 //  - locked: through the door, but not with `hop open`, so no key;

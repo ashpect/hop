@@ -1,8 +1,7 @@
 name: ci
 
-# Hygiene checks on every PR (including the main → deploy release PRs)
-# and every push to main. Deploys stay in deploy.yml: this workflow
-# never touches prod. Model calls stay network-free (recorded outputs); the
+# Hygiene checks on every PR and every push to main. It never touches the live
+# site: that is deploy/prod/ship.sh, by hand. Model calls stay network-free (recorded outputs); the
 # backend job starts an isolated MySQL service for its lifecycle/race tests.
 on:
   push:
@@ -77,7 +76,7 @@ jobs:
           fi
 
           # Every MySQL-backed test of the Version 1 decisions and examples
-          # (impl/21-contract.md, part 9), read from the source so the list
+          # (docs/internals.md, part 9), read from the source so the list
           # cannot drift, and the other MySQL-backed tests named below. This
           # catches an empty or ignored TEST_DSN even if go test exits 0.
           required=($(grep -ho '^func Test\(D[0-9]\|Ex[0-9]\)[0-9A-Za-z_]*' internal/server/*_test.go | sed 's/^func //'))

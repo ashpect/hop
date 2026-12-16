@@ -24,7 +24,7 @@ import (
 )
 
 // registerRoutes builds every repository, service and handler and registers
-// every route (impl/21-contract.md, parts 3 to 5).
+// every route (docs/internals.md, parts 3 to 5).
 func (s *Server) registerRoutes() {
 	// Repositories
 	userRepo := repository.NewUserRepository(s.DB)

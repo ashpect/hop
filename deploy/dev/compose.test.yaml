@@ -1,5 +1,5 @@
 # For tests only: the server answers from a fake model's script in place of
-# Claude (impl/21-contract.md, part 8), and needs no Anthropic key. up.sh adds
+# Claude (docs/internals.md, part 8), and needs no Anthropic key. up.sh adds
 # this file when HOP_FAKE_MODEL names the script, and says so loudly.
 services:
   server:

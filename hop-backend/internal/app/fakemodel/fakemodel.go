@@ -1,4 +1,4 @@
-// Package fakemodel is the fake model of the tests (impl/21-contract.md,
+// Package fakemodel is the fake model of the tests (docs/internals.md,
 // part 8): with HOP_FAKE_MODEL set, the free-text screen and the rule
 // conversation answer from a script file, and nothing reaches the network.
 package fakemodel
@@ -124,7 +124,7 @@ func (m *Model) UserMessage(blocks []rules.UserBlock) (string, error) {
 	return string(out), err
 }
 
-// Call answers one model call of the rule conversation (impl/21-contract.md,
+// Call answers one model call of the rule conversation (docs/internals.md,
 // 8.1). The turn's text is the newest user message that has a block without
 // a tool use id, its such blocks joined; n is the number of replies after
 // it. The first entry of the script whose When occurs in that text, case

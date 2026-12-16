@@ -15,7 +15,7 @@ import (
 const MaxResources = 5000
 
 // FileActions are the three actions of a file or a folder, with what each
-// needs and gives (impl/21-contract.md, part 2).
+// needs and gives (docs/internals.md, part 2).
 var FileActions = []wire.Action{
 	{Name: "read", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "file"}},
 	{Name: "ask", Needs: wire.Needs{Kind: "question"}, Gives: wire.Gives{Kind: "text"}},

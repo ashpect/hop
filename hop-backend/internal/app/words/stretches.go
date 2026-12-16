@@ -10,7 +10,7 @@ import (
 )
 
 // Stretches is what the rules answer from now on about one person and one
-// resource: steps 2 to 4 of the comment above (impl/21-contract.md, part 7).
+// resource: steps 2 to 4 of the comment above (docs/internals.md, part 7).
 // cuts are step 1: now and every start and end after now of that person's
 // active rules on that resource, sorted, each once, now first. answer gives
 // the newest active rule's access ("allow", "deny" or "") for an action at a

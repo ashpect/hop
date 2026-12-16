@@ -50,7 +50,7 @@ func (r *Resource) Find(action string) *Action {
 // ResourceRepository persists resources and actions.
 type ResourceRepository interface {
 	// Sync makes the device's live resources what the client sent, in one
-	// transaction (impl/21-contract.md, 4.4). The list is checked before.
+	// transaction (docs/internals.md, 4.4). The list is checked before.
 	Sync(ownerID, deviceID, deviceName string, list []wire.ClientResource) ([]wire.SyncedResource, error)
 	// List returns the owner's live resources, by device name and then name.
 	List(ownerID string) ([]*Resource, error)

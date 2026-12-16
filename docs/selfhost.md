@@ -114,7 +114,7 @@ docker compose start server
 | `deploy/dev/compose.yaml` | Two services: the server, and MySQL 8.4 with its data in the named volume `db`. The project's name is `COMPOSE_PROJECT_NAME` in `deploy/dev/.env`, so each folder's hop has containers and a volume of its own. The server waits for the database, has a health check on `/health`, and both restart unless stopped. Only the server's port is published: on every interface, or on `127.0.0.1` only when the address is `127.0.0.1` |
 | `deploy/dev/Dockerfile` | Builds the app (Node 22) and the server (Go 1.25), and ends in a small Alpine image that holds both. The server serves the app from the folder `app` next to it. The build context is the repo root, whose `.dockerignore` lets in only the sources of the two |
 | `deploy/dev/up.sh`, `deploy/dev/down.sh` | The two commands above |
-| `deploy/dev/compose.test.yaml` | For tests only: with `HOP_FAKE_MODEL=<the absolute path of a fake model's script>`, `up.sh` adds it, the server answers from the script in place of Claude (`impl/21-contract.md`, part 8) and needs no key. `up.sh` says so at the start and at the end |
+| `deploy/dev/compose.test.yaml` | For tests only: with `HOP_FAKE_MODEL=<the absolute path of a fake model's script>`, `up.sh` adds it, the server answers from the script in place of Claude (`docs/internals.md`, part 8) and needs no key. `up.sh` says so at the start and at the end |
 
 The server gets `PORT=3931`, `PUBLIC_BASE_URL`, `JWT_SECRET`, `OAUTH_SIGNING_KEY`, `ANTHROPIC_API_KEY` and the database's settings (`docs/startup.md`, "The server's settings"). `deploy/prod/` is the setup for a server with a domain, the way the live site runs. The two share nothing but the repo.
 

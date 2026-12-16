@@ -1,5 +1,5 @@
 // Package client serves a device's own routes, /api/v1/client/*
-// (impl/21-contract.md, part 4): who am I, the resource list, the agents,
+// (docs/internals.md, part 4): who am I, the resource list, the agents,
 // the poll for work, and results. A device calls the server; the server
 // never calls a device (03-client-execution.md, "The idea").
 package client

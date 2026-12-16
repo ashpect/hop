@@ -1,4 +1,4 @@
-// Command hop is hop's own client on a device (impl/21-contract.md, part 4).
+// Command hop is hop's own client on a device (docs/internals.md, part 4).
 //
 //	hop init --server URL [--name NAME] [--no-browser] [--use-folder]
 //	                                                     sign in and set this device up

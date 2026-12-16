@@ -9,7 +9,7 @@ import (
 	"github.com/conscience-ai/netlayer/internal/app/words"
 )
 
-// The JSON of the owner's API (impl/21-contract.md, part 3).
+// The JSON of the owner's API (docs/internals.md, part 3).
 
 // Ref is a thing by id and name. A nil ID is null.
 type Ref struct {

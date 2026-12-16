@@ -51,7 +51,7 @@ The server makes its tables when it starts (`docs/db.md`).
 
 ## 3. The fake model and the fake agent
 
-The server needs a model for two things: the free-text screen (the question of an ask, the instruction of a write) and the rule conversation. With `ANTHROPIC_API_KEY` set it calls Claude. To try hop with no key, give it a script that answers in place of the model. The client runs ask and write with Claude Code. To try them with no Claude Code, give the client a script too. Both scripts are for trying and for tests only. Their format is in `impl/21-contract.md`, part 8.
+The server needs a model for two things: the free-text screen (the question of an ask, the instruction of a write) and the rule conversation. With `ANTHROPIC_API_KEY` set it calls Claude. To try hop with no key, give it a script that answers in place of the model. The client runs ask and write with Claude Code. To try them with no Claude Code, give the client a script too. Both scripts are for trying and for tests only. Their format is in `docs/internals.md`, part 8.
 
 ```bash
 mkdir -p /tmp/hop-try

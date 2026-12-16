@@ -2,7 +2,7 @@
 
 Written on the night of 2026-12-16 for the three builders: the server (`hop-backend/`), the client (`hop-client/`) and the app (`hop-frontend/`). They work apart and cannot ask each other or Ashish. This file is what they share: the data, every endpoint, the MCP tools, the shapes as code, every fixed sentence, the fake model, the tests and the ports.
 
-What wins, in order: the notes `00` to `06`, then `impl/20-v1-build.md`, then this file. Where this file chooses a point a note leaves open, or does less than a note, there is an entry in `proposed-note-edits.md`.
+What wins, in order: the notes `00` to `06` in `design/`, then this file. Where this file chooses a point a note leaves open, or does less than a note, there is an entry in `proposed-note-edits.md`.
 
 As built: when the three parts were joined (branch `build/join`), the differences each builder wrote down (`contract-changes-server.md`, `-client.md`, `-ui.md`) were folded in here, and so were the changes the join itself made. This file now says what the code does.
 
@@ -11,7 +11,7 @@ As built: when the three parts were joined (branch `build/join`), the difference
 - JSON field names are snake_case. A moment is an RFC 3339 string in UTC ending in `Z`, such as `"2026-12-10T11:43:00Z"`, or `null`. A duration on the wire is whole seconds.
 - Errors are plain text ending in a newline, as `http.Error` writes them. JSON comes only with success. An error text written below is the exact text.
 - "Owner" as a caller means `Authorization: Bearer <jwt>` (a web session from `/api/v1/login`) or `Authorization: Bearer hopd_<64 hex>` (a device credential, part 4). Both act as the account they belong to. The caller always comes from the credential, never from the body or the query.
-- The server writes sentences with the straight apostrophe `'`, as the notes do. The app shows `'` as `’` when it renders a server sentence (`hop-design.md` 3.3). A moment inside a sentence is the token `[[2026-12-10T12:30:00Z]]`, which the app shows in the viewer's own time, as today (`impl/14-screens-and-endpoints.md`, "Moments in the server's sentences").
+- The server writes sentences with the straight apostrophe `'`, as the notes do. The app shows `'` as `’` when it renders a server sentence (`hop-design.md` 3.3). A moment inside a sentence is the token `[[2026-12-10T12:30:00Z]]`, which the app shows in the viewer's own time.
 - A person on the wire is `{"username": "dev", "name": "Dev Mehta"}`. `name` is `user.DisplayName` of the stored name and may be `""`; then the username stands in for it everywhere.
 - No em dashes in any string, as in the notes. Kept routes the build did not rewrite still carry their old texts, with an em dash in three of them: the OAuth consent page, the text of an expired device code, and the text of a reserved username.
 - Every moment on the wire is read from the database with `UNIX_TIMESTAMP`, so a server whose MySQL session is not UTC still writes the right moment. `created_at` columns are `TIMESTAMP` with no fraction: lists ordered newest first (the activity log, what waits, devices) order rows made in the same second by their id, which is random.
@@ -71,7 +71,7 @@ New packages, names suggested (the server builder may name them otherwise):
 | Folder | What happens |
 |---|---|
 | `hop-client/` | NEW: one Go module, standard library only, binary `hop` (part 4) |
-| `hop-frontend/` | Rebuilt to the canvas (`impl/20-v1-build.md`, "The app") |
+| `hop-frontend/` | Rebuilt to the canvas (`design/app-canvas/`) |
 | `hop-daemon/` | REMOVE once the client passes its tests. Removed by the join |
 | `e2e/` | NEW: the end to end script (part 9), a Go module of its own, standard library only |
 | `docs/` | Rewritten at the end of the build, from the code: `contract.md`, `db.md`, `client.md` (new) and `startup.md`. `daemon.md` is removed |
@@ -849,7 +849,7 @@ Body up to 70 MB; the route sets its own read deadline of 5 minutes. One of:
 
 ### 4.9 The local door: the client and the app
 
-`hop run` serves the app and passes its calls on (`impl/20-v1-build.md`, "The client" point 8). The app builder and the client builder both build to this.
+`hop run` serves the app and passes its calls on. The app builder and the client builder both build to this.
 
 | Rule | |
 |---|---|
@@ -898,7 +898,7 @@ The change of server:
 
 Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent` (an `id` other than `claude-code`), 502 with the reason when the key cannot be made or the CLI fails (`Claude Code could not add hop: <the CLI's first line>`). A failed `mcp add` revokes the key it just made. Disconnect runs `mcp remove` and ignores its failure (hop may not be there).
 
-`<claude>` is `HOP_CLAUDE_BIN`, default `claude` on the PATH. Every test sets it to a fake. No test connects the real Claude Code. It was done once by hand on 2026-12-16 (`impl/22-build-report.md`).
+`<claude>` is `HOP_CLAUDE_BIN`, default `claude` on the PATH. Every test sets it to a fake. No test connects the real Claude Code. It was done once by hand on 2026-12-16.
 
 ### 4.10 The client's settings
 
@@ -966,7 +966,7 @@ Description, to start with: "See what a connection offers you: the resources the
 
 Input `{"person": "maya"}`.
 
-The person is matched as in step 2 of 5.4: an exact username first (case ignored), the caller's own included; otherwise every accepted connection whose display name, or one word of it, equals the text (case ignored). A name that fits two connections gets both (`impl/20-v1-build.md` point 12, 03 open point 8). No match, or a username that is not a connection: the text `You are not connected to this person.` with `"people": []`.
+The person is matched as in step 2 of 5.4: an exact username first (case ignored), the caller's own included; otherwise every accepted connection whose display name, or one word of it, equals the text (case ignored). A name that fits two connections gets both (03 open point 8). No match, or a username that is not a connection: the text `You are not connected to this person.` with `"people": []`.
 
 What each person offers (decision 30): every live resource with at least one action on, with only the actions that are on, each with what it needs and gives back. Never the device, the kind of resource, the kind of run, a path, a size, or an action that is off (02, "What other people see"). Resources come in the order of `GET /api/v1/resources`: by device name, then by name as the database compares names, so `Calendar` comes before `client-notes.md`.
 
@@ -1019,7 +1019,7 @@ Bad calls, `isError: true`, nothing stored: `person is required`, `resource is r
 
 ### 5.4 The order of checks
 
-The first step that answers gives the reply. `impl/20-v1-build.md` point 4 sets the order of steps 4, 6, 8, 10, 11 and 12 (connection, the action is on, the screen, grant, rule, owner); steps 1, 2, 3, 5, 7, 9 and 13 are added to it here.
+The first step that answers gives the reply. Steps 4, 6, 8, 10, 11 and 12 are the order of the plan (connection, the action is on, the screen, grant, rule, owner); steps 1, 2, 3, 5, 7, 9 and 13 are added to it here.
 
 1. **The limit.** At most 300 requests from the caller in 24 hours (as today): `You have sent too many requests in the last 24 hours. Try again later.` Nothing stored.
 2. **Who.** Resolve `person`: an exact username of anyone first (case ignored); otherwise the caller's accepted connections whose display name, or one word of it, equals the text (case ignored). Nobody: `You are not connected to this person.`, nothing stored. Several: a bad call. The caller themselves: the owner's own request (decision 1). It goes through steps 3, 5, 6 and 7, skips 4 and 8 to 12, and is stored `allowed` with `basis = own`, then the run (step 13).
@@ -1089,7 +1089,7 @@ The server keeps this as `internal/app/wire`, the client as its own copy (`hop-c
 
 ```go
 // Package wire is the JSON shared by the hop server, its clients and the
-// MCP tools (impl/21-contract.md, parts 4 and 5). Both sides paste it.
+// MCP tools (docs/internals.md, parts 4 and 5). Both sides paste it.
 package wire
 
 // Needs is what an action needs from the asker.
@@ -1330,7 +1330,7 @@ type AskerResult struct {
 `hop-frontend/src/api/types.ts`. The server builds its JSON to match these.
 
 ```ts
-// impl/21-contract.md, parts 3 and 4. Times are RFC 3339 in UTC, or null.
+// docs/internals.md, parts 3 and 4. Times are RFC 3339 in UTC, or null.
 
 export type Mark = "who" | "act" | "res" | "time" | "rule";
 export interface Part { t: string; m?: Mark }
@@ -1526,7 +1526,7 @@ type Preset struct {
 }
 ```
 
-The checks (01, "The checks", and `impl/20-v1-build.md` point 9) for an add preset: the person as today; the resource is one of the owner's live resources (failure choices: up to 10 names that share a word with it, or all when none); the action: `""` in a deny passes (every action), `""` in an allow becomes `read` when the resource has read and otherwise fails with the resource's actions as choices, a named action must exist on the resource; time and access as today. A remove preset passes when `rule` is the name of an active rule of this owner that has not ended. One card holds 1 or 2 add presets, or 1 to 10 remove presets, never both kinds.
+The checks (01, "The checks") for an add preset: the person as today; the resource is one of the owner's live resources (failure choices: up to 10 names that share a word with it, or all when none); the action: `""` in a deny passes (every action), `""` in an allow becomes `read` when the resource has read and otherwise fails with the resource's actions as choices, a named action must exist on the resource; time and access as today. A remove preset passes when `rule` is the name of an active rule of this owner that has not ended. One card holds 1 or 2 add presets, or 1 to 10 remove presets, never both kinds.
 
 | Tool | Input | Result |
 |---|---|---|
@@ -1554,7 +1554,7 @@ Every sentence the server writes for an owner or an asker, in one package, `inte
 
 ```go
 // Package words holds every sentence hop's server writes for an owner or an
-// asker (impl/21-contract.md, part 7). The notes are the source of the words.
+// asker (docs/internals.md, part 7). The notes are the source of the words.
 package words
 
 import (
@@ -1595,7 +1595,7 @@ func FileReady(name, url string) string {
 }
 
 // Told is the sentence for a request that did not go through, by its reason
-// (impl/21-contract.md, part 2).
+// (docs/internals.md, part 2).
 func Told(reason string) string {
 	switch reason {
 	case "screen":
@@ -1806,7 +1806,7 @@ func AskedOut(agent string, owner wire.Person, action, resource string) Sentence
 		mark(MarkWho, Name(owner)), plain("'s "), mark(MarkRes, resource))
 }
 
-// Line picks an activity item's line (impl/21-contract.md, 3.9):
+// Line picks an activity item's line (docs/internals.md, 3.9):
 //   side out:                                      AskedOut
 //   waiting:                                       Request
 //   basis owner, state allowed, ran or failed:     Allowed(false)
@@ -2031,7 +2031,7 @@ func listWith(xs []string, last string) string {
 }
 
 // FileActionWords are the lines of a file's actions on its page (hop-design.md
-// 6.3; the Ask line as impl/20-v1-build.md "The app" sets it). The app holds them.
+// 6.3; the Ask line is the build's own). The app holds them.
 //   read  "Hands over the file itself, to keep."
 //   ask   "Sends back only an answer. Each person has a weekly budget of questions."
 //   write "Saves a new version. Yours is never touched."
@@ -2116,7 +2116,7 @@ The block above is `hop-backend/internal/app/words/words.go` as built, word for 
 
 ### 8.2 The client: `HOP_FAKE_AGENT`
 
-The end to end script also needs the client's fake agent (`impl/20-v1-build.md`, "The client" point 9). `HOP_FAKE_AGENT=/abs/path/agent.json`, unset by default. When set, ask and write runs use it in place of `claude -p`, inside the same box.
+The end to end script also needs the client's fake agent. `HOP_FAKE_AGENT=/abs/path/agent.json`, unset by default. When set, ask and write runs use it in place of `claude -p`, inside the same box.
 
 ```json
 { "answers": [
@@ -2211,7 +2211,7 @@ The end to end script also needs the client's fake agent (`impl/20-v1-build.md`,
 | Ex16 | The Home server is off; Dev has no grant; Maya allows on her MacBook: the grant is made, nothing runs, Dev's agent is told the device cannot be reached | `TestEx16_AllowOnOtherDeviceUnreachable` | `Ex16_HomeServerHalted_AllowOnTheMacBook_GrantMadeNothingRuns_D24_D38`: the Home server's "Answer requests" off; Allow through the MacBook's door; Dev's next send is told `The owner's device cannot be reached right now.`; the grant stays |
 | Ex17 | Someone who is not Maya's connection: `You are not connected to this person.`, Maya not asked | `TestEx17_NotConnected` | `Ex17_NotAConnection_MayaIsNotAsked_D27` |
 
-As built, the end to end run is `e2e/` (`E2E=1 go test -count=1 -v -timeout 40m .`): one test, `TestE2E`, whose subtests run in this order. Setup: `Setup_TwoPeopleConnect_DevicesJoin_D27_D37_D40` (five people connect with Maya; three real clients join by `hop init`; a test client registers a device with Maya's session and the custom resource `Calendar`; every action starts off and nothing is offered until one is on). Then the 17 rows above, then: `Rules_OneSentenceTwoRules_D09`, `Rules_ActionOff_SaidBeforeTheCard_01`, `LeastAccess_01` (a deny with no action blocks every action; a deny on read blocks write and not ask; an allow with no action gives read; on `Calendar`, which has no read, the combiner refuses and Hop asks which action), `Offers_OnlyWhatIsOn_NeverTheDevice_D30`, `Screen_RefusesAQuestionBeforeTheOwnerIsAsked_D01_D23`, `Ask_TheWeeklyBudgetRunsOut_D39` (the default budget of 10, the eleventh question gets `No questions left this week.`), `Write_SavesANewVersion_ItsOwnResourceAllOff_02op7`, `Unreachable_ClientStopped_NothingRuns_TheGrantStays_D38`, `ActionSwitchedOffWhileAGrantIsHeld_02op3`, `FileTakenOutOfTheHopFolder_ItsGrantsEnd_RulesStay_02op4`, `RevokeAGrant_D25`, `RevokeEverything_GrantsAndAllowRulesGo_DenyRulesStay_D25`, `RemoveAConnection_BothWays_D28` (Priya's own test device and custom resource, so grants and waiting requests go both ways), `CustomResource_SeenTypedSentToItsDevice_D41`, `SecondDevice_JoinsBySigningIn_ItsOwnIdentifier_D40`, `CustomResource_HopsOwnClientRefusesIt_D41`, `LocalDoor_ServesTheApp_ActsAsTheOwner_RefusesStrangers_impl20_8`, `AppCalls_FitTheTypes_ThroughTheDoor_6b` (every room's page and read against the shapes of part 6.2), with `E2E_DEV_SERVER=1` also `AppCalls_FitTheTypes_ThroughTheDevServerProxy_6b`, then for a server of your own (`docs/selfhost.md`) `TheServerServesTheApp_ItsOwnPathsStayItsOwn_selfhost` (the server serves the built app: `/`, `/device?code=...`, app pages and a hashed file; an unknown path under its own routes is still its 404), `HopInit_TheSignInPageIsTheServersOwn_D40_selfhost` (a fourth client, the Laptop, signs in on the server's own page, with no dev server), `ChangeServer_ThroughTheDoor_ToASecondServer_D37_D38_D40_selfhost` (a second real server on a database of its own; the Laptop changes to it through its door; its hop folder shows there with every action off, and a request there runs on the Laptop), and `Boxes_AreRemovedAfterEachRun_03`. The servers serve the built app (`APP_DIR`) and set no `APP_BASE_URL`, and every `hop run` has `--no-browser`. `TestSelfHost` (`E2E_SELFHOST=1`, Docker) runs `deploy/dev/up.sh` and `down.sh` for real: two accounts, a client by `hop init`, a read over `/mcp`, a stop and start, a backup brought back after a wipe, and a wipe that leaves nothing. The rule conversation and the screen use the fake model, and the clients the fake agent. One short run of the rule conversation and of the screen against the real model, and one real `claude -p` ask in a box, are done once by hand and written down (`impl/20-v1-build.md`, "Tests").
+As built, the end to end run is `e2e/` (`E2E=1 go test -count=1 -v -timeout 40m .`): one test, `TestE2E`, whose subtests run in this order. Setup: `Setup_TwoPeopleConnect_DevicesJoin_D27_D37_D40` (five people connect with Maya; three real clients join by `hop init`; a test client registers a device with Maya's session and the custom resource `Calendar`; every action starts off and nothing is offered until one is on). Then the 17 rows above, then: `Rules_OneSentenceTwoRules_D09`, `Rules_ActionOff_SaidBeforeTheCard_01`, `LeastAccess_01` (a deny with no action blocks every action; a deny on read blocks write and not ask; an allow with no action gives read; on `Calendar`, which has no read, the combiner refuses and Hop asks which action), `Offers_OnlyWhatIsOn_NeverTheDevice_D30`, `Screen_RefusesAQuestionBeforeTheOwnerIsAsked_D01_D23`, `Ask_TheWeeklyBudgetRunsOut_D39` (the default budget of 10, the eleventh question gets `No questions left this week.`), `Write_SavesANewVersion_ItsOwnResourceAllOff_02op7`, `Unreachable_ClientStopped_NothingRuns_TheGrantStays_D38`, `ActionSwitchedOffWhileAGrantIsHeld_02op3`, `FileTakenOutOfTheHopFolder_ItsGrantsEnd_RulesStay_02op4`, `RevokeAGrant_D25`, `RevokeEverything_GrantsAndAllowRulesGo_DenyRulesStay_D25`, `RemoveAConnection_BothWays_D28` (Priya's own test device and custom resource, so grants and waiting requests go both ways), `CustomResource_SeenTypedSentToItsDevice_D41`, `SecondDevice_JoinsBySigningIn_ItsOwnIdentifier_D40`, `CustomResource_HopsOwnClientRefusesIt_D41`, `LocalDoor_ServesTheApp_ActsAsTheOwner_RefusesStrangers_impl20_8`, `AppCalls_FitTheTypes_ThroughTheDoor_6b` (every room's page and read against the shapes of part 6.2), with `E2E_DEV_SERVER=1` also `AppCalls_FitTheTypes_ThroughTheDevServerProxy_6b`, then for a server of your own (`docs/selfhost.md`) `TheServerServesTheApp_ItsOwnPathsStayItsOwn_selfhost` (the server serves the built app: `/`, `/device?code=...`, app pages and a hashed file; an unknown path under its own routes is still its 404), `HopInit_TheSignInPageIsTheServersOwn_D40_selfhost` (a fourth client, the Laptop, signs in on the server's own page, with no dev server), `ChangeServer_ThroughTheDoor_ToASecondServer_D37_D38_D40_selfhost` (a second real server on a database of its own; the Laptop changes to it through its door; its hop folder shows there with every action off, and a request there runs on the Laptop), and `Boxes_AreRemovedAfterEachRun_03`. The servers serve the built app (`APP_DIR`) and set no `APP_BASE_URL`, and every `hop run` has `--no-browser`. `TestSelfHost` (`E2E_SELFHOST=1`, Docker) runs `deploy/dev/up.sh` and `down.sh` for real: two accounts, a client by `hop init`, a read over `/mcp`, a stop and start, a backup brought back after a wipe, and a wipe that leaves nothing. The rule conversation and the screen use the fake model, and the clients the fake agent. One short run of the rule conversation and of the screen against the real model, and one real `claude -p` ask in a box, are done once by hand and written down.
 
 ---
 

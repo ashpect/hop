@@ -63,7 +63,7 @@ type GrantLister interface {
 }
 
 // Settler answers the requests that wait on the owner again (steps 9 to 11
-// of impl/21-contract.md, 5.4), after a rule is accepted: a rule accepted
+// of docs/internals.md, 5.4), after a rule is accepted: a rule accepted
 // while a request waits answers it at once (04 open point 3).
 // requests.Service is the one.
 type Settler interface {
@@ -279,7 +279,7 @@ func (c *Conversations) run(ctx context.Context, ownerID string, row *repository
 }
 
 // settleFor answers again the waiting requests that newly saved rules cover
-// (impl/21-contract.md, part 2, "A rule is accepted"): the person's requests
+// (docs/internals.md, part 2, "A rule is accepted"): the person's requests
 // on the rule's resource for the rule's action, write too for a deny on
 // read, and every action for a rule with none. It runs after the commit.
 func (c *Conversations) settleFor(ownerID string, saved []repository.NewRule) {

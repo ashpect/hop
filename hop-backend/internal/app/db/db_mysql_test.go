@@ -94,12 +94,12 @@ func TestConcurrentInitDBSerializesSchemaMigrations(t *testing.T) {
 		t.Fatalf("count initialized tables: %v", err)
 	}
 	if tables != 16 {
-		t.Fatalf("concurrent initialization made %d tables, want the 16 of impl/21-contract.md, part 2", tables)
+		t.Fatalf("concurrent initialization made %d tables, want the 16 of docs/internals.md, part 2", tables)
 	}
 }
 
 // A database with the resources table from before Version 1 is refused: the
-// server does not start on it (impl/21-contract.md, part 2).
+// server does not start on it (docs/internals.md, part 2).
 func TestInitDBRefusesTheOldSchema(t *testing.T) {
 	baseDSN := os.Getenv("TEST_DSN")
 	if baseDSN == "" {

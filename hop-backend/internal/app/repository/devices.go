@@ -39,7 +39,7 @@ type DeviceCaller struct {
 	DeviceID, OwnerID, Username string
 }
 
-// DeviceRepository persists the devices table (impl/21-contract.md, part 2).
+// DeviceRepository persists the devices table (docs/internals.md, part 2).
 // Every method but Authenticate takes the owner, so nobody reaches another
 // owner's device.
 type DeviceRepository interface {
@@ -73,7 +73,7 @@ func NewDeviceRepository(database *db.DB) DeviceRepository {
 
 // Slug is the device-name part of an identifier: lowercased, each run of
 // characters other than a-z and 0-9 one "-", trimmed of "-", at most 30
-// characters, "device" when empty (impl/21-contract.md, part 2).
+// characters, "device" when empty (docs/internals.md, part 2).
 func Slug(name string) string {
 	var b strings.Builder
 	dash := false

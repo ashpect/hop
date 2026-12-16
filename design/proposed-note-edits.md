@@ -56,7 +56,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 - As it is: "Proposed: 10 a week for each person on each resource, and the owner can change the number on the resource's page."
 - The build: 10 a week for each person on each resource, from the server setting `ASK_BUDGET_PER_WEEK`. The page cannot change it (G2).
 - Proposed: "10 a week for each person on each resource, set on the server. The resource's page shows it." Or keep the note, and the page gets a control later.
-- Why: `impl/20-v1-build.md` point 8 says "set in configuration".
+- Why: the build plan (`impl/20-v1-build.md`, in git history) point 8 says "set in configuration".
 
 **A02-2. The words on the Ask switch.**
 - Note: `02-resources.md` line 263, open point 2.
@@ -251,21 +251,21 @@ The build followed the proposed answer of most open points. Where it did not, or
 
 ## 2. Gaps: where the build does less than a note says
 
-### From the contract (`impl/21-contract.md`)
+### From the contract (`docs/internals.md`)
 
 **G1. No notification with Allow and Deny.** Changes the code.
 - Note: `00-overview.md` line 95, decision 24.
 - As it is: "A request that waits for the owner shows on every device of the owner, in Requests and as a notification with Allow and Deny."
 - The build: every client can poll what waits (`GET /api/v1/requests`), and the app shows it in Requests on every device, where any device can answer. There is no notification with buttons, and no notification for a wish to connect (A05-4).
 - Proposed: keep the note; the notification comes with the native window and menu bar item.
-- Why: `impl/20-v1-build.md` leaves the native window and menu bar item out of this build.
+- Why: the build plan (`impl/20-v1-build.md`, in git history) leaves the native window and menu bar item out of this build.
 
 **G2. The question budget is one setting, not a number on the resource's page.**
 - Note: `02-resources.md` line 262, open point 1.
 - As it is: "10 a week for each person on each resource, and the owner can change the number on the resource's page."
 - The build: 10 a week for each person on each resource, from the server setting `ASK_BUDGET_PER_WEEK`. The page cannot change it.
 - Proposed: A02-1.
-- Why: `impl/20-v1-build.md` point 8 says "set in configuration".
+- Why: the build plan (`impl/20-v1-build.md`, in git history) point 8 says "set in configuration".
 
 **G3. A renamed file is a new resource on Hop's own client.** Changes the code.
 - Note: `02-resources.md` line 269, open point 8.
@@ -295,7 +295,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 - As it is: "Proposed: the asker is told 'The request could not be completed.' The owner sees it in Activity."
 - The build: the owner sees the failed request in Activity with what the asker was told. The client's own reason for it (for example "The run took more than 2 minutes.") goes to the server's log only.
 - Proposed: keep the note, and add a column for the detail if you want it on the exchange page.
-- Why: the stored request has no place for the client's detail (`impl/21-contract.md`, part 2).
+- Why: the stored request has no place for the client's detail (`docs/internals.md`, part 2).
 
 (G-S2, the rule conversation of before, was closed by the server's step 2.)
 
@@ -320,7 +320,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 **GC1. The Claude Code run in a box is proven on the real model, for an ask and for a write.** Changes nothing.
 - Note: `03-client-execution.md` line 137, "Boxed".
 - As it is: "This is the design. It is not tested with Claude Code yet."
-- The build: the connector starts `claude -p` in the box, wrapped in `/usr/bin/sandbox-exec`. On 2026-12-16, after Ashish signed Claude Code in again, a real ask and a real write each ran to the end inside the sandbox, through the whole system (`impl/22-build-report.md`, "The real ask and the real write").
+- The build: the connector starts `claude -p` in the box, wrapped in `/usr/bin/sandbox-exec`. On 2026-12-16, after Ashish signed Claude Code in again, a real ask and a real write each ran to the end inside the sandbox, through the whole system (`impl/22-build-report.md` in git history, "The real ask and the real write").
 - Proposed: "This is the design. An ask and a write are tested with Claude Code on macOS."
 
 **GC2. A run's process can reach the network on port 443.** Changes the code if you say no.
@@ -331,7 +331,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 - Why: "The agent thinks outside the box" needs the model call and the tools in two processes. With Claude Code they are one.
 
 **GC3. The sandbox lets a run read Claude Code's own state, write the login keychain, and reach the system's services.**
-- Note: `impl/20-v1-build.md`, "The client", point 4 (the plan, not a note): "so that it can read only the box and what the CLI itself needs, and write only the box."
+- Note: the build plan (`impl/20-v1-build.md`, in git history), "The client", point 4 (the plan, not a note): "so that it can read only the box and what the CLI itself needs, and write only the box."
 - The build: the wrap is a second wall, for the day the CLI's own limits fail. A run writes only the box, its own temp folder, and the login keychain, where the CLI renews its sign in. It can write nothing in `~/.claude` or `~/.claude.json`, so it cannot change how the owner's own Claude Code starts, what it remembers or which MCP servers it runs. It starts only the CLI and `/usr/bin/security`: no shell, no `git`, and nothing it wrote. It reads the box, its temp folder, the system, the CLI's own folder, `~/.claude`, `~/.claude.json` and the login keychain. `~/.claude/projects` (the owner's sessions) and `~/.claude/history.jsonl` (typed prompts) stay closed, and since nothing in `~/.claude` can be written, they cannot be renamed open either. Still open to a run that could run a command: reading the rest of `~/.claude`, among it `~/.claude/file-history` (copies of files the owner's own Claude Code edited anywhere on the Mac) and the debug logs, and `~/.claude.json` (the owner's MCP settings, which can carry keys); the login keychain through `/usr/bin/security`; the system's services; and the network on port 443 (GC2). Names and sizes of files can be looked up anywhere (not their contents, not folder listings). The CLI's own limits keep the run's tools inside the box: they held in every probe of the review.
 - Proposed: no change to a note. If the CLI starts without them, close `file-history` and the debug logs too.
 - Why: the CLI reads its state and its sign in at every start. Which system services it needs with the real model is not known, so they stay open. With an API key and a fake model, a whole ask and a whole write ran under this wrap and left the home folder as it was. A run with the owner's interactive sign in is not tried yet (GC1). If renewing that sign in needs more, `HOP_SANDBOX=off` runs Claude Code with its own limits only, and `log show --last 2m --style compact --predicate 'sender == "Sandbox"'` lists what the wrap refused. Claude Code installed with npm starts `node` from outside its own folder, which the wrap does not allow: it needs `HOP_SANDBOX=off`.
@@ -440,7 +440,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 
 **GR8. Connect failed when Claude Code already had an MCP server named hop, and Disconnect removed any.** Fixed on 2026-12-16.
 - Note: `05-onboarding.md` line 33 ("One click each. Nothing to copy, nothing to install.") and line 97 ("Disconnects an agent").
-- The build: a server named `hop` that the client did not add is the owner's and is left alone. Connect then adds its entry as `hop-2` (up to `hop-5`) and keeps that name. Disconnect removes only that entry, and nothing when no name was kept. Tried once with Ashish's real Claude Code, which has `hop` and `hop-b` for the live site: both were still there afterwards (`impl/22-build-report.md`, "On the real thing").
+- The build: a server named `hop` that the client did not add is the owner's and is left alone. Connect then adds its entry as `hop-2` (up to `hop-5`) and keeps that name. Disconnect removes only that entry, and nothing when no name was kept. Tried once with Ashish's real Claude Code, which has `hop` and `hop-b` for the live site: both were still there afterwards (`impl/22-build-report.md` in git history, "On the real thing").
 - Proposed: no change to the note. One thing to decide later: when the live site moves to Version 1, the old `hop` entry points at the same address, so Connect will add `hop-2` beside it. Replacing an entry that points at the same server would be tidier, and needs your yes because it removes an entry you made.
 
 **GR9. Two devices with the same name cannot be told apart.** Changes the code.
@@ -487,7 +487,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 
 ## 3. Proposed changes to a line of a note
 
-### From the contract (`impl/21-contract.md`)
+### From the contract (`docs/internals.md`)
 
 **P1. A sentence for a run that outlasts the agent's call.**
 - Note: `04-grants.md` line 133, "What the person asking sees". The table has no row for this.

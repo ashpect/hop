@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// The examples of 04-grants.md, row by row (impl/21-contract.md, 9.3). Maya
+// The examples of 04-grants.md, row by row (docs/internals.md, 9.3). Maya
 // is the owner. project-atlas is a folder on her Home server; the other
 // files are on her MacBook. A rule is saved straight into its row, as Accept
 // saves it, with times in the past where a row needs them. Ex12 and Ex13 go

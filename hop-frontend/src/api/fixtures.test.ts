@@ -1,5 +1,5 @@
 // The fixtures world changes on Allow, Deny, Revoke and a switch the way the
-// server does (impl/21-contract.md parts 2 and 3), so every room can be
+// server does (docs/internals.md parts 2 and 3), so every room can be
 // looked at and tried with no server.
 import { describe, expect, it } from "vitest";
 import { makeWorld } from "./fixtures";

@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 )
 
-// Settings are the client's settings (impl/21-contract.md, part 4.10).
+// Settings are the client's settings (docs/internals.md, part 4.10).
 type Settings struct {
 	Home      string // HOP_CLIENT_HOME, --home: everything the client owns
 	Folder    string // HOP_FOLDER, --folder: the hop folder; empty: the one hop init kept, or ~/Desktop/hop

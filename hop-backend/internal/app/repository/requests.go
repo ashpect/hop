@@ -17,7 +17,7 @@ import (
 // run that already has its result.
 var ErrAnswered = errors.New("repository: already answered")
 
-// Request is one row of the requests table (impl/21-contract.md, part 2).
+// Request is one row of the requests table (docs/internals.md, part 2).
 // An empty string or a zero stands for NULL.
 type Request struct {
 	ID, AskerID, OwnerID, Agent string
@@ -81,7 +81,7 @@ type RuleRef struct {
 	CreatedAt       time.Time
 }
 
-// ActivityFilter picks items of the log (impl/21-contract.md, 3.9).
+// ActivityFilter picks items of the log (docs/internals.md, 3.9).
 type ActivityFilter struct {
 	Side          string // in | out | all
 	PersonID      string

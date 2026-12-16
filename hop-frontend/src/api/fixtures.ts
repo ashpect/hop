@@ -1,6 +1,6 @@
 // The fixtures world (VITE_FIXTURES=1): the sample world of hop-design.md
 // section 9, in memory, answering the same calls as the server with the same
-// shapes (impl/21-contract.md part 3). Allow, Deny, switches, Revoke and the
+// shapes (docs/internals.md part 3). Allow, Deny, switches, Revoke and the
 // rest change it as the server would, in short. It is for looking at every
 // room with no server, and for tests: makeWorld({ now }) fixes the clock.
 // ponytail: no deny-rule caps on grants, no question budget, no rule

@@ -1,5 +1,5 @@
 // Package wire is the JSON shared by the hop server, its clients and the
-// MCP tools (impl/21-contract.md, parts 4 and 5). Both sides paste it.
+// MCP tools (docs/internals.md, parts 4 and 5). Both sides paste it.
 package wire
 
 // Needs is what an action needs from the asker.

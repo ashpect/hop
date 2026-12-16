@@ -2,7 +2,7 @@ package words
 
 import "github.com/conscience-ai/netlayer/internal/app/wire"
 
-// Line picks an activity item's line (impl/21-contract.md, 3.9). person is
+// Line picks an activity item's line (docs/internals.md, 3.9). person is
 // the asker for side in, and the owner who was asked for side out; agent is
 // the label of the owner's agent that asked, for side out.
 func Line(side, state, basis string, person wire.Person, agent, action, resource, period string, seconds int64) Sentence {

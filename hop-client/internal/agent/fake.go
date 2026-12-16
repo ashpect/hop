@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Fake is the agent for tests: it answers from a script (impl/21-contract.md,
+// Fake is the agent for tests: it answers from a script (docs/internals.md,
 // part 8.2). It is used only when HOP_FAKE_AGENT names the script.
 type Fake struct {
 	Answers []FakeAnswer `json:"answers"`

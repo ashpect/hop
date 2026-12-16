@@ -26,3 +26,6 @@ hop-backend/results.jsonl
 
 # dev
 html-dev/
+
+# Ashish's own notes and the record of the live server: never in git
+/private/

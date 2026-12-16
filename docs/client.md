@@ -1,6 +1,6 @@
 # The client
 
-Hop's own client for a device: one Go binary, `hop`, in `hop-client/`, with the Go standard library only. It replaces the old Python daemon (`hop-daemon/`, removed). The design is `03-client-execution.md` and `05-onboarding.md`; the exact wire is `impl/21-contract.md`, part 4.
+Hop's own client for a device: one Go binary, `hop`, in `hop-client/`, with the Go standard library only. It replaces the old Python daemon (`hop-daemon/`, removed). The design is `03-client-execution.md` and `05-onboarding.md`; the exact wire is `docs/internals.md`, part 4.
 
 What it does, in one line each:
 

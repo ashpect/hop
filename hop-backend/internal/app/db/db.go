@@ -20,7 +20,7 @@ type DB struct {
 // Returns a DB instance that can be used for database operations
 //
 // Table order matters: a table comes after the tables its foreign keys name.
-// The schema is impl/21-contract.md, part 2. No seed runs: a new account has
+// The schema is docs/internals.md, part 2. No seed runs: a new account has
 // no resources until a device registers some.
 func InitDB(dsn string) (database *DB, err error) {
 	conn, err := sql.Open("mysql", dsn)
@@ -58,7 +58,7 @@ func InitDB(dsn string) (database *DB, err error) {
 
 	// A database made before Version 1 has the old shapes of resources and
 	// rules, which CREATE TABLE IF NOT EXISTS would leave as they are. The
-	// server does not start on it (impl/21-contract.md, part 2).
+	// server does not start on it (docs/internals.md, part 2).
 	if err = refuseOldSchema(conn); err != nil {
 		return nil, err
 	}

@@ -1,6 +1,6 @@
 # HTTP contract
 
-Every HTTP endpoint the server registers (`hop-backend/internal/server/routes.go`), as built, with a curl example of each. The full detail of each shape, and why, is `impl/21-contract.md`. Where the two differ, the code wins, and this file follows the code.
+Every HTTP endpoint the server registers (`hop-backend/internal/server/routes.go`), as built, with a curl example of each. The full detail of each shape, and why, is `docs/internals.md`. Where the two differ, the code wins, and this file follows the code.
 
 The examples are one story, in order, and each block uses what the blocks before it made. They go on from `docs/startup.md`: the server runs on `127.0.0.1:3931` with the fake model, Maya has an account, and her MacBook runs `hop run` with `client-notes.md` and `project-atlas/` in its hop folder. Every example was run as written against such a server. The replies below are from that run, with ids and secrets shortened to `<uuid>`, `<token>` and the like, and long replies cut where they say `...`. They need bash, `curl` and `jq` (in zsh, `setopt interactive_comments` first: `docs/startup.md`).
 
@@ -460,7 +460,7 @@ The person is an exact username first, then the connections whose name, or one w
 | `params` | For an action that needs params: an object of strings |
 | `period` | How long access is wanted, in case it must be asked for: `once` (the default), `forever`, or a number and `m`, `h` or `d`, from 1 minute to 365 days |
 
-The reply is one sentence, or the result. The order of checks: the daily limit (300), who, the connection, the same request sent before, the resource and the action are on, the inputs fit, the free-text screen (only a question or an instruction), the question budget, a live grant, a rule, then the owner (`impl/21-contract.md` 5.4).
+The reply is one sentence, or the result. The order of checks: the daily limit (300), who, the connection, the same request sent before, the resource and the action are on, the inputs fit, the free-text screen (only a question or an instruction), the question budget, a live grant, a rule, then the owner (`docs/internals.md` 5.4).
 
 | When | The agent is told |
 |---|---|

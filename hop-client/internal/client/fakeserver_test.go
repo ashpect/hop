@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 
 const deviceToken = "hopd_9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
-// fakeServer plays the hop server to the contract (impl/21-contract.md,
+// fakeServer plays the hop server to the contract (docs/internals.md,
 // part 4): sign in, register the device, sync resources, report agents, the
 // work poll, results, keys, and one owner route for the door.
 type fakeServer struct {

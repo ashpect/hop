@@ -51,7 +51,7 @@ type RuleAnswer struct {
 // RuleConversationRepository.Finish.
 type RuleRepository interface {
 	// Answer returns the newest active rule that covers this moment, or
-	// ErrNotFound (impl/21-contract.md, 5.4 step 11).
+	// ErrNotFound (docs/internals.md, 5.4 step 11).
 	Answer(ownerID, senderID, resourceID, action string) (*RuleAnswer, error)
 	// List returns the owner's rules, newest first, active and revoked.
 	List(ownerID string) ([]*RuleWithNames, error)

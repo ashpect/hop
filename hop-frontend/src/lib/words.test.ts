@@ -1,4 +1,4 @@
-// The sentence builders against the examples of impl/21-contract.md part 7
+// The sentence builders against the examples of docs/internals.md part 7
 // and the notes. These are the server's words; a change here is a change of
 // the product's words.
 import { describe, expect, it } from "vitest";

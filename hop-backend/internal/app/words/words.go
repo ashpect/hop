@@ -1,5 +1,5 @@
 // Package words holds every sentence hop's server writes for an owner or an
-// asker (impl/21-contract.md, part 7). The notes are the source of the words.
+// asker (docs/internals.md, part 7). The notes are the source of the words.
 package words
 
 import (
@@ -40,7 +40,7 @@ func FileReady(name, url string) string {
 }
 
 // Told is the sentence for a request that did not go through, by its reason
-// (impl/21-contract.md, part 2).
+// (docs/internals.md, part 2).
 func Told(reason string) string {
 	switch reason {
 	case "screen":
@@ -251,7 +251,7 @@ func AskedOut(agent string, owner wire.Person, action, resource string) Sentence
 		mark(MarkWho, Name(owner)), plain("'s "), mark(MarkRes, resource))
 }
 
-// Line picks an activity item's line (impl/21-contract.md, 3.9):
+// Line picks an activity item's line (docs/internals.md, 3.9):
 //   side out:                                      AskedOut
 //   waiting:                                       Request
 //   basis owner, state allowed, ran or failed:     Allowed(false)
@@ -476,7 +476,7 @@ func listWith(xs []string, last string) string {
 }
 
 // FileActionWords are the lines of a file's actions on its page (hop-design.md
-// 6.3; the Ask line as impl/20-v1-build.md "The app" sets it). The app holds them.
+// 6.3; the Ask line is the build's own). The app holds them.
 //   read  "Hands over the file itself, to keep."
 //   ask   "Sends back only an answer. Each person has a weekly budget of questions."
 //   write "Saves a new version. Yours is never touched."

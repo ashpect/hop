@@ -1,4 +1,4 @@
-// The typed API of impl/21-contract.md part 3, in two ways: real (the page's
+// The typed API of docs/internals.md part 3, in two ways: real (the page's
 // own origin, see http.ts) and fixtures (VITE_FIXTURES=1: the sample world of
 // hop-design.md section 9, in memory, see fixtures.ts). Both have the type Api,
 // so a room never knows which one answers it.

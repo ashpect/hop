@@ -13,7 +13,7 @@ import (
 )
 
 // Shared by the tests of the checks and the card. "01:91" is line 91 of
-// 01-policy-addition.md, "12:174" line 174 of impl/12-rule-flow.md.
+// 01-policy-addition.md, "12:174" line 174 of impl/12-rule-flow.md, in git history.
 var (
 	ist     = time.FixedZone("IST", 5*3600+30*60)            // an owner in India (01:174)
 	nov19   = time.Date(2026, 11, 19, 4, 30, 0, 0, time.UTC) // 10:00 for that owner, the day of the note's preset (01:32)

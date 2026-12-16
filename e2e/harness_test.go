@@ -1,6 +1,6 @@
 package e2e
 
-// The harness of the end to end run (impl/21-contract.md, part 9): it builds
+// The harness of the end to end run (docs/internals.md, part 9): it builds
 // the server and the client, makes a database of its own, starts a real
 // server with the fake model, real clients with their own homes and hop
 // folders and the fake agent, and a test client for custom resources. Every
@@ -519,7 +519,7 @@ func told(t *testing.T, o outcome, state, said string) {
 	}
 }
 
-// ---- the owner's API, read into the shapes of impl/21-contract.md part 6.2 ----
+// ---- the owner's API, read into the shapes of docs/internals.md part 6.2 ----
 
 type sentence struct {
 	Text string `json:"text"`
@@ -1137,7 +1137,7 @@ func (d *testDevice) handed(id string) (run, bool) {
 	return run{}, false
 }
 
-// ---- the scripts of the fake model and the fake agent (impl/21-contract.md, part 8) ----
+// ---- the scripts of the fake model and the fake agent (docs/internals.md, part 8) ----
 
 func preset(name, resource, action, access, until string) map[string]any {
 	return map[string]any{"name": name, "resource": resource, "action": action, "access": access,

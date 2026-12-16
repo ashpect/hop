@@ -1,6 +1,6 @@
 // Requests (hop-design.md 6.2): the one place where the owner says yes or no.
 // From people: a card for each request that waits, newest first. From your
-// agents: empty in Version 1 (impl/20-v1-build.md, "The app"). Answered
+// agents: empty in Version 1 (00, scope). Answered
 // today: the owner's and the rules' decisions as sentences, each allow with
 // its time left and Revoke (contract 3.12).
 import { Link } from "react-router-dom";

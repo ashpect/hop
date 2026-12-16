@@ -22,7 +22,7 @@ import (
 	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
-// Door is the local door (impl/21-contract.md, part 4.9): it serves the app
+// Door is the local door (docs/internals.md, part 4.9): it serves the app
 // on 127.0.0.1 and passes the app's calls on to the server as this device's
 // owner, so the app needs no second sign in. Every call must come to
 // 127.0.0.1:<port> by name, from the app's own origin, and every /api/ and

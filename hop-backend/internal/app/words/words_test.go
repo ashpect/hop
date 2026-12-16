@@ -17,7 +17,7 @@ var (
 	bare   = wire.Person{Username: "sana"}
 )
 
-// Every example of impl/21-contract.md, part 7, word for word.
+// Every example of docs/internals.md, part 7, word for word.
 func TestTheContractsExamples(t *testing.T) {
 	at := time.Date(2026, 12, 10, 14, 43, 0, 0, time.UTC)
 	later := at.Add(2 * time.Hour)
@@ -61,7 +61,7 @@ func TestTheContractsExamples(t *testing.T) {
 }
 
 // What the asker's agent is told, by the reason a request did not go
-// through (impl/21-contract.md, part 2).
+// through (docs/internals.md, part 2).
 func TestTold(t *testing.T) {
 	for reason, want := range map[string]string{
 		"owner": DeniedByOwner, "rule": DeniedByOwner, "action_off": DeniedByOwner, "gone": DeniedByOwner, "revoked": DeniedByOwner,
@@ -96,7 +96,7 @@ func TestLine(t *testing.T) {
 	}
 }
 
-// Stretches writes what the rules answer from now on (impl/21-contract.md,
+// Stretches writes what the rules answer from now on (docs/internals.md,
 // part 7): the contract's two examples, a group with no stretch left, a
 // stretch that starts later, a stretch with no end, and a time with no rule
 // that is not spoken.

@@ -158,7 +158,7 @@ func (s *Service) lock(askerID, ownerID string) func() {
 	return mu.Unlock
 }
 
-// Ask is hop_request: the order of checks of impl/21-contract.md, 5.4. The
+// Ask is hop_request: the order of checks of docs/internals.md, 5.4. The
 // first step that answers gives the reply.
 func (s *Service) Ask(ctx context.Context, c Caller, a wire.RequestArgs) Reply {
 	person := strings.TrimSpace(a.Person)

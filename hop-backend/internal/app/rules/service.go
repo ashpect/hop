@@ -28,7 +28,7 @@ func NewService(rules repository.RuleRepository) *Service {
 }
 
 // List returns the owner's rules, newest first, active and revoked, as the
-// screens show them (impl/21-contract.md, 3.10).
+// screens show them (docs/internals.md, 3.10).
 func (s *Service) List(ownerID string) ([]RuleView, error) {
 	list, err := s.rules.List(ownerID)
 	if err != nil {

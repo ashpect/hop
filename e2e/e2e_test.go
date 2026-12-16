@@ -1,6 +1,6 @@
 package e2e
 
-// The end to end run of Version 1 (impl/21-contract.md, part 9): one world,
+// The end to end run of Version 1 (docs/internals.md, part 9): one world,
 // then each scenario as a named subtest that says which decision of
 // 00-overview.md (D<nn>) or which row of the examples table of 04-grants.md
 // (Ex<nn>) it proves. The rows run in the table's order. Time is

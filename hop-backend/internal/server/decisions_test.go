@@ -15,7 +15,7 @@ import (
 )
 
 // The decisions of 00-overview.md that the server carries, each by a test
-// that names it (impl/21-contract.md, 9.2). The decisions about making a
+// that names it (docs/internals.md, 9.2). The decisions about making a
 // rule in the conversation (4 to 9, 12, 16, 22, 26) are in rules_test.go,
 // where Accept saves the rules; here rules are written straight into their
 // rows, as Accept saves them.

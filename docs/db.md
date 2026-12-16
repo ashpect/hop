@@ -1,6 +1,6 @@
 # Database
 
-The server's MySQL schema, as built in `hop-backend/internal/app/db/db.go`. Why each table looks as it does: `impl/21-contract.md`, part 2.
+The server's MySQL schema, as built in `hop-backend/internal/app/db/db.go`. Why each table looks as it does: `docs/internals.md`, part 2.
 
 ## How the schema is made
 

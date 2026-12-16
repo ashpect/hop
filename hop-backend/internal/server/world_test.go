@@ -21,7 +21,7 @@ import (
 	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
-// The Version 1 tests (impl/21-contract.md, part 9) run the whole server on
+// The Version 1 tests (docs/internals.md, part 9) run the whole server on
 // the test database. They use the sample world of hop-design.md: Maya owns a
 // MacBook and a Home server; Dev, Sana, Aditya, Priya and Ashish are her
 // connections; Zed is no one's. Every account is fresh, so tests may run at

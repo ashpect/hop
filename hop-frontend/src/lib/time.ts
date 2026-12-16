@@ -2,7 +2,7 @@
 // with its pie, and "asked 2m ago". Every function takes `now` so tests can
 // fix the clock.
 
-/* ---- moments in the server's sentences (impl/14, "Moments in the server's sentences") ---- */
+/* ---- moments in the server's sentences ---- */
 
 // The server writes each moment in a sentence as a token in UTC,
 // [[2026-11-24T12:30:00Z]], and the app says it in the viewer's own time.

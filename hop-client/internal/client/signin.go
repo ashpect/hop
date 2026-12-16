@@ -18,7 +18,7 @@ import (
 	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
-// SignIn is hop init (impl/21-contract.md, part 4.1): the owner approves this
+// SignIn is hop init (docs/internals.md, part 4.1): the owner approves this
 // device in the browser, the client registers it, keeps its credential in
 // config.json and makes the hop folder. Nothing is typed: the code is in the
 // address that opens. open is nil with --no-browser.

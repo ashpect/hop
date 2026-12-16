@@ -6,7 +6,7 @@ import (
 	"github.com/conscience-ai/netlayer/internal/app/requests"
 )
 
-// janitorEvery is how often the janitor sweeps (impl/21-contract.md, part
+// janitorEvery is how often the janitor sweeps (docs/internals.md, part
 // 2): waiting requests lapse after 24 hours, allowed ones whose device
 // cannot be reached fail, runs past their deadline fail, and expired files
 // go.

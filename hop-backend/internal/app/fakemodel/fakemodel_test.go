@@ -12,7 +12,7 @@ import (
 
 // The fake model's screen gives the first matching entry's verdict, case
 // ignored, and clear with none; a script that cannot be read or parsed is an
-// error, so the server does not start (impl/21-contract.md, part 8).
+// error, so the server does not start (docs/internals.md, part 8).
 func TestScreenFromTheScript(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "fake.json")
@@ -44,7 +44,7 @@ func TestScreenFromTheScript(t *testing.T) {
 }
 
 // The fake model answers the rule conversation from its script
-// (impl/21-contract.md, 8.1): the turn's text is the newest user message
+// (docs/internals.md, 8.1): the turn's text is the newest user message
 // with a block that is no tool result; the n-th reply after it answers; a
 // tool call gets the id fake-<k>; "+<n>m" becomes a moment and
 // "$fetch_rule.<i>" a name from the newest fetch_rule result; and a turn no

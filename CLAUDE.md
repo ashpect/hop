@@ -4,7 +4,7 @@ Guidance for Claude Code when working in this repository.
 
 ## Read this first
 
-The product is "Version 1". The design of record is seven notes at the repo root, and the design reference of the app:
+The product is "Version 1". The design of record is in `design/`: seven notes, and the design reference of the app:
 
 - `00-overview.md`: the product in four lines, the scope, and the numbered decisions 1 to 41. Start here.
 - `01-policy-addition.md`: how an owner creates a rule: the conversation, the checks, the card, how rules are stored.
@@ -15,9 +15,9 @@ The product is "Version 1". The design of record is seven notes at the repo root
 - `06-flow-diagram.md`: the four parts, the request flow and the connection flow as drawings.
 - `hop-design.md`: the design reference for the owner's app: principles, words, tokens, components, every room.
 
-Where these notes disagree with the code or with any other doc, the notes win. Ashish edits them himself, so re-read a note before changing it. Do not edit `00-overview.md` without asking first, and show the exact lines before and after for any change to a note. A change a build needs goes into `proposed-note-edits.md` for him to answer, not into the note.
+Where these notes disagree with the code or with any other doc, the notes win. Ashish edits them himself, so re-read a note before changing it. Do not edit `00-overview.md` without asking first, and show the exact lines before and after for any change to a note. A change a build needs goes into `design/proposed-note-edits.md` for him to answer, not into the note.
 
-How Version 1 was built is in `impl/`. Start with `impl/22-build-report.md` (what was built, tested and left open), then `impl/20-v1-build.md` (how the build reads the notes, and what it assumed) and `impl/21-contract.md` (the agreed fit between the parts, as built). The files `impl/10-` to `17-` are the plan of the earlier policy layer. Where `impl/` and the notes disagree, the notes win.
+How it works today is in `docs/`; `docs/internals.md` is the exact fit between the parts, with every shape and sentence. Where `docs/` and the notes disagree, the notes win. What is open is in `TODO.md`. The plans and the report of the build (the old folder `impl/`) are in git history.
 
 ## What this is
 
@@ -40,14 +40,12 @@ Every access check and decision is the server's. The client checks a run against
 | `hop-client/` | The client, Go with the standard library only: one binary, `hop` (`hop app` inside the Mac app; `hop init`, `hop run`, `hop open` in a terminal), the box, the Claude Code connector, the local door that serves the app |
 | `hop-frontend/` | The app: React, Vite, TypeScript. Through the client's door, on its own with a sign in, or with the sample world (`VITE_FIXTURES=1`) |
 | `e2e/` | The end to end run: a Go module, standard library only. A real server, real clients, every example of `04-grants.md` |
-| `design/app-canvas/` | The screens of the app as designed. The app is built to it and to `hop-design.md` |
-| `design/hop-final.dc.html` | The visual design of the old web app. Background only |
-| `docs/` | As built: `contract.md` (every HTTP endpoint, with curl), `db.md` (the schema), `client.md` (the client, its files, the box, the connector, the door), `startup.md` (settings, running it all on one Mac, every test) |
-| `docs/research/` | Older research notes. Background only |
-| `impl/` | How Version 1 was built (above) |
-| `proposed-note-edits.md` | The assumptions, gaps and proposed line changes from the build, for Ashish to answer |
+| `design/` | What hop should be: the notes `00` to `06`, `hop-design.md`, `proposed-note-edits.md` (what the build assumed, and proposed line changes, for Ashish to answer), and `app-canvas/`, the screens of the app as designed. The app is built to them |
+| `docs/` | How it works today: `internals.md` (the fit between the parts: data, shapes, sentences), `contract.md` (every HTTP endpoint, with curl), `db.md` (the schema), `client.md` (the client, its files, the box, the connector, the door), `startup.md` (settings, running it all on one Mac, every test), `selfhost.md` (`deploy/dev`) |
+| `docs/research/` | Papers read for hop, and experiments. Background only |
 | `deploy/dev/` | Hop on your own Wi-Fi, to try it: `up.sh` starts the server, which serves the app, and MySQL in Docker, on plain http; `down.sh` stops it. `docs/selfhost.md` |
 | `deploy/prod/` | Hop on a server with a domain, the way the live site runs: the server, Caddy with real certificates, MySQL and Phoenix in Docker. `up.sh` starts or updates it on the server; `ship.sh` sends the last commit there from your computer and runs it. `deploy/prod/README.md` |
+| `private/` | Not in git: Ashish's own notes, and the record of the live server (`private/live-server.md`) |
 
 ## What must not come back
 
@@ -97,7 +95,7 @@ The schema is made at start by `db.InitDB`, which never drops anything, and whic
 - **Go:** the server's module is `github.com/conscience-ai/netlayer`, Go 1.25. `hop-client/` and `e2e/` are modules of their own, standard library only. In `hop-backend/` never run `go mod tidy` or `go get`; build with `GOFLAGS=-mod=readonly`.
 - **HTTP:** the standard library's `http.ServeMux`, with no router library. `internal/server/routes.go` builds every repository, service and handler and registers every route.
 - **Layers:** HTTP handlers call services, services call repositories. The MCP tools in `internal/app/mcp` call the requests service and a few repositories. A repository's Get method returns `repository.ErrNotFound`, checked with `errors.Is`. The user lookups `GetUserByUsername`, `GetUserByID` and `GetUserIDByUsername` return `sql.ErrNoRows` instead.
-- **Shared shapes:** the wire between server and client is `internal/app/wire` in the server and `internal/wire` in the client, kept the same by hand. The app's types are `hop-frontend/src/api/types.ts`. The fixed sentences of the contract are made by code: `internal/app/words` in the server, `src/lib/words.ts` in the app (Activity's own words are in `src/lib/activity.ts`, the client's refusals in `hop-client/internal/client`). `impl/21-contract.md` part 6 holds the shapes, part 7 the sentences.
+- **Shared shapes:** the wire between server and client is `internal/app/wire` in the server and `internal/wire` in the client, kept the same by hand. The app's types are `hop-frontend/src/api/types.ts`. The fixed sentences of the contract are made by code: `internal/app/words` in the server, `src/lib/words.ts` in the app (Activity's own words are in `src/lib/activity.ts`, the client's refusals in `hop-client/internal/client`). `docs/internals.md` part 6 holds the shapes, part 7 the sentences.
 - **Errors:** wrap with the qualified function name, as in `fmt.Errorf("repository.RuleRepository.Revoke: grants: %w", err)`.
 - **Logging:** `log/slog` with key=value pairs. Never log a question, an answer, a credential or a secret.
 - **Time:** everything is UTC, and every DSN pins the session to UTC (`time_zone=%27%2B00%3A00%27`). The DSN does not set `parseTime`, so timestamps scan as strings. A time compared with `NOW()` is computed in SQL. A moment Go computes (a rule's start and end, a grant's cut) is written with `FROM_UNIXTIME(?)` and read with `UNIX_TIMESTAMP(...)`.
@@ -111,8 +109,8 @@ The schema is made at start by `db.InitDB`, which never drops anything, and whic
 
 Two setups, kept apart: `deploy/dev/` is hop on your own Wi-Fi, on plain http, to try it (`docs/selfhost.md`). `deploy/prod/` is hop on a server with a domain (`deploy/prod/README.md`). Each has its own `up.sh`, its own compose file and its own `.env`.
 
-The live site, `https://hop.ashpect.me`, runs Version 1 since 2026-12-16, from `deploy/prod/`: the server, Caddy, MySQL and Phoenix in Docker on one machine (`impl/10-plan.md`, section "The new server"). The data of the old build was deleted that day at Ashish's word; nothing was carried over. The file `~/hop/COMMIT` on the machine names the commit that runs.
+The live site, `https://hop.ashpect.me`, runs Version 1 since 2026-12-16, from `deploy/prod/`: the server, Caddy, MySQL and Phoenix in Docker on one machine (`private/live-server.md`, not in git). The data of the old build was deleted that day at Ashish's word; nothing was carried over. The file `~/hop/COMMIT` on the machine names the commit that runs.
 
-A push deploys nothing. To update the live site, from the repo: `deploy/prod/ship.sh -i <key> <user>@<server>`. It sends the last commit to a fresh folder there, keeps `.env`, and runs `deploy/prod/up.sh`. Update the live site only when Ashish says so, and never print its `.env`. The workflow `.github/workflows/deploy.yml` is of the first server, which is gone: it is disabled in GitHub's settings and cannot deploy. CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request.
+A push deploys nothing. To update the live site, from the repo: `deploy/prod/ship.sh -i <key> <user>@<server>`. It sends the last commit to a fresh folder there, keeps `.env`, and runs `deploy/prod/up.sh`. Update the live site only when Ashish says so, and never print its `.env`. CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request.
 
 There is no migration tool. `db.InitDB` adds what is new at start, never drops anything, and refuses a database of the old server.

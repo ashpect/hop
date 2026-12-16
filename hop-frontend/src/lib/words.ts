@@ -1,4 +1,4 @@
-// The sentence builders of impl/21-contract.md part 7 (the server's package
+// The sentence builders of docs/internals.md part 7 (the server's package
 // `words`), in TypeScript. The server sends its sentences ready made; the app
 // uses these for the fixtures world, for "Set a rule", and wherever it words
 // something itself. Keep them word for word with part 7.
@@ -176,7 +176,7 @@ export const grantEndsNow = (holder: Person, action: string, resource: string, l
   `This rule ends ${firstOf(holder)}'s grant to ${actPhrase(action)} ${resource} now. It had ${leftMs === null ? "no end" : leftWords(leftMs) + " left"}.`;
 
 /** the lines of a file's actions on its page (contract part 7, FileActionWords;
-    the Ask line as impl/20-v1-build.md "The app" sets it) */
+    the Ask line is the build's own) */
 export const FILE_ACTION_WORDS: Record<string, string> = {
   read: "Hands over the file itself, to keep.",
   ask: "Sends back only an answer. Each person has a weekly budget of questions.",

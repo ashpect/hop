@@ -97,7 +97,7 @@ build/hop run
 | `hop-frontend/` | The app, React. Home, Requests, Resources, People, Rules, Activity, Devices |
 | `e2e/` | The end to end run of all three |
 
-The design is the notes at the repo root, starting with `00-overview.md`, and `hop-design.md` for the app. How it was built, tested and what is left open: `impl/22-build-report.md`. As-built references: `docs/`.
+What hop should be is in `design/`: the notes, starting with `design/00-overview.md`, and `design/hop-design.md` for the app. How it works today is in `docs/`. What is open is in `TODO.md`.
 
 ## Run all of it on one Mac
 

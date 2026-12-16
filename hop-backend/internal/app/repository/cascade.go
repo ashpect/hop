@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// The cascades of impl/21-contract.md, part 2, "Events that change
+// The cascades of docs/internals.md, part 2, "Events that change
 // requests": what follows when a resource or an action goes, a device stops
 // answering, or a grant ends. Each runs inside the caller's transaction.
 

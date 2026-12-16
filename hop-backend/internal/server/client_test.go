@@ -10,7 +10,7 @@ import (
 	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
-// The client's API (impl/21-contract.md, part 4) and the janitor (part 2).
+// The client's API (docs/internals.md, part 4) and the janitor (part 2).
 
 // A name taken by another device's resource carries the device's name; a
 // key the client keeps is the same resource, with its switches; an action

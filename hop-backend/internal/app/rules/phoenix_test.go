@@ -19,7 +19,7 @@ import (
 // machine (12-rule-flow.md, "Tracing"; 10-plan.md, step 6, "Done when").
 // Behind the build tag phoenix, so go test ./... and CI never see it; it is
 // never in CI's list of required tests. It needs Phoenix 22.0.1 run as
-// impl/12 says, on this machine's port 6116 only, keeping no data:
+// impl/12-rule-flow.md (in git history) says, on this machine's port 6116 only, keeping no data:
 //
 //	docker run -d --pull never --name hop-phoenix-step6 -p 127.0.0.1:6116:6006 \
 //	  -e PHOENIX_ENABLE_AUTH=false -e PHOENIX_TELEMETRY_ENABLED=false -e PHOENIX_DISABLE_AGENT_ASSISTANT=true \

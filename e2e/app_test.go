@@ -1,6 +1,6 @@
 package e2e
 
-// The app in real mode (impl/21-contract.md, 3.12 and 6.2): every room's page
+// The app in real mode (docs/internals.md, 3.12 and 6.2): every room's page
 // and every read the room makes, checked against the shapes of the app's
 // types (hop-frontend/src/api/types.ts). A key the type needs that is
 // missing, a value of the wrong kind, or a key the type does not have fails.

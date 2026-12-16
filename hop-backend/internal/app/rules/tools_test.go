@@ -14,7 +14,7 @@ import (
 )
 
 // The six tools on the owner's own data (01-policy-addition.md, "Tools";
-// impl/21-contract.md, 6.3): the connections, resources and rules are the
+// docs/internals.md, 6.3): the connections, resources and rules are the
 // turn's, a name chosen by another person reaches Claude only through the
 // name rule, and the hand-over takes one or two presets to add, or one to
 // ten to remove.

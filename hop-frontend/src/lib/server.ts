@@ -1,4 +1,4 @@
-// Change server (impl/21-contract.md 4.9): what the app says about an address
+// Change server (docs/internals.md 4.9): what the app says about an address
 // before it moves this device there. hop init says the same.
 import type { SetupStatus } from "../api/types";
 

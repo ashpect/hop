@@ -34,7 +34,7 @@ type Card struct {
 
 // Combine checks each preset again with Check and, when every one passes,
 // writes the card. One card holds one or two rules to add, or one to ten
-// rules to remove, never both (impl/21-contract.md, 6.3); an add card made
+// rules to remove, never both (docs/internals.md, 6.3); an add card made
 // from Edit on a saved rule also replaces that rule (env.Replaces). It never
 // adds a preset: a deny on read stays one preset and one row. On a failure
 // the card is nil and the failures go back to the model; with several
@@ -286,7 +286,7 @@ func span(p preset.Preset, now time.Time) (from, until time.Time) {
 	return from, until
 }
 
-// covered is the actions a rule answers for (impl/21-contract.md, 5.4 step
+// covered is the actions a rule answers for (docs/internals.md, 5.4 step
 // 11): every action when it names none, write too for a deny on read.
 func covered(action, access string, every []string) []string {
 	switch {

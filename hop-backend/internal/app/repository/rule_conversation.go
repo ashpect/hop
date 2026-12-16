@@ -349,7 +349,7 @@ func (r *ruleConversationRepository) finish(end *TurnEnd) error {
 }
 
 // cutForDeny ends or cuts the open grants a new deny rule covers (decision
-// 12; impl/21-contract.md, part 2, "Saving a deny rule"): the person's grants
+// 12; docs/internals.md, part 2, "Saving a deny rule"): the person's grants
 // on the rule's resource for the rule's action, write too when it is read,
 // and every action when it has none. Open, not only live: a once grant is
 // used as soon as its request is allowed, and that run may still wait for

@@ -17,7 +17,7 @@ type Identity struct {
 	UserID   string
 	Username string
 	// DeviceID is set when the caller used a device credential (hopd_...):
-	// the device acts as its owner (impl/21-contract.md, 4.2).
+	// the device acts as its owner (docs/internals.md, 4.2).
 	DeviceID string
 }
 

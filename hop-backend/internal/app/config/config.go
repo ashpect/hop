@@ -59,7 +59,7 @@ type Config struct {
 	// server's binary, when it holds index.html. Empty: no app, as before.
 	AppDir string
 	// FakeModel (HOP_FAKE_MODEL) is the path of a fake model's script
-	// (impl/21-contract.md, part 8). When set, the free-text screen answers
+	// (docs/internals.md, part 8). When set, the free-text screen answers
 	// from it and ANTHROPIC_API_KEY may be empty. Empty: the real model.
 	FakeModel string
 	// AskBudget (ASK_BUDGET_PER_WEEK, default 10) is how many questions each

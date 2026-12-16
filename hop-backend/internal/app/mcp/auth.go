@@ -44,7 +44,7 @@ func (s *Server) Authenticate(hdr http.Header) (id, username string, err error) 
 }
 
 // caller is Authenticate with the asker's agent: the label of the API key it
-// used. A device credential (hopd_) is not taken here (impl/21-contract.md,
+// used. A device credential (hopd_) is not taken here (docs/internals.md,
 // 4.2): it is neither a key nor an OAuth token.
 func (s *Server) caller(hdr http.Header) (requests.Caller, error) {
 	// Primary: Authorization: Bearer <credential>. Two credential families:

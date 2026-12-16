@@ -68,7 +68,7 @@ func TestResourcesOfTheOwner(t *testing.T) {
 
 // The failure choices for a resource the owner does not have: the names that
 // share a word with it, up to 10, or every name when none does
-// (impl/21-contract.md, 6.3).
+// (docs/internals.md, 6.3).
 func TestSimilarResources(t *testing.T) {
 	rs := []Resource{{Name: "project-atlas"}, {Name: "client-notes.md"}, {Name: "notes.md"}, {Name: "Calendar"}}
 	for _, tc := range []struct{ name, want string }{

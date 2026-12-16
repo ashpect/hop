@@ -37,7 +37,7 @@ func (it Item) Kind() string {
 }
 
 // fileActions are the three actions of a file or a folder, all off at the
-// start (decision 37; impl/21-contract.md, part 2).
+// start (decision 37; docs/internals.md, part 2).
 var fileActions = []wire.Action{
 	{Name: "read", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "file"}},
 	{Name: "ask", Needs: wire.Needs{Kind: "question"}, Gives: wire.Gives{Kind: "text"}},
