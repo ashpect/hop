@@ -316,9 +316,10 @@ export function DeviceAdd() {
   const mode = useMode();
   const me = useMe().data;
   const local = useLocal(hasDoor(mode)).data;
-  // the address the other computer signs in against: the client's server; on
-  // its own, the server the dev server passes /api to, or this page's origin
-  const server = mode.kind === "client" ? mode.status.server : local?.server ?? (import.meta.env.VITE_API_BASE || window.location.origin);
+  // the address the other computer signs in against: the client's server, as
+  // it is now (Change server moves it); on its own, the server the dev server
+  // passes /api to, or this page's origin
+  const server = local?.server ?? (mode.kind === "client" ? mode.status.server : import.meta.env.VITE_API_BASE || window.location.origin);
   const cmd = `hop init --server ${server}`;
   const copy = () =>
     navigator.clipboard?.writeText(cmd).then(() => toast("Copied.", "ok"), () => toast("Copy it by hand: " + cmd, "warn")) ??
