@@ -159,6 +159,20 @@ func TestSelfHost(t *testing.T) {
 		contains(t, "the server's port", ports, "127.0.0.1:"+strconv.Itoa(port)+"->3931/tcp")
 	})
 
+	step("HopPortAndHopAddress_AreRefusedOnceEnvIsThere", func(t *testing.T) {
+		// As after a first run that failed on a port in use: another one is asked for.
+		before := readFile(t, envFile)
+		for _, setting := range []string{"HOP_PORT=" + strconv.Itoa(port+2), "HOP_ADDRESS=192.168.1.10"} {
+			out, err := script(t, append(slices.Clip(env), setting), "up.sh", "")
+			if err == nil {
+				t.Fatalf("up.sh with %s and a .env there already went on with no word", setting)
+			}
+			contains(t, "up.sh said", out, "selfhost/.env is there already")
+			contains(t, "up.sh said", out, "change it in HOP_PORT and in PUBLIC_BASE_URL in selfhost/.env")
+			equal(t, "selfhost/.env", readFile(t, envFile), before)
+		}
+	})
+
 	step("TheAppAndTheSignUpPage_AreOnTheServer", func(t *testing.T) {
 		for _, p := range []string{"/", "/device?code=HOP-ABC234", "/people"} {
 			r := send(t, newRequest(t, "GET", w.url+p, nil))

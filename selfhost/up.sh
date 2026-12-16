@@ -3,8 +3,8 @@
 # database, in Docker. The first run makes .env next to this file: new
 # secrets, the port (3931, or HOP_PORT), the address other computers use
 # (this computer's address on the network, or HOP_ADDRESS), and your
-# Anthropic key. Every later run uses that .env as it is. docs/selfhost.md
-# says more.
+# Anthropic key. Every later run uses that .env as it is, and refuses
+# HOP_PORT and HOP_ADDRESS. docs/selfhost.md says more.
 set -eu
 cd "$(dirname "$0")"
 
@@ -54,6 +54,11 @@ if [ ! -e .env ]; then
     echo "ANTHROPIC_API_KEY="
   } >.env
   echo "Made selfhost/.env."
+elif [ -n "${HOP_PORT:-}${HOP_ADDRESS:-}" ]; then
+  echo "selfhost/.env is there already, and HOP_PORT and HOP_ADDRESS count only on the run that makes it, even one that failed." >&2
+  echo "To use another port, change it in HOP_PORT and in PUBLIC_BASE_URL in selfhost/.env. For another address, change" >&2
+  echo "PUBLIC_BASE_URL. Then run up.sh again without them. docs/selfhost.md says more." >&2
+  exit 1
 fi
 # From here on .env decides, not this shell.
 unset COMPOSE_PROJECT_NAME HOP_PORT HOP_BIND PUBLIC_BASE_URL JWT_SECRET OAUTH_SIGNING_KEY DB_PASSWORD

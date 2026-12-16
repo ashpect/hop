@@ -21,7 +21,7 @@ The first time, it:
 
 Every later run uses `selfhost/.env` as it is, builds what changed, and starts hop again. It prints no secret.
 
-Two settings change the first run only:
+Two settings count only on the first run, the one that makes `selfhost/.env`, even when it fails:
 
 | Setting | What |
 |---|---|
@@ -29,6 +29,8 @@ Two settings change the first run only:
 | `HOP_ADDRESS=192.168.1.10 selfhost/up.sh` | Another address, when the one hop finds is not the one the other computers reach. `HOP_ADDRESS=127.0.0.1` keeps hop on this computer only: nothing else can reach it |
 
 hop finds the address with `ipconfig getifaddr en0` (then `en1`) on a Mac, and with `ip route` or `hostname -I` on Linux.
+
+Once `selfhost/.env` is there, `up.sh` refuses the two and says so. To use another port then, change it in `HOP_PORT` and in `PUBLIC_BASE_URL` in `selfhost/.env`. For another address, change `PUBLIC_BASE_URL` (and `HOP_BIND`: `127.0.0.1` for an address of this computer only, else `0.0.0.0`). Then run `up.sh` again. After a first run that failed, starting over is simpler: `selfhost/down.sh --wipe`, remove `selfhost/.env`, and run `up.sh` with the settings.
 
 ## What it needs
 
