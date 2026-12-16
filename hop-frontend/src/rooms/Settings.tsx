@@ -15,12 +15,14 @@ import { isOn } from "../lib/resources";
 import { caution, folderName, homeWords } from "../lib/server";
 import { LoginRow } from "../ui/LoginRow";
 import { Icon } from "../ui/marks";
-import { FolderLine, Heading, LinkButton, MainButton, SecondButton } from "../ui/parts";
+import { SignOutAsk } from "../ui/Menu";
+import { Failed, FolderLine, Heading, LinkButton, MainButton, SecondButton } from "../ui/parts";
 
 /** the hop folder; n is how many files and folders of this device are in it */
 function FolderPart({ local, n, on }: { local: LocalStatus; n: number | null; on: number }) {
   const qc = useQueryClient();
-  const [to, setTo] = useState<string | null>(null);
+  // undefined until a place is chosen; null once the question is put away, so Change takes the focus back
+  const [to, setTo] = useState<string | null>();
   const open = useChange((_: void) => api.openFolder());
   const pick = useChange((_: void) => askShell<FolderPick>({ ask: "folder" })!, (r) => setTo(r.path));
   const move = useChange((dest: string) => api.moveFolder(dest), (s) => {
@@ -36,20 +38,20 @@ function FolderPart({ local, n, on }: { local: LocalStatus; n: number | null; on
       <FolderLine path={local.hop_folder}>
         <div className="folder-acts">
           <SecondButton className="small-btn" disabled={open.isPending} onClick={() => open.mutate()}>Open</SecondButton>
-          {to === null && hasShell() && <SecondButton className="small-btn" disabled={pick.isPending} onClick={() => pick.mutate()}>Change</SecondButton>}
+          {!to && hasShell() && <SecondButton className="small-btn" autoFocus={to === null} disabled={pick.isPending} onClick={() => pick.mutate()}>Change</SecondButton>}
         </div>
       </FolderLine>
-      {to === null ? (
+      {!to ? (
         n !== null && <p className="meta-line">{n ? `${n} ${n === 1 ? "thing" : "things"} in it, ${on} on` : "Nothing in it yet"}</p>
       ) : (
-        <div className="ask-box">
+        <div className="ask-box" role="group" aria-label={`Move ${name} to ${homeWords(to)}?`}>
           <div>
             <p className="ask-q">Move <strong>{name}</strong> to <strong>{homeWords(to)}</strong>?</p>
             <p>{along} Who can reach what stays the same.</p>
           </div>
           <div className="step-acts">
             <MainButton disabled={move.isPending} onClick={() => move.mutate(to)}>Move it</MainButton>
-            <LinkButton onClick={() => setTo(null)}>{from === "~/Desktop" ? "Keep it on the Desktop" : "Keep it where it is"}</LinkButton>
+            <LinkButton autoFocus onClick={() => setTo(null)}>{from === "~/Desktop" ? "Keep it on the Desktop" : "Keep it where it is"}</LinkButton>
           </div>
         </div>
       )}
@@ -60,7 +62,8 @@ function FolderPart({ local, n, on }: { local: LocalStatus; n: number | null; on
 /** name, username, email, and Sign out, asked about first in the Hop app */
 function AccountPart({ me }: { me: Me }) {
   const out = useSignOut();
-  const [asking, setAsking] = useState(false);
+  // null until asked; false after Stay, so Sign out takes the focus back
+  const [asking, setAsking] = useState<boolean | null>(null);
   return (
     <section aria-label="Account" className="dbox">
       <h2 className="label">Account</h2>
@@ -71,15 +74,9 @@ function AccountPart({ me }: { me: Me }) {
           {me.email && <div><dt>Email</dt><dd>{me.email}</dd></div>}
         </dl>
         {out && (asking ? (
-          <div className="set-out">
-            <span><strong>Sign out on this Mac?</strong> What lives here can’t be reached until you sign in again. Nothing is deleted.</span>
-            <span className="acct-acts">
-              <MainButton className="small-btn" disabled={out.busy} onClick={out.go}>Sign out</MainButton>
-              <button type="button" className="btn-quiet" onClick={() => setAsking(false)}>Stay</button>
-            </span>
-          </div>
+          <SignOutAsk out={out} onStay={() => setAsking(false)} className="set-out" />
         ) : (
-          <div><SecondButton className="small-btn" onClick={() => (out.ask ? setAsking(true) : out.go())}>Sign out</SecondButton></div>
+          <div><SecondButton className="small-btn" autoFocus={asking === false} onClick={() => (out.ask ? setAsking(true) : out.go())}>Sign out</SecondButton></div>
         ))}
       </div>
     </section>
@@ -153,7 +150,8 @@ export function Settings() {
   const mode = useMode();
   const me = useMe().data;
   const door = hasDoor(mode);
-  const local = useLocal(door).data;
+  const localQ = useLocal(door);
+  const local = localQ.data;
   const change = useServerChange(door).data;
   const version = useLoginItem().data?.version;
   const resources = useResources().data?.resources;
@@ -161,6 +159,7 @@ export function Settings() {
   useEffect(() => {
     if (change?.state === "done" && mode.kind === "client" && change.server !== mode.status.server) window.location.assign("/settings");
   }, [change, mode]);
+  if (localQ.error) return <Failed error={localQ.error} />;
   if (!me || (door && !local)) return null;
   const here = resources?.filter((r) => r.device.id === local?.device.id && r.kind !== "custom");
 

@@ -78,6 +78,15 @@ func TestHopRun(t *testing.T) {
 	if code, status := get("/local/v1/status", m[1]); code != 200 || !strings.Contains(status, `"username":"maya"`) {
 		t.Fatalf("status: %d %s", code, status)
 	}
+	// Its folder was given: a move would not outlast the next start.
+	req, _ := http.NewRequest("POST", door+"/local/v1/folder/move", strings.NewReader(`{"to":"`+root+`"}`))
+	req.Header.Set("X-Hop-Door", m[1])
+	req.Header.Set("Origin", door)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 409 {
+		t.Fatalf("move a given folder: %v %v", resp, err)
+	} else {
+		resp.Body.Close()
+	}
 	// hop open's next address is a new one, kept for it in door-secret.
 	if next, _ := os.ReadFile(filepath.Join(s.Home, "door-secret")); string(next) == string(secret) {
 		t.Fatal("door-secret still holds the secret the browser used")

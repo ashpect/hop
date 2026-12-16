@@ -28,11 +28,11 @@ describe("step 1, sign in", () => {
     expect(html).not.toContain('class="or"');
     expect(html).not.toContain("hop folder");
   });
-  it("keeps the account of before in the username, and says why it asks again", () => {
+  it("welcomes back someone who comes back, with no steps, the account of before in the username, and why it asks again", () => {
     const said = "This device was removed, or its sign in ended. Sign in again.";
     const { words, html } = renderPage(<SignIn />, setup({ username: "maya", message: said }));
     expect(html).toContain('value="maya"');
-    expect(words).toContain(said);
+    expect(words).toBe(`hop . Welcome back. Sign in to use hop on this Mac. ${said} Username Password Sign in Make an account Another server`);
     expect(renderPage(<SignIn />, setup()).html).not.toContain("say-amber");
   });
 });
@@ -54,6 +54,7 @@ describe("sign in on its own", () => {
   it("keeps its own words and Google, with no steps", () => {
     const { words, html } = renderPage(<SignIn />, { kind: "standalone" });
     expect(words).toContain("Welcome back. Sign in to answer what waits on you.");
+    expect(words).toContain("Sign in New here? Make an account");
     expect(html).toContain('class="or"');
     expect(words).not.toContain("Step");
     expect(words).not.toContain("Another server");
@@ -70,6 +71,8 @@ describe("step 3, connect your agent", () => {
     const words = step(local({ agents: [{ id: "claude-code", name: "Claude Code", found: true, connected: true }] }));
     expect(words).toContain("Claude Code found on this Mac Connected Undo");
     expect(words.endsWith("Continue")).toBe(true);
+    expect(renderPage(<AgentStep local={local({ agents: [{ id: "claude-code", name: "Claude Code", found: true, connected: true }] })} onNext={() => {}} />, client()).html)
+      .toContain('autofocus="">Continue</button>'); // Connect gives way to it
   });
   it("Claude Code not found: no button", () => {
     const words = step(local({ agents: [{ id: "claude-code", name: "Claude Code", found: false, connected: false }] }));
@@ -78,6 +81,9 @@ describe("step 3, connect your agent", () => {
   it("is only there with a door", () => {
     expect(renderPage(<Welcome />, { kind: "standalone" }).html).toBe("");
     expect(renderPage(<Welcome />, client(), [[["local"], local()]]).words).toContain("Step 3 of 4");
+  });
+  it("says why, when the door's status cannot be read", () => {
+    expect(renderPage(<Welcome />, client(), [[["local"], new Error("hop cannot reach the client on this Mac.")]]).words).toBe("hop . hop cannot reach the client on this Mac.");
   });
 });
 
@@ -93,6 +99,7 @@ describe("step 4, you're set", () => {
     expect(off.words).toContain("Your agent connect it later on your device’s page Not connected");
     expect(off.html.match(/M5 12\.5l4\.5 4\.5L19 7\.5/g)).toHaveLength(2);
     expect(off.words).not.toContain("log in");
+    expect(off.html).toContain('autofocus="">Open hop</button>'); // in place of Continue, which took the focus
   });
   it("in the Hop app: the login switch, off and greyed out when Hop is not in Applications", () => {
     vi.stubGlobal("webkit", { messageHandlers: { hopAsk: { postMessage: async () => ({}) } } });

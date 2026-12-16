@@ -19,7 +19,7 @@ const status = (server = "https://hop.example.com", app = true): LocalStatus => 
 const HOME = "http://192.168.1.20:3931";
 const { resources } = await makeWorld().api.resources(); // MacBook holds 16 files and folders, 5 of them on
 
-function settings(mode: Mode, o: { local?: LocalStatus | null; change?: ServerChange; login?: object } = {}) {
+function settings(mode: Mode, o: { local?: LocalStatus | Error | null; change?: ServerChange; login?: object } = {}) {
   const local = o.local === undefined ? status() : o.local;
   return renderPage(<Settings />, mode, [
     [["me"], me], [["resources"], { resources }], [["server-change"], o.change ?? { state: "none" }],
@@ -67,6 +67,10 @@ describe("Settings in the other modes", () => {
     expect(part(html, "This Mac")).toBeNull();
     expect(part(html, "Account")).toContain("Sign out");
     expect(part(html, "Server")).toBe(`Server You are on ${HOME} .`);
+  });
+  it("says why, when the door's status cannot be read", () => {
+    const { words } = settings(client(), { local: new Error("hop cannot reach the client on this Mac.") });
+    expect(words).toBe("hop cannot reach the client on this Mac.");
   });
   it("in the sample world: as in the Hop app", () => {
     const local = { ...status("http://127.0.0.1:3931"), app: true as const };

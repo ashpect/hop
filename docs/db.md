@@ -66,7 +66,7 @@ Decline, withdraw and remove delete the row.
 | `owner_id` | `CHAR(36)` | The owner (`users.id`) |
 | `ident` | `VARCHAR(100)` unique | `hop@<username>-<name>`, fixed when it joins. Taken once, by any device, removed ones too: a number is added |
 | `name` | `VARCHAR(60)` | Shown name. Rename changes only this |
-| `token_hash` | `CHAR(64)` unique | SHA-256 of the device credential `hopd_...` |
+| `token_hash` | `CHAR(64)` unique | SHA-256 of the device credential `hopd_...`. Signing in again on the device writes the new one. Signing out writes `signed out <id>`, which no hash equals, so the credential ends and the device stays |
 | `answer_requests` | `TINYINT(1)`, default 1 | The "Answer requests" switch |
 | `agents` | `TEXT` | JSON list the client reports: `[{"name": "Claude Code", "state": "connected"}]` |
 | `last_seen` | `TIMESTAMP` | The last call with its credential, written at most every 10 seconds. Online is "in the last 60 seconds" |
@@ -192,7 +192,7 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `key_hash` | `CHAR(64)` unique | SHA-256 of the key `hop_...` |
 | `prefix` | `VARCHAR(16)` | The start of the key, to tell keys apart |
 | `label` | `VARCHAR(100)` | Such as `Claude Code on MacBook` |
-| `device_id` | `CHAR(36)`, NULL | The device whose credential made it. Removing the device revokes it. NULL for a key made with a web session |
+| `device_id` | `CHAR(36)`, NULL | The device whose credential made it. Removing the device, or signing out on it, revokes it. NULL for a key made with a web session |
 | `created_at`, `last_used_at`, `revoked_at` | `TIMESTAMP` | |
 
 ### `device_codes`

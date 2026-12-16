@@ -1,10 +1,12 @@
 package server
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -967,6 +969,100 @@ func TestD40_SignOutKeepsTheDevice(t *testing.T) {
 	w.mac.token = again.str("token")
 	w.serve(w.mac)
 	check(t, "Priya's request once it is back", w.ask("priya", "maya", "resume-2026.pdf", "read", nil).out.State, "ran")
+}
+
+// D40: calls whose credential was checked in the moment before a sign out
+// commits change nothing once it has: the key one makes is refused, and the
+// agents it reports and the last_seen it sets are not written.
+func TestD40_ACallInTheMomentOfASignOut(t *testing.T) {
+	w := newWorld(t, nil)
+	mac := w.dev(w.mac)
+	held := mac.post("/api/v1/keys", map[string]string{"label": "Claude Code on MacBook"}).str("id")
+	mac.put("/api/v1/client/agents", wire.AgentsRequest{Agents: []wire.Agent{{Name: "Claude Code", State: "connected"}}})
+	// The sign out waits on this key, with the MacBook's row changed and not committed.
+	lock := w.held(`SELECT id FROM api_keys WHERE id = ? FOR UPDATE`, held)
+	var wg sync.WaitGroup
+	out := later(&wg, func() reply { return mac.post("/api/v1/client/signout", nil) })
+	w.waitingOn(1, "api_keys", held)
+	key := later(&wg, func() reply { return mac.post("/api/v1/keys", map[string]string{"label": "Claude Code on MacBook"}) })
+	later(&wg, func() reply {
+		return mac.put("/api/v1/client/agents", wire.AgentsRequest{Agents: []wire.Agent{{Name: "Claude Code", State: "connected"}}})
+	})
+	later(&wg, func() reply { return mac.get("/api/v1/client/me") })
+	w.waitingOn(3, "devices", w.mac.id) // each passed its credential check
+	lock.Rollback()
+	wg.Wait()
+
+	if out.status != http.StatusOK || key.status != http.StatusOK {
+		t.Fatalf("sign out %d %q; the key made in the moment %d %q", out.status, out.text, key.status, key.text)
+	}
+	w.e.refused("the key made in the moment of the sign out", whyBadKey, "Authorization", "Bearer "+key.str("key"))
+	for _, x := range w.as("maya").get("/api/v1/devices").body["devices"].([]any) {
+		if d := x.(map[string]any); d["id"] == w.mac.id {
+			check(t, "the MacBook online", d["online"], false)
+			check(t, "its agents", d["agents"], []any{map[string]any{"name": "Claude Code", "state": "not connected"}})
+		}
+	}
+}
+
+// D40: a sign out whose credential was checked in the moment before the
+// device was signed out or removed is signed out: the credential has ended.
+func TestD40_ASignOutOfADeviceSignedOutOrRemovedInTheMoment(t *testing.T) {
+	w := newWorld(t, nil)
+	for _, d := range []*hopDevice{w.mac, w.home} {
+		lock := w.held(`SELECT id FROM devices WHERE id = ? FOR UPDATE`, d.id)
+		var wg sync.WaitGroup
+		first := later(&wg, func() reply { return w.dev(d).post("/api/v1/client/signout", nil) })
+		w.waitingOn(1, "devices", d.id)
+		then := later(&wg, func() reply {
+			if d == w.home {
+				return w.as("maya").post("/api/v1/devices/remove", map[string]string{"id": d.id})
+			}
+			return w.dev(d).post("/api/v1/client/signout", nil)
+		})
+		w.waitingOn(2, "devices", d.id)
+		lock.Rollback()
+		wg.Wait()
+		for _, r := range []*reply{first, then} {
+			if r.status != http.StatusOK || (r.path == "/api/v1/client/signout" && r.text != `{"status":"signed out"}`) {
+				t.Errorf("%s: %s %d %q", d.name, r.path, r.status, r.text)
+			}
+		}
+	}
+}
+
+// held locks a row in a transaction of its own, until it is rolled back.
+func (w *world) held(query string, args ...any) *sql.Tx {
+	w.t.Helper()
+	tx, err := w.e.conn.Begin()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { tx.Rollback() })
+	if _, err := tx.Exec(query, args...); err != nil {
+		w.t.Fatal(err)
+	}
+	return tx
+}
+
+// waitingOn waits until n statements wait for the lock of a row of table that names id.
+func (w *world) waitingOn(n int, table, id string) {
+	w.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); w.one(`SELECT COUNT(DISTINCT x.REQUESTING_ENGINE_LOCK_ID)
+		FROM performance_schema.data_lock_waits x JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = x.REQUESTING_ENGINE_LOCK_ID
+		WHERE l.OBJECT_NAME = ? AND l.LOCK_DATA LIKE ?`, table, "%"+id+"%") != strconv.Itoa(n); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			w.t.Fatalf("%d calls do not wait on %s %s", n, table, id)
+		}
+	}
+}
+
+// later makes a call in the background; its reply is there once wg is done.
+func later(wg *sync.WaitGroup, call func() reply) *reply {
+	r := new(reply)
+	wg.Add(1)
+	go func() { defer wg.Done(); *r = call() }()
+	return r
 }
 
 // D41: a custom resource comes through the same endpoints as a file: a test

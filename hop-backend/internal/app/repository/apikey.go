@@ -66,13 +66,15 @@ func (r *apiKeyRepository) ListByUser(userID string) ([]*db.APIKey, error) {
 }
 
 func (r *apiKeyRepository) GetActiveByKeyHash(keyHash string) (*db.APIKey, error) {
-	// DeviceRepository.Remove revokes a device's keys; the NOT EXISTS also
-	// refuses one its credential made in the moment before that commit.
+	// DeviceRepository.Remove and SignOut revoke a device's keys; the NOT
+	// EXISTS also refuses one its credential made in the moment before that commit.
+	// ponytail: such a key of a signed out device works again once the device signs in again; Hop's client removes the Claude Code entry that holds it when it signs out. Revoke them in Renew if another client keeps them.
 	row := r.conn.QueryRowContext(
 		context.Background(),
 		`SELECT k.id, k.user_id, k.prefix, k.label, k.created_at, k.last_used_at, k.revoked_at
 		 FROM api_keys k WHERE k.key_hash = ? AND k.revoked_at IS NULL
-		   AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = k.device_id AND d.removed_at IS NOT NULL);`,
+		   AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = k.device_id
+		     AND (d.removed_at IS NOT NULL OR d.token_hash LIKE 'signed out %'));`,
 		keyHash,
 	)
 	k, err := scanKey(row)

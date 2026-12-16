@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -17,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
 // appTest is one hop app, its events, and calls to its door as the app's pages make them.
@@ -750,11 +753,20 @@ func TestAppMovesTheHopFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(s.Folder, "a.txt"), []byte("a"), 0o644)
+	to := t.TempDir()
+	dest := filepath.Join(to, "hop")
+	// A folder given by HOP_FOLDER or --folder wins at the next start: it stays where it is.
+	given := startApp(t, s)
+	given.next("state", "running")
+	if code, body := given.call("POST", "/local/v1/folder/move", `{"to":"`+to+`"}`); code != 409 ||
+		body != "hop was started with its folder given (HOP_FOLDER or --folder). Change it there." {
+		t.Fatalf("move a given folder: %d %s", code, body)
+	}
+	given.quit()
+	s.Folder = "" // as Hop.app starts it
 	a := startApp(t, s)
 	a.next("state", "running")
 	waitFor(t, "a.txt to be registered", func() bool { return slices.Equal(keys(f.lastSync()), []string{"a.txt"}) })
-	to := t.TempDir()
-	dest := filepath.Join(to, "hop")
 	if code, body := a.call("POST", "/local/v1/folder/move", `{"to":"`+to+`"}`); code != 200 || !strings.Contains(body, `"hop_folder":"`+dest+`"`) {
 		t.Fatalf("move: %d %s", code, body)
 	}
@@ -769,5 +781,84 @@ func TestAppMovesTheHopFolder(t *testing.T) {
 	f.mu.Unlock()
 	if cfg, _ := LoadConfig(s.Home); cfg.Folder != dest {
 		t.Fatalf("config.json: %+v", cfg)
+	}
+}
+
+// TestAppSignOutKeepsAMoveMadeMeanwhile: the hop folder moved while the
+// server signed this Mac out; config.json keeps its new place.
+func TestAppSignOutKeepsAMoveMadeMeanwhile(t *testing.T) {
+	f := newFakeServer(t)
+	s := appSettings(t)
+	if _, err := SignIn(context.Background(), s, f.URL, "MacBook", nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	s.Folder = "" // as Hop.app starts it
+	a := startApp(t, s)
+	a.next("state", "running")
+	hold := make(chan struct{})
+	f.mu.Lock()
+	f.holdRoute, f.hold = "POST /api/v1/client/signout", hold
+	f.mu.Unlock()
+	out := make(chan int)
+	go func() { code, _ := a.call("POST", "/local/v1/signout", ""); out <- code }()
+	<-hold // the server has the sign out
+	to := t.TempDir()
+	if code, body := a.call("POST", "/local/v1/folder/move", `{"to":"`+to+`"}`); code != 200 {
+		t.Fatalf("move: %d %s", code, body)
+	}
+	hold <- struct{}{}
+	if code := <-out; code != 200 {
+		t.Fatalf("sign out: %d", code)
+	}
+	if cfg, _ := LoadConfig(s.Home); cfg.Folder != filepath.Join(to, "hop") || cfg.Token != "" {
+		t.Fatalf("config.json: %+v", cfg)
+	}
+}
+
+// TestASecondSignOutChangesNothing: one that waited while the first ended
+// finds this Mac signed out, and keeps what the first kept.
+func TestASecondSignOutChangesNothing(t *testing.T) {
+	dt := newDoorTest(t)
+	kept := Config{Server: dt.f.URL, DeviceID: dt.f.id, Username: "maya", Folder: dt.d.Settings.Folder, Agent: true}
+	SaveConfig(dt.d.Settings.Home, kept)
+	dt.d.App, dt.d.Config, dt.d.state = true, kept, "setup"
+	if code, err := dt.d.signOut(context.Background()); code != 200 || err != nil {
+		t.Fatalf("a second sign out: %d %v", code, err)
+	}
+	dt.f.mu.Lock()
+	told := dt.f.signouts
+	dt.f.mu.Unlock()
+	if cfg, _ := LoadConfig(dt.d.Settings.Home); cfg != kept || told != 0 {
+		t.Fatalf("config.json %+v; the server was told %d times", cfg, told)
+	}
+}
+
+// TestAppSignInRightAfterASignOut: a read that takes a while keeps the work
+// of before from ending at once. A sign in in that moment is kept, and hop
+// app goes on with it.
+func TestAppSignInRightAfterASignOut(t *testing.T) {
+	f := newFakeServer(t)
+	s := appSettings(t)
+	if _, err := SignIn(context.Background(), s, f.URL, "MacBook", nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	data := make([]byte, 8<<20)
+	rand.Read(data) // packs slowly, and a read does not stop in the middle
+	os.MkdirAll(filepath.Join(s.Folder, "big"), 0o755)
+	os.WriteFile(filepath.Join(s.Folder, "big", "data.bin"), data, 0o644)
+	a := startApp(t, s)
+	a.next("state", "running")
+	waitFor(t, "big to be registered", func() bool { return slices.Equal(keys(f.lastSync()), []string{"big"}) })
+	f.push(runOf("read-1", "big", "folder", "read", true, wire.Inputs{}))
+	waitFor(t, "the read to start", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.queue) == 0 })
+	if code, body := a.call("POST", "/local/v1/signout", ""); code != 200 {
+		t.Fatalf("sign out: %d %s", code, body)
+	}
+	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"maya","password":"maya-password-1"}`); code != 200 {
+		t.Fatalf("sign in: %d %s", code, body)
+	}
+	a.next("state", "running")
+	if code, body := a.call("GET", "/local/v1/status", ""); code != 200 || strings.Contains(body, "setup") {
+		t.Fatalf("status: %d %s", code, body)
 	}
 }

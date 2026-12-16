@@ -229,6 +229,8 @@ STUDIO=$(jq -r .token $OUT); STUDIO_ID=$(jq -r .device.id $OUT)
 
 Errors: 400 `name must be 1-60 characters`, 403 `sign in with a web session to add a device` (a device credential), 409 `you have 20 devices; remove one first`. The identifier is `hop@<username>-<name>`, fixed now; a taken one gets a number.
 
+The body may also hold `device_id`, to sign a device in again: a device of the caller that is not removed gets a new credential, the old one ends, and the reply is that device as it is. Any other id adds a new device, as with none. "Sign out on a device", at the end of this file, shows it.
+
 ### `GET /api/v1/devices`, and rename, switch
 
 ```bash
@@ -250,7 +252,7 @@ A device item: `id`, `ident`, `name`, `online` (it called in the last 60 seconds
 
 ## The client's routes
 
-A device credential only. A client calls the server; the server never calls a device. Here Studio plays a client by hand: it holds one custom resource, Calendar (decision 41). Hop's own client registers files and folders the same way.
+A device credential only. A client calls the server; the server never calls a device. Here Studio plays a client by hand: it holds one custom resource, Calendar (decision 41). Hop's own client registers files and folders the same way. Signing out on a device, `POST /api/v1/client/signout`, is at the end of this file.
 
 ### `GET /api/v1/client/me`
 
@@ -894,6 +896,27 @@ curl -s -X POST $HOP/api/v1/keys/revoke -H "Authorization: Bearer $DEV" \
 curl -s -o /dev/null -w '%{http_code}\n' -X POST $HOP/mcp -H "Authorization: Bearer $DEV_KEY" -H "Content-Type: application/json" -d '{}'
 # 401
 ```
+
+### Sign out on a device: `POST /api/v1/client/signout`, then `POST /api/v1/devices` with `device_id`
+
+A device credential only, with no body. The device stays, with its resources, switches, grants and rules. Its credential ends at once, the API keys it made are revoked, its agents read `not connected`, it is offline at once, and the requests allowed for it and not yet sent fail as "cannot be reached". Signing in again with its `device_id` gives it a new credential and brings it back as it was. The name sent must pass its rule, but the device keeps its own.
+
+```bash
+curl -s -X POST $HOP/api/v1/client/signout -H "Authorization: Bearer $STUDIO"
+# {"status":"signed out"}
+curl -s $HOP/api/v1/client/me -H "Authorization: Bearer $STUDIO"
+# unknown or removed device      (401)
+curl -s -X POST $HOP/api/v1/devices -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
+  -d "{\"name\": \"Studio\", \"device_id\": \"$STUDIO_ID\"}" | tee $OUT | jq -c '.device | {ident, name}'
+# {"ident":"hop@maya-studio","name":"Studio Mac"}
+[ "$(jq -r .device.id $OUT)" = "$STUDIO_ID" ] && echo "the same device"
+# the same device
+STUDIO=$(jq -r .token $OUT)
+curl -s $HOP/api/v1/client/me -H "Authorization: Bearer $STUDIO" | jq -c .device.name
+# "Studio Mac"
+```
+
+Errors of the sign out: 401 for a credential that ended, 403 `this route is for a device` for a web session.
 
 ### `POST /api/v1/devices/remove`
 

@@ -59,6 +59,8 @@ export function SignIn() {
     }
   }
 
+  // someone who comes back to the Hop app: no steps to count
+  const back = !!setup?.username && !isNew;
   const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
   const field = (id: string, label: string, k: keyof typeof f, more: object) => (
     <div>
@@ -69,9 +71,10 @@ export function SignIn() {
 
   return (
     <StepCard
-      step={setup ? 1 : undefined}
-      title={isNew ? "Make your account." : setup ? "Welcome to hop." : "Welcome back."}
-      line={isNew ? `Your username is how other people find you${setup ? "" : " on hop"}.` : setup ? "Sign in to set hop up on this Mac." : "Sign in to answer what waits on you."}
+      step={setup && !back ? 1 : undefined}
+      title={isNew ? "Make your account." : setup && !back ? "Welcome to hop." : "Welcome back."}
+      line={isNew ? `Your username is how other people find you${setup ? "" : " on hop"}.`
+        : back ? "Sign in to use hop on this Mac." : setup ? "Sign in to set hop up on this Mac." : "Sign in to answer what waits on you."}
     >
       {setup?.message && <div className="say-amber" role="status">{setup.message}</div>}
 
@@ -113,7 +116,11 @@ export function SignIn() {
         </div>
         <div className="step-acts">
           <MainButton type="submit" disabled={busy}>{busy ? "…" : isNew ? "Make my account" : "Sign in"}</MainButton>
-          <LinkButton onClick={() => setNew(!isNew)}>{isNew ? "I have an account" : "Make an account"}</LinkButton>
+          {setup ? (
+            <LinkButton onClick={() => setNew(!isNew)}>{isNew ? "I have an account" : "Make an account"}</LinkButton>
+          ) : (
+            <span className="step-alt">{isNew ? "Already have one?" : "New here?"}<LinkButton onClick={() => setNew(!isNew)}>{isNew ? "Sign in" : "Make an account"}</LinkButton></span>
+          )}
           {setup && !other && <button type="button" className="btn-quiet end" onClick={() => setOther(true)}>Another server</button>}
         </div>
       </form>

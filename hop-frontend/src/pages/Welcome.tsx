@@ -8,19 +8,22 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import type { LocalStatus } from "../api/types";
-import { StepCard } from "../components/AuthLayout";
+import { errorText } from "../api/http";
+import { AuthLayout, StepCard } from "../components/AuthLayout";
 import { hasDoor, useMode } from "../lib/mode";
 import { useChange, useLocal } from "../lib/queries";
 import { folderName } from "../lib/server";
 import { LoginRow } from "../ui/LoginRow";
 import { Icon } from "../ui/marks";
-import { MainButton } from "../ui/parts";
+import { Empty, MainButton } from "../ui/parts";
 
 export function Welcome() {
   const mode = useMode();
-  const local = useLocal(hasDoor(mode)).data;
+  const localQ = useLocal(hasDoor(mode));
+  const local = localQ.data;
   const [ready, setReady] = useState(false);
   if (!hasDoor(mode)) return <Navigate to="/" replace />;
+  if (localQ.error) return <AuthLayout><Empty>{errorText(localQ.error)}</Empty></AuthLayout>;
   if (!local) return null;
   return ready ? <ReadyStep local={local} /> : <AgentStep local={local} onNext={() => setReady(true)} />;
 }
@@ -38,7 +41,8 @@ function Agent({ icon, name, about, children }: { icon: ReactNode; name: string;
   );
 }
 
-/** step 3: connect your agent. Undo disconnects it again. */
+/** step 3: connect your agent. Undo disconnects it again. Each swaps its
+    button for the next one, which takes the focus. */
 export function AgentStep({ local, onNext }: { local: LocalStatus; onNext: () => void }) {
   const qc = useQueryClient();
   const answered = (s: LocalStatus) => qc.setQueryData(["local"], s);
@@ -56,7 +60,7 @@ export function AgentStep({ local, onNext }: { local: LocalStatus; onNext: () =>
               <button type="button" className="btn-quiet" disabled={busy} onClick={() => undo.mutate("claude-code")}>Undo</button>
             </>
           ) : (
-            cc?.found && <MainButton className="small-btn" disabled={busy} onClick={() => connect.mutate("claude-code")}>Connect</MainButton>
+            cc?.found && <MainButton className="small-btn" autoFocus={!undo.isIdle} disabled={busy} onClick={() => connect.mutate("claude-code")}>Connect</MainButton>
           )}
         </Agent>
         <Agent icon={Icon.loop()} name="Hermes" about="coming later" />
@@ -64,7 +68,7 @@ export function AgentStep({ local, onNext }: { local: LocalStatus; onNext: () =>
         <Agent icon={Icon.loop()} name="OpenClaw" about="coming later" />
       </div>
       <div className="step-acts">
-        {cc?.connected ? <MainButton onClick={onNext}>Continue</MainButton> : <button type="button" className="btn-quiet big" onClick={onNext}>Not now</button>}
+        {cc?.connected ? <MainButton autoFocus onClick={onNext}>Continue</MainButton> : <button type="button" className="btn-quiet big" onClick={onNext}>Not now</button>}
       </div>
     </StepCard>
   );
@@ -98,7 +102,7 @@ export function ReadyStep({ local }: { local: LocalStatus }) {
         <LoginRow className="sep" />
       </div>
       <div className="step-acts">
-        <MainButton disabled={done.isPending} onClick={() => done.mutate()}>Open hop</MainButton>
+        <MainButton autoFocus disabled={done.isPending} onClick={() => done.mutate()}>Open hop</MainButton>
       </div>
     </StepCard>
   );

@@ -87,7 +87,7 @@ export function People() {
   const [view, setView] = useState<PeopleView>("all");
   const [q, setQ] = useState("");
   const [all, setAll] = useState(false);
-  // the first run's "Connect a person" opens the search at once
+  // "Connect a person" on the first Home and on a learn page opens the search at once
   const arrived = useLocation().state as { connect?: boolean } | null;
   const [adding, setAdding] = useState(!!arrived?.connect);
   const accept = useChange((u: string) => api.acceptConnection(u), (p) => toast(`${nameOf(p)} is now a connection.`, "ok"));

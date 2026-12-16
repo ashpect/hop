@@ -566,6 +566,7 @@ Decisions and reasons:
 One card in the middle of an empty page, with "Step 1 of 4" above its heading. No rooms menu.
 
 1. "Welcome to hop.": sign in, or make an account. "Another server" is a quiet link.
+   Someone who signed out and comes back sees "Welcome back.", with no step count.
 2. "Your hop folder.": "The default folder for your shared files and resources. You can move it
    later in Settings." The folder is `~/Desktop/hop-shared`, and the button is "Use this folder".
 3. "Connect your agent.": one row per known agent, with Connect. "Not now" leaves it for later.

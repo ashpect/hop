@@ -81,6 +81,9 @@ func Scan(folder string) ([]Item, error) {
 			items = append(items, Item{Name: name, Folder: true, About: fmt.Sprintf("Folder · %d %s", n, files)})
 		}
 	}
+	if _, err := os.Stat(folder); err != nil { // moved while it was looked at: the list may be cut short
+		return nil, errNoFolder
+	}
 	return items, nil
 }
 

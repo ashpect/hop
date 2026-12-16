@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
       proxy: api,
     },
     preview: { host: '127.0.0.1', proxy: api },
-    test: { include: ['src/**/*.test.{ts,tsx}'] },
+    // hop.css as it is, for the tests that read a rule of it (Learn.test.tsx)
+    test: { include: ['src/**/*.test.{ts,tsx}'], css: { include: [/hop\.css/] } },
   }
 })

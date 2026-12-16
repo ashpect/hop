@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -138,6 +139,34 @@ func TestWatcherFollowsTheHopFolder(t *testing.T) {
 	os.Remove(filepath.Join(dir, "renamed.txt"))
 	os.Remove(filepath.Join(dir, "link.md"))
 	step("the hop folder was emptied")
+}
+
+// TestScanOfAHopFolderMovedOnTheWay: a list cut short by a move of the hop
+// folder is never sent, so the items it did not reach are not taken away.
+func TestScanOfAHopFolderMovedOnTheWay(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "0", "hop")
+	for i := range 2000 { // a folder that takes a moment to count, then z.txt
+		p := filepath.Join(dir, "a-big", fmt.Sprint(i%20), fmt.Sprint(i))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, nil, 0o644)
+	}
+	os.WriteFile(filepath.Join(dir, "z.txt"), []byte("z"), 0o644)
+	start := time.Now()
+	Scan(dir)
+	half := time.Since(start) / 2
+	for i := 1; i <= 20; i++ {
+		to := filepath.Join(root, fmt.Sprint(i), "hop")
+		os.MkdirAll(filepath.Dir(to), 0o755)
+		moved := make(chan struct{})
+		go func() { time.Sleep(half); os.Rename(dir, to); close(moved) }()
+		items, err := Scan(dir)
+		<-moved
+		if (err == nil && len(items) != 2) || (err != nil && !errors.Is(err, errNoFolder)) {
+			t.Fatalf("a scan during move %d: %v %v", i, items, err)
+		}
+		dir = to
+	}
 }
 
 func TestSizeWords(t *testing.T) {

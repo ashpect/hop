@@ -61,10 +61,10 @@ A computer that only allows and denies needs no client: the app at the server's 
 
 1. Open the server's address in a browser and choose "Make an account": a username, a name, an email and a password.
 2. On each Mac that shares: `build/hop init --server <the address>`, then `build/hop run` and `build/hop open`.
-3. In the app: Connect Claude Code on the device's page, so it can send requests and answer them. Put a file or a folder in the hop folder (`~/Desktop/hop`); every action starts off.
+3. In the app: Connect Claude Code on the device's page, so it can send requests and answer them. Put a file or a folder in the hop folder (`~/Desktop/hop-shared`); every action starts off.
 4. In People, "Connect a person" with their username. The other person accepts.
 
-A Mac that is set up on another hop server moves here with Change server, on its page in the app (`docs/client.md`, "Change server"). The account does not move: make one here first.
+A Mac that is set up on another hop server moves here with Change server, in Settings in the app (`docs/client.md`, "Change server"). The account does not move: make one here first.
 
 ## What stays rough
 

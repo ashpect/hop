@@ -129,6 +129,33 @@ func TestChangeServerMovesTheDevice(t *testing.T) {
 	}
 }
 
+// TestChangeServerKeepsAMoveOfTheHopFolder: the hop folder moved while the
+// other server added the device; config.json keeps its new place.
+func TestChangeServerKeepsAMoveOfTheHopFolder(t *testing.T) {
+	dt := newDoorTest(t)
+	b := serverB(t, 0)
+	hold := make(chan struct{})
+	b.mu.Lock()
+	b.holdRoute, b.hold = "POST /api/v1/devices", hold
+	b.mu.Unlock()
+	folder := filepath.Join(t.TempDir(), "hop-shared")
+	os.MkdirAll(folder, 0o755)
+	dt.d.Settings.Folder, dt.d.Config.Folder, dt.d.Config.Token = folder, folder, deviceToken
+	dt.call(t, "POST", "/local/v1/server/change", `{"server":"`+b.URL+`"}`, nil)
+	<-hold // the other server adds the device
+	to := t.TempDir()
+	if code, body, _ := dt.call(t, "POST", "/local/v1/folder/move", `{"to":"`+to+`"}`, nil); code != 200 {
+		t.Fatalf("move: %d %s", code, body)
+	}
+	hold <- struct{}{}
+	if c := dt.changeEnds(t); c.State != "done" {
+		t.Fatalf("ended %+v", c)
+	}
+	if cfg, _ := LoadConfig(dt.d.Settings.Home); cfg.Server != b.URL || cfg.Folder != filepath.Join(to, "hop-shared") {
+		t.Fatalf("config.json: %+v", cfg)
+	}
+}
+
 func TestChangeServerThatFailsChangesNothing(t *testing.T) {
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ReactElement } from "react";
 import type { Me } from "../api/types";
 import { renderPage } from "../lib/testPage";
+import css from "../ui/hop.css?raw";
 import { LearnCustom, LearnHop, LearnSharing } from "./Learn";
 
 const maya: Me = { id: "u-maya", username: "maya", name: "Maya Iyer", email: "maya@example.com", timezone: "UTC" };
@@ -33,6 +34,12 @@ describe("the learn pages", () => {
     expect(html).toContain('aria-current="page" href="/learn/sharing"');
     expect(html).not.toMatch(/<form|<input/);
     expect(html.match(/role="switch"/g)).toHaveLength(3);
+  });
+  it("never breaks a marked name inside, client-notes.md at its hyphen", () => {
+    const { html } = page(<LearnSharing />, maya, "/learn/sharing");
+    expect(html).toContain('<main class="page learn-page">');
+    expect(html).toContain('<span class="m-b m-res">client-notes.md</span>');
+    expect(css).toMatch(/\.learn-page \.m-b \{ white-space: nowrap; \}/);
   });
   it("custom resources end at the pop-up on Resources", () => {
     const { html, words } = page(<LearnCustom />, maya, "/learn/custom");

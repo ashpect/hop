@@ -29,6 +29,7 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 		// a config.json from before hop init kept the folder: never guess one
 		return errors.New("This device was set up before hop kept its hop folder. Run hop init again.")
 	}
+	given := s.Folder != ""
 	if s.Folder, err = s.folder(cfg.Folder); err != nil {
 		return err
 	}
@@ -65,7 +66,7 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 		open = func(string) error { return errors.New("hop run --no-browser opens nothing on this Mac") }
 	}
 	door := &Door{Port: port, Secret: randomHex(32), SecretFile: secretFile, Key: randomHex(32),
-		Settings: s, Config: cfg, API: api, Open: open, Exec: runCLI, Moved: kick(moved)}
+		Settings: s, Config: cfg, API: api, Open: open, Exec: runCLI, Moved: kick(moved), Given: given}
 	if err := writePrivate(secretFile, []byte(door.Secret+"\n")); err != nil {
 		ln.Close()
 		return err

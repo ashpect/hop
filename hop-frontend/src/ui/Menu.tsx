@@ -88,25 +88,34 @@ function Owner() {
   );
 }
 
+/** the Hop app's question in place of Sign out (the menu's, Settings'): a
+    group named by it, with the focus on Stay */
+export function SignOutAsk({ out, onStay, className }: { out: { busy: boolean; go: () => void }; onStay: () => void; className: string }) {
+  const q = "Sign out on this Mac?";
+  return (
+    <div role="group" aria-label={q} className={className}>
+      <div>
+        <strong>{q}</strong> <span>What lives here can’t be reached until you sign in again. Nothing is deleted.</span>
+      </div>
+      <div className="acct-acts">
+        <MainButton className="small-btn" disabled={out.busy} onClick={out.go}>Sign out</MainButton>
+        <button type="button" className="btn-quiet" autoFocus onClick={onStay}>Stay</button>
+      </div>
+    </div>
+  );
+}
+
 /** name and username; Settings; Open hop folder (with a door); How hop works;
     Sign out, which the Hop app asks about first (useSignOut) */
 export function AccountMenu({ me, onDone }: { me: Me; onDone: () => void }) {
   const mode = useMode();
   const out = useSignOut();
-  const [asking, setAsking] = useState(false);
+  // null until asked; false after Stay, so Sign out takes the focus back
+  const [asking, setAsking] = useState<boolean | null>(null);
   if (asking && out)
     return (
       <div className="acct">
-        <div className="acct-out">
-          <div>
-            <strong>Sign out on this Mac?</strong>
-            <span>What lives here can’t be reached until you sign in again. Nothing is deleted.</span>
-          </div>
-          <div className="acct-acts">
-            <MainButton className="small-btn" disabled={out.busy} onClick={out.go}>Sign out</MainButton>
-            <button type="button" className="btn-quiet" onClick={() => setAsking(false)}>Stay</button>
-          </div>
-        </div>
+        <SignOutAsk out={out} onStay={() => setAsking(false)} className="acct-out" />
       </div>
     );
   const openFolder = () => {
@@ -126,7 +135,7 @@ export function AccountMenu({ me, onDone }: { me: Me; onDone: () => void }) {
       </div>
       {out && (
         <div className="acct-list">
-          <button type="button" className="acct-item" onClick={() => (out.ask ? setAsking(true) : out.go())}>Sign out</button>
+          <button type="button" className="acct-item" autoFocus={asking === false} onClick={() => (out.ask ? setAsking(true) : out.go())}>Sign out</button>
         </div>
       )}
     </div>

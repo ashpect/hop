@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             hideFailure()
             if s != "running" { popover.close() }
             if keyReady {
-                // Running again after Change server: the device's page goes on by itself.
+                // Running again after Change server or a move of the hop folder: the page goes on by itself.
                 if changed { load(web, "/") }
                 load(menuWeb, "/menu")
             }

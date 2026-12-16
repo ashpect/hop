@@ -10,6 +10,7 @@ What it does, in one line each:
 - It runs ask and write in a fresh box with Claude Code, wrapped in macOS's sandbox.
 - It serves the app on `127.0.0.1` and passes the app's calls on to the server as the owner: the local door.
 - It moves the device to another server when the owner asks in the app: Change server.
+- In Hop.app it moves the hop folder to another place on the same disk, and signs this Mac out, when the owner asks in the app.
 
 What it never does: decide a request, read a rule, or listen on anything but `127.0.0.1`. The server decides; the client runs what the server hands it, within its own checks (decision 24).
 
@@ -47,12 +48,12 @@ In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mod
 
 | File | What |
 |---|---|
-| `config.json` | `{"server", "device_id", "ident", "name", "token", "username", "folder"}`. `folder` is the hop folder `hop init` set up. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password. Change server writes it again for the new server, with the same `folder` |
+| `config.json` | `{"server", "device_id", "ident", "name", "token", "username", "folder"}`. `folder` is the hop folder `hop init` or `hop app` set up. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password. Change server writes it again for the new server, with the same `folder`, and a move of the hop folder with the new one. `hop app` also keeps `"welcome": true` until steps 3 and 4 of setting up are done, and `"agent": true` when Claude Code was connected as the owner signed out; both are left out otherwise. A sign out keeps everything but `token` |
 | `door-secret` | The secret `hop open` puts in the address. A new one after each use. Removed when `hop run` ends |
 | `lock` | Held (an `flock`) by `hop run` and `hop app` while they run: one hop at a time with this home. Never removed |
 | `agents.json` | `{"claude-code": {"key_id": "...", "name": "hop"}}`: the id of the API key made when Claude Code was connected, and the name of the entry Connect added to Claude Code. Missing before the first Connect, `{}` after Disconnect |
 
-The hop folder holds what the owner shares. It is `~/Desktop/hop` unless `--folder` or `HOP_FOLDER` says otherwise at `hop init`, which makes it and keeps its place, so `hop run` needs no `--folder`. While the hop folder is missing (moved, renamed, or on a disk that is not connected), the client sends nothing: every resource, switch and grant stays as it is until the folder is back. An empty hop folder is different: its resources have left, and go.
+The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` unless `--folder` or `HOP_FOLDER` says otherwise at `hop init`, which makes it and keeps its place, so `hop run` needs no `--folder`. `hop app` chooses its own (below). Settings in Hop.app moves it: Change, then a folder, then "Move it" (`POST /local/v1/folder/move`, below). While the hop folder is missing (moved, renamed, or on a disk that is not connected), the client sends nothing: every resource, switch and grant stays as it is until the folder is back. An empty hop folder is different: its resources have left, and go.
 
 ## What `hop run` does
 
@@ -104,7 +105,7 @@ The connector is the small part of the client that knows one agent. Claude Code 
 
 ### Connect and Disconnect
 
-The app's Connect (on the first run, or on the device's page) calls the door, and the door does two things: it makes an API key for the owner with the device's credential (`POST /api/v1/keys`, labelled `Claude Code on <device name>`), and it runs:
+The app's Connect (at step 3 of setting up Hop.app, or on the device's page) calls the door, and the door does two things: it makes an API key for the owner with the device's credential (`POST /api/v1/keys`, labelled `Claude Code on <device name>`), and it runs:
 
 ```text
 <claude> mcp add --transport http --scope user hop <server>/mcp --header "Authorization: Bearer <the new key>"
@@ -236,14 +237,54 @@ curl -s -X POST $DOOR/local/v1/open-folder -H "X-Hop-Door: $KEY" -H "Origin: $DO
 
 When the hop folder is missing it answers 409: `The hop folder is missing: <path>. Put it back, or make an empty folder there to take its resources away.`
 
+### Moving the hop folder
+
+Settings in Hop.app has the hop folder with Open and Change. Change opens the system's folder picker, then asks in place: `Move hop-shared to ~/Documents?`, with `The 16 things in it move along. Who can reach what stays the same.` Then the door moves the hop folder itself into the chosen folder, with its name and everything in it. The `hop run` of this try has `HOP_FOLDER`, which would win again at its next start, so its door refuses:
+
+```bash
+mkdir -p /tmp/hop-try/elsewhere
+curl -s -X POST $DOOR/local/v1/folder/move -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -H "Content-Type: application/json" -d '{"to": "/tmp/hop-try/elsewhere"}'
+# hop was started with its folder given (HOP_FOLDER or --folder). Change it there.      (409)
+```
+
+Started again without `HOP_FOLDER` (step 9 of `docs/startup.md` without it, then the door's key again, as above), it takes the folder `hop init` kept, and the door moves it:
+
+```bash
+curl -s -X POST $DOOR/local/v1/folder/move -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -H "Content-Type: application/json" -d '{"to": "/tmp/hop-try/elsewhere"}' | jq -r .hop_folder
+# /tmp/hop-try/elsewhere/maya-hop
+curl -s -X POST $DOOR/local/v1/folder/move -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -H "Content-Type: application/json" -d '{"to": "/tmp/hop-try"}' | jq -r .hop_folder
+# /tmp/hop-try/maya-hop
+```
+
+The second move takes it back, where the rest of this try expects it.
+
+It is one rename, so only on the same disk. Then `config.json` gets the new place; when that cannot be written, the folder goes back. The watcher and the runner go on at the new place. Every item keeps its name, so the server's list, its switches and grants stay as they are. While a request runs the folder does not move. A run handed out in the moment of a move waits for it, and may then fail. A look at the folder in the moment of the move sends nothing, so no item is taken off on the way. `hop run` takes the same route.
+
+| Refused when | With |
+|---|---|
+| `HOP_FOLDER` or `--folder` gave the hop folder | 409 `hop was started with its folder given (HOP_FOLDER or --folder). Change it there.` |
+| `to` is not the absolute path of a folder that exists | 400 `Choose a folder on this Mac.` |
+| `to` is the hop folder, or inside it | 400 `The hop folder cannot go inside itself.` |
+| The hop folder is in `to` already | 400 `The hop folder is there already.` |
+| A request is running | 409 `A request is running right now. Try again in a moment.` |
+| The hop folder is missing | 409, as open-folder |
+| `to` holds an item of the same name | 409 `There is a <name> in <to> already. Choose another place.` |
+| macOS keeps hop out of `to` | 409 `macOS does not let hop move its folder to <to>. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.` |
+| `to` is on another disk | 409 `hop can move its folder only on the same disk.` |
+| The rename fails otherwise | 500 `The hop folder could not be moved.` |
+| `config.json` cannot be written | 500 `This Mac could not keep the new place of the hop folder. Nothing has changed.` |
+
 ### Change server
 
-The page of the device the app runs on (Devices, then this device) has a part "Server": `This device is on <address>.` and Change server. The door does the change with the same sign in as `hop init`, against the other server. It is for another hop server: the same server under another address (a name and an IP, or a new address after a change of the network) adds this device there a second time, so for that, put the new address in `server` in `config.json` (`docs/selfhost.md`, "What stays rough").
+Settings has a part "Server": the server's address and Change server. The door does the change with the same sign in as `hop init`, against the other server. It is for another hop server: the same server under another address (a name and an IP, or a new address after a change of the network) adds this device there a second time, so for that, put the new address in `server` in `config.json` (`docs/selfhost.md`, "What stays rough").
 
 1. `POST /local/v1/server/change` with the other server's address. The door starts the sign in there (`POST /api/v1/device/start`), opens the page that approves it in a new tab of the browser (not with `hop run --no-browser`), and answers at once with the change: `waiting`.
 2. The owner signs in on that page, if needed, and approves this device. Meanwhile the app reads the change every 2 seconds (`GET /local/v1/server/change`), says `Waiting for you to approve this device on <address>.`, links the page again, and has Stop waiting (`POST /local/v1/server/stop`).
 3. Once the owner has answered there, the change can no longer be stopped. Approved: the client adds the device on the new server (`POST /api/v1/devices`) and writes the new `config.json`, with the same hop folder. From then on the door passes the app's calls on to the new server, and the watcher and the runner start again there: the hop folder is registered there, every action off, and work is polled there. A run in the middle is stopped, and its result goes nowhere: never to the new server, which did not hand it out. If Claude Code was connected, its key is revoked on the old server, which is told Claude Code is not connected there any more, when that server can be reached; the entry this client added is removed, and Connect adds one for the new server, with a key of the new server. Then the change is `done`.
-4. The app loads again, on this device's page at the new server, and says once: `This device is still listed on <old address>. Remove it there if you no longer use that server.` The old server keeps the old device until the owner removes it there.
+4. The app loads Settings again, at the new server, and says once: `This device is still listed on <old address>. Remove it there if you no longer use that server.` The old server keeps the old device until the owner removes it there.
 
 Denied, too late, or a server that cannot be reached: the change is `failed`, with the reason in plain words, and nothing has changed. Until `config.json` is written, the device stays on its server and goes on working there. The app shows the reason over the address it tried, to try again or to keep this server.
 
@@ -275,7 +316,7 @@ Errors of `POST /local/v1/server/change`: 400 `Invalid JSON payload`, 400 `The a
 
 For a plain `http` address that is not on this Mac or a home network (as for `hop init`, above), the app says `This address is not encrypted. Use it only on a network you trust.` under the address, and the change can go on.
 
-When the app runs on its own (a server serves it, with no client), each device's page says only `You are on <the page's own address>.`, with no way to change it.
+When the app runs on its own (a server serves it, with no client), Settings says only `You are on <the page's own address>.`, with no way to change it.
 
 With curl:
 
@@ -301,39 +342,67 @@ The client inside Hop.app, the Mac app (03, "Hop's macOS client"). The app's she
 |---|---|
 | `{"event":"door","url":"http://127.0.0.1:<port>/open?k=<secret>"}` | Once, first, when the door listens. The secret works once, as `hop open`'s |
 | `{"event":"state","state":"busy"}` | Another hop runs with the same client home: this one waits, tries again every second, and goes on by itself |
-| `{"event":"state","state":"setup"}` | This Mac is not set up, or its device was removed: the app shows the sign in |
-| `{"event":"state","state":"running"}` | Signed in and running. Again after Change server |
+| `{"event":"state","state":"setup"}` | Nobody is signed in, signed in with no hop folder yet, signed out, or its device was removed: the app shows step 1 or step 2 of setting up |
+| `{"event":"state","state":"running"}` | Signed in and running. Again after Change server and after a move of the hop folder |
 | `{"event":"waiting","count":N}` | How many things wait on the owner: requests plus people who ask to connect (`GET /api/v1/requests` with the device credential, every 5 seconds while running). Sent when the number changes, and 0 when the state leaves running |
 
 One hop at a time: `hop run` and `hop app` both hold `<home>/lock`. `hop run` without it ends with `hop is already running on this Mac. Quit it there first.` A `hop run` from before the lock holds none, so `hop app` also waits while `<home>/door-secret` opens the door on `127.0.0.1:3941`: that proves it is this home's hop. A `door-secret` left by a killed run opens nothing, and is not waited for.
 
-In setup and busy, `GET /local/v1/status` answers what the app needs, and every other `/api/` and `/local/` call is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`):
+What `hop app` does in each state, and what `GET /local/v1/status` answers:
 
-```bash
-curl -s $DOOR/local/v1/status -H "X-Hop-Door: $KEY"
-# {"app":true,"setup":true,"server":"https://hop.ashpect.me","username":"","hop_folder":"/Users/maya/Desktop/hop","new_folder":"/Users/maya/Desktop/hop","message":""}
-# {"app":true,"busy":true}
-```
+| State | The app shows | `GET /local/v1/status` |
+|---|---|---|
+| busy | `hop is already running on this Mac.` | `{"app":true,"busy":true}` |
+| setup | Step 1, sign in | `{"app":true,"setup":true,"server":"https://hop.ashpect.me","username":"","message":""}` |
+| folder | Step 2, your hop folder | `{"app":true,"setup":true,"step":"folder","server":"http://127.0.0.1:3931","username":"maya","hop_folder":"/Users/maya/Desktop/hop-shared","message":""}` |
+| running | Steps 3 and 4 (`/welcome`) while `"welcome":true`, then Home | the status of `hop run`, with `"app":true`, and `"welcome":true` until steps 3 and 4 are done |
 
-`server` is the one `config.json` kept, else `https://hop.ashpect.me`. `message` is `This device was removed, or its sign in ended. Sign in again.` after a removal, else empty. Running, the status is the one of `hop run` with `"app":true`.
+In setup, `server` and `username` are the ones `config.json` kept, else `https://hop.ashpect.me` and `""`, and `message` is `This device was removed, or its sign in ended. Sign in again.` after a removal, else empty. The status of setup never looks at the Desktop, so macOS asks for it only at step 2. In setup, folder and busy every other `/api/` and `/local/` call is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`), but for the sign in, and step 2 in folder. `hop app` starts in folder when `config.json` has a credential and no folder, and no `HOP_FOLDER` or `--folder` gives one.
 
-The sign in, only in setup (else 409):
+Step 1, the sign in, only in setup (else 409 `hop is set up on this Mac already.`):
 
 ```bash
 curl -s -X POST $DOOR/local/v1/setup -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
   -d '{"server":"http://127.0.0.1:3931","username":"maya","password":"..."}'
-# the running status
+# the status of step 2, or the running status for the account of before
 curl -s -X POST $DOOR/local/v1/setup -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
   -d '{"server":"http://127.0.0.1:3931","new":true,"username":"nina","name":"Nina Shah","email":"nina@example.com","password":"..."}'
 ```
 
-The door calls the server itself: with `new`, `POST /api/v1/register` first; then `POST /api/v1/login` and `POST /api/v1/devices` with the computer's name, as `hop init`. It writes `config.json`, makes the hop folder, and goes on running with no restart. When `agents.json` still names a key of the device of before, Claude Code is connected again for the new one, as after Change server. The password goes to the server only: it is never logged, kept or put in an event. A server's refusal comes back with its own status and line (`Invalid password` 401, `User not found` 404, `This username is already taken` 409); else 502 `hop cannot reach <server>.` or `<server> did not answer as a hop server.`; a wrong address is 400 as in Change server.
+The door calls the server itself: with `new`, `POST /api/v1/register` first; then `POST /api/v1/login` and `POST /api/v1/devices` with the computer's name, as `hop init`. It writes `config.json` and goes on with no restart. It makes no folder. The password goes to the server only: it is never logged, kept or put in an event. A server's refusal comes back with its own status and line (`Invalid password` 401, `User not found` 404, `This username is already taken` 409); else 502 `hop cannot reach <server>.` or `<server> did not answer as a hop server.`; a wrong address is 400 as in Change server; 500 `This Mac could not keep its sign in.`
 
-The hop folder of a sign in: the one `config.json` kept; else the first of `~/Desktop/hop`, `~/Desktop/hop-shared`, `~/Desktop/hop-shared-2` to `-9` that is missing or holds nothing shareable. `HOP_FOLDER` or `--folder` wins, when it is the kept one or holds nothing (409 with `hop init`'s sentence otherwise). It never takes a folder that holds things.
+The same account on the same server (the username in any case, and not a new account) gets its own back. The door sends the `device_id` it kept, so the server gives that device a new credential and keeps its resources, switches and grants (`docs/internals.md`, 4.1). It takes the hop folder it kept, with no step 2, unless `HOP_FOLDER` or `--folder` names another; a kept folder that is missing is not made, since an empty one would take every resource away: hop runs and sends nothing until it is back. Claude Code is connected again when it was connected as the owner signed out (`"agent": true`), or, after a removal, as after Change server. Any other account gets a new device and step 2, and never the folder or the agent of the one before: the Claude Code entry of before is taken out.
 
-A device removed while `hop app` runs sends it back to setup, with `config.json` kept; at the next start the same happens with its first call. Then `username` is the account this Mac was set up for, and what is kept is that account's only: signing in as the same account on the same server takes its hop folder back, and connects Claude Code again when it was connected. Any other account gets `new_folder`, and the Claude Code entry of before is taken out. A server that cannot be reached is not a removal: `hop app` runs and keeps trying.
+Step 2, "Use this folder", only in folder:
 
-When macOS keeps hop out of the Desktop, the sign in says so and adds no device: `macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.`
+```bash
+curl -s -X POST $DOOR/local/v1/setup/folder -H "X-Hop-Door: $KEY" -H "Origin: $DOOR"
+# the running status, with "hop_folder":"/Users/maya/Desktop/hop-shared" and "welcome":true
+```
+
+The hop folder of step 2 is the `hop_folder` of the status: `HOP_FOLDER` or `--folder` when given and it holds nothing shareable (409 with `hop init`'s sentence otherwise); else the first of `~/Desktop/hop-shared` and `~/Desktop/hop-shared-2` to `-9` that is missing or holds nothing shareable. It never takes a folder that holds things. Step 2 makes it, keeps it in `config.json` with `"welcome": true`, and hop runs. When every place holds things: 409 `Every place hop looks for its folder holds things already: hop-shared and hop-shared-2 to hop-shared-9 on the Desktop. Empty one of them.` When macOS keeps hop out of the Desktop: 409 `macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.` Both are in the status's `message` before the click too. Else 409 `The hop folder could not be made at <path>.`, or 500 `This Mac could not keep its hop folder.`
+
+Steps 3 and 4 are the app's `/welcome` (connect Claude Code, then "You're set."). Its "Open hop" ends them:
+
+```bash
+curl -s -X POST $DOOR/local/v1/welcome/done -H "X-Hop-Door: $KEY" -H "Origin: $DOOR"
+# the running status, without "welcome"
+```
+
+Each step stays over a quit: `hop app` starts at step 2 again while it has a credential and no folder, and the app at `/welcome` while `welcome` is kept.
+
+Sign out, in the icon's menu or in Settings, only on the door of `hop app` (the door of `hop run` answers 404):
+
+```bash
+curl -s -X POST $DOOR/local/v1/signout -H "X-Hop-Door: $KEY" -H "Origin: $DOOR"
+# {"status":"signed out"}
+```
+
+In this order: the server signs the device out (`POST /api/v1/client/signout`; a 401 counts as done); a change of server that waits stops; `config.json` keeps everything but the credential, with `"agent": true` when Claude Code was connected; the entry this client added to Claude Code is taken out, with no call to the server, where its key ended already; the work stops at once. Then `hop app` waits at step 1 with no message, and the shell gets `setup`; a sign in that comes before the work has stopped (a read of a big folder takes a moment) is kept, and `hop app` goes on with it. A second sign out that waited for the first changes nothing and answers the same. The hop folder is not touched, and the server keeps the device with everything on it for the same account. When the server cannot sign it out, nothing changes and the owner is still signed in: 502 `hop cannot reach <server>. You are still signed in.`, 502 `<server> could not sign this Mac out. You are still signed in.`, or, for a server from before the sign out route, 502 `This hop server is older than this app and cannot sign a Mac out. Update the server first.`
+
+A device removed while `hop app` runs sends it back to step 1 with the removal's message, and `config.json` kept; at the next start the same happens with its first call. A server that cannot be reached is not a removal: `hop app` runs and keeps trying.
+
+The app's pages also ask the shell questions with an answer through `window.webkit.messageHandlers.hopAsk`: Open at Login, and the system's folder picker for Change in Settings (`hop-mac/README.md`).
 
 ## What it logs
 

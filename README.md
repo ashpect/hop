@@ -34,17 +34,18 @@ open build/Hop.dmg
 
 Drag Hop to Applications, and open it from there. The disk image works on another Mac too, but macOS refuses its first open there: allow it in System Settings, Privacy & Security, "Open Anyway".
 
-### 2. Sign in
+### 2. Set it up, in four steps
 
-Hop opens on its sign in. Sign in, or choose "Make an account". The people you share with need an account on the same server. For a server of your own (`docs/selfhost.md`), click "Use another server" and type its address.
+1. **Welcome to hop.** Sign in, or choose "Make an account". The people you share with need an account on the same server. For a server of your own (`docs/selfhost.md`), click "Another server" and type its address.
+2. **Your hop folder.** Hop makes a folder of its own on your Desktop, `~/Desktop/hop-shared` (`hop-shared-2` and on when that one holds things already). Click "Use this folder". macOS may ask whether Hop may use your Desktop: allow it.
+3. **Connect your agent.** Next to Claude Code, click "Connect". This shares nothing. The other agents come later. "Not now" leaves it for the device's page in Devices. Then start a new Claude Code session: one that was already open does not see hop.
+4. **You're set.** Check that "Open Hop when you log in" is on, so your things can be reached, and click "Open hop".
 
-That sets this Mac up, and makes your hop folder: `~/Desktop/hop`, or `~/Desktop/hop-shared` when you have a folder named hop that holds things already. macOS may ask whether Hop may use your Desktop: allow it.
+Signing in again later as the same person on the same server skips steps 2 to 4: you get your device, your hop folder and Claude Code back.
 
-### 3. Connect Claude Code
+### 3. Share something, and connect a person
 
-Next to Claude Code, click "Connect". This shares nothing. Then start a new Claude Code session: one that was already open does not see hop.
-
-### 4. Share something, and connect a person
+Home starts with two cards and three rows. "Share something." opens your hop folder. "Connect a person." opens People. The rows open pages that show, in pictures of the app, how sharing works, how a hop works, and what custom resources will be.
 
 1. Put a file or a folder in your hop folder. It shows in Resources after a few seconds, under "Off".
 2. Open it in Resources and switch on what may be requested: read, ask or write.
@@ -55,7 +56,16 @@ From then on:
 - **They request something of yours.** The "hop." in your menu bar shows how many wait. Click it to allow or deny, or open Requests. To answer in advance, write a rule in Rules, such as "let Dev read project-atlas until 6 PM".
 - **You request something of theirs.** Say it to Claude Code, such as "what does dev offer on hop?" or "ask dev's project-atlas on hop what is left to do". If it has to wait for their answer, tell Claude Code to send the same request again later.
 
-Closing the window keeps hop running in the menu bar, so your device stays online. Hop opens by itself when you log in; the Hop menu switches that off. Quit it, and your device is offline.
+Closing the window keeps hop running in the menu bar, so your device stays online. Hop opens by itself when you log in; the Hop menu or Settings switches that off. Quit it, and your device is offline.
+
+### 4. Settings
+
+Your mark, at the right of the top menu, opens a small menu: Settings, Open hop folder, How hop works, and Sign out. Settings has:
+
+- **Hop folder**: Open, and Change, which moves the folder with everything in it to another place on the same disk. Who can reach what stays the same.
+- **This Mac**: Open Hop when you log in, and a link to this Mac's page in Devices.
+- **Account**: your name, username and email, and Sign out. Signing out keeps your device and everything on it, but nothing there can be reached until you sign in again. Nothing is deleted.
+- **Server**: the server you are on, and Change server.
 
 ### If something goes wrong
 
@@ -64,6 +74,7 @@ Closing the window keeps hop running in the menu bar, so your device stays onlin
 | "hop is already running on this Mac." | Another hop runs, most likely `hop run` in a terminal. Stop it there with Ctrl+C, and the app goes on by itself |
 | "macOS does not let hop use your Desktop." | Allow Hop in System Settings, Privacy & Security, Files and Folders, then try again |
 | "This device was removed, or its sign in ended. Sign in again." | Sign in. The same account gets its hop folder back |
+| "This hop server is older than this app and cannot sign a Mac out." | The server needs an update first. Until then you stay signed in |
 | "Hop could not start." | The log says why: `~/Library/Logs/Hop/hop.log` |
 | Claude Code is "not found on this Mac" | Install Claude Code, then open Hop again |
 | Claude Code does not know hop | Start a new session. `claude mcp list` should show `hop` as connected |

@@ -130,7 +130,8 @@ func (h *Handler) Agents(w http.ResponseWriter, r *http.Request) {
 // SignOut handles POST /api/v1/client/signout: the owner signed out on the
 // device. The device stays; its credential and the keys it made end.
 func (h *Handler) SignOut(w http.ResponseWriter, r *http.Request) {
-	if err := h.devices.SignOut(caller(r).DeviceID); err != nil {
+	// ErrNotFound: signed out or removed since its credential was checked. Either way the credential has ended.
+	if err := h.devices.SignOut(caller(r).DeviceID); err != nil && !errors.Is(err, repository.ErrNotFound) {
 		requests.Internal(w, "client handler", err)
 		return
 	}

@@ -407,6 +407,11 @@ func TestDoorMovesTheHopFolder(t *testing.T) {
 		code, body, _ := dt.call(t, "POST", "/local/v1/folder/move", string(b), nil)
 		return code, strings.TrimSpace(body)
 	}
+	dt.d.Given = true // HOP_FOLDER or --folder wins at the next start
+	if code, body := move(docs); code != 409 || body != "hop was started with its folder given (HOP_FOLDER or --folder). Change it there." {
+		t.Fatalf("a given folder: %d %q", code, body)
+	}
+	dt.d.Given = false
 	locked := filepath.Join(root, "Locked")
 	os.MkdirAll(locked, 0o500)
 	for _, c := range []struct {

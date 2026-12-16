@@ -151,7 +151,7 @@ Open that address in the browser, sign in as Maya if it asks (it comes back to t
 This device is hop@maya-macbook. Put a file or a folder in /tmp/hop-try/maya-hop to share it; every action starts off.
 ```
 
-`HOP_CLIENT_HOME` and `HOP_FOLDER` keep this try away from the defaults, `~/.hop-client` and `~/Desktop/hop`. Give the same two to every `hop` command of this device.
+`HOP_CLIENT_HOME` and `HOP_FOLDER` keep this try away from the defaults, `~/.hop-client` and `~/Desktop/hop-shared`. Give the same two to every `hop` command of this device.
 
 ## 8. Put something in the hop folder
 
@@ -171,7 +171,7 @@ HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_FOLDER=/tmp/hop-try/maya-hop \
   HOP_DOOR_ADDR=127.0.0.1:3941 HOP_FAKE_AGENT=/tmp/hop-try/fake-agent.json build/hop run
 ```
 
-It prints `msg="hop is running" device=hop@maya-macbook hop_folder=/tmp/hop-try/maya-hop door=http://127.0.0.1:3941 sandbox=true model=haiku`. Leave out `HOP_FAKE_AGENT` to run ask and write with Claude Code. Then connect Claude Code in the app first (Devices, or the first run): before that, the client refuses every ask and write.
+It prints `msg="hop is running" device=hop@maya-macbook hop_folder=/tmp/hop-try/maya-hop door=http://127.0.0.1:3941 sandbox=true model=haiku`. Leave out `HOP_FAKE_AGENT` to run ask and write with Claude Code. Then connect Claude Code in the app first, on this device's page in Devices: before that, the client refuses every ask and write.
 
 ## 10. Open the app
 
@@ -181,7 +181,7 @@ HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_DOOR_ADDR=127.0.0.1:3941 build/hop 
 
 It opens `http://127.0.0.1:3941/open?k=<secret>` in the browser. That page hands the app the door's key and goes on to Home. There is no sign in: the door adds the device's credential. The address works once; run `hop open` again for a new one.
 
-What you see: Home greets Maya. Resources opens on its "On" filter, which is empty while every action is off; under "Off" or "All" it lists `client-notes.md` and `project-atlas` under MacBook. Switch an action on to make it requestable. Devices shows MacBook online. People is empty until someone connects.
+What you see: Home greets Maya. While nobody is connected or nothing is on, and nothing waits or happened lately, it is the first Home: "Share something." with "Open maya-hop", "Connect a person.", and three rows that open the pages on how hop works. Resources opens on its "On" filter, which is empty while every action is off; under "Off" or "All" it lists `client-notes.md` and `project-atlas` under MacBook. Switch an action on to make it requestable. Devices shows MacBook online. People is empty until someone connects.
 
 `docs/contract.md` goes on from here: a second person, Dev, connects with Maya, and his agent sends requests over `/mcp`.
 
@@ -232,7 +232,7 @@ At every start the server logs `msg=settings rules_enabled=<true|false> ask_budg
 | Setting | Flag | Default |
 |---|---|---|
 | `HOP_CLIENT_HOME` | `--home` | `~/.hop-client`: the client's own files |
-| `HOP_FOLDER` | `--folder` | the hop folder: the one `hop init` kept, else `~/Desktop/hop` |
+| `HOP_FOLDER` | `--folder` | the hop folder: the one `hop init` kept, else `~/Desktop/hop-shared` |
 | `HOP_DOOR_ADDR` | `--door` | `127.0.0.1:3941`: the local door. 127.0.0.1 only |
 | `HOP_APP_DIR` | `--app` | the folder `app` next to the binary |
 | `HOP_CLAUDE_BIN` | | `claude` on the PATH, else `~/.local/bin/claude` |
@@ -240,7 +240,7 @@ At every start the server logs `msg=settings rules_enabled=<true|false> ask_budg
 | `HOP_SANDBOX` | | on. `off` runs Claude Code without the `sandbox-exec` wrap |
 | `HOP_FAKE_AGENT` | | none. A script that answers ask and write in place of Claude Code. For trying and tests only |
 
-The server's address comes from `hop init --server` and stays in `config.json`. Change server, on the device's page in the app, moves the device to another server (`docs/client.md`).
+The server's address comes from `hop init --server` and stays in `config.json`. Change server, in Settings in the app, moves the device to another server (`docs/client.md`).
 
 ## The app's settings
 

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { LocalStatus } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { renderPage } from "../lib/testPage";
-import { AccountMenu, Menu } from "./Menu";
+import { AccountMenu, Menu, SignOutAsk } from "./Menu";
 
 const me = { id: "u-maya", username: "maya", name: "Maya Iyer", email: "maya@example.com", timezone: "UTC" };
 const status = (app: boolean): LocalStatus => ({
@@ -21,6 +21,15 @@ describe("the account menu", () => {
     expect(words).toBe("Maya Iyer maya Settings Open hop folder How hop works Sign out");
     expect(html).toContain('href="/settings"');
     expect(html).toContain('href="/learn/hop"');
+  });
+  it("in the Hop app, before the door's status is read: Sign out is there at once", () => {
+    expect(menu({ kind: "client", status: status(true) }).words).toBe("Maya Iyer maya Settings Open hop folder How hop works Sign out");
+  });
+  it("Sign out asks in place: a group named by its question, with the focus on Stay", () => {
+    const { html, words } = renderPage(<SignOutAsk out={{ busy: false, go: () => {} }} onStay={() => {}} className="acct-out" />, { kind: "standalone" });
+    expect(words).toBe("Sign out on this Mac? What lives here can’t be reached until you sign in again. Nothing is deleted. Sign out Stay");
+    expect(html).toContain('<div role="group" aria-label="Sign out on this Mac?" class="acct-out">');
+    expect(html).toContain('autofocus="">Stay</button>');
   });
   it("with hop run: no Sign out", () => {
     expect(menu({ kind: "client", status: status(false) }, status(false)).words).toBe("Maya Iyer maya Settings Open hop folder How hop works");

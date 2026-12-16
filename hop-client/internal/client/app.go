@@ -60,7 +60,7 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 	moved, signedIn := make(chan struct{}, 1), make(chan struct{}, 1)
 	// No SecretFile: hop open does not find this door; the shell is handed its address.
 	door := &Door{Port: port, Secret: randomHex(32), Key: randomHex(32), Settings: s, API: &API{}, Open: openOnMac, Exec: runCLI,
-		Moved: kick(moved), App: true, SignedIn: kick(signedIn), state: "busy"}
+		Moved: kick(moved), App: true, SignedIn: kick(signedIn), Given: s.Folder != "", state: "busy"}
 	srv := &http.Server{Handler: door.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 	defer srv.Close()
@@ -186,10 +186,15 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 			return nil
 		}
 		door.setupMu.Lock() // a sign out at the door ends first
-		out := door.stateNow() == "setup"
+		door.mu.Lock()
+		out := door.ended
+		door.ended = false
+		if out { // and goes on in the state a sign in since then left, if any
+			state, message = door.state, door.message
+		}
+		door.mu.Unlock()
 		door.setupMu.Unlock()
 		if out {
-			state, message = "setup", ""
 			continue
 		}
 		if !errors.Is(err, ErrSignedOut) {
@@ -501,6 +506,9 @@ func (d *Door) useFolder() (int, error) {
 func (d *Door) signOut(ctx context.Context) (int, error) {
 	d.setupMu.Lock()
 	defer d.setupMu.Unlock()
+	if d.stateNow() != "" { // a second sign out that waited for the first
+		return http.StatusOK, nil
+	}
 	cfg, api := d.server()
 	call, cancel := context.WithTimeout(ctx, 15*time.Second)
 	_, err := api.Call(call, "POST", "/api/v1/client/signout", nil, nil)
@@ -516,17 +524,18 @@ func (d *Door) signOut(ctx context.Context) (int, error) {
 		return http.StatusBadGateway, errors.New("hop cannot reach " + cfg.Server + ". You are still signed in.")
 	}
 	d.mu.Lock()
-	d.state, d.message = "setup", ""
+	d.state, d.message, d.ended = "setup", "", true
 	end := d.endWork
 	d.mu.Unlock()
 	d.stopChange()
 	d.agentMu.Lock()
 	id, name := d.entry()
+	d.mu.Lock() // the config as it is now: a move of the hop folder may have changed it during the call
+	cfg = d.Config
 	cfg.Token, cfg.Agent = "", id != ""
 	if err := SaveConfig(d.Settings.Home, cfg); err != nil {
 		slog.Warn("the sign out could not be kept in config.json", "err", err)
 	}
-	d.mu.Lock()
 	d.Config = cfg
 	d.mu.Unlock()
 	// Its key ended at the server: only the entry this client added goes.

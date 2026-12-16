@@ -49,7 +49,7 @@ its stderr reaches the log, it is started again when it ends, and quitting ends 
 | `{"event":"door","url":"http://127.0.0.1:<port>/open?k=<key>"}` | the door listens (once, first) | loads it in the window |
 | `{"event":"state","state":"setup"}` | not set up, signed in with no hop folder yet, signed out, or the device was removed | reloads `/` and `/menu` |
 | `{"event":"state","state":"busy"}` | another hop runs on this Mac | reloads `/` and `/menu` |
-| `{"event":"state","state":"running"}` | signed in and running; again after Change server | reloads `/` and `/menu` (only `/menu` when it was running already) |
+| `{"event":"state","state":"running"}` | signed in and running; again after Change server or a move of the hop folder | reloads `/` and `/menu` (only `/menu` when it was running already) |
 | `{"event":"waiting","count":N}` | requests and people waiting on the owner | shows N in the menu bar, and fires `hop:waiting` in both pages, which read again |
 
 The pages talk back with `window.webkit.messageHandlers.hop.postMessage(...)`:

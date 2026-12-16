@@ -151,9 +151,10 @@ func (r *deviceRepository) Authenticate(tokenHash string) (*DeviceCaller, error)
 	if err != nil {
 		return nil, fmt.Errorf("repository.DeviceRepository.Authenticate: %w", err)
 	}
+	// token_hash again: a sign out in the moment since the SELECT keeps the device offline.
 	if _, err := r.conn.ExecContext(ctx,
 		`UPDATE devices SET last_seen = NOW()
-		 WHERE id = ? AND (last_seen IS NULL OR last_seen < NOW() - INTERVAL 10 SECOND);`, c.DeviceID); err != nil {
+		 WHERE id = ? AND token_hash = ? AND (last_seen IS NULL OR last_seen < NOW() - INTERVAL 10 SECOND);`, c.DeviceID, tokenHash); err != nil {
 		return nil, fmt.Errorf("repository.DeviceRepository.Authenticate: seen: %w", err)
 	}
 	return &c, nil
@@ -273,8 +274,9 @@ func (r *deviceRepository) SetAgents(id string, agents []wire.Agent) error {
 	if err != nil {
 		return fmt.Errorf("repository.DeviceRepository.SetAgents: %w", err)
 	}
+	// Not signed out: a call checked in the moment before a sign out writes nothing.
 	if _, err := r.conn.ExecContext(context.Background(),
-		`UPDATE devices SET agents = ? WHERE id = ? AND removed_at IS NULL;`, string(b), id); err != nil {
+		`UPDATE devices SET agents = ? WHERE id = ? AND removed_at IS NULL AND token_hash NOT LIKE 'signed out %';`, string(b), id); err != nil {
 		return fmt.Errorf("repository.DeviceRepository.SetAgents: %w", err)
 	}
 	return nil

@@ -50,7 +50,8 @@ export function useChange<V, T>(fn: (v: V) => Promise<T>, onDone?: (t: T, v: V) 
 export function useSignOut(): { ask: boolean; busy: boolean; go: () => void } | null {
   const mode = useMode();
   const navigate = useNavigate();
-  const app = !!useLocal(hasDoor(mode)).data?.app;
+  const localApp = useLocal(hasDoor(mode)).data?.app; // the sample world's door says it is the Hop app here
+  const app = (mode.kind === "client" && !!mode.status.app) || !!localApp;
   const mac = useChange((_: void) => api.signOutMac(), () => window.location.assign("/"));
   if (mode.kind === "standalone") return { ask: false, busy: false, go: () => void signOutEverywhere().then(() => navigate("/signin")) };
   return app ? { ask: true, busy: mac.isPending, go: () => mac.mutate() } : null;

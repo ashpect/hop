@@ -57,7 +57,7 @@ New packages, names suggested (the server builder may name them otherwise):
 | New package | What |
 |---|---|
 | `internal/app/devices` | `POST /api/v1/devices` and the owner's device routes |
-| `internal/app/client` | The client routes `/api/v1/client/*`: who am I, resource sync, agents, the work poll, results |
+| `internal/app/client` | The client routes `/api/v1/client/*`: who am I, resource sync, agents, the work poll, results, sign out |
 | `internal/app/resources` | The owner's resource list and switches, and what a connection sees |
 | `internal/app/requests` | The decision for a new request (used by `mcp`), the owner's answer, the waiting list, the activity list, the run hand-off, the janitor sweeps, the download route |
 | `internal/app/grants` | Making, cutting, listing and revoking grants, and revoke everything |
@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS devices (
   owner_id CHAR(36) NOT NULL,
   ident VARCHAR(100) NOT NULL,              -- hop@username-devicename, fixed when it joins
   name VARCHAR(60) NOT NULL,                -- the shown name; Rename changes only this
-  token_hash CHAR(64) NOT NULL,             -- SHA-256 hex of the device credential hopd_...
+  token_hash CHAR(64) NOT NULL,             -- SHA-256 hex of the device credential hopd_...; 'signed out <id>' once the owner signed out on it, which no hash equals
   answer_requests TINYINT(1) NOT NULL DEFAULT 1,  -- the "Answer requests" switch, on at the start
   agents TEXT NULL,                         -- JSON list the client reports: [{"name":"Claude Code","state":"connected"}]
   last_seen TIMESTAMP NULL,                 -- the last call made with this device's credential
@@ -364,7 +364,7 @@ Moves: a new request becomes `waiting`, `allowed`, `denied` or `failed` (a scree
 | A rule is accepted | After the commit, in the Accept call, the `waiting` requests of that person and resource are settled for each action the rule covers: its action, `write` too for a deny on read, every action for a rule with none (04 open point 3). The reply comes after they were answered and handed off |
 | An action is switched off | Its `waiting` requests, and `allowed` ones not yet sent, become `denied`, `action_off` |
 | A resource or action goes, or its device is removed | Its live grants end (`gone`); its `waiting` requests and `allowed` ones not yet sent become `denied`, `gone` |
-| A device's "Answer requests" goes off | Its `allowed` requests not yet sent become `failed`, `unreachable`. Waiting ones stay |
+| A device's "Answer requests" goes off, or the owner signs out on it (4.1) | Its `allowed` requests not yet sent become `failed`, `unreachable`. Waiting ones stay |
 | A grant is revoked or ended by a rule | `allowed` requests on it not yet sent become `denied`, `revoked` |
 | A connection is removed | As in "Grants" above |
 
@@ -685,16 +685,20 @@ Anyone with the token: it is the credential, made when the asker's agent is told
 
 | Room | Reads | Writes |
 |---|---|---|
-| Home | `GET /api/v1/me`, `GET /api/v1/requests`, `GET /api/v1/grants`, `GET /api/v1/activity?side=all&state=allowed,denied,lapsed,ran,failed&limit=4` (Lately leaves out what waits: it has its own card), `GET /api/v1/devices`, and for the first run `GET /api/v1/resources` and `GET /api/v1/connections` | decide, grants/revoke |
+| Home | `GET /api/v1/me`, `GET /api/v1/requests`, `GET /api/v1/grants`, `GET /api/v1/activity?side=all&state=allowed,denied,lapsed,ran,failed&limit=4` (Lately leaves out what waits: it has its own card), `GET /api/v1/devices`, and for the first Home `GET /api/v1/resources` and `GET /api/v1/connections`; with a door `GET /local/v1/status` (`welcome` sends Home to `/welcome`; the first Home names the hop folder) | decide, grants/revoke; on the first Home, with a door, `POST /local/v1/open-folder` |
 | Requests | `GET /api/v1/requests`, `GET /api/v1/activity?side=in&basis=owner,rule&since=<midnight>` | decide, grants/revoke ("Answered today" uses `item.grant.id`) |
-| Resources | `GET /api/v1/resources`, `GET /api/v1/devices`; in client mode `GET /local/v1/status` for "Add resource" | in client mode `POST /local/v1/open-folder` |
+| Resources | `GET /api/v1/resources`, `GET /api/v1/devices`; in client mode `GET /local/v1/status` for "Add resource" | in client mode `POST /local/v1/open-folder`. "Add a custom resource" (`?add=custom`) opens a pop-up that sends nothing: custom resources come later |
 | A resource | the list item, `GET /api/v1/grants?resource=<id>`, `GET /api/v1/activity?resource=<id>&state=allowed,denied,lapsed,ran,failed&limit=5` | resources/switch, grants/revoke |
 | People | `GET /api/v1/connections`, `GET /api/v1/grants`, `GET /api/v1/requests` | getUserByUsername, connections/request, accept, decline (also Withdraw of the owner's own wish) |
 | A person | the above, `GET /api/v1/grants?person=<u>` (what they hold), `GET /api/v1/grants?side=held&person=<u>`, `GET /api/v1/activity?side=all&person=<u>&limit=5`, `GET /api/v1/activity?side=out&person=<u>&state=waiting`, `GET /api/v1/rules` | revoke-everything, connections/remove, grants/revoke, rules/revoke |
 | Rules | `GET /api/v1/rules`, `GET /api/v1/rules/conversation`, `GET /api/v1/activity?basis=rule&limit=5` | the conversation routes, rules/revoke |
 | Activity | `GET /api/v1/activity?side=in&limit=200` and `side=out&limit=200` (searched in the browser); the exchange page `?side=all&id=<id>`, `?resource=<id>&person=<u>&limit=50` (earlier exchanges), and `GET /api/v1/grants?person=<u>&resource=<id>` when the item has a `grant`, for the pie and, once that grant ended, the person's newer live grant on the same action, which the access line then shows with its time left and Revoke ("can no longer" only when there is none) | grants/revoke |
-| Devices | `GET /api/v1/devices`, `GET /api/v1/resources`; in client mode `GET /local/v1/status` and `GET /local/v1/server/change` | devices/rename, switch, remove; in client mode the local agent routes, and `POST /local/v1/server/change` and `/stop` on the page of the device the app runs on |
-| First run | `GET /api/v1/me`, `GET /local/v1/status`, `GET /api/v1/connections`, `GET /api/v1/resources` | local agent connect |
+| Devices | `GET /api/v1/devices`, `GET /api/v1/resources`; in client mode `GET /local/v1/status` | devices/rename, switch, remove; in client mode the local agent routes |
+| Settings | `GET /api/v1/me`, `GET /api/v1/resources` (how many of this device's files and folders are in the hop folder, and on); with a door `GET /local/v1/status` and `GET /local/v1/server/change`; in the Hop app's window the shell's `{ask: "login"}` (4.11) | with a door `POST /local/v1/open-folder`, `POST /local/v1/server/change` and `/stop`; in the Hop app's window the shell's `{ask: "folder"}`, then `POST /local/v1/folder/move`, and `{login}`; Sign out as in the icon's menu |
+| The icon's menu (every page with the rooms menu) | `GET /api/v1/me`; with a door `GET /local/v1/status` | with a door `POST /local/v1/open-folder`. Sign out: in the Hop app it asks first, then `POST /local/v1/signout` and the app loads `/`; on its own the session ends at once; with `hop run` there is none |
+| The learn pages | `GET /api/v1/me`; with a door `GET /local/v1/status` (the hop folder's name) | nothing: the switches flip on the page only |
+| Setting up the Hop app, steps 1 and 2 (`/signin` in mode setup) | `GET /local/v1/status` | `POST /local/v1/setup`, then `POST /local/v1/setup/folder` |
+| `/welcome`, steps 3 and 4 | `GET /local/v1/status`; in the Hop app's window the shell's `{ask: "login"}` | the local agent routes, the shell's `{login}`, `POST /local/v1/welcome/done` |
 | Sign in and the device page (the app on its own) | | login, register, Google sign-in, device/info, approve, deny |
 
 "Set a rule" and "Edit" on a saved rule only fill the chat box (01; 04 open point 5). The app's text: from a request, `Let <name or username> <act_phrase> <resource> ` (with a space at the end, for the time). From a person's page, `Let <name or username> `. From an exchange, that request's own sentence. From a saved rule, `Change this rule: <the rule's sentence as shown>` (the moments in the viewer's own words). Nothing is sent until the owner sends it. The app passes the text to `/rules` in its router state `{ say }`; Edit on a saved rule also passes the rule's id, `{ say, replaces }`, and the Rules room sends `replaces` with that message, so the card that follows replaces the rule (3.10).
@@ -703,7 +707,7 @@ How the app calls (no wire change):
 
 - Every read but `me`, `/local/v1/status`, `/local/v1/server/change` and `device/info` is read again every 5 seconds while the page is in view, and all of them after any change, so what waits shows without a reload and an answer given on another device shows here. The rule conversation is the exception (3.10). `/local/v1/server/change` is read every 2 seconds only while a change of server waits.
 - Every call sends `Accept: application/json`, and a body goes with `Content-Type: application/json`. On its own the app sends `Authorization: Bearer <jwt>`; through the door it sends no `Authorization`, and sends the door's key in `X-Hop-Door`, read from `localStorage` (`hop_door`) when it is there (4.9).
-- The app's own addresses: `/`, `/welcome`, `/requests`, `/resources`, `/resources/:id`, `/people`, `/people/:username`, `/rules` (`?rule=<id>` opens and marks a rule; "Your rule" in a sentence links there), `/activity` (`?side=out`, `?open=<id>`, `?q=<words>`), `/activity/:id`, `/devices`, `/devices/:id`, `/devices/add`, `/device?code=` (the device sign in), and the sign in pages.
+- The app's own addresses: `/`, `/welcome` (steps 3 and 4 of setting up the Hop app, with no rooms menu; only with a door, else it goes to `/`), `/requests`, `/resources` (`?add=custom` opens "Add a custom resource"), `/resources/:id`, `/people`, `/people/:username`, `/rules` (`?rule=<id>` opens and marks a rule; "Your rule" in a sentence links there), `/activity` (`?side=out`, `?open=<id>`, `?q=<words>`), `/activity/:id`, `/devices`, `/devices/:id`, `/devices/add`, `/settings`, `/learn/sharing`, `/learn/hop`, `/learn/custom`, `/device?code=` (the device sign in), and the sign in pages (`/signin` is also steps 1 and 2 of setting up the Hop app).
 - The dev server listens on `127.0.0.1:5191` and passes `/api` on to `VITE_API_BASE` (default `http://127.0.0.1:3931`), so the app never calls the server's origin itself and needs no CORS. `APP_BASE_URL=http://127.0.0.1:5191` makes the device sign in page work through it.
 
 ### 3.13 Removed routes
@@ -719,7 +723,7 @@ A device calls the server; the server never calls a device (03, "The idea"). Eve
 | Answer | When |
 |---|---|
 | 401 `missing or malformed Authorization: Bearer <token>` | No credential |
-| 401 `unknown or removed device` | A `hopd_` credential that matches no device, or a removed one. The client stops and asks for `hop init` again |
+| 401 `unknown or removed device` | A `hopd_` credential that matches no device, a removed one, or one that ended when the owner signed out or signed in again on the device. The client stops and asks for `hop init` again (`hop app`: for a sign in) |
 | 403 `this route is for a device` | A JWT on a `/api/v1/client/*` route |
 
 ### 4.1 Sign in on a device and get a device credential
@@ -744,7 +748,13 @@ A device calls the server; the server never calls a device (03, "The idea"). Eve
 
 The token is shown this once. `online` is false until the first call with the new credential (online is "last seen within 60 seconds"); Hop's client calls `GET /api/v1/client/me` right after, so it is online at once. Errors: 400 `Invalid JSON payload`, 400 `name must be 1-60 characters`, 403 `sign in with a web session to add a device` (a device credential), 409 `you have 20 devices; remove one first`.
 
-5. The client keeps the server address, the device id, identifier, name and the token in `<client home>/config.json` with mode 0600 (`{"server", "device_id", "ident", "name", "token", "username", "folder"}`, written whole through a temp file), and makes the hop folder. The client home also holds `door-secret` (the door's secret and a newline, 0600, replaced each time the door takes it, removed when `hop run` ends) and `agents.json` (`{"claude-code": {"key_id": "..."}}`, the id of Claude Code's key, to revoke it on disconnect).
+The body may also hold `"device_id"`: the device to sign in again (below).
+
+5. The client keeps the server address, the device id, identifier, name and the token in `<client home>/config.json` with mode 0600 (`{"server", "device_id", "ident", "name", "token", "username", "folder"}`, and in `hop app` also `"welcome": true` and `"agent": true` while they hold, written whole through a temp file). `hop init` makes the hop folder at this step; `hop app` at its step 2 (4.11). The client home also holds `door-secret` (the door's secret and a newline, 0600, replaced each time the door takes it, removed when `hop run` ends) and `agents.json` (`{"claude-code": {"key_id": "..."}}`, the id of Claude Code's key, to revoke it on disconnect).
+
+Signing in again on a device: `POST /api/v1/devices` with `{"name": "MacBook", "device_id": "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94"}`. When `device_id` is a device of the caller that is not removed, that device gets a new credential, which ends the old one at once, and the reply is the device as it is: the same id, identifier and name, with its resources, switches, grants and rules. The `name` sent must still pass its rule, but is not taken. Any other id (malformed, unknown, removed, or another owner's) adds a new device as above, and says nothing of whose it is. `hop app` sends the `device_id` it kept when the same account signs in again on the same server; `hop init` and Change server send none.
+
+Signing out on a device: `POST /api/v1/client/signout`, with the device credential and no body. Reply `{"status": "signed out"}`. In one transaction the credential ends (`token_hash` becomes `signed out <id>`), the API keys it made are revoked, its agents read `not connected`, `last_seen` goes a minute back so it is offline at once, and the requests allowed for it and not yet sent fail as `unreachable` (part 2, "Events that change requests"). The device stays, with its resources, switches, grants and rules, until the same owner signs it in again with its `device_id`. The ended credential then answers 401 `unknown or removed device`; a JWT gets 403 `this route is for a device`. A credential checked in the moment before its device was signed out or removed gets `{"status": "signed out"}` too, as it has ended either way. A call checked in the moment before a sign out writes nothing after it: a key it made is refused, and its agents and its `last_seen` are not written. A server from before this route answers 404 (4.11 says what `hop app` makes of it).
 
 ### 4.2 The one extra thing: the device credential as the owner
 
@@ -867,12 +877,12 @@ Body up to 70 MB; the route sets its own read deadline of 5 minutes. One of:
 
 The door's own routes, JSON:
 
-`GET /local/v1/status`: client mode exists. The app calls it first on its own origin, with `Accept: application/json`: a 200 whose JSON has a `username` string and a `device` means it runs through the client and needs no sign in; 401 means it was opened from the door without `hop open`, and the app shows only "Run hop open to open hop."; anything else (a 404 from another host, a 200 HTML page from a dev server, a network error) means it runs on its own, with its sign in. `username` and `device` are read live from `GET /api/v1/client/me`, from `config.json` when the server cannot be reached. `found` is true when the CLI is on the PATH or at `~/.local/bin/claude`; `connected` is true when the client made Claude Code's key and has not revoked it.
+`GET /local/v1/status`: client mode exists. The app calls it first on its own origin, with `Accept: application/json`: a 200 whose JSON has a `username` string and a `device` means it runs through the client and needs no sign in; 401 means it was opened from the door without `hop open`, and the app shows only "Run hop open to open hop."; anything else (a 404 from another host, a 200 HTML page from a dev server, a network error) means it runs on its own, with its sign in. `username` and `device` are read live from `GET /api/v1/client/me`, from `config.json` when the server cannot be reached. `found` is true when the CLI is on the PATH or at `~/.local/bin/claude`; `connected` is true when the client made Claude Code's key and has not revoked it. The door of `hop app` adds `"app": true`, and `"welcome": true` while steps 3 and 4 of setting up are not done (4.11); both are left out otherwise.
 
 ```json
 { "server": "http://127.0.0.1:3931", "username": "maya",
   "device": { "id": "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", "ident": "hop@maya-macbook", "name": "MacBook" },
-  "hop_folder": "/Users/maya/Desktop/hop",
+  "hop_folder": "/Users/maya/Desktop/hop-shared",
   "agents": [ { "id": "claude-code", "name": "Claude Code", "found": true, "connected": false } ] }
 ```
 
@@ -880,8 +890,9 @@ The door's own routes, JSON:
 |---|---|---|
 | `POST /local/v1/agents/connect` | `{"id": "claude-code"}` | the status. The client makes an API key (`POST /api/v1/keys`, label `Claude Code on <device name>`) and adds hop to Claude Code: `<claude> mcp add --transport http --scope user hop <server>/mcp --header "Authorization: Bearer <key>"`. When a server named `hop` is already there and is not this client's, it is left alone and the entry is named `hop-2` (up to `hop-5`). Then it reports agents (4.5) |
 | `POST /local/v1/agents/disconnect` | `{"id": "claude-code"}` | the status. `<claude> mcp remove --scope user <the name Connect kept>`, and the key is revoked. The key is revoked first. Only the entry this client added is removed, and with no name kept nothing is removed |
-| `POST /local/v1/open-folder` | none | `{"status": "opened"}`: the hop folder opens in Finder ("Add resource", 02 open point 5). 409 with a sentence when the hop folder is missing |
-| `POST /local/v1/server/change` | `{"server": "http://192.168.1.20:3931"}` | the change (below): `waiting`, or `failed` when the sign in could not start. Change server on the device's page: the client starts the sign in of 4.1 at the other server and opens its `verify_url` in the browser (not with `hop run --no-browser`, which opens nothing on the Mac: the app links the page). Once the owner approves it there, the client adds the device there (4.1 step 4), writes the new `config.json` with the same `folder`, and from then on the door, the resource sync and the work poll use the new server. A run in the middle is stopped and its result is sent nowhere. A connected Claude Code gets its old key revoked on the old server when that server can be reached (and that server is told Claude Code is `not connected` there), its entry removed, and a new entry with a key of the new server. 400 `Invalid JSON payload`, 400 `The address must start with http:// or https://, such as http://192.168.1.20:3931.` (also for an address with a name and a password in it), 400 `This device is on <address> already.`, 409 `A change of server is waiting already. Stop it first.` |
+| `POST /local/v1/open-folder` | none | `{"status": "opened"}`: the hop folder opens in Finder ("Add resource", 02 open point 5). 409 `The hop folder is missing: <path>. Put it back, or make an empty folder there to take its resources away.` |
+| `POST /local/v1/folder/move` | `{"to": "/Users/maya/Documents"}` | the status, with the new `hop_folder`. Change in Settings, in the Hop app's window: the hop folder itself moves into `to`, with its name and everything in it (a rename, so only on the same disk). Then `config.json` gets the new `folder`; when it cannot be written the folder is moved back. The watcher and the runner go on at the new place, and a look at the folder in the moment of the move sends nothing. The items keep their names, so the server's list, its switches and grants stay as they are. A run handed out in the moment of a move waits for it, and may then fail. 409 `hop was started with its folder given (HOP_FOLDER or --folder). Change it there.` (that place would win again at the next start), 400 `Invalid JSON payload`, 400 `Choose a folder on this Mac.` (not an absolute path of a folder that exists), 400 `The hop folder cannot go inside itself.`, 400 `The hop folder is there already.`, 409 `A request is running right now. Try again in a moment.`, 409 the sentence of open-folder when the hop folder is missing, 409 `There is a <name> in <to> already. Choose another place.`, 409 `macOS does not let hop move its folder to <to>. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.`, 409 `hop can move its folder only on the same disk.`, 500 `The hop folder could not be moved.`, 500 `This Mac could not keep the new place of the hop folder. Nothing has changed.` |
+| `POST /local/v1/server/change` | `{"server": "http://192.168.1.20:3931"}` | the change (below): `waiting`, or `failed` when the sign in could not start. Change server in Settings: the client starts the sign in of 4.1 at the other server and opens its `verify_url` in the browser (not with `hop run --no-browser`, which opens nothing on the Mac: the app links the page). Once the owner approves it there, the client adds the device there (4.1 step 4), writes the new `config.json` with the same `folder`, and from then on the door, the resource sync and the work poll use the new server. A run in the middle is stopped and its result is sent nowhere. A connected Claude Code gets its old key revoked on the old server when that server can be reached (and that server is told Claude Code is `not connected` there), its entry removed, and a new entry with a key of the new server. 400 `Invalid JSON payload`, 400 `The address must start with http:// or https://, such as http://192.168.1.20:3931.` (also for an address with a name and a password in it), 400 `This device is on <address> already.`, 409 `A change of server is waiting already. Stop it first.` |
 | `GET /local/v1/server/change` | none | the change |
 | `POST /local/v1/server/stop` | none | the change, `none`: it stops a change that waits for the owner, and forgets one that ended. After the owner answered, a change goes on, and the reply is still `waiting` |
 
@@ -905,7 +916,7 @@ Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent
 | Setting | Flag | Default |
 |---|---|---|
 | `HOP_CLIENT_HOME` | `--home` | `~/.hop-client` |
-| `HOP_FOLDER` | `--folder` | the one `hop init` kept, else `~/Desktop/hop` |
+| `HOP_FOLDER` | `--folder` | the one `hop init` kept, else `~/Desktop/hop-shared` (`hop app`: 4.11) |
 | `HOP_DOOR_ADDR` | `--door` | `127.0.0.1:3941` |
 | `HOP_APP_DIR` | `--app` | the folder `app` next to the binary |
 | `HOP_CLAUDE_BIN` | | `claude` |
@@ -929,24 +940,32 @@ Events, one JSON object a line on standard output (the log is on standard error)
 {"event": "waiting", "count": 3}
 ```
 
-`door` is first and once. `busy`: another `hop run` or `hop app` holds `<client home>/lock` (or a `hop run` from before the lock keeps a `door-secret` that opens the door on 3941); it goes on by itself. `setup`: not set up, or the device was removed. `running` again after Change server. `waiting` is `len(requests) + len(connections)` of 4.8, every 5 seconds while running, sent on a change, and 0 when the state leaves running. `hop run` that cannot take the lock ends with `hop is already running on this Mac. Quit it there first.`
+`door` is first and once. `busy`: another `hop run` or `hop app` holds `<client home>/lock` (or a `hop run` from before the lock keeps a `door-secret` that opens the door on 3941); it goes on by itself. `setup`: not signed in, signed in with no hop folder yet, signed out, or the device was removed. `running` again after Change server and after a move of the hop folder. `waiting` is `len(requests) + len(connections)` of 4.8, every 5 seconds while running, sent on a change, and 0 when the state leaves running. `hop run` that cannot take the lock ends with `hop is already running on this Mac. Quit it there first.`
 
-`GET /local/v1/status` in each state (running: 4.9's status, with `"app": true`):
+The door's states: `busy`; `setup`, nobody signed in (step 1 of setting up); `folder`, signed in with no hop folder yet (step 2); and running. `hop app` starts in `folder` when `config.json` has a server and a credential and no folder, unless `HOP_FOLDER` or `--folder` gives one. Steps 3 and 4 are pages of the app while it runs, kept in `config.json` as `"welcome": true` until they are done.
+
+`GET /local/v1/status` in each state (running: 4.9's status, with `"app": true`, and `"welcome": true` while steps 3 and 4 are not done):
 
 ```json
-{ "app": true, "setup": true, "server": "https://hop.ashpect.me", "username": "", "hop_folder": "/Users/maya/Desktop/hop", "new_folder": "/Users/maya/Desktop/hop", "message": "" }
 { "app": true, "busy": true }
+{ "app": true, "setup": true, "server": "https://hop.ashpect.me", "username": "", "message": "" }
+{ "app": true, "setup": true, "step": "folder", "server": "https://hop.ashpect.me", "username": "maya", "hop_folder": "/Users/maya/Desktop/hop-shared", "message": "" }
 ```
 
-In setup and busy every other `/api/` and `/local/` route is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`).
+In `setup`, `server` and `username` are the ones `config.json` kept (`https://hop.ashpect.me` and `""` when none), and the status never looks at the Desktop, so macOS asks for it only at step 2. `message` is `This device was removed, or its sign in ended. Sign in again.` after a removal, else `""`. In `folder`, `hop_folder` is the folder step 2 makes: the one `HOP_FOLDER` or `--folder` gives when it holds nothing shareable, else the first of `~/Desktop/hop-shared` and `hop-shared-2` to `-9` that is missing or holds nothing shareable. `message` says why none can be taken, else `""`: `Every place hop looks for its folder holds things already: hop-shared and hop-shared-2 to hop-shared-9 on the Desktop. Empty one of them.` (then `hop_folder` is `""`), `hop init`'s sentence for a given folder that holds things, or `macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.`
+
+In `setup`, `folder` and `busy` every other `/api/` and `/local/` route is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`), but for `POST /local/v1/setup`, and `POST /local/v1/setup/folder` in `folder`.
 
 | Route | Body | Reply |
 |---|---|---|
-| `POST /local/v1/setup` | `{"server", "username", "password"}`, plus `"new": true, "name", "email"` to make the account first | 200, the running status. The door calls 3.1's `POST /api/v1/register` (with `new`) and `POST /api/v1/login`, then 4.1 step 4 with the computer's name; it writes `config.json` and makes the hop folder (`docs/client.md`). A server's refusal: its own status and line. Else 502 `hop cannot reach <server>.` or `<server> did not answer as a hop server.` 400 `Invalid JSON payload`, 400 the address sentence of Change server, 409 when not in setup, 409 with a sentence when no hop folder can be taken |
+| `POST /local/v1/setup` | `{"server", "username", "password"}`, plus `"new": true, "name", "email"` to make the account first | 200, the status of the state it is in now: `folder`, or running. The door calls 3.1's `POST /api/v1/register` (with `new`) and `POST /api/v1/login`, then 4.1 step 4 with the computer's name, and writes `config.json`. It makes no folder. The same account on the same server (the username in any case, and not `new`) sends the `device_id` it kept, so it gets its device back, and its kept hop folder, unless `HOP_FOLDER` or `--folder` names another: then it runs at once, with no step 2, and a hop folder that is missing is not made (the watcher says so). When Claude Code was connected as the owner signed out (`"agent": true`), it is connected again. Any other account gets a new device and the folder step, and the Claude Code entry of before is taken out. A server's refusal: its own status and line. Else 502 `hop cannot reach <server>.` or `<server> did not answer as a hop server.` 400 `Invalid JSON payload`, 400 the address sentence of Change server, 409 `hop is set up on this Mac already.` when not in `setup`, 500 `This Mac could not keep its sign in.` |
+| `POST /local/v1/setup/folder` | none | Only in `folder`. "Use this folder": it makes the `hop_folder` of the status, keeps it in `config.json` with `"welcome": true`, and hop runs. 200, the running status. 409 with the status's `message` when no folder can be taken, 409 the macOS sentence when macOS keeps hop out, 409 `The hop folder could not be made at <path>.`, 500 `This Mac could not keep its hop folder.` |
+| `POST /local/v1/welcome/done` | none | "Open hop" at step 4: `welcome` leaves `config.json`. 200, the running status. 500 `This Mac could not keep it.` |
+| `POST /local/v1/signout` | none | Only `hop app` (404 on the door of `hop run`). 200 `{"status": "signed out"}`. In this order: the server's sign out (4.1; a 401 counts as done); a change of server that waits stops; `config.json` keeps everything but the credential, with `"agent": true` when Claude Code was connected; the Claude Code entry this client added is taken out (its key ended at the server); the work stops at once. Then the state is `setup` with no message, and the shell gets `setup`; a sign in that comes before the work has stopped is kept, and hop app goes on in its state. A second sign out that waited for the first changes nothing and answers the same 200. The hop folder is not touched. When it fails nothing changes: 502 `hop cannot reach <server>. You are still signed in.`, 502 `<server> could not sign this Mac out. You are still signed in.`, and for a server from before the route (404) 502 `This hop server is older than this app and cannot sign a Mac out. Update the server first.` |
 
-`username` is the account `config.json` was made for ("" when none). `hop_folder` and the Claude Code entry it kept are for that account on that server only; any other account gets `new_folder` and no connected agent.
+A device removed while `hop app` runs sends it back to `setup` with the removal's message, and `config.json` kept; signing in as the same account on the same server then adds a new device and keeps the hop folder.
 
-In the app's pages: `window.webkit.messageHandlers.hop.postMessage({open: "/requests"})` asks the shell to show the window at that path, and `postMessage({height: N})` tells it the height of the `/menu` page in CSS pixels; both only when that handler exists. The shell reloads the window at `/` and the popover at `/menu` on every `state` event. On a `waiting` event it fires `hop:waiting` on the window of both pages, which then read everything again: a page that does not show does not poll.
+In the app's pages: `window.webkit.messageHandlers.hop.postMessage({open: "/requests"})` asks the shell to show the window at that path, and `postMessage({height: N})` tells it the height of the `/menu` page in CSS pixels; both only when that handler exists. A second handler, `window.webkit.messageHandlers.hopAsk.postMessage(m)`, answers with a promise: `{ask: "login"}` gives `{on, can, version}` (Open at Login is on; it can be, as Hop is in an Applications folder; the app's version), `{login: true}` or `{login: false}` switches it and gives the same, `{ask: "folder"}` shows the system's folder picker and gives `{path}`, `null` when cancelled; anything else is refused (`hop-mac/README.md`). Both handlers hear only the door's own pages, in their main frame. The shell reloads the window at `/` and the popover at `/menu` on every `state` event. On a `waiting` event it fires `hop:waiting` on the window of both pages, which then read everything again: a page that does not show does not poll.
 
 ---
 
@@ -1154,8 +1173,11 @@ type Agent struct {
 }
 
 // RegisterDeviceRequest is POST /api/v1/devices, made with a web session.
+// DeviceID names a device of the caller to sign in again: it gets a new
+// credential and is answered as it is. Any other id adds a new device.
 type RegisterDeviceRequest struct {
-	Name string `json:"name"`
+	Name     string `json:"name"`
+	DeviceID string `json:"device_id,omitempty"`
 }
 
 // RegisterDeviceResponse carries the device credential, shown once.
@@ -1497,7 +1519,30 @@ export interface LocalStatus {
   device: { id: string; ident: string; name: string };
   hop_folder: string;
   agents: { id: string; name: string; found: boolean; connected: boolean }[];
+  app?: true; // the door belongs to the Hop app ("hop app"), not to hop run
+  welcome?: true; // steps 3 and 4 of setting up are not done yet (/welcome)
 }
+// The Hop app's door before this Mac is set up: step 1, sign in, or with step
+// "folder" step 2, signed in with no hop folder yet. hop_folder is the folder
+// "Use this folder" makes, and message says why none can be taken ("" when it can).
+export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string }
+// POST /local/v1/setup: sign in, or with new make the account first.
+export interface SetupRequest { server: string; username: string; password: string; new?: boolean; name?: string; email?: string }
+// Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).
+export interface ServerChange {
+  state: "none" | "waiting" | "done" | "failed";
+  server?: string;     // the server it changes to
+  verify_url?: string; // waiting: the page that approves this device there
+  message?: string;    // failed: what went wrong, in plain words
+  old_server?: string; // done: the server it left, which still lists the device
+  device_id?: string;  // done: this device's id on the new server
+}
+
+// The Hop app's shell answers these (window.webkit.messageHandlers.hopAsk).
+export type ShellAsk = { ask: "login" } | { login: boolean } | { ask: "folder" };
+// Open Hop when you log in: can is false when Hop is not in an Applications folder.
+export interface LoginItem { on: boolean; can: boolean; version: string }
+export interface FolderPick { path: string | null }
 ```
 
 ### 6.3 The preset and the rule tools (server, and the fake model's scripts)
@@ -2186,7 +2231,7 @@ The end to end script also needs the client's fake agent. `HOP_FAKE_AGENT=/abs/p
 | 37 | A resource is a name and actions; files get read, ask and write; all start off; switching on makes it requestable | `TestD37_RegisterStartsOff`, `TestD37_SwitchMakesRequestable` | `TestD37_RegistersTopItems` | the setup steps |
 | 38 | A resource runs on its device; unreachable means nothing runs and the asker is told | `TestD38_UnreachableNothingRuns`, `TestD38_GrantStaysWhenUnreachable` | | Ex16 |
 | 39 | Ask sends back only an answer; the weekly budget; every question and answer in Activity | `TestD39_BudgetRefuses`, `TestD39_QuestionNumber` | `TestD39_AskReturnsTextOnly`, the real box test with `sandbox-exec` | Ex11, the budget step |
-| 40 | A device joins by sign in; it may hold nothing; removing it revokes the API keys its credential made | `TestD40_RegisterDevice`, `TestD40_IdentNumbered`, `TestD40_RemovingADeviceEndsItsKeys` | `TestD40_InitSignsIn` (test server) | the setup steps |
+| 40 | A device joins by sign in; it may hold nothing; removing it revokes the API keys its credential made; signing in again on it keeps it, and signing out keeps it with all it holds | `TestD40_RegisterDevice`, `TestD40_IdentNumbered`, `TestD40_RemovingADeviceEndsItsKeys`, `TestD40_SignInAgainKeepsTheDevice`, `TestD40_SignOutKeepsTheDevice`, `TestD40_ACallInTheMomentOfASignOut`, `TestD40_ASignOutOfADeviceSignedOutOrRemovedInTheMoment` | `TestD40_InitSignsIn` (test server) | the setup steps, the `HopApp_` steps |
 | 41 | Files and custom resources through the same endpoints; Hop's client runs files only | `TestD41_CustomResourceFlow` | `TestD41_RefusesCustom` | the custom step (test client) |
 
 ### 9.3 The examples of `04-grants.md`
@@ -2211,7 +2256,7 @@ The end to end script also needs the client's fake agent. `HOP_FAKE_AGENT=/abs/p
 | Ex16 | The Home server is off; Dev has no grant; Maya allows on her MacBook: the grant is made, nothing runs, Dev's agent is told the device cannot be reached | `TestEx16_AllowOnOtherDeviceUnreachable` | `Ex16_HomeServerHalted_AllowOnTheMacBook_GrantMadeNothingRuns_D24_D38`: the Home server's "Answer requests" off; Allow through the MacBook's door; Dev's next send is told `The owner's device cannot be reached right now.`; the grant stays |
 | Ex17 | Someone who is not Maya's connection: `You are not connected to this person.`, Maya not asked | `TestEx17_NotConnected` | `Ex17_NotAConnection_MayaIsNotAsked_D27` |
 
-As built, the end to end run is `e2e/` (`E2E=1 go test -count=1 -v -timeout 40m .`): one test, `TestE2E`, whose subtests run in this order. Setup: `Setup_TwoPeopleConnect_DevicesJoin_D27_D37_D40` (five people connect with Maya; three real clients join by `hop init`; a test client registers a device with Maya's session and the custom resource `Calendar`; every action starts off and nothing is offered until one is on). Then the 17 rows above, then: `Rules_OneSentenceTwoRules_D09`, `Rules_ActionOff_SaidBeforeTheCard_01`, `LeastAccess_01` (a deny with no action blocks every action; a deny on read blocks write and not ask; an allow with no action gives read; on `Calendar`, which has no read, the combiner refuses and Hop asks which action), `Offers_OnlyWhatIsOn_NeverTheDevice_D30`, `Screen_RefusesAQuestionBeforeTheOwnerIsAsked_D01_D23`, `Ask_TheWeeklyBudgetRunsOut_D39` (the default budget of 10, the eleventh question gets `No questions left this week.`), `Write_SavesANewVersion_ItsOwnResourceAllOff_02op7`, `Unreachable_ClientStopped_NothingRuns_TheGrantStays_D38`, `ActionSwitchedOffWhileAGrantIsHeld_02op3`, `FileTakenOutOfTheHopFolder_ItsGrantsEnd_RulesStay_02op4`, `RevokeAGrant_D25`, `RevokeEverything_GrantsAndAllowRulesGo_DenyRulesStay_D25`, `RemoveAConnection_BothWays_D28` (Priya's own test device and custom resource, so grants and waiting requests go both ways), `CustomResource_SeenTypedSentToItsDevice_D41`, `SecondDevice_JoinsBySigningIn_ItsOwnIdentifier_D40`, `CustomResource_HopsOwnClientRefusesIt_D41`, `LocalDoor_ServesTheApp_ActsAsTheOwner_RefusesStrangers_impl20_8`, `AppCalls_FitTheTypes_ThroughTheDoor_6b` (every room's page and read against the shapes of part 6.2), with `E2E_DEV_SERVER=1` also `AppCalls_FitTheTypes_ThroughTheDevServerProxy_6b`, then for a server of your own (`docs/selfhost.md`) `TheServerServesTheApp_ItsOwnPathsStayItsOwn_selfhost` (the server serves the built app: `/`, `/device?code=...`, app pages and a hashed file; an unknown path under its own routes is still its 404), `HopInit_TheSignInPageIsTheServersOwn_D40_selfhost` (a fourth client, the Laptop, signs in on the server's own page, with no dev server), `ChangeServer_ThroughTheDoor_ToASecondServer_D37_D38_D40_selfhost` (a second real server on a database of its own; the Laptop changes to it through its door; its hop folder shows there with every action off, and a request there runs on the Laptop), and `Boxes_AreRemovedAfterEachRun_03`. The servers serve the built app (`APP_DIR`) and set no `APP_BASE_URL`, and every `hop run` has `--no-browser`. `TestSelfHost` (`E2E_SELFHOST=1`, Docker) runs `deploy/dev/up.sh` and `down.sh` for real: two accounts, a client by `hop init`, a read over `/mcp`, a stop and start, a backup brought back after a wipe, and a wipe that leaves nothing. The rule conversation and the screen use the fake model, and the clients the fake agent. One short run of the rule conversation and of the screen against the real model, and one real `claude -p` ask in a box, are done once by hand and written down.
+As built, the end to end run is `e2e/` (`E2E=1 go test -count=1 -v -timeout 40m .`): one test, `TestE2E`, whose subtests run in this order. Setup: `Setup_TwoPeopleConnect_DevicesJoin_D27_D37_D40` (five people connect with Maya; three real clients join by `hop init`; a test client registers a device with Maya's session and the custom resource `Calendar`; every action starts off and nothing is offered until one is on). Then the 17 rows above, then: `Rules_OneSentenceTwoRules_D09`, `Rules_ActionOff_SaidBeforeTheCard_01`, `LeastAccess_01` (a deny with no action blocks every action; a deny on read blocks write and not ask; an allow with no action gives read; on `Calendar`, which has no read, the combiner refuses and Hop asks which action), `Offers_OnlyWhatIsOn_NeverTheDevice_D30`, `Screen_RefusesAQuestionBeforeTheOwnerIsAsked_D01_D23`, `Ask_TheWeeklyBudgetRunsOut_D39` (the default budget of 10, the eleventh question gets `No questions left this week.`), `Write_SavesANewVersion_ItsOwnResourceAllOff_02op7`, `Unreachable_ClientStopped_NothingRuns_TheGrantStays_D38`, `ActionSwitchedOffWhileAGrantIsHeld_02op3`, `FileTakenOutOfTheHopFolder_ItsGrantsEnd_RulesStay_02op4`, `RevokeAGrant_D25`, `RevokeEverything_GrantsAndAllowRulesGo_DenyRulesStay_D25`, `RemoveAConnection_BothWays_D28` (Priya's own test device and custom resource, so grants and waiting requests go both ways), `CustomResource_SeenTypedSentToItsDevice_D41`, `SecondDevice_JoinsBySigningIn_ItsOwnIdentifier_D40`, `CustomResource_HopsOwnClientRefusesIt_D41`, `LocalDoor_ServesTheApp_ActsAsTheOwner_RefusesStrangers_impl20_8`, `AppCalls_FitTheTypes_ThroughTheDoor_6b` (every room's page and read against the shapes of part 6.2), with `E2E_DEV_SERVER=1` also `AppCalls_FitTheTypes_ThroughTheDevServerProxy_6b`, then for a server of your own (`docs/selfhost.md`) `TheServerServesTheApp_ItsOwnPathsStayItsOwn_selfhost` (the server serves the built app: `/`, `/device?code=...`, app pages and a hashed file; an unknown path under its own routes is still its 404), `HopInit_TheSignInPageIsTheServersOwn_D40_selfhost` (a fourth client, the Laptop, signs in on the server's own page, with no dev server), `ChangeServer_ThroughTheDoor_ToASecondServer_D37_D38_D40_selfhost` (a second real server on a database of its own; the Laptop changes to it through its door; its hop folder shows there with every action off, and a request there runs on the Laptop), then `hop app` on a Mac of its own, started as Hop.app starts it (no `HOP_FOLDER`, its `HOME` in the run folder, a stand-in for the Claude Code CLI): `HopApp_SignsUp_ThenItsFolder_ThenWelcome_EachStepStaysOverAQuit_CountsWhatWaits_03_05` (a new account through the door, then the hop folder, then the last steps, each kept over a quit; what waits comes as events), `HopApp_MovesItsFolder_TheListSwitchesAndGrantStay_RefusesWhatCannotBeDone_05` (to Documents and back, with every refusal, among them another disk), `HopApp_SignsOutAndInAgain_TheSameDeviceSwitchesAndGrant_D40_05` and `HopApp_AnotherAccountAfterASignOut_ANewDeviceAndFolder_NothingOfTheFirst_D40_05`, and `Boxes_AreRemovedAfterEachRun_03`. The servers serve the built app (`APP_DIR`) and set no `APP_BASE_URL`, and every `hop run` has `--no-browser`. `TestSelfHost` (`E2E_SELFHOST=1`, Docker) runs `deploy/dev/up.sh` and `down.sh` for real: two accounts, a client by `hop init`, a read over `/mcp`, a stop and start, a backup brought back after a wipe, and a wipe that leaves nothing. The rule conversation and the screen use the fake model, and the clients the fake agent. One short run of the rule conversation and of the screen against the real model, and one real `claude -p` ask in a box, are done once by hand and written down.
 
 ---
 

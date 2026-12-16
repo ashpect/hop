@@ -53,6 +53,8 @@ type fakeServer struct {
 	deviceIDs      []string          // the device_id of each POST /api/v1/devices
 	signouts       int               // POST /api/v1/client/signout that ended the credential
 	signoutStatus  int               // its answer, when not 0: as an older server, or one that fails
+	holdRoute      string            // a call of this route says it came on hold, then waits there to be let go
+	hold           chan struct{}
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -70,6 +72,12 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	auth := r.Header.Get("Authorization")
 	asDevice := auth == "Bearer "+f.token && !f.removed
 	route := r.Method + " " + r.URL.Path
+	if hold := f.hold; hold != nil && route == f.holdRoute {
+		f.mu.Unlock()
+		hold <- struct{}{}
+		<-hold
+		f.mu.Lock()
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/v1/client/") && !asDevice {
 		http.Error(w, "unknown or removed device", http.StatusUnauthorized)
 		return

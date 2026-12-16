@@ -93,6 +93,8 @@ button:disabled { cursor: default; opacity: 0.55; }
 .label { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--body); }
 .head-link { display: inline-flex; align-items: center; min-height: 44px; margin-right: -4px; padding: 0 4px; font-size: 13.5px; font-weight: 600; color: var(--accent-deep); white-space: nowrap; }
 .empty { margin: 0; color: var(--meta); }
+.empty.line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; color: var(--body); }
+.empty.line .link { padding: 0 4px; }
 .note { margin: 0; font-size: 12.5px; color: var(--meta); }
 
 /* ---- 5.2 the marked sentence ---- */
@@ -582,6 +584,8 @@ button.row-name { padding: 0; border: 0; background: none; cursor: pointer; }
 .step-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; }
 .step-acts .end { margin-left: auto; }
 .step-acts .link { padding: 0 10px; }
+.step-alt { display: inline-flex; align-items: center; margin-left: 10px; font-size: 14px; color: var(--meta); }
+.step-acts .step-alt .link { padding: 0 6px; }
 .btn-quiet.big { padding: 0; font-size: 14.5px; }
 .folder { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
 .folder.boxed { padding: 14px 16px; border: 1px solid var(--edge); border-radius: 14px; }
@@ -632,6 +636,7 @@ button.row-name { padding: 0; border: 0; background: none; cursor: pointer; }
 
 /* ---- the learn pages (design: ShareLearn, HopLearn, CustomLearn) ---- */
 .page.learn-page { padding-top: 24px; gap: 26px; }
+.learn-page .m-b { white-space: nowrap; }
 .learn-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; }
 .learn-nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
 .learn-nav a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13.5px; color: var(--meta); }
@@ -693,6 +698,10 @@ button.row-name { padding: 0; border: 0; background: none; cursor: pointer; }
 .pop .say-band { margin: 0; font-size: 14px; color: var(--body); }
 .pop .link.end { gap: 6px; }
 .pop .btn-quiet { padding: 0 10px; }
+.pop-field { display: flex; flex-direction: column; gap: 10px; }
+.pop-field .field-label { margin: 0; font-size: 13.5px; }
+.pop-field .input { min-height: 0; padding: 12px 18px; border-radius: 18px; line-height: 1.5; resize: none; }
+.pop-field .btn { color: var(--body); }
 
 /* ---- 5.11 and 6.9: the menu bar popover (/menu), only the card ---- */
 html.popover, html.popover body { background: transparent; min-height: 0; }

@@ -1,9 +1,9 @@
 package client
 
-// Change server, on this device's page in the app: the door starts the same
+// Change server, in the app's Settings: the door starts the same
 // sign in as hop init, against another server. The device stays on its server
 // until the owner approves it there. Then the client adds it there, keeps the
-// new server in config.json, and hop run goes on there. The old server keeps
+// new server in config.json, and hop goes on there. The old server keeps
 // listing the old device.
 
 import (
@@ -116,14 +116,17 @@ func (d *Door) move(server, username, jwt string) serverChange {
 	if err != nil {
 		return serverChange{State: "failed", Server: server, Message: changeWords(server, err)}
 	}
-	cfg.Folder, cfg.Welcome = old.Folder, old.Welcome // the hop folder stays the same
-	if err := SaveConfig(d.Settings.Home, cfg); err != nil {
+	d.mu.Lock() // the hop folder stays the same, as it is now: it may have moved during the sign in
+	cfg.Folder, cfg.Welcome = d.Config.Folder, d.Config.Welcome
+	err = SaveConfig(d.Settings.Home, cfg)
+	if err == nil {
+		d.Config, d.API = cfg, &API{Base: cfg.Server, Token: cfg.Token}
+	}
+	d.mu.Unlock()
+	if err != nil {
 		slog.Warn("the new server could not be kept in config.json", "err", err)
 		return serverChange{State: "failed", Server: server, Message: "This Mac could not keep the new server. Nothing has changed."}
 	}
-	d.mu.Lock()
-	d.Config, d.API = cfg, &API{Base: cfg.Server, Token: cfg.Token}
-	d.mu.Unlock()
 	slog.Info("this device is on a new server", "server", server, "device", cfg.Ident, "left", old.Server)
 	if d.Moved != nil {
 		d.Moved()

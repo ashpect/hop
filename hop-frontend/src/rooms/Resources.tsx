@@ -11,7 +11,7 @@ import type { Resource } from "../api/types";
 import { useChange, useDevices, useLocal, useResources } from "../lib/queries";
 import { hasDoor, useMode } from "../lib/mode";
 import { filesRow, groupByDevice, hasMore, isOn, shownFiles, tabCounts, type View } from "../lib/resources";
-import { homeWords } from "../lib/server";
+import { folderName, homeWords } from "../lib/server";
 import { ago } from "../lib/time";
 import { useNow } from "../lib/useTick";
 import { deviceState, reachable, upperFirst } from "../lib/words";
@@ -69,10 +69,18 @@ function Row({ r, view, now, inner }: { r: Resource; view: View; now: number; in
   );
 }
 
+const IDEAS: [string, string][] = [
+  ["Calendar", "My calendar, so people can find a free slot"],
+  ["Reminders", "My reminders, so people can see what is due today"],
+  ["Cab status", "My cab app, so people can see where my ride is"],
+];
+
 /** Add a custom resource: a real dialog. Not in this version yet, so nothing
-    in it can be sent. Escape and Cancel close it, and focus goes back. */
+    in it is sent or kept; the ideas fill the field, on the page only. Escape
+    and Cancel close it, and focus goes back. */
 function CustomAdd({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [what, setWhat] = useState("");
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
@@ -82,6 +90,13 @@ function CustomAdd({ onClose }: { onClose: () => void }) {
       <div className="step-top">
         <h2 id="pop-h">Add a custom resource.</h2>
         <p className="lede">A resource can be anything, go wild.<br />Claude Code sets it up, and you approve it.</p>
+      </div>
+      <div className="pop-field">
+        <label className="field-label" htmlFor="pop-what">What do you want to share?</label>
+        <textarea id="pop-what" className="input" rows={2} placeholder={IDEAS[0][1]} value={what} onChange={(e) => setWhat(e.target.value)} />
+        <div className="chips">
+          {IDEAS.map(([idea, text]) => <SecondButton key={idea} className="small-btn" onClick={() => setWhat(text)}>{idea}</SecondButton>)}
+        </div>
       </div>
       <p className="say-band">Not in this version yet. Files and folders work today.</p>
       <div className="step-acts">
@@ -110,6 +125,7 @@ export function Resources() {
     async () => (hasDoor(mode) ? api.openFolder() : null),
     () => toast(`Drop a file or a folder into ${local ? homeWords(local.hop_folder) : "the hop folder on your Mac"}. It shows here with every action off.`, "ok"),
   );
+  const open = useChange((_: void) => api.openFolder());
   if (resources.error) return <Failed error={resources.error} />;
   if (!list) return null;
 
@@ -118,6 +134,7 @@ export function Resources() {
   const groups = groupByDevice(list, view, q, current);
   const shown = groups.filter((g) => g.custom.length + g.files.length > 0);
   const searching = !!q.trim();
+  const folder = local ? folderName(local.hop_folder) : "";
 
   return (
     <main className="page wide">
@@ -220,6 +237,11 @@ export function Resources() {
             <span>Nothing here by that name.</span>
             {view !== "all" && <LinkButton className="small" onClick={() => setView("all")}>Look in All</LinkButton>}
           </div>
+        ) : !list.length ? (
+          <p className="empty line">
+            <span>Nothing here yet. Put a file or a folder in {folder || "the hop folder on your Mac"}, and it shows here.</span>
+            {folder && <LinkButton disabled={open.isPending} onClick={() => open.mutate()}>Open {folder}</LinkButton>}
+          </p>
         ) : (
           <Empty>{view === "on" ? "Nothing is shared yet." : view === "off" ? "Nothing is off." : "Nothing is here yet."}</Empty>
         ))}

@@ -1,17 +1,16 @@
 # What is open
 
-The one list of what is left. Last change: 2026-12-16. Points about the live server's safety are in `private/live-server.md`, not in git.
+The one list of what is left. Last change: 2026-12-17. Points about the live server's safety are in `private/live-server.md`, not in git.
 
 ## Needs Ashish
 
 | # | What | Why |
 |---|---|---|
 | 1 | Set a monthly spend limit on the Anthropic key, in the Anthropic Console | Anyone can sign up on the live site, and every account uses that key |
-| 2 | Make the public copy of the repo: a fresh repo with today's files and no history | The history holds two data sets with no licence, which may not be passed on |
-| 3 | Pick a licence for the public copy | With none, people may read the code but not use it |
-| 4 | Answer `design/proposed-note-edits.md`: 97 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
-| 5 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
-| 6 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
+| 2 | Pick a licence for the repo | With none, people may read the code but not use it |
+| 3 | Answer `design/proposed-note-edits.md`: 101 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
+| 4 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
+| 5 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
 
 ## Known small problems in the code
 
@@ -36,6 +35,9 @@ Found by the reviews of the build, all rated low. The ids are entries of `design
 17. Change server to the same server under a new address adds the Mac a second time.
 18. Moving Hop.app while it runs breaks its pages until it is quit and opened again.
 19. An account made with Google cannot sign in to Hop.app. Google sign in is off on the live site.
+20. The hop folder moves only on the same disk: Change in Settings refuses another one.
+21. A server from before this change, the live site among them, has no sign out for a device: Hop.app says so there, and the Mac stays signed in until that server is updated (the live site: `deploy/prod/ship.sh`).
+22. One Mac remembers one account. When B signs in after A signed out, A gets a new device the next time A signs in on that Mac, and A's old one stays listed until it is removed.
 
 ## Not tried yet
 
@@ -45,7 +47,7 @@ Found by the reviews of the build, all rated low. The ids are entries of `design
 ## Later
 
 - **Results sent to the asker's agent by themselves** (decision 31), through channels in Claude Code where it has them.
-- **Custom resources on the client**: how an agent proposes one, and runs outside the box (`design/02-resources.md`).
+- **Custom resources on the client**: how an agent proposes one, and runs outside the box (`design/02-resources.md`). Until that is decided, "Add a custom resource" in Resources opens a pop-up that says "Coming later".
 - **Adding to a request**: your own text goes with it before your agent runs it, and the asker is told. Your words: "that would be cool, to enhance the prompt".
 - **The app**: the full "Add resource" flow, the card behind "Connect more agents", the view of what an agent changed in a prompt, filtering Resources by device, and the phone.
 - **A notification with Allow and Deny.** Today the menu bar shows a count.

@@ -44,10 +44,12 @@ type Door struct {
 	Moved      func()                                          // the device is on a new server: hop run goes on there
 	App        bool                                            // the door of hop app, which also signs this Mac in
 	SignedIn   func()                                          // hop app: POST /local/v1/setup set this Mac up
+	Given      bool                                            // HOP_FOLDER or --folder named the hop folder, so a move would not last
 
 	mu       sync.Mutex         // agents.json, Secret, Config, API, Settings.Folder, the state, endWork and the change of server
 	state    string             // hop app: "busy", "setup", "folder" (signed in, no hop folder yet), or "" once it runs
 	message  string             // hop app in setup: why it signs in again
+	ended    bool               // hop app: a sign out ended the work; the loop reads it
 	setupMu  sync.Mutex         // one sign in, choice of folder or sign out at a time
 	agentMu  sync.Mutex         // one Connect or Disconnect at a time
 	runs     sync.RWMutex       // each run holds it for reading; a move of the hop folder takes it whole
@@ -366,6 +368,9 @@ func missingWords(folder string) string {
 // to, with its name. Its items keep their names, so the server's list, its
 // switches and grants stay as they are.
 func (d *Door) moveFolder(to string) (int, error) {
+	if d.Given {
+		return http.StatusConflict, errors.New("hop was started with its folder given (HOP_FOLDER or --folder). Change it there.")
+	}
 	if info, err := os.Stat(to); !filepath.IsAbs(to) || err != nil || !info.IsDir() {
 		return http.StatusBadRequest, errors.New("Choose a folder on this Mac.")
 	}
@@ -374,9 +379,7 @@ func (d *Door) moveFolder(to string) (int, error) {
 		return http.StatusConflict, errors.New("A request is running right now. Try again in a moment.")
 	}
 	defer d.runs.Unlock()
-	d.mu.Lock()
-	folder, cfg := d.Settings.Folder, d.Config
-	d.mu.Unlock()
+	folder := d.folder()
 	name := filepath.Base(folder)
 	dest := filepath.Join(to, name)
 	keptOut := errors.New("macOS does not let hop move its folder to " + to + ". Allow it in System Settings, Privacy & Security, Files and Folders, then try again.")
@@ -401,17 +404,21 @@ func (d *Door) moveFolder(to string) (int, error) {
 		slog.Warn("the hop folder could not be moved", "err", err)
 		return http.StatusInternalServerError, errors.New("The hop folder could not be moved.")
 	}
+	d.mu.Lock() // the config as it is now: a sign out may have changed it since
+	cfg := d.Config
 	cfg.Folder = dest
-	if err := SaveConfig(d.Settings.Home, cfg); err != nil {
+	err := SaveConfig(d.Settings.Home, cfg)
+	if err == nil {
+		d.Config, d.Settings.Folder = cfg, dest
+	}
+	d.mu.Unlock()
+	if err != nil {
 		slog.Warn("the new place of the hop folder could not be kept in config.json", "err", err)
 		if err := os.Rename(dest, folder); err != nil {
 			slog.Error("the hop folder could not be moved back", "hop_folder", dest, "err", err)
 		}
 		return http.StatusInternalServerError, errors.New("This Mac could not keep the new place of the hop folder. Nothing has changed.")
 	}
-	d.mu.Lock()
-	d.Config, d.Settings.Folder = cfg, dest
-	d.mu.Unlock()
 	slog.Info("the hop folder moved", "from", folder, "to", dest)
 	if d.Moved != nil {
 		d.Moved() // the watcher and the runner go on there
