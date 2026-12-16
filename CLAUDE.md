@@ -41,11 +41,12 @@ Every access check and decision is the server's. The client checks a run against
 | `e2e/` | The end to end run: a Go module, standard library only. A real server, real clients, every example of `04-grants.md` |
 | `design/app-canvas/` | The screens of the app as designed. The app is built to it and to `hop-design.md` |
 | `design/hop-final.dc.html` | The visual design of the old web app. Background only |
-| `docs/` | As built: `contract.md` (every HTTP endpoint, with curl), `db.md` (the schema), `client.md` (the client, its files, the box, the connector, the door), `startup.md` (settings, running it all on one Mac, every test) |
+| `docs/` | As built: `contract.md` (every HTTP endpoint, with curl), `db.md` (the schema), `client.md` (the client, its files, the box, the connector, the door), `startup.md` (settings, running it all on one Mac, every test), `selfhost.md` (a server of your own) |
 | `docs/research/` | Older research notes. Background only |
 | `impl/` | How Version 1 was built (above) |
 | `proposed-note-edits.md` | The assumptions, gaps and proposed line changes from the build, for Ashish to answer |
 | `deploy/` | Deploy files of the old server. `docker/` is the container setup that runs the live server. Not changed for Version 1 |
+| `selfhost/` | A server of your own at home: `up.sh` starts the Version 1 server, which serves the app, and MySQL in Docker; `down.sh` stops it. `docs/selfhost.md`. Not the live site, and it uses nothing of `deploy/` |
 
 ## What must not come back
 

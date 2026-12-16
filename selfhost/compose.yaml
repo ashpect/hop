@@ -1,0 +1,57 @@
+# Hop on a computer of your own: the server, which serves the app, and its
+# database. up.sh starts it and makes .env next to this file; down.sh stops
+# it. docs/selfhost.md says how it is used.
+name: hop-selfhost
+
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: selfhost/Dockerfile
+    environment:
+      PORT: "3931"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?run up.sh}
+      JWT_SECRET: ${JWT_SECRET:?run up.sh}
+      OAUTH_SIGNING_KEY: ${OAUTH_SIGNING_KEY:?run up.sh}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DB_HOST: db
+      DB_USER: hop
+      DB_PASSWORD: ${DB_PASSWORD:?run up.sh}
+      DB_NAME: hop
+    # The only port on the network. HOP_BIND is 127.0.0.1 when the address
+    # in .env is this computer's own, so nothing else can reach it.
+    ports:
+      - ${HOP_BIND:-0.0.0.0}:${HOP_PORT:-3931}:3931
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3931/health"]
+      interval: 30s
+      start_period: 2m
+      start_interval: 2s
+    restart: unless-stopped
+    # The server waits up to 10 s for open requests.
+    stop_grace_period: 15s
+
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: hop
+      MYSQL_USER: hop
+      MYSQL_PASSWORD: ${DB_PASSWORD:?run up.sh}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      # Over TCP: it passes only when the real server is up, not the one of the first start.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 30s
+      start_period: 2m
+      start_interval: 2s
+    restart: unless-stopped
+    # Time to finish writing its files.
+    stop_grace_period: 1m
+
+volumes:
+  db:

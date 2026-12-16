@@ -1,0 +1,115 @@
+# A hop server of your own
+
+For a person who wants hop on a computer of their own, at home: one server for the people who share with each other, on a network they trust, such as a home Wi-Fi. It is not for a server on the internet.
+
+The computer that runs the server stays on, and can be a Mac or a Linux computer. The other computers reach it over the network. The Macs that share run hop's client, as on any server (`docs/client.md`).
+
+## The one command
+
+On the server's computer, from the hop repo:
+
+```bash
+selfhost/up.sh
+```
+
+The first time, it:
+
+1. Makes `selfhost/.env`, readable by you only: new random secrets, the database's password, the port `3931`, and the address the other computers use, which is this computer's address on the network, such as `http://192.168.1.10:3931`.
+2. Asks for your Anthropic API key, once, and does not show it as you type. The server uses it for two things: the conversation in which you write a rule, and the check of each question and instruction that another person's agent sends. The server does not start without one. The key stays in `selfhost/.env`.
+3. Builds the server and the app in Docker, starts the server and its database, and waits until hop answers.
+4. Prints the address to open, the line to run on each Mac, and how to stop it.
+
+Every later run uses `selfhost/.env` as it is, builds what changed, and starts hop again. It prints no secret.
+
+Two settings change the first run only:
+
+| Setting | What |
+|---|---|
+| `HOP_PORT=4000 selfhost/up.sh` | Another port than 3931 |
+| `HOP_ADDRESS=192.168.1.10 selfhost/up.sh` | Another address, when the one hop finds is not the one the other computers reach. `HOP_ADDRESS=127.0.0.1` keeps hop on this computer only: nothing else can reach it |
+
+hop finds the address with `ipconfig getifaddr en0` (then `en1`) on a Mac, and with `ip route` or `hostname -I` on Linux.
+
+## What it needs
+
+| What | Why |
+|---|---|
+| Docker, running (Docker Desktop on a Mac) | It runs the server and its database |
+| An Anthropic API key | The rule conversation and the check of questions and instructions. The server does not start without one |
+| `curl` and `openssl` | `up.sh` uses them. A Mac has both |
+
+Nothing else on the server's computer: Docker builds the server and the app.
+
+## What the other computers do
+
+Each Mac that shares needs hop's client, built from the hop repo (Go 1.25, Node and npm):
+
+```bash
+(cd hop-client && GOFLAGS=-mod=readonly go build -o ../build/hop ./cmd/hop)
+(cd hop-frontend && npm ci && npm run build) && rm -rf build/app && cp -R hop-frontend/dist build/app
+build/hop init --server http://192.168.1.10:3931
+build/hop run
+```
+
+`hop init` opens the server's own page "Is this your computer?". Sign in there if it asks, and click "Approve this device". Then `build/hop run` in a terminal of its own, and `build/hop open` opens the app through the client. Every step of the client is in `docs/startup.md`, from step 7.
+
+A computer that only allows and denies needs no client: the app at the server's address, in a browser, signs in on its own.
+
+## How a person signs up and connects
+
+1. Open the server's address in a browser and choose "Make an account": a username, a name, an email and a password.
+2. On each Mac that shares: `build/hop init --server <the address>`, then `build/hop run` and `build/hop open`.
+3. In the app: Connect Claude Code on the device's page, so it can send requests and answer them. Put a file or a folder in the hop folder (`~/Desktop/hop`); every action starts off.
+4. In People, "Connect a person" with their username. The other person accepts.
+
+A Mac that is set up on another hop server moves here with Change server, on its page in the app (`docs/client.md`, "Change server"). The account does not move: make one here first.
+
+## What stays rough
+
+- **Plain http on the network.** Anyone on the network can read what goes to hop and back: the password at sign in, the files and the answers that are shared. Use it only on a network you trust.
+- **The address must not change.** It is in `selfhost/.env` and in every Mac's `config.json`. Give the server's computer a fixed address in your router (often called a DHCP reservation). If it changes anyway: put the new address in `PUBLIC_BASE_URL` in `selfhost/.env` and run `up.sh`. Then on each Mac stop `hop run`, put the new address in `server` in `~/.hop-client/config.json`, start `hop run` again, and Connect Claude Code again on the device's page.
+- **Everyone who shares must be on this one server.** A connection is between two accounts on the same server. A person on another hop server cannot connect with a person here.
+- **No link to hop.ashpect.me.** Accounts, connections and devices there are not here, and nothing moves between the two.
+- **The client is built from source** on each Mac. There is no installer yet. Only a Mac shares: the client's box needs macOS.
+
+## Stop, start, update
+
+| To | Run | What happens |
+|---|---|---|
+| Stop | `selfhost/down.sh` | The data stays in Docker's volume `hop-selfhost_db` |
+| Start | `selfhost/up.sh` | As above. Docker also starts hop again after the computer restarts, as long as Docker itself starts (Docker Desktop: "Start Docker Desktop when you sign in") |
+| Update | `git pull`, then `selfhost/up.sh` | Builds the new server and app, and starts them on the same data. Build the client again on each Mac too |
+| Remove everything | `selfhost/down.sh --wipe` | Asks first, then removes the data for good. `selfhost/.env` stays; remove it too for new secrets and a new address |
+
+## Back up
+
+The database holds everything hop keeps. A backup while hop runs:
+
+```bash
+cd selfhost
+docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -uhop --no-tablespaces --single-transaction hop' > ~/hop-backup.sql
+```
+
+Keep a copy of `selfhost/.env` in a safe place too: it holds the secrets and your key.
+
+To bring a backup back, into a hop that `up.sh` started (an old one, or a new one after a wipe):
+
+```bash
+cd selfhost
+docker compose stop server
+docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -uhop hop' < ~/hop-backup.sql
+docker compose start server
+```
+
+## How it is made
+
+| File | What |
+|---|---|
+| `selfhost/compose.yaml` | Two services: the server, and MySQL 8.4 with its data in the named volume `db`. The server waits for the database, has a health check on `/health`, and both restart unless stopped. Only the server's port is published: on every interface, or on `127.0.0.1` only when the address is `127.0.0.1` |
+| `selfhost/Dockerfile` | Builds the app (Node 22) and the server (Go 1.25), and ends in a small Alpine image that holds both. The server serves the app from the folder `app` next to it. The build context is the repo root, whose `.dockerignore` lets in only the sources of the two |
+| `selfhost/up.sh`, `selfhost/down.sh` | The two commands above |
+| `selfhost/compose.test.yaml` | For tests only: with `HOP_FAKE_MODEL=<the absolute path of a fake model's script>`, `up.sh` adds it, the server answers from the script in place of Claude (`impl/21-contract.md`, part 8) and needs no key. `up.sh` says so at the start and at the end |
+
+The server gets `PORT=3931`, `PUBLIC_BASE_URL`, `JWT_SECRET`, `OAUTH_SIGNING_KEY`, `ANTHROPIC_API_KEY` and the database's settings (`docs/startup.md`, "The server's settings"). `deploy/docker/` is the older setup of the live site, and `selfhost/` does not use it.
+
+The test of all of it, in Docker for real (`e2e/README.md`): from `e2e/`, `E2E_SELFHOST=1 go test -count=1 -v -run TestSelfHost -timeout 30m .`. It runs `up.sh` with the fake model on `127.0.0.1`, makes two accounts and connects them, signs a client in with `hop init`, runs a read sent over `/mcp`, stops and starts hop, brings a backup back after a wipe, and ends with `down.sh --wipe`.

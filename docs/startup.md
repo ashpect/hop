@@ -1,6 +1,6 @@
 # Startup
 
-How to run hop on one Mac from nothing: the server, a client, and the app. Then how to run every test.
+How to run hop on one Mac from nothing: the server, a client, and the app. Then how to run every test. For a server of your own that the Macs of your home network use, in Docker with one command: `docs/selfhost.md`.
 
 The server and the app run on any computer. The client runs on a Mac only: its box uses macOS's `/usr/bin/sandbox-exec`.
 
@@ -98,7 +98,7 @@ It starts in a folder of its own because it reads a `.env` file from the folder 
 
 For the real model, put `ANTHROPIC_API_KEY=<your key>` in place of `HOP_FAKE_MODEL=...`.
 
-The server serves the app from `build/app`, the folder `app` next to it: `http://127.0.0.1:3931` opens it. `hop init` sends you to `<APP_BASE_URL>/device?code=...`, and `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the device sign in page opens on the server too. Another computer on the same network reaches the server at this computer's address, such as `http://192.168.1.10:3931`. For `hop init` there, start the server with `PUBLIC_BASE_URL` set to that address: without it, the sign in page is at `http://127.0.0.1:3931`, which on the other computer is not the server.
+The server serves the app from `build/app`, the folder `app` next to it: `http://127.0.0.1:3931` opens it. `hop init` sends you to `<APP_BASE_URL>/device?code=...`, and `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the device sign in page opens on the server too. Another computer on the same network reaches the server at this computer's address, such as `http://192.168.1.10:3931`. For `hop init` there, start the server with `PUBLIC_BASE_URL` set to that address: without it, the sign in page is at `http://127.0.0.1:3931`, which on the other computer is not the server. `selfhost/up.sh` sets it for you (`docs/selfhost.md`).
 
 It prints, among other lines:
 
@@ -329,11 +329,19 @@ cd hop-frontend && npm run build && npx vitest run && npm run lint
 cd e2e && E2E=1 go test -count=1 -v -timeout 40m .
 ```
 
-It needs the app built (step 1) and MySQL as `root` with no password. It builds the server and the client itself, makes a database `hopv1_e2e_<random>` and drops it, and uses the ports 3951 to 3954. It takes about 6 minutes, most of it waiting for one minute grants and rules to end. It runs the server with the fake model and the clients with the fake agent. `e2e/README.md` has its settings: `E2E_PORT_BASE`, `E2E_DEV_PORT`, `E2E_DB_PREFIX`, `E2E_DIR`, `E2E_KEEP`, `E2E_HOLD`, and `E2E_DEV_SERVER=1`, which also walks the app through its dev server.
+It needs the app built (step 1) and MySQL as `root` with no password. It builds the server and the client itself, makes a database `hopv1_e2e_<random>` and drops it, and uses the ports 3951 to 3956. It takes about 6 minutes, most of it waiting for one minute grants and rules to end. It runs the servers with the fake model and the built app, and the clients with the fake agent. `e2e/README.md` has its settings: `E2E_PORT_BASE`, `E2E_DEV_PORT`, `E2E_DB_PREFIX`, `E2E_DIR`, `E2E_KEEP`, `E2E_HOLD`, and `E2E_DEV_SERVER=1`, which also walks the app through its dev server.
+
+### A server of your own, in Docker
+
+```bash
+cd e2e && E2E_SELFHOST=1 go test -count=1 -v -run TestSelfHost -timeout 30m .
+```
+
+It needs Docker running. It runs `selfhost/up.sh` and `selfhost/down.sh` for real, with the fake model, on `127.0.0.1:3957` (`HOP_PORT`), and removes everything it made at the end (`e2e/README.md`, `docs/selfhost.md`).
 
 ### What CI runs
 
-`.github/workflows/ci.yml`, on every push to `main` and every pull request: the server's gate on Linux with a MySQL service (it fails on any skipped test and checks that every `TestD..` and `TestEx..` test passed), the client's gate on macOS, and the app's build, tests and lint. The end to end run is not in CI.
+`.github/workflows/ci.yml`, on every push to `main` and every pull request: the server's gate on Linux with a MySQL service (it fails on any skipped test and checks that every `TestD..` and `TestEx..` test passed), the client's gate on macOS, and the app's build, tests and lint. The end to end run and the run in Docker are not in CI.
 
 ## Reset
 

@@ -842,7 +842,7 @@ curl -s -X POST $HOP/oauth/register -H "Content-Type: application/json" \
 CLIENT=$(jq -r .client_id $OUT)
 ```
 
-`/oauth/authorize` is a page in the browser: GET shows the sign in and consent, POST with the username and password gives a code back to the redirect. With curl:
+`/oauth/authorize` is a page in the browser: GET shows the sign in and consent, POST with the username and password gives a code back to the redirect. The page, and its error page, carry `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. With curl:
 
 ```bash
 VERIFIER=$(openssl rand -hex 32)
