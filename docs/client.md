@@ -9,6 +9,7 @@ What it does, in one line each:
 - It runs the requests the server hands it, after checking each one itself.
 - It runs ask and write in a fresh box with Claude Code, wrapped in macOS's sandbox.
 - It serves the app on `127.0.0.1` and passes the app's calls on to the server as the owner: the local door.
+- It moves the device to another server when the owner asks in the app: Change server.
 
 What it never does: decide a request, read a rule, or listen on anything but `127.0.0.1`. The server decides; the client runs what the server hands it, within its own checks (decision 24).
 
@@ -29,6 +30,8 @@ Every command takes `--home` (`HOP_CLIENT_HOME`) and `--folder` (`HOP_FOLDER`). 
 
 First it looks at the hop folder. If one is already there and holds things, it stops before anything else: `<folder> already holds 13 things, such as client-ai. Everything in the hop folder becomes a resource.` Choose another place with `--folder`, or take it as it is with `--use-folder`. Then: It does not ask again for the folder it kept at an earlier `hop init`. Hidden items and links do not count as things.
 
+An address that is plain `http` and not on this Mac or a home network (`localhost`, a `.local` name, `127.x`, `10.x`, `172.16.x` to `172.31.x`, `192.168.x`) first gets `This address is not encrypted. Use it only on a network you trust.`, and the sign in goes on.
+
 1. It starts the device sign in at the server (`POST /api/v1/device/start`).
 2. It prints `To sign in, open <address>` and `and approve the code HOP-XXXXXX.`, and opens the address (unless `--no-browser`). The address is the app's page `/device?code=HOP-XXXXXX`. The owner signs in there, if needed, and clicks Approve. Nothing is typed: the code is in the address.
 3. It polls (`POST /api/v1/device/poll`) until the owner approves. Denied: `The sign in was denied in the browser.` Too late: `The code has expired. Run hop init again.`
@@ -43,7 +46,7 @@ In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mod
 
 | File | What |
 |---|---|
-| `config.json` | `{"server", "device_id", "ident", "name", "token", "username", "folder"}`. `folder` is the hop folder `hop init` set up. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password |
+| `config.json` | `{"server", "device_id", "ident", "name", "token", "username", "folder"}`. `folder` is the hop folder `hop init` set up. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password. Change server writes it again for the new server, with the same `folder` |
 | `door-secret` | The secret `hop open` puts in the address. A new one after each use. Removed when `hop run` ends |
 | `agents.json` | `{"claude-code": {"key_id": "...", "name": "hop"}}`: the id of the API key made when Claude Code was connected, and the name of the entry Connect added to Claude Code. Missing before the first Connect, `{}` after Disconnect |
 
@@ -230,6 +233,59 @@ curl -s -X POST $DOOR/local/v1/open-folder -H "X-Hop-Door: $KEY" -H "Origin: $DO
 ```
 
 When the hop folder is missing it answers 409: `The hop folder is missing: <path>. Put it back, or make an empty folder there to take its resources away.`
+
+### Change server
+
+The page of the device the app runs on (Devices, then this device) has a part "Server": `This device is on <address>.` and Change server. The door does the change with the same sign in as `hop init`, against the other server:
+
+1. `POST /local/v1/server/change` with the other server's address. The door starts the sign in there (`POST /api/v1/device/start`), opens the page that approves it in a new tab of the browser, and answers at once with the change: `waiting`.
+2. The owner signs in on that page, if needed, and approves this device. Meanwhile the app reads the change every 2 seconds (`GET /local/v1/server/change`), says `Waiting for you to approve this device on <address>.`, links the page again, and has Stop waiting (`POST /local/v1/server/stop`).
+3. Once the owner has answered there, the change can no longer be stopped. Approved: the client adds the device on the new server (`POST /api/v1/devices`) and writes the new `config.json`, with the same hop folder. From then on the door passes the app's calls on to the new server, and the watcher and the runner start again there: the hop folder is registered there, every action off, and work is polled there. A run in the middle is stopped, and its result goes nowhere: never to the new server, which did not hand it out. If Claude Code was connected, its key is revoked on the old server when that server can be reached, the entry this client added is removed, and Connect adds one for the new server, with a key of the new server. Then the change is `done`.
+4. The app loads again, on this device's page at the new server, and says once: `This device is still listed on <old address>. Remove it there if you no longer use that server.` The old server keeps the old device until the owner removes it there.
+
+Denied, too late, or a server that cannot be reached: the change is `failed`, with the reason in plain words, and nothing has changed. Until `config.json` is written, the device stays on its server and goes on working there. The app shows the reason over the address it tried, to try again or to keep this server.
+
+| Route | Body | Reply |
+|---|---|---|
+| `POST /local/v1/server/change` | `{"server": "http://192.168.1.20:3931"}` | the change: `waiting`, or `failed` when the sign in could not start |
+| `GET /local/v1/server/change` | none | the change |
+| `POST /local/v1/server/stop` | none | the change, `none`. It stops a change that waits for the owner, and forgets one that ended. A change the owner has answered goes on: the reply is then still `waiting` |
+
+The change, in each state:
+
+```json
+{"state": "none"}
+{"state": "waiting", "server": "http://192.168.1.20:3931", "verify_url": "http://192.168.1.20:3931/device?code=HOP-7F3KQZ"}
+{"state": "done", "server": "http://192.168.1.20:3931", "old_server": "https://hop.example.com", "device_id": "<uuid on the new server>"}
+{"state": "failed", "server": "http://192.168.1.20:3931", "message": "The sign in was denied on http://192.168.1.20:3931. Nothing has changed."}
+```
+
+Errors of `POST /local/v1/server/change`: 400 `Invalid JSON payload`, 400 `The address must start with http:// or https://, such as http://192.168.1.20:3931.` (anything that is not `http` or `https`), 400 `This device is on <address> already.`, 409 `A change of server is waiting already. Stop it first.`
+
+| A change fails when | `message` |
+|---|---|
+| The owner denied it on the other server | `The sign in was denied on <address>. Nothing has changed.` |
+| Nobody approved it in time, or its code expired | `Nobody approved this device on <address> in time. Nothing has changed.` |
+| The other server cannot be reached | `hop cannot reach <address>. Nothing has changed.` |
+| It answers with an error | `<address> answered: <its words>. Nothing has changed.` |
+| It answers, but not as a hop server | `<address> did not answer as a hop server. Nothing has changed.` |
+| `config.json` could not be written | `This Mac could not keep the new server. Nothing has changed.` |
+
+For a plain `http` address that is not on this Mac or a home network (as for `hop init`, above), the app says `This address is not encrypted. Use it only on a network you trust.` under the address, and the change can go on.
+
+When the app runs on its own (a server serves it, with no client), each device's page says only `You are on <the page's own address>.`, with no way to change it.
+
+With curl:
+
+```bash
+curl -s -X POST $DOOR/local/v1/server/change -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -H "Content-Type: application/json" -d '{"server": "http://192.168.1.20:3931"}'
+# {"state":"waiting","server":"http://192.168.1.20:3931","verify_url":"http://192.168.1.20:3931/device?code=HOP-7F3KQZ"}
+curl -s $DOOR/local/v1/server/change -H "X-Hop-Door: $KEY"
+# {"state":"done","server":"http://192.168.1.20:3931","old_server":"http://127.0.0.1:3931","device_id":"<uuid>"}
+curl -s -X POST $DOOR/local/v1/server/stop -H "X-Hop-Door: $KEY" -H "Origin: $DOOR"
+# {"state":"none"}
+```
 
 ## What it logs
 

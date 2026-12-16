@@ -63,6 +63,7 @@ npm run lint       # oxlint
 | `src/lib/rules.ts` | Rules: what a rule did and has left, what ends soon, what goes in the chat box |
 | `src/lib/queries.ts` | Each room's reads (they poll every 5 seconds) and changes |
 | `src/lib/mode.ts` | Through the client, on its own, or fixtures |
+| `src/lib/server.ts` | Change server: the caution for a plain http address beyond a home network |
 | `src/ui/` | The design system of `hop-design.md` sections 4 and 5, and `hop.css` |
 | `src/rooms/` | Home, Requests, Resources, People, Rules, Activity, Devices, and their pages |
 | `src/pages/` | Sign in, the Google steps, and `/device` (approving `hop init`) |

@@ -35,14 +35,23 @@ type Door struct {
 	SecretFile string // where hop open reads Secret; "" keeps it in memory only
 	Key        string // the app's key: made at hop run's start, held only in memory, handed out by /open
 	Settings   Settings
-	Config     Config
-	API        *API                                               // the server, and this device's credential
-	Open       func(target string) error                          // opens a folder or an address on this Mac
-	Exec       func(ctx context.Context, args ...string) error    // runs the Claude Code CLI
-	Agents     func(ctx context.Context, list []wire.Agent) error // reports the agents to the server
+	Config     Config                                          // this device on its server; Change server replaces it
+	API        *API                                            // the server, and this device's credential; Change server replaces it
+	Open       func(target string) error                       // opens a folder or an address on this Mac
+	Exec       func(ctx context.Context, args ...string) error // runs the Claude Code CLI
+	Moved      func()                                          // the device is on a new server: hop run goes on there
 
-	mu      sync.Mutex // agents.json, and Secret
-	agentMu sync.Mutex // one Connect or Disconnect at a time
+	mu       sync.Mutex // agents.json, Secret, Config, API and the change of server
+	agentMu  sync.Mutex // one Connect or Disconnect at a time
+	change   serverChange
+	stopWait context.CancelFunc // stops a change that waits for the owner; nil once it cannot be stopped
+}
+
+// server is the server this device is on now, and its credential there.
+func (d *Door) server() (Config, *API) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.Config, d.API
 }
 
 const keyHeader = "X-Hop-Door"
@@ -129,14 +138,15 @@ func (d *Door) useSecret(k string) bool {
 // the door's key, never leave this Mac, and the server's reply comes back as
 // it is, without the server's CORS headers.
 func (d *Door) proxy() *httputil.ReverseProxy {
-	target, _ := url.Parse(d.API.Base)
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
+			_, api := d.server()
+			target, _ := url.Parse(api.Base)
 			pr.SetURL(target)
 			for _, h := range []string{"Authorization", "Cookie", "Origin", "Referer", keyHeader} {
 				pr.Out.Header.Del(h)
 			}
-			pr.Out.Header.Set("Authorization", "Bearer "+d.API.Token)
+			pr.Out.Header.Set("Authorization", "Bearer "+api.Token)
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			for k := range resp.Header {
@@ -218,6 +228,23 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "opened"})
+	case "GET /local/v1/server/change":
+		writeJSON(w, http.StatusOK, d.changeNow())
+	case "POST /local/v1/server/change":
+		var body struct {
+			Server string `json:"server"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if status, err := d.changeServer(body.Server); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, d.changeNow())
+	case "POST /local/v1/server/stop":
+		writeJSON(w, http.StatusOK, d.stopChange())
 	default:
 		http.NotFound(w, r)
 	}
@@ -246,12 +273,13 @@ type localAgent struct {
 
 // status is GET /local/v1/status: the app runs through the client.
 func (d *Door) status(ctx context.Context) localStatus {
-	st := localStatus{Server: d.Config.Server, Username: d.Config.Username, HopFolder: d.Settings.Folder,
-		Device: localDevice{ID: d.Config.DeviceID, Ident: d.Config.Ident, Name: d.Config.Name}}
+	cfg, api := d.server()
+	st := localStatus{Server: cfg.Server, Username: cfg.Username, HopFolder: d.Settings.Folder,
+		Device: localDevice{ID: cfg.DeviceID, Ident: cfg.Ident, Name: cfg.Name}}
 	var me wire.ClientMe
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if _, err := d.API.Call(ctx, "GET", "/api/v1/client/me", nil, &me); err == nil {
+	if _, err := api.Call(ctx, "GET", "/api/v1/client/me", nil, &me); err == nil {
 		st.Username = me.Owner.Username
 		st.Device = localDevice{ID: me.Device.ID, Ident: me.Device.Ident, Name: me.Device.Name}
 	}
@@ -277,17 +305,18 @@ func (d *Door) connect(ctx context.Context) error {
 			return err
 		}
 	}
+	cfg, api := d.server()
 	var key struct {
 		ID  string `json:"id"`
 		Key string `json:"key"`
 	}
-	if _, err := d.API.Call(ctx, "POST", "/api/v1/keys", map[string]string{"label": "Claude Code on " + d.Config.Name}, &key); err != nil {
+	if _, err := api.Call(ctx, "POST", "/api/v1/keys", map[string]string{"label": "Claude Code on " + cfg.Name}, &key); err != nil {
 		return fmt.Errorf("could not make a key for Claude Code: %w", err)
 	}
 	name := ""
 	for _, n := range entryNames {
 		err = d.Exec(ctx, bin, "mcp", "add", "--transport", "http", "--scope", "user", n,
-			strings.TrimRight(d.Config.Server, "/")+"/mcp", "--header", "Authorization: Bearer "+key.Key)
+			strings.TrimRight(cfg.Server, "/")+"/mcp", "--header", "Authorization: Bearer "+key.Key)
 		if err == nil {
 			name = n
 			break
@@ -297,14 +326,14 @@ func (d *Door) connect(ctx context.Context) error {
 		}
 	}
 	if name == "" {
-		d.API.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": key.ID}, nil)
+		api.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": key.ID}, nil)
 		return fmt.Errorf("Claude Code could not add hop: %w", err)
 	}
 	if err := d.saveEntry(key.ID, name); err != nil {
 		return err
 	}
 	slog.Info("Claude Code is connected", "as", name)
-	return d.Agents(ctx, []wire.Agent{{Name: "Claude Code", State: "connected"}})
+	return d.report(ctx, "connected")
 }
 
 // disconnect takes hop's own entry out of Claude Code and stops its key. An
@@ -312,7 +341,8 @@ func (d *Door) connect(ctx context.Context) error {
 func (d *Door) disconnect(ctx context.Context) error {
 	id, name := d.entry()
 	if id != "" { // the key first: if it cannot be stopped, nothing has changed
-		if _, err := d.API.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": id}, nil); err != nil {
+		_, api := d.server()
+		if _, err := api.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": id}, nil); err != nil {
 			return fmt.Errorf("could not stop Claude Code's key: %w", err)
 		}
 	}
@@ -323,7 +353,14 @@ func (d *Door) disconnect(ctx context.Context) error {
 	if err := d.saveEntry("", name); err != nil { // a name left: its entry is still to remove
 		return err
 	}
-	return d.Agents(ctx, []wire.Agent{{Name: "Claude Code", State: "not connected"}})
+	return d.report(ctx, "not connected")
+}
+
+// report tells the server whether Claude Code is connected on this device (contract 4.5).
+func (d *Door) report(ctx context.Context, state string) error {
+	_, api := d.server()
+	_, err := api.Call(ctx, "PUT", "/api/v1/client/agents", wire.AgentsRequest{Agents: []wire.Agent{{Name: "Claude Code", State: state}}}, nil)
+	return err
 }
 
 // agents.json keeps what connect added to Claude Code: the id of its key, to
@@ -392,7 +429,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// openOnMac opens a folder in Finder, or an address in the browser.
-func openOnMac(target string) error {
+// openOnMac opens a folder in Finder, or an address in the browser. Tests
+// replace it: they never open anything on this Mac.
+var openOnMac = func(target string) error {
 	return exec.Command("/usr/bin/open", target).Run()
 }

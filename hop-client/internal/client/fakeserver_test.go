@@ -18,6 +18,7 @@ import (
 
 func TestMain(m *testing.M) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	openOnMac = func(string) error { return nil } // hop run's door opens Change server's page: never in a test
 	os.Exit(m.Run())
 }
 
@@ -29,6 +30,8 @@ const deviceToken = "hopd_9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c
 type fakeServer struct {
 	*httptest.Server
 	mu             sync.Mutex
+	token, id      string                  // the credential and the id it gives a device it adds
+	verdict        int                     // the sign in's answer after the first poll: 0 approves, else this status
 	polls          int                     // device sign in polls
 	removed        bool                    // the device was removed: its credential stops working
 	answerRequests bool                    // the device's switch
@@ -44,7 +47,7 @@ type fakeServer struct {
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
-	f := &fakeServer{answerRequests: true, results: map[string]wire.Result{}}
+	f := &fakeServer{token: deviceToken, id: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", answerRequests: true, results: map[string]wire.Result{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -55,7 +58,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	auth := r.Header.Get("Authorization")
-	asDevice := auth == "Bearer "+deviceToken && !f.removed
+	asDevice := auth == "Bearer "+f.token && !f.removed
 	route := r.Method + " " + r.URL.Path
 	if strings.HasPrefix(r.URL.Path, "/api/v1/client/") && !asDevice {
 		http.Error(w, "unknown or removed device", http.StatusUnauthorized)
@@ -66,11 +69,14 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"user_code": "HOP-7F3KQZ", "device_secret": "s3cret",
 			"verify_url": f.URL + "/device?code=HOP-7F3KQZ", "expires_in": 60, "interval": 1})
 	case route == "POST /api/v1/device/poll":
-		if f.polls++; f.polls == 1 {
+		switch f.polls++; {
+		case f.polls == 1 || f.verdict == http.StatusAccepted:
 			writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
-			return
+		case f.verdict != 0:
+			http.Error(w, "this sign in is over", f.verdict)
+		default:
+			writeJSON(w, 200, map[string]string{"id": "u-maya", "username": "maya", "name": "Maya Iyer", "email": "maya@example.com", "token": "jwt-maya"})
 		}
-		writeJSON(w, 200, map[string]string{"id": "u-maya", "username": "maya", "name": "Maya Iyer", "email": "maya@example.com", "token": "jwt-maya"})
 	case route == "POST /api/v1/devices":
 		if auth != "Bearer jwt-maya" {
 			http.Error(w, "sign in with a web session to add a device", http.StatusForbidden)
@@ -78,11 +84,11 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		var req wire.RegisterDeviceRequest
 		json.Unmarshal(body, &req)
-		writeJSON(w, 200, wire.RegisterDeviceResponse{Token: deviceToken, Device: wire.Device{
-			ID: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", Ident: "hop@maya-macbook", Name: req.Name, Online: true, AnswerRequests: true}})
+		writeJSON(w, 200, wire.RegisterDeviceResponse{Token: f.token, Device: wire.Device{
+			ID: f.id, Ident: "hop@maya-macbook", Name: req.Name, Online: true, AnswerRequests: true}})
 	case route == "GET /api/v1/client/me":
 		me := wire.ClientMe{Owner: wire.Person{Username: "maya", Name: "Maya Iyer"}}
-		me.Device.ID, me.Device.Ident, me.Device.Name, me.Device.AnswerRequests = "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", "hop@maya-macbook", "MacBook", f.answerRequests
+		me.Device.ID, me.Device.Ident, me.Device.Name, me.Device.AnswerRequests = f.id, "hop@maya-macbook", "MacBook", f.answerRequests
 		writeJSON(w, 200, me)
 	case route == "PUT /api/v1/client/resources":
 		var req wire.SyncResourcesRequest

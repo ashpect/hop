@@ -14,8 +14,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
 const (
@@ -43,16 +41,11 @@ func newDoorTest(t *testing.T) *doorTest {
 	claude := filepath.Join(t.TempDir(), "claude")
 	os.WriteFile(claude, []byte("#!/bin/sh\n"), 0o755)
 	dt := &doorTest{f: f}
-	api := &API{Base: f.URL, Token: deviceToken}
-	dt.d = &Door{Secret: secret, Key: doorKey, API: api,
+	dt.d = &Door{Secret: secret, Key: doorKey, API: &API{Base: f.URL, Token: deviceToken},
 		Settings: Settings{Home: t.TempDir(), Folder: "/Users/maya/Desktop/hop", App: app, ClaudeBin: claude},
 		Config:   Config{Server: f.URL, DeviceID: "c4e8a2f6", Ident: "hop@maya-macbook", Name: "MacBook", Username: "maya"},
 		Open:     func(target string) error { dt.opened = append(dt.opened, target); return nil },
-		Exec:     func(_ context.Context, args ...string) error { dt.execs = append(dt.execs, args); return nil },
-		Agents: func(ctx context.Context, list []wire.Agent) error {
-			_, err := api.Call(ctx, "PUT", "/api/v1/client/agents", wire.AgentsRequest{Agents: list}, nil)
-			return err
-		}}
+		Exec:     func(_ context.Context, args ...string) error { dt.execs = append(dt.execs, args); return nil }}
 	dt.srv = httptest.NewServer(dt.d.Handler())
 	t.Cleanup(dt.srv.Close)
 	u, _ := url.Parse(dt.srv.URL)

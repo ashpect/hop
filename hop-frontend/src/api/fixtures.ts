@@ -10,7 +10,7 @@ import type { ActivityQuery, Api, GrantsQuery } from "./index";
 import { ApiError } from "./http";
 import type {
   ActivityItem, Agent, Basis, Card, Conversation, ConnectionRow, Gives, Grant, LocalStatus, Me, Needs, Period, Person,
-  PersonState, RequestState, Resource, Rule, StoredResult,
+  PersonState, RequestState, Resource, Rule, ServerChange, StoredResult,
 } from "./types";
 import { iso } from "../lib/time";
 import {
@@ -216,6 +216,7 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     device: { id: "dev-macbook", ident: "hop@maya-macbook", name: "MacBook" }, hop_folder: "/Users/maya/Desktop/hop",
     agents: [{ id: "claude-code", name: "Claude Code", found: true, connected: true }],
   };
+  let change: ServerChange = { state: "none" };
 
   let convo: Conversation | null = null;
   let draft:
@@ -697,6 +698,17 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     },
 
     openFolder: async () => ({ status: "opened" as const }),
+
+    // A change of server here only waits: there is no other server to approve it.
+    changeServer: async (server: string) => {
+      change = { state: "waiting", server, verify_url: `${server}/device?code=HOP-7F3KQZ` };
+      return { ...change };
+    },
+    serverChange: async () => ({ ...change }),
+    stopServerChange: async () => {
+      change = { state: "none" };
+      return { ...change };
+    },
 
     // The fixtures world is always signed in as Maya; these only keep the type.
     login: async () => ({ ...me, token: "fixtures" }),

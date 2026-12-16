@@ -169,6 +169,15 @@ export interface LocalStatus {
   hop_folder: string;
   agents: { id: string; name: string; found: boolean; connected: boolean }[];
 }
+// Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).
+export interface ServerChange {
+  state: "none" | "waiting" | "done" | "failed";
+  server?: string;     // the server it changes to
+  verify_url?: string; // waiting: the page that approves this device there
+  message?: string;    // failed: what went wrong, in plain words
+  old_server?: string; // done: the server it left, which still lists the device
+  device_id?: string;  // done: this device's id on the new server
+}
 
 /* ---- Kept routes (contract part 3.1, shapes from docs/contract.md) ---- */
 

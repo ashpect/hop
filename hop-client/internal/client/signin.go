@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,12 +23,12 @@ import (
 // config.json and makes the hop folder. Nothing is typed: the code is in the
 // address that opens. open is nil with --no-browser.
 func SignIn(ctx context.Context, s Settings, server, name string, open func(string) error, out io.Writer) (Config, error) {
-	u, err := url.Parse(server)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	server, ok := serverAddress(server)
+	if !ok {
 		return Config{}, errors.New("--server must be the hop server's address, such as http://127.0.0.1:3931")
 	}
-	server = strings.TrimRight(server, "/")
 	kept, _ := LoadConfig(s.Home) // signing in again keeps the folder of last time
+	var err error
 	if s.Folder, err = s.folder(kept.Folder); err != nil {
 		return Config{}, err
 	}
@@ -39,16 +40,11 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 	if name == "" {
 		name = computerName()
 	}
-	api := &API{Base: server}
-	host, _ := os.Hostname()
-	var start struct {
-		UserCode     string `json:"user_code"`
-		DeviceSecret string `json:"device_secret"`
-		VerifyURL    string `json:"verify_url"`
-		ExpiresIn    int    `json:"expires_in"`
-		Interval     int    `json:"interval"`
+	if c := caution(server); c != "" {
+		fmt.Fprintln(out, c)
 	}
-	if _, err := api.Call(ctx, "POST", "/api/v1/device/start", map[string]string{"hostname": host}, &start); err != nil {
+	start, err := startSignIn(ctx, server)
+	if err != nil {
 		return Config{}, fmt.Errorf("Could not start signing in at %s: %w", server, err)
 	}
 	fmt.Fprintf(out, "To sign in, open %s\nand approve the code %s.\n", start.VerifyURL, start.UserCode)
@@ -57,7 +53,85 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 			fmt.Fprintln(out, "The browser did not open. Open the address above yourself.")
 		}
 	}
+	username, jwt, err := waitSignIn(ctx, server, start)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg, err := addDevice(ctx, server, username, jwt, name)
+	if err != nil {
+		return Config{}, fmt.Errorf("Could not add this device: %w", err)
+	}
+	cfg.Folder = s.Folder
+	if err := SaveConfig(s.Home, cfg); err != nil {
+		return Config{}, err
+	}
+	if err := os.MkdirAll(s.Folder, 0o755); err != nil {
+		return Config{}, err
+	}
+	fmt.Fprintf(out, "This device is %s. Put a file or a folder in %s to share it; every action starts off.\n",
+		cfg.Ident, s.Folder)
+	return cfg, nil
+}
 
+// serverAddress checks a hop server's address: http or https, with a host.
+// It gives the address without a slash at the end.
+func serverAddress(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", false
+	}
+	return strings.TrimRight(raw, "/"), true
+}
+
+// caution is said, and the sign in goes on, for a plain http address that is
+// not on this computer or a home network: what goes to it can be read on the way.
+func caution(server string) string {
+	u, err := url.Parse(server)
+	if err != nil || u.Scheme != "http" {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if ip := net.ParseIP(host); host == "localhost" || strings.HasSuffix(host, ".local") || (ip != nil && (ip.IsLoopback() || ip.IsPrivate())) {
+		return ""
+	}
+	return "This address is not encrypted. Use it only on a network you trust."
+}
+
+// deviceStart is the server's answer to POST /api/v1/device/start.
+type deviceStart struct {
+	UserCode     string `json:"user_code"`
+	DeviceSecret string `json:"device_secret"`
+	VerifyURL    string `json:"verify_url"`
+	ExpiresIn    int    `json:"expires_in"`
+	Interval     int    `json:"interval"`
+}
+
+// The ways a sign in ends with no device, in hop init's words.
+var (
+	errDenied  = errors.New("The sign in was denied in the browser.")
+	errExpired = errors.New("The code has expired. Run hop init again.")
+	errLate    = errors.New("Nobody approved the sign in in time. Run hop init again.")
+)
+
+// startSignIn starts a device sign in at the server (contract 4.1, step 1).
+func startSignIn(ctx context.Context, server string) (deviceStart, error) {
+	host, _ := os.Hostname()
+	var start deviceStart
+	if _, err := (&API{Base: server}).Call(ctx, "POST", "/api/v1/device/start", map[string]string{"hostname": host}, &start); err != nil {
+		return start, err
+	}
+	// it is opened on this Mac: an address only, never a file or an app
+	if _, ok := serverAddress(start.VerifyURL); !ok || start.UserCode == "" {
+		return start, errors.New("its answer holds no sign in address")
+	}
+	return start, nil
+}
+
+// waitSignIn polls until the owner answers in the browser (step 3), and gives
+// the session an approval opens: the owner's username and a JWT.
+func waitSignIn(ctx context.Context, server string, start deviceStart) (username, jwt string, err error) {
+	api := &API{Base: server}
 	var sess struct {
 		Username string `json:"username"`
 		Token    string `json:"token"`
@@ -70,40 +144,34 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 		var he *HTTPError
 		switch {
 		case err == nil && status == http.StatusOK && sess.Token != "":
+			return sess.Username, sess.Token, nil
 		case errors.As(err, &he) && he.Status == http.StatusForbidden:
-			return Config{}, errors.New("The sign in was denied in the browser.")
+			return "", "", errDenied
 		case errors.As(err, &he) && (he.Status == http.StatusGone || he.Status == http.StatusNotFound):
-			return Config{}, errors.New("The code has expired. Run hop init again.")
-		default:
-			if time.Now().After(deadline) {
-				return Config{}, errors.New("Nobody approved the sign in in time. Run hop init again.")
-			}
-			select {
-			case <-ctx.Done():
-				return Config{}, ctx.Err()
-			case <-time.After(interval):
-			}
-			continue
+			return "", "", errExpired
+		case time.Now().After(deadline):
+			return "", "", errLate
 		}
-		break
+		select {
+		case <-ctx.Done():
+			return "", "", ctx.Err()
+		case <-time.After(interval):
+		}
 	}
+}
 
+// addDevice adds this device at the server with the session of its sign in
+// (step 4), and gives the config that keeps its credential.
+func addDevice(ctx context.Context, server, username, jwt, name string) (Config, error) {
 	var reg wire.RegisterDeviceResponse
-	signedIn := &API{Base: server, Token: sess.Token}
-	if _, err := signedIn.Call(ctx, "POST", "/api/v1/devices", wire.RegisterDeviceRequest{Name: name}, &reg); err != nil {
-		return Config{}, fmt.Errorf("Could not add this device: %w", err)
-	}
-	cfg := Config{Server: server, DeviceID: reg.Device.ID, Ident: reg.Device.Ident, Name: reg.Device.Name,
-		Token: reg.Token, Username: sess.Username, Folder: s.Folder}
-	if err := SaveConfig(s.Home, cfg); err != nil {
+	if _, err := (&API{Base: server, Token: jwt}).Call(ctx, "POST", "/api/v1/devices", wire.RegisterDeviceRequest{Name: name}, &reg); err != nil {
 		return Config{}, err
 	}
-	if err := os.MkdirAll(s.Folder, 0o755); err != nil {
-		return Config{}, err
+	if reg.Token == "" {
+		return Config{}, errors.New("its answer holds no device credential")
 	}
-	fmt.Fprintf(out, "This device is %s. Put a file or a folder in %s to share it; every action starts off.\n",
-		cfg.Ident, s.Folder)
-	return cfg, nil
+	return Config{Server: server, DeviceID: reg.Device.ID, Ident: reg.Device.Ident, Name: reg.Device.Name,
+		Token: reg.Token, Username: username}, nil
 }
 
 // emptyFolder refuses a hop folder that already holds things: everything at

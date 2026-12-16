@@ -8,7 +8,7 @@ import type {
   ActivityResponse, ClerkAuthResponse, ClerkCompleteRequest, ClerkExchangeRequest, ConnectionsResponse,
   ConversationResponse, DecideResponse, Device, DeviceDecideResponse, DeviceInfoResponse, DevicesResponse,
   GrantsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, RegisterRequest, RegisterResponse,
-  Resource, ResourcesResponse, RevokeEverythingResponse, RevokeRuleResponse, Rule, RulesResponse, WaitingResponse,
+  Resource, ResourcesResponse, RevokeEverythingResponse, RevokeRuleResponse, Rule, RulesResponse, ServerChange, WaitingResponse,
 } from "./types";
 
 export interface GrantsQuery { side?: "given" | "held"; person?: string; resource?: string }
@@ -80,6 +80,9 @@ const real = {
   connectAgent: (id: string) => post<LocalStatus>("/local/v1/agents/connect", { id }),
   disconnectAgent: (id: string) => post<LocalStatus>("/local/v1/agents/disconnect", { id }),
   openFolder: () => post<{ status: "opened" }>("/local/v1/open-folder"),
+  changeServer: (server: string) => post<ServerChange>("/local/v1/server/change", { server }),
+  serverChange: () => get<ServerChange>("/local/v1/server/change"),
+  stopServerChange: () => post<ServerChange>("/local/v1/server/stop"),
 
   /* signing in when the app runs on its own (3.1) */
   login: (body: LoginRequest) => post<LoginResponse>(`${V1}/login`, body),

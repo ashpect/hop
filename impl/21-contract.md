@@ -693,7 +693,7 @@ Anyone with the token: it is the credential, made when the asker's agent is told
 | A person | the above, `GET /api/v1/grants?person=<u>` (what they hold), `GET /api/v1/grants?side=held&person=<u>`, `GET /api/v1/activity?side=all&person=<u>&limit=5`, `GET /api/v1/activity?side=out&person=<u>&state=waiting`, `GET /api/v1/rules` | revoke-everything, connections/remove, grants/revoke, rules/revoke |
 | Rules | `GET /api/v1/rules`, `GET /api/v1/rules/conversation`, `GET /api/v1/activity?basis=rule&limit=5` | the conversation routes, rules/revoke |
 | Activity | `GET /api/v1/activity?side=in&limit=200` and `side=out&limit=200` (searched in the browser); the exchange page `?side=all&id=<id>`, `?resource=<id>&person=<u>&limit=50` (earlier exchanges), and `GET /api/v1/grants?person=<u>&resource=<id>` when the item has a `grant`, for the pie and, once that grant ended, the person's newer live grant on the same action, which the access line then shows with its time left and Revoke ("can no longer" only when there is none) | grants/revoke |
-| Devices | `GET /api/v1/devices`, `GET /api/v1/resources`; in client mode `GET /local/v1/status` | devices/rename, switch, remove; in client mode the local agent routes |
+| Devices | `GET /api/v1/devices`, `GET /api/v1/resources`; in client mode `GET /local/v1/status` and `GET /local/v1/server/change` | devices/rename, switch, remove; in client mode the local agent routes, and `POST /local/v1/server/change` and `/stop` on the page of the device the app runs on |
 | First run | `GET /api/v1/me`, `GET /local/v1/status`, `GET /api/v1/connections`, `GET /api/v1/resources` | local agent connect |
 | Sign in and the device page (the app on its own) | | login, register, Google sign-in, device/info, approve, deny |
 
@@ -701,7 +701,7 @@ Anyone with the token: it is the credential, made when the asker's agent is told
 
 How the app calls (no wire change):
 
-- Every read but `me`, `/local/v1/status` and `device/info` is read again every 5 seconds while the page is in view, and all of them after any change, so what waits shows without a reload and an answer given on another device shows here. The rule conversation is the exception (3.10).
+- Every read but `me`, `/local/v1/status`, `/local/v1/server/change` and `device/info` is read again every 5 seconds while the page is in view, and all of them after any change, so what waits shows without a reload and an answer given on another device shows here. The rule conversation is the exception (3.10). `/local/v1/server/change` is read every 2 seconds only while a change of server waits.
 - Every call sends `Accept: application/json`, and a body goes with `Content-Type: application/json`. On its own the app sends `Authorization: Bearer <jwt>`; through the door it sends no `Authorization`, and sends the door's key in `X-Hop-Door`, read from `localStorage` (`hop_door`) when it is there (4.9).
 - The app's own addresses: `/`, `/welcome`, `/requests`, `/resources`, `/resources/:id`, `/people`, `/people/:username`, `/rules` (`?rule=<id>` opens and marks a rule; "Your rule" in a sentence links there), `/activity` (`?side=out`, `?open=<id>`, `?q=<words>`), `/activity/:id`, `/devices`, `/devices/:id`, `/devices/add`, `/device?code=` (the device sign in), and the sign in pages.
 - The dev server listens on `127.0.0.1:5191` and passes `/api` on to `VITE_API_BASE` (default `http://127.0.0.1:3931`), so the app never calls the server's origin itself and needs no CORS. `APP_BASE_URL=http://127.0.0.1:5191` makes the device sign in page work through it.
@@ -727,7 +727,7 @@ A device calls the server; the server never calls a device (03, "The idea"). Eve
 `hop init --server http://127.0.0.1:3931 [--name MacBook]` (decision 40, 05 open point 5 as assumed):
 
 1. `POST /api/v1/device/start` with `{"hostname": "Mayas-MacBook.local"}`. Kept as today. Reply: `user_code`, `device_secret`, `verify_url`, `expires_in`, `interval`.
-2. The client prints `To sign in, open <verify_url>` and `and approve the code <user_code>.` on standard output, and opens `verify_url` in the browser (unless `--no-browser`). The owner signs in to the app there if needed and clicks Approve. Nothing is typed: the code is in the address. A script can read the code from the second line and approve it with `POST /api/v1/device/approve` `{"user_code": "HOP-XXXXXX"}` as the owner. Flags: `--server` (required, `http` or `https`), `--name` (default: the Mac's computer name from `scutil`, at most 60 characters), `--no-browser`.
+2. The client prints `To sign in, open <verify_url>` and `and approve the code <user_code>.` on standard output, and opens `verify_url` in the browser (unless `--no-browser`). The owner signs in to the app there if needed and clicks Approve. Nothing is typed: the code is in the address. A script can read the code from the second line and approve it with `POST /api/v1/device/approve` `{"user_code": "HOP-XXXXXX"}` as the owner. Flags: `--server` (required, `http` or `https`), `--name` (default: the Mac's computer name from `scutil`, at most 60 characters), `--no-browser`. A plain `http` address that is not on this Mac or a home network (`localhost`, a `.local` name, `127.x`, `10.x`, `172.16.x` to `172.31.x`, `192.168.x`) first gets `This address is not encrypted. Use it only on a network you trust.`, and the sign in goes on.
 3. The client polls `POST /api/v1/device/poll` every `interval` seconds. Kept as today. 200 gives the session payload of `/login`, with a JWT. 202 waits; 403 is "The sign in was denied in the browser."; 404 and 410 are "The code has expired. Run hop init again."; network errors are tried again until `expires_in`.
 4. `POST /api/v1/devices` with that JWT:
 
@@ -881,6 +881,20 @@ The door's own routes, JSON:
 | `POST /local/v1/agents/connect` | `{"id": "claude-code"}` | the status. The client makes an API key (`POST /api/v1/keys`, label `Claude Code on <device name>`) and adds hop to Claude Code: `<claude> mcp add --transport http --scope user hop <server>/mcp --header "Authorization: Bearer <key>"`. When a server named `hop` is already there and is not this client's, it is left alone and the entry is named `hop-2` (up to `hop-5`). Then it reports agents (4.5) |
 | `POST /local/v1/agents/disconnect` | `{"id": "claude-code"}` | the status. `<claude> mcp remove --scope user <the name Connect kept>`, and the key is revoked. The key is revoked first. Only the entry this client added is removed, and with no name kept nothing is removed |
 | `POST /local/v1/open-folder` | none | `{"status": "opened"}`: the hop folder opens in Finder ("Add resource", 02 open point 5). 409 with a sentence when the hop folder is missing |
+| `POST /local/v1/server/change` | `{"server": "http://192.168.1.20:3931"}` | the change (below): `waiting`, or `failed` when the sign in could not start. Change server on the device's page: the client starts the sign in of 4.1 at the other server and opens its `verify_url` in the browser. Once the owner approves it there, the client adds the device there (4.1 step 4), writes the new `config.json` with the same `folder`, and from then on the door, the resource sync and the work poll use the new server. A run in the middle is stopped and its result is sent nowhere. A connected Claude Code gets its old key revoked on the old server when that server can be reached, its entry removed, and a new entry with a key of the new server. 400 `Invalid JSON payload`, 400 `The address must start with http:// or https://, such as http://192.168.1.20:3931.`, 400 `This device is on <address> already.`, 409 `A change of server is waiting already. Stop it first.` |
+| `GET /local/v1/server/change` | none | the change |
+| `POST /local/v1/server/stop` | none | the change, `none`: it stops a change that waits for the owner, and forgets one that ended. After the owner answered, a change goes on, and the reply is still `waiting` |
+
+The change of server:
+
+```json
+{ "state": "none" }
+{ "state": "waiting", "server": "http://192.168.1.20:3931", "verify_url": "http://192.168.1.20:3931/device?code=HOP-7F3KQZ" }
+{ "state": "done", "server": "http://192.168.1.20:3931", "old_server": "https://hop.example.com", "device_id": "7d1e9b3a-5c2f-4e8d-9a6b-1f3c5e7a9d20" }
+{ "state": "failed", "server": "http://192.168.1.20:3931", "message": "The sign in was denied on http://192.168.1.20:3931. Nothing has changed." }
+```
+
+`message` is one of: `The sign in was denied on <address>. Nothing has changed.`, `Nobody approved this device on <address> in time. Nothing has changed.`, `hop cannot reach <address>. Nothing has changed.`, `<address> answered: <the server's words>. Nothing has changed.`, `<address> did not answer as a hop server. Nothing has changed.`, `This Mac could not keep the new server. Nothing has changed.` A failed change leaves the device on its server. The old server keeps the old device; after a change the app says once `This device is still listed on <old_server>. Remove it there if you no longer use that server.`
 
 Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent` (an `id` other than `claude-code`), 502 with the reason when the key cannot be made or the CLI fails (`Claude Code could not add hop: <the CLI's first line>`). A failed `mcp add` revokes the key it just made. Disconnect runs `mcp remove` and ignores its failure (hop may not be there).
 
@@ -899,7 +913,7 @@ Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent
 | `HOP_SANDBOX` | | on; `off` runs Claude Code with its own limits only, without the `sandbox-exec` wrap |
 | `HOP_FAKE_AGENT` | | off (part 8.2) |
 
-The server's address comes from `hop init --server` and is kept in `config.json`. Every test sets the home and the folder to a scratch place, and calls the binary by its full path. `hop open` finds the door through `--door` or `HOP_DOOR_ADDR`, so a client run on another port is opened with the same setting.
+The server's address comes from `hop init --server`, or later from Change server (4.9), and is kept in `config.json`. Every test sets the home and the folder to a scratch place, and calls the binary by its full path. `hop open` finds the door through `--door` or `HOP_DOOR_ADDR`, so a client run on another port is opened with the same setting.
 
 ---
 
