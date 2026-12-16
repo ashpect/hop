@@ -108,6 +108,10 @@ func TestChangeServerMovesTheDevice(t *testing.T) {
 	if !slices.Equal(a.revoked, []string{"key-1"}) || !slices.Equal(b.keys, []string{"Claude Code on MacBook"}) {
 		t.Fatalf("revoked at A %v, keys made at B %v", a.revoked, b.keys)
 	}
+	// The old server no longer shows Claude Code as connected on the device that left.
+	if last := a.agents[len(a.agents)-1]; last[0].State != "not connected" {
+		t.Fatalf("the old server was told %v", a.agents)
+	}
 	if len(dt.execs) != 3 || !slices.Equal(dt.execs[1][2:], []string{"remove", "--scope", "user", "hop"}) ||
 		dt.execs[2][7] != "hop" || dt.execs[2][8] != b.URL+"/mcp" {
 		t.Fatalf("ran %q", dt.execs)
@@ -179,6 +183,22 @@ func TestChangeServerThatFailsChangesNothing(t *testing.T) {
 	if len(dt.opened) != 0 {
 		t.Fatalf("opened %v", dt.opened)
 	}
+
+	// An error answer is shown only when it is one short line of plain words:
+	// never a web page, such as a router's, however long.
+	for answer, said := range map[string]string{
+		strings.Repeat("<p>router admin</p>", 50_000):                            " did not answer as a hop server. Nothing has changed.",
+		"<!DOCTYPE HTML>\n<title>Error response</title>\n<p>Error code: 501</p>": " did not answer as a hop server. Nothing has changed.",
+		"Too many sign ins from this address.":                                   " answered: Too many sign ins from this address. Nothing has changed.",
+	} {
+		other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, answer, http.StatusNotFound) }))
+		dt := newDoorTest(t)
+		dt.call(t, "POST", "/local/v1/server/change", `{"server":"`+other.URL+`"}`, nil)
+		if got := dt.changeEnds(t); got.State != "failed" || got.Message != other.URL+said {
+			t.Fatalf("an answer of %d bytes: %.200q", len(answer), got.Message)
+		}
+		other.Close()
+	}
 }
 
 func TestChangeServerOneAtATime(t *testing.T) {
@@ -220,8 +240,10 @@ func TestChangeServerOneAtATime(t *testing.T) {
 		`{"server":"ftp://192.168.1.20"}`: "The address must start with http:// or https://, such as http://192.168.1.20:3931.\n",
 		`{"server":"192.168.1.20:3931"}`:  "The address must start with http:// or https://, such as http://192.168.1.20:3931.\n",
 		`{"server":"file:///etc/passwd"}`: "The address must start with http:// or https://, such as http://192.168.1.20:3931.\n",
-		`{"server":"` + dt.f.URL + `/"}`:  "This device is on " + dt.f.URL + " already.\n",
-		`{"server":`:                      "Invalid JSON payload\n",
+		// A name and a password in it would be kept, logged and shown.
+		`{"server":"http://maya:hunter2@192.168.1.20:3931"}`: "The address must start with http:// or https://, such as http://192.168.1.20:3931.\n",
+		`{"server":"` + dt.f.URL + `/"}`:                     "This device is on " + dt.f.URL + " already.\n",
+		`{"server":`:                                         "Invalid JSON payload\n",
 	} {
 		if code, got, _ := dt.call(t, "POST", "/local/v1/server/change", body, nil); code != http.StatusBadRequest || got != want {
 			t.Fatalf("%s: %d %q", body, code, got)
@@ -288,6 +310,7 @@ func TestPlainHTTPCaution(t *testing.T) {
 	for raw, want := range map[string]string{
 		"http://192.168.1.20:3931/": "http://192.168.1.20:3931", " https://hop.example.com ": "https://hop.example.com",
 		"ftp://hop.example.com": "", "hop.example.com": "", "192.168.1.20:3931": "", "http://": "", "": "", "javascript:alert(1)": "",
+		"http://maya:hunter2@192.168.1.20:3931": "", "https://maya@hop.example.com": "",
 	} {
 		if got, ok := serverAddress(raw); got != want || ok != (want != "") {
 			t.Errorf("serverAddress(%q) = %q, %v", raw, got, ok)

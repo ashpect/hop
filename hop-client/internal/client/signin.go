@@ -73,12 +73,13 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 	return cfg, nil
 }
 
-// serverAddress checks a hop server's address: http or https, with a host.
-// It gives the address without a slash at the end.
+// serverAddress checks a hop server's address: http or https, with a host,
+// and no name or password, which would be kept, logged and shown. It gives
+// the address without a slash at the end.
 func serverAddress(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
 		return "", false
 	}
 	return strings.TrimRight(raw, "/"), true

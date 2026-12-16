@@ -19,7 +19,7 @@ Call the binary by its path. On a Mac that still has the old daemon installed, `
 
 | Command | What it does |
 |---|---|
-| `hop init --server <url> [--name <name>] [--no-browser] [--use-folder]` | Signs this device in and sets it up (below). `--server` is required, `http` or `https`. `--name` defaults to the Mac's computer name, at most 60 characters. `--no-browser` prints the sign in address and does not open it |
+| `hop init --server <url> [--name <name>] [--no-browser] [--use-folder]` | Signs this device in and sets it up (below). `--server` is required, `http` or `https`, with no name and password in it. `--name` defaults to the Mac's computer name, at most 60 characters. `--no-browser` prints the sign in address and does not open it |
 | `hop run [--door 127.0.0.1:<port>] [--app <folder>] [--no-browser]` | Registers the hop folder, runs requests, serves the app. Runs until Ctrl-C. `--no-browser` opens nothing on this Mac: Change server's sign in page is then only linked in the app, and "Add resource" cannot open the hop folder |
 | `hop open [--door 127.0.0.1:<port>]` | Opens the app through the running `hop run`, in the browser |
 | `hop help` | The commands |
@@ -240,7 +240,7 @@ The page of the device the app runs on (Devices, then this device) has a part "S
 
 1. `POST /local/v1/server/change` with the other server's address. The door starts the sign in there (`POST /api/v1/device/start`), opens the page that approves it in a new tab of the browser (not with `hop run --no-browser`), and answers at once with the change: `waiting`.
 2. The owner signs in on that page, if needed, and approves this device. Meanwhile the app reads the change every 2 seconds (`GET /local/v1/server/change`), says `Waiting for you to approve this device on <address>.`, links the page again, and has Stop waiting (`POST /local/v1/server/stop`).
-3. Once the owner has answered there, the change can no longer be stopped. Approved: the client adds the device on the new server (`POST /api/v1/devices`) and writes the new `config.json`, with the same hop folder. From then on the door passes the app's calls on to the new server, and the watcher and the runner start again there: the hop folder is registered there, every action off, and work is polled there. A run in the middle is stopped, and its result goes nowhere: never to the new server, which did not hand it out. If Claude Code was connected, its key is revoked on the old server when that server can be reached, the entry this client added is removed, and Connect adds one for the new server, with a key of the new server. Then the change is `done`.
+3. Once the owner has answered there, the change can no longer be stopped. Approved: the client adds the device on the new server (`POST /api/v1/devices`) and writes the new `config.json`, with the same hop folder. From then on the door passes the app's calls on to the new server, and the watcher and the runner start again there: the hop folder is registered there, every action off, and work is polled there. A run in the middle is stopped, and its result goes nowhere: never to the new server, which did not hand it out. If Claude Code was connected, its key is revoked on the old server, which is told Claude Code is not connected there any more, when that server can be reached; the entry this client added is removed, and Connect adds one for the new server, with a key of the new server. Then the change is `done`.
 4. The app loads again, on this device's page at the new server, and says once: `This device is still listed on <old address>. Remove it there if you no longer use that server.` The old server keeps the old device until the owner removes it there.
 
 Denied, too late, or a server that cannot be reached: the change is `failed`, with the reason in plain words, and nothing has changed. Until `config.json` is written, the device stays on its server and goes on working there. The app shows the reason over the address it tried, to try again or to keep this server.
@@ -260,15 +260,15 @@ The change, in each state:
 {"state": "failed", "server": "http://192.168.1.20:3931", "message": "The sign in was denied on http://192.168.1.20:3931. Nothing has changed."}
 ```
 
-Errors of `POST /local/v1/server/change`: 400 `Invalid JSON payload`, 400 `The address must start with http:// or https://, such as http://192.168.1.20:3931.` (anything that is not `http` or `https`), 400 `This device is on <address> already.`, 409 `A change of server is waiting already. Stop it first.`
+Errors of `POST /local/v1/server/change`: 400 `Invalid JSON payload`, 400 `The address must start with http:// or https://, such as http://192.168.1.20:3931.` (anything that is not `http` or `https`, or that holds a name and a password), 400 `This device is on <address> already.`, 409 `A change of server is waiting already. Stop it first.`
 
 | A change fails when | `message` |
 |---|---|
 | The owner denied it on the other server | `The sign in was denied on <address>. Nothing has changed.` |
 | Nobody approved it in time, or its code expired | `Nobody approved this device on <address> in time. Nothing has changed.` |
 | The other server cannot be reached | `hop cannot reach <address>. Nothing has changed.` |
-| It answers with an error | `<address> answered: <its words>. Nothing has changed.` |
-| It answers, but not as a hop server | `<address> did not answer as a hop server. Nothing has changed.` |
+| It answers with an error in one short line of words | `<address> answered: <its words>. Nothing has changed.` |
+| It answers, but not as a hop server: with a web page, such as a router's, or with no words | `<address> did not answer as a hop server. Nothing has changed.` |
 | `config.json` could not be written | `This Mac could not keep the new server. Nothing has changed.` |
 
 For a plain `http` address that is not on this Mac or a home network (as for `hop init`, above), the app says `This address is not encrypted. Use it only on a network you trust.` under the address, and the change can go on.

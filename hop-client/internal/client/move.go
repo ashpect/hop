@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/conscience-ai/netlayer/hop-client/internal/agent"
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
 // serverChange is a change of server, as the door's routes give it.
@@ -145,6 +146,8 @@ func (d *Door) moveAgent(ctx context.Context, old *API) {
 	}
 	revoke, cancel := context.WithTimeout(ctx, 10*time.Second)
 	_, err := old.Call(revoke, "POST", "/api/v1/keys/revoke", map[string]string{"id": id}, nil)
+	// so the old server no longer shows it as connected on the device that left
+	old.Call(revoke, "PUT", "/api/v1/client/agents", wire.AgentsRequest{Agents: []wire.Agent{{Name: "Claude Code", State: "not connected"}}}, nil)
 	cancel()
 	if err != nil {
 		slog.Warn("Claude Code's key could not be revoked at the old server", "err", err)
@@ -183,7 +186,7 @@ func changeWords(server string, err error) string {
 		return "The sign in was denied on " + server + ". Nothing has changed."
 	case errors.Is(err, errExpired), errors.Is(err, errLate):
 		return "Nobody approved this device on " + server + " in time. Nothing has changed."
-	case errors.As(err, &he):
+	case errors.As(err, &he) && he.Text != "" && len(he.Text) <= 200 && !strings.ContainsAny(he.Text, "<\n"): // one short line, never a web page
 		return fmt.Sprintf("%s answered: %s. Nothing has changed.", server, strings.TrimSuffix(he.Text, "."))
 	case errors.As(err, &ue):
 		return "hop cannot reach " + server + ". Nothing has changed."
