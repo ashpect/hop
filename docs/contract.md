@@ -83,7 +83,7 @@ curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 # Invalid password      (401)
 ```
 
-Other errors: 404 `User not found`, 429 `Too many wrong passwords. Try again in 15 minutes.` (10 wrong from one address, or 100 from any, in 15 minutes).
+Other errors: 404 `User not found`, 429 `Too many wrong passwords. Try again in 15 minutes.` (10 wrong from one address, or 100 from any, in 15 minutes; the address is the one the call comes from, or behind a front door with `TRUST_X_FORWARDED_FOR=true`, the last one in `X-Forwarded-For`).
 
 ### `GET` and `PUT /api/v1/me`
 

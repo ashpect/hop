@@ -35,6 +35,12 @@ type Config struct {
 	// trusting the bare X-Hop-Sender username if no API key is presented. For
 	// local single-machine testing ONLY — never on a shared/exposed broker.
 	DevTrustHeader bool
+	// TrustForwardedFor (TRUST_X_FORWARDED_FOR=true): a front door, such as
+	// Caddy, is the only way to this server and writes the caller's address
+	// last in X-Forwarded-For, so the count of wrong passwords by address
+	// takes it (auth.ClientAddr). Unset, the header is the caller's own text,
+	// and the server drops it.
+	TrustForwardedFor bool
 	// RulesEnabled (RULES_ENABLED, default true): false, 0, off or no, in any
 	// case, switch rules off. Every request without a live grant then prompts
 	// the owner (classic Hop), and the rule endpoints answer 503 "rules are
@@ -184,6 +190,9 @@ func LoadConfig() (*Config, error) {
 	// DEV_TRUST_HEADER: local-testing escape hatch for /mcp (see Config field).
 	devTrustHeader := strings.EqualFold(strings.TrimSpace(os.Getenv("DEV_TRUST_HEADER")), "true")
 
+	// TRUST_X_FORWARDED_FOR: only behind a front door (see Config field).
+	trustForwardedFor := strings.EqualFold(strings.TrimSpace(os.Getenv("TRUST_X_FORWARDED_FOR")), "true")
+
 	// The words that switch off a setting whose default is true, in any case.
 	off := []string{"false", "0", "off", "no"}
 
@@ -268,6 +277,7 @@ func LoadConfig() (*Config, error) {
 		LogLevel:        logLevel,
 		DevTrustHeader:  devTrustHeader,
 
+		TrustForwardedFor:      trustForwardedFor,
 		RulesEnabled:           rulesEnabled,
 		PublicBaseURL:          publicBaseURL,
 		AppBaseURL:             appBaseURL,

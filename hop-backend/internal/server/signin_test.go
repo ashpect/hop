@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/conscience-ai/netlayer/internal/app/auth"
+	"github.com/conscience-ai/netlayer/internal/app/config"
 )
 
 // Sign-in, OAuth and the length of a caller's text, over HTTP on the whole
@@ -28,7 +29,7 @@ func words(s string) string { return strings.Join(strings.Fields(s), " ") }
 // one in X-Forwarded-For, so from another the right password still gets in,
 // and the shut address stays shut.
 func TestTooManyWrongPasswordsAreRefusedAtLoginAndConsent(t *testing.T) {
-	e := newGateEnv(t, false)
+	e := newServerEnv(t, func(c *config.Config) { c.TrustForwardedFor = true }) // behind the front door
 	a := e.register()
 	clientID := e.client(gateRedirect)
 	verifier := uuid.NewString() + uuid.NewString()
@@ -63,6 +64,26 @@ func TestTooManyWrongPasswordsAreRefusedAtLoginAndConsent(t *testing.T) {
 	}
 	if r := e.post("/api/v1/login", map[string]string{"username": a.username, "password": gatePassword}); r.status != http.StatusTooManyRequests {
 		t.Errorf("login from the shut address after the other got in: status %d, want 429", r.status)
+	}
+}
+
+// With no front door (TRUST_X_FORWARDED_FOR unset, as on a home server, where
+// every caller on the network is a private address), X-Forwarded-For is the
+// caller's own text. A caller that writes a new address in it each time still
+// has only auth.PasswordTries tries, and the right password after them is
+// refused too (rv-safe-2).
+func TestNoFrontDoor_ACallerCannotPickTheAddressItsPasswordsCountAgainst(t *testing.T) {
+	e := newGateEnv(t, false)
+	a := e.register()
+	for i := 0; i < auth.PasswordTries; i++ {
+		if r := e.post("/api/v1/login", map[string]string{"username": a.username, "password": "a wrong guess"},
+			"X-Forwarded-For", fmt.Sprintf("10.9.8.%d", i)); r.status != http.StatusUnauthorized {
+			t.Fatalf("wrong password %d: %d %q", i+1, r.status, r.text)
+		}
+	}
+	if r := e.post("/api/v1/login", map[string]string{"username": a.username, "password": gatePassword},
+		"X-Forwarded-For", "10.9.8.250"); r.status != http.StatusTooManyRequests {
+		t.Errorf("the right password from an address of the caller's own choosing: status %d, want 429", r.status)
 	}
 }
 

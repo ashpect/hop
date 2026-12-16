@@ -217,6 +217,7 @@ The server reads the environment, and a `.env` in the folder it starts in. The e
 | `APP_DIR` | the folder `app` next to the server's binary, when it holds `index.html` | The built app (`hop-frontend/dist`). The server serves it on every `GET` outside its own paths (`/api/`, `/mcp`, `/oauth/`, `/.well-known/`, `/health`, `/connect/`), and a path that is no file gets `index.html`. Set, but with no `index.html` in it: the server does not start. No app: `/` answers `Hello, World!` and other paths 404, as before |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `DEV_TRUST_HEADER` | `false` | `true` lets `/mcp` take a bare `X-Hop-Sender: <username>` with no key. Anyone can then act as anyone. Local tests only. The server does not say at start that it is on |
+| `TRUST_X_FORWARDED_FOR` | `false` | `true` only when a front door, such as Caddy, is the only way to the server and writes the caller's address last in `X-Forwarded-For`: the count of wrong passwords by address then takes that address. Unset, the server drops the header, which any caller could write, and counts by the address the call comes from |
 | `OAUTH_SIGNING_KEY` | derived from `JWT_SECRET` | Signs OAuth access tokens for `/mcp` |
 | `OAUTH_REDIRECT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | Where an OAuth sign in may go back to, over https. `localhost`, `127.0.0.1` and `[::1]` are always allowed |
 | `CLERK_ISSUER`, `CLERK_JWKS_URL`, `CLERK_AUTHORIZED_PARTIES` | empty | "Sign in with Google" through Clerk. With no issuer it is off, and `/api/v1/auth/clerk*` answer 501 |

@@ -69,6 +69,7 @@ A Mac that is set up on another hop server moves here with Change server, on its
 ## What stays rough
 
 - **Plain http on the network.** Anyone on the network can read what goes to hop and back: the password at sign in, the files and the answers that are shared. Use it only on a network you trust.
+- **On a Mac, hop sees every caller as one address.** Docker Desktop passes each connection on from an address of its own, so the count of wrong passwords counts everyone together: ten wrong passwords for your username, from anyone on the network, shut your password sign in for 15 minutes. The app through `hop open` on a device that is set up does not use your password and keeps working.
 - **The address must not change.** It is in `selfhost/.env` and in every Mac's `config.json`. Give the server's computer a fixed address in your router (often called a DHCP reservation). If it changes anyway: put the new address in `PUBLIC_BASE_URL` in `selfhost/.env` and run `up.sh`. Then on each Mac stop `hop run`, put the new address in `server` in `~/.hop-client/config.json`, start `hop run` again, and Connect Claude Code again on the device's page.
 - **Everyone who shares must be on this one server.** A connection is between two accounts on the same server. A person on another hop server cannot connect with a person here.
 - **No link to hop.ashpect.me.** Accounts, connections and devices there are not here, and nothing moves between the two.

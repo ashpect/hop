@@ -20,9 +20,14 @@ const (
 	maxResultBytes  = 70 << 20
 )
 
-// limited is the handler the server runs: h, with the cap of each route.
-func limited(h http.Handler) http.Handler {
+// limited is the handler the server runs: h, with the cap of each route. With
+// no front door (TRUST_X_FORWARDED_FOR), X-Forwarded-For is the caller's own
+// text, and is dropped before auth.ClientAddr can read it.
+func limited(h http.Handler, frontDoor bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !frontDoor {
+			r.Header.Del("X-Forwarded-For")
+		}
 		n := int64(maxRequestBytes)
 		switch {
 		case r.URL.Path == "/api/v1/client/resources":
@@ -56,7 +61,7 @@ func New(cfg *config.Config, database *db.DB) *Server {
 	// create the http.Server now so it can be referenced for graceful shutdown
 	s.httpServer = &http.Server{
 		Addr:    ":" + cfg.Port,
-		Handler: limited(mux),
+		Handler: limited(mux, cfg.TrustForwardedFor),
 		// WriteTimeout must exceed the longest call: a hop_request waits up
 		// to 110 seconds for a run after the screen's 20 seconds. ReadTimeout
 		// stays short; the results route sets its own read deadline.
