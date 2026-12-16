@@ -64,8 +64,11 @@ type Agent struct {
 }
 
 // RegisterDeviceRequest is POST /api/v1/devices, made with a web session.
+// DeviceID names a device of the caller to sign in again: it gets a new
+// credential and is answered as it is. Any other id adds a new device.
 type RegisterDeviceRequest struct {
-	Name string `json:"name"`
+	Name     string `json:"name"`
+	DeviceID string `json:"device_id,omitempty"`
 }
 
 // RegisterDeviceResponse carries the device credential, shown once.

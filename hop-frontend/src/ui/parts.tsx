@@ -3,6 +3,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { errorText } from "../api/http";
+import { folderName, homeWords } from "../lib/server";
 import { Icon } from "./marks";
 
 type B = ButtonHTMLAttributes<HTMLButtonElement>;
@@ -27,7 +28,7 @@ export const AllowButton = ({ words, ...p }: B & { words: string }) => (
 );
 
 /** a room's one serif heading and at most one line under it */
-export function Heading({ title, children, size }: { title: string; children?: ReactNode; size?: "room-h" | "first" }) {
+export function Heading({ title, children, size }: { title: string; children?: ReactNode; size?: "room-h" }) {
   return (
     <div className="head">
       <h1 className={`h1 ${size ?? ""}`}>{title}</h1>
@@ -70,5 +71,19 @@ export function Switch({ on, label, onFlip, disabled }: { on: boolean; label: st
         <span className="knob" />
       </span>
     </button>
+  );
+}
+
+/** the hop folder: its tile, its name and where it is, then any buttons */
+export function FolderLine({ path, boxed, children }: { path: string; boxed?: boolean; children?: ReactNode }) {
+  return (
+    <div className={"folder" + (boxed ? " boxed" : "")}>
+      <span aria-hidden="true" className="folder-tile">{Icon.folder(22)}</span>
+      <div className="folder-text">
+        <div className="folder-name">{folderName(path)}</div>
+        <div className="folder-path">{homeWords(path)}</div>
+      </div>
+      {children}
+    </div>
   );
 }

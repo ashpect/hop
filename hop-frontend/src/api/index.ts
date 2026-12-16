@@ -8,7 +8,8 @@ import type {
   ActivityResponse, ClerkAuthResponse, ClerkCompleteRequest, ClerkExchangeRequest, ConnectionsResponse,
   ConversationResponse, DecideResponse, Device, DeviceDecideResponse, DeviceInfoResponse, DevicesResponse,
   GrantsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, RegisterRequest, RegisterResponse,
-  Resource, ResourcesResponse, RevokeEverythingResponse, RevokeRuleResponse, Rule, RulesResponse, ServerChange, SetupRequest, WaitingResponse,
+  Resource, ResourcesResponse, RevokeEverythingResponse, RevokeRuleResponse, Rule, RulesResponse, ServerChange, SetupRequest, SetupStatus,
+  WaitingResponse,
 } from "./types";
 
 export interface GrantsQuery { side?: "given" | "held"; person?: string; resource?: string }
@@ -83,8 +84,15 @@ const real = {
   changeServer: (server: string) => post<ServerChange>("/local/v1/server/change", { server }),
   serverChange: () => get<ServerChange>("/local/v1/server/change"),
   stopServerChange: () => post<ServerChange>("/local/v1/server/stop"),
-  /** the Hop app before this Mac is set up: the door signs in and sets it up */
-  setUp: (body: SetupRequest) => post<LocalStatus>("/local/v1/setup", body),
+  /** the Hop app before this Mac is set up: the door signs in (step 1), then
+      makes the hop folder (step 2); /welcome ends with welcomeDone */
+  setUp: (body: SetupRequest) => post<LocalStatus | SetupStatus>("/local/v1/setup", body),
+  setUpFolder: () => post<LocalStatus>("/local/v1/setup/folder"),
+  welcomeDone: () => post<LocalStatus>("/local/v1/welcome/done"),
+  /** the Hop app only: this Mac signs out, and keeps its folder and its device */
+  signOutMac: () => post<{ status: "signed out" }>("/local/v1/signout"),
+  /** moves the hop folder itself into to, keeping its name */
+  moveFolder: (to: string) => post<LocalStatus>("/local/v1/folder/move", { to }),
 
   /* signing in when the app runs on its own (3.1) */
   login: (body: LoginRequest) => post<LoginResponse>(`${V1}/login`, body),

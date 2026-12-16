@@ -140,6 +140,19 @@ describe("the paths of contract part 3", () => {
     await api.openFolder();
     expect(last()).toMatchObject({ url: "/local/v1/open-folder", method: "POST", body: undefined });
   });
+  it("sets the Hop app up, signs this Mac out, and moves the hop folder at the door", async () => {
+    answer();
+    await api.setUp({ server: "https://hop.ashpect.me", username: "maya", password: "x" });
+    expect(last()).toMatchObject({ url: "/local/v1/setup", method: "POST", body: { server: "https://hop.ashpect.me", username: "maya", password: "x" } });
+    await api.setUpFolder();
+    expect(last()).toMatchObject({ url: "/local/v1/setup/folder", method: "POST", body: undefined });
+    await api.welcomeDone();
+    expect(last()).toMatchObject({ url: "/local/v1/welcome/done", method: "POST", body: undefined });
+    await api.signOutMac();
+    expect(last()).toMatchObject({ url: "/local/v1/signout", method: "POST", body: undefined });
+    await api.moveFolder("/Users/maya/Documents");
+    expect(last()).toMatchObject({ url: "/local/v1/folder/move", method: "POST", body: { to: "/Users/maya/Documents" } });
+  });
   it("starts, reads and stops a change of server at the door (4.9)", async () => {
     answer(200, '{"state":"none"}');
     await api.changeServer("http://192.168.1.20:3931");

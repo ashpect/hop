@@ -881,6 +881,94 @@ func TestD40_RemovingADeviceEndsItsKeys(t *testing.T) {
 	check(t, "runs", home.count(), 2)
 }
 
+// D40: signing in again on a device names it: the owner's device that is
+// not removed gets a new credential and stays as it is, with its resources,
+// switches and grants. Any other id adds a new device, and says nothing of
+// another owner's.
+func TestD40_SignInAgainKeepsTheDevice(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("client-notes.md", "read")
+	w.allowed("dev", "client-notes.md", "read", map[string]any{"period": "forever"})
+	again := w.as("maya").post("/api/v1/devices", map[string]string{"name": "Another name", "device_id": w.mac.id})
+	d, _ := again.body["device"].(map[string]any)
+	if again.status != http.StatusOK || d["id"] != w.mac.id || d["ident"] != "hop@"+w.p["maya"].username+"-macbook" || d["name"] != "MacBook" ||
+		d["resources"] != 4.0 || d["resources_on"] != 1.0 || again.str("token") == w.mac.token {
+		t.Fatalf("signing in again: %d %s", again.status, again.text)
+	}
+	if r := w.dev(w.mac).get("/api/v1/client/me"); r.status != http.StatusUnauthorized {
+		t.Errorf("the old credential: %d %q", r.status, r.text)
+	}
+	w.mac.token = again.str("token")
+	check(t, "the new credential", w.dev(w.mac).get("/api/v1/client/me").body["device"].(map[string]any)["id"], w.mac.id)
+	check(t, "Dev's grant", len(w.grants("dev", "side=held")), 1)
+	w.serve(w.mac)
+	check(t, "Dev's agent", w.ask("dev", "maya", "client-notes.md", "read", nil).out.State, "ran")
+	check(t, "devices", len(w.as("maya").get("/api/v1/devices").body["devices"].([]any)), 2)
+
+	if r := w.as("maya").post("/api/v1/devices", map[string]string{"name": " ", "device_id": w.mac.id}); r.status != http.StatusBadRequest || r.text != "name must be 1-60 characters" {
+		t.Errorf("no name: %d %q", r.status, r.text)
+	}
+	w.as("maya").post("/api/v1/devices/remove", map[string]string{"id": w.home.id})
+	for what, id := range map[string]string{"an id that is no device": "not-an-id", "a removed device": w.home.id} {
+		r := w.as("maya").post("/api/v1/devices", map[string]string{"name": "Spare Mac", "device_id": id})
+		if got := r.body["device"].(map[string]any)["id"]; r.status != http.StatusOK || got == id || got == w.mac.id {
+			t.Errorf("%s: %d %s", what, r.status, r.text)
+		}
+	}
+	devs := w.as("dev").post("/api/v1/devices", map[string]string{"name": "MacBook", "device_id": w.mac.id})
+	if d := devs.body["device"].(map[string]any); devs.status != http.StatusOK || d["id"] == w.mac.id || d["resources"] != 0.0 {
+		t.Errorf("Dev names Maya's device: %d %s", devs.status, devs.text)
+	}
+	check(t, "Maya's device is still hers", w.dev(w.mac).get("/api/v1/client/me").status, http.StatusOK)
+}
+
+// D40, 05 "Leaving": signing out on a device keeps it, with its resources,
+// switches and grants. Its credential and the keys it made end at once, its
+// agents read not connected, it is offline, and what was allowed for it and
+// not yet sent fails as unreachable. Signing in again brings it back.
+func TestD40_SignOutKeepsTheDevice(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("resume-2026.pdf", "read")
+	made := w.dev(w.mac).post("/api/v1/keys", map[string]string{"label": "Claude Code on MacBook"})
+	w.dev(w.mac).put("/api/v1/client/agents", wire.AgentsRequest{Agents: []wire.Agent{{Name: "Claude Code", State: "connected"}}})
+	asked := w.allowed("priya", "resume-2026.pdf", "read", nil) // once; nobody polls, so it waits to be sent
+
+	if r := w.dev(w.mac).post("/api/v1/client/signout", nil); r.status != http.StatusOK || r.text != `{"status":"signed out"}` {
+		t.Fatalf("sign out: %d %q", r.status, r.text)
+	}
+	if r := w.dev(w.mac).get("/api/v1/client/me"); r.status != http.StatusUnauthorized || r.text != "unknown or removed device" {
+		t.Errorf("the credential after the sign out: %d %q", r.status, r.text)
+	}
+	if r := w.dev(w.mac).post("/api/v1/client/signout", nil); r.status != http.StatusUnauthorized {
+		t.Errorf("a second sign out: %d %q", r.status, r.text)
+	}
+	if r := w.as("maya").post("/api/v1/client/signout", nil); r.status != http.StatusForbidden || r.text != "this route is for a device" {
+		t.Errorf("a web session signs a device out: %d %q", r.status, r.text)
+	}
+	w.e.refused("the key the MacBook made", whyBadKey, "Authorization", "Bearer "+made.str("key"))
+	check(t, "the request allowed and not sent", w.one(`SELECT CONCAT(state, ' ', reason) FROM requests WHERE id = ?`, asked), "failed unreachable")
+	check(t, "the once grant is live again", w.one(`SELECT used_at IS NULL AND ended_at IS NULL FROM grants WHERE holder_id = ?`, w.p["priya"].id), "1")
+	var mac map[string]any
+	for _, x := range w.as("maya").get("/api/v1/devices").body["devices"].([]any) {
+		if x.(map[string]any)["id"] == w.mac.id {
+			mac = x.(map[string]any)
+		}
+	}
+	if mac == nil || mac["online"] != false || mac["resources"] != 4.0 || mac["resources_on"] != 1.0 || mac["answer_requests"] != true {
+		t.Fatalf("the MacBook after the sign out: %v", mac)
+	}
+	check(t, "its agents", mac["agents"], []any{map[string]any{"name": "Claude Code", "state": "not connected"}})
+	check(t, "Priya's request", w.ask("priya", "maya", "resume-2026.pdf", "read", nil).text, "The owner's device cannot be reached right now.")
+
+	again := w.as("maya").post("/api/v1/devices", map[string]string{"name": "MacBook", "device_id": w.mac.id})
+	if d := again.body["device"].(map[string]any); d["id"] != w.mac.id || d["resources_on"] != 1.0 {
+		t.Fatalf("signing in again: %d %s", again.status, again.text)
+	}
+	w.mac.token = again.str("token")
+	w.serve(w.mac)
+	check(t, "Priya's request once it is back", w.ask("priya", "maya", "resume-2026.pdf", "read", nil).out.State, "ran")
+}
+
 // D41: a custom resource comes through the same endpoints as a file: a test
 // client registers it, a connection requests it with typed params, and the
 // client answers with the fields the action gives.

@@ -35,7 +35,8 @@ icon (`icon.swift` draws it), signs ad hoc, and makes the DMG with a link to App
 assembles in a temporary folder, so a failed build leaves the last good `build/Hop.app`.
 
 `build/Hop.app/Contents/MacOS/Hop --check` tests the shell's own logic with no window: the events,
-the paths a page may open, the door's origin, the menu bar title. With a script after it
+the paths a page may open, the door's origin, the menu bar title, the questions `hopAsk` takes, and
+`hopAsk` itself answering a page of the door and refusing a page of another origin. With a script after it
 (`--check hop-mac/check-child.sh`) it also runs that stand-in as the child: its events arrive,
 its stderr reaches the log, it is started again when it ends, and quitting ends it. CI runs both.
 
@@ -46,14 +47,25 @@ its stderr reaches the log, it is started again when it ends, and quitting ends 
 | Event | Meaning | The shell |
 |---|---|---|
 | `{"event":"door","url":"http://127.0.0.1:<port>/open?k=<key>"}` | the door listens (once, first) | loads it in the window |
-| `{"event":"state","state":"setup"}` | not set up, or the device was removed | reloads `/` and `/menu` |
+| `{"event":"state","state":"setup"}` | not set up, signed in with no hop folder yet, signed out, or the device was removed | reloads `/` and `/menu` |
 | `{"event":"state","state":"busy"}` | another hop runs on this Mac | reloads `/` and `/menu` |
 | `{"event":"state","state":"running"}` | signed in and running; again after Change server | reloads `/` and `/menu` (only `/menu` when it was running already) |
 | `{"event":"waiting","count":N}` | requests and people waiting on the owner | shows N in the menu bar, and fires `hop:waiting` in both pages, which read again |
 
 The pages talk back with `window.webkit.messageHandlers.hop.postMessage(...)`:
 `{open: "/requests"}` shows the window at that path, `{height: N}` sizes the popover (80 to 600).
-Only the door's own pages are heard. Any other address opens in the default browser.
+
+A question with an answer goes to the second handler, `window.webkit.messageHandlers.hopAsk.postMessage(m)`,
+which returns a promise:
+
+| m | The answer |
+|---|---|
+| `{ask: "login"}` | `{on, can, version}`: Open at Login is on; it can be (Hop is in an Applications folder); the app's version, such as `"1.0.107"` |
+| `{login: true}` or `{login: false}` | switches Open at Login (on only from an Applications folder), then the same as `{ask: "login"}` with what is true now |
+| `{ask: "folder"}` | the folder picker as a sheet on the window (one folder, "Choose"): `{path: "/Users/maya/Documents"}`, or `{path: null}` when the owner cancels |
+
+Anything else, or a question from another page, rejects the promise.
+Only the door's own pages are heard, in their main frame. Any other address opens in the default browser.
 
 Only one Hop.app runs: a second copy, such as the one in the disk image, shows the first and ends.
 
@@ -84,7 +96,8 @@ moves to `hop.log.1` and a new one starts. Nothing about a password is ever writ
 
 The first time hop runs signed in from `/Applications` or `~/Applications`, it turns on Open at
 Login once, and macOS tells the owner. After that it is the owner's to switch, from the Hop menu,
-the menu bar item, or System Settings. From any other place the item is greyed out.
+the menu bar item, the app's own switch (the last step of setting up, and Settings), or System Settings.
+From any other place it cannot be switched on.
 
 ## Signing
 

@@ -388,3 +388,79 @@ func TestHopOpen(t *testing.T) {
 		t.Fatalf("opened %q", opened)
 	}
 }
+
+func TestDoorMovesTheHopFolder(t *testing.T) {
+	dt := newDoorTest(t)
+	root := t.TempDir()
+	desk, docs, taken := filepath.Join(root, "Desktop"), filepath.Join(root, "Documents"), filepath.Join(root, "Taken")
+	folder := filepath.Join(desk, "hop-shared")
+	os.MkdirAll(filepath.Join(folder, "design-drafts"), 0o755)
+	os.MkdirAll(docs, 0o755)
+	os.MkdirAll(filepath.Join(taken, "hop-shared"), 0o755)
+	os.WriteFile(filepath.Join(folder, "a.txt"), []byte("a"), 0o644)
+	dt.d.Settings.Folder, dt.d.Config.Token = folder, deviceToken
+	moved := 0
+	dt.d.Moved = func() { moved++ }
+	move := func(to string) (int, string) {
+		t.Helper()
+		b, _ := json.Marshal(map[string]string{"to": to})
+		code, body, _ := dt.call(t, "POST", "/local/v1/folder/move", string(b), nil)
+		return code, strings.TrimSpace(body)
+	}
+	locked := filepath.Join(root, "Locked")
+	os.MkdirAll(locked, 0o500)
+	for _, c := range []struct {
+		to   string
+		code int
+		says string
+	}{
+		{"Documents", 400, "Choose a folder on this Mac."},
+		{filepath.Join(root, "nowhere"), 400, "Choose a folder on this Mac."},
+		{filepath.Join(folder, "a.txt"), 400, "Choose a folder on this Mac."},
+		{folder, 400, "The hop folder cannot go inside itself."},
+		{filepath.Join(folder, "design-drafts"), 400, "The hop folder cannot go inside itself."},
+		{desk, 400, "The hop folder is there already."},
+		{taken, 409, "There is a hop-shared in " + taken + " already. Choose another place."},
+		{locked, 409, "macOS does not let hop move its folder to " + locked + ". Allow it in System Settings, Privacy & Security, Files and Folders, then try again."},
+	} {
+		if code, body := move(c.to); code != c.code || body != c.says {
+			t.Fatalf("to %s: %d %q", c.to, code, body)
+		}
+	}
+	dt.d.runs.RLock() // a run goes on
+	if code, body := move(docs); code != 409 || body != "A request is running right now. Try again in a moment." {
+		t.Fatalf("while a run goes on: %d %q", code, body)
+	}
+	dt.d.runs.RUnlock()
+	os.Chmod(dt.d.Settings.Home, 0o500) // config.json cannot be written: the folder goes back
+	code, body := move(docs)
+	os.Chmod(dt.d.Settings.Home, 0o700)
+	if _, err := os.Stat(filepath.Join(folder, "a.txt")); code != 500 || body != "This Mac could not keep the new place of the hop folder. Nothing has changed." || err != nil {
+		t.Fatalf("with config.json shut: %d %q, the folder: %v", code, body, err)
+	}
+	if moved != 0 {
+		t.Fatal("a refused move restarted the work")
+	}
+
+	dest := filepath.Join(docs, "hop-shared")
+	if code, body := move(docs + "/"); code != 200 || !strings.Contains(body, `"hop_folder":"`+dest+`"`) {
+		t.Fatalf("move: %d %s", code, body)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "a.txt")); err != nil || moved != 1 || dt.d.folder() != dest {
+		t.Fatalf("after the move: %v, restarted %d times, door's folder %q", err, moved, dt.d.folder())
+	}
+	if _, err := os.Stat(folder); err == nil {
+		t.Fatal("the old place still holds the hop folder")
+	}
+	if cfg, _ := LoadConfig(dt.d.Settings.Home); cfg.Folder != dest || cfg.Token != deviceToken {
+		t.Fatalf("config.json: %+v", cfg)
+	}
+	os.RemoveAll(dest)
+	if code, body := move(root); code != 409 || body != missingWords(dest) {
+		t.Fatalf("the hop folder missing: %d %q", code, body)
+	}
+	// Only hop app signs a Mac out.
+	if code, _, _ := dt.call(t, "POST", "/local/v1/signout", "", nil); code != 404 {
+		t.Fatalf("sign out at hop run's door: %d", code)
+	}
+}

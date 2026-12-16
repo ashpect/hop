@@ -213,8 +213,8 @@ export function makeWorld(opts: { now?: () => number } = {}) {
 
   const local: LocalStatus = {
     server: "http://127.0.0.1:3931", username: "maya",
-    device: { id: "dev-macbook", ident: "hop@maya-macbook", name: "MacBook" }, hop_folder: "/Users/maya/Desktop/hop",
-    agents: [{ id: "claude-code", name: "Claude Code", found: true, connected: true }],
+    device: { id: "dev-macbook", ident: "hop@maya-macbook", name: "MacBook" }, hop_folder: "/Users/maya/Desktop/hop-shared",
+    agents: [{ id: "claude-code", name: "Claude Code", found: true, connected: true }], app: true,
   };
   let change: ServerChange = { state: "none" };
 
@@ -710,8 +710,21 @@ export function makeWorld(opts: { now?: () => number } = {}) {
       return { ...change };
     },
 
+    // The folder moves on paper: the files stay where the list has them.
+    moveFolder: async (to: string) => {
+      const name = local.hop_folder.split("/").pop()!;
+      if (!to.startsWith("/")) throw new ApiError("Choose a folder on this Mac.", 400);
+      if (to === local.hop_folder.slice(0, -name.length - 1)) throw new ApiError("The hop folder is there already.", 409);
+      local.hop_folder = `${to}/${name}`;
+      return structuredClone(local);
+    },
+    welcomeDone: async () => structuredClone(local),
+    // Signing out loads the app again, which starts the sample world again.
+    signOutMac: async () => ({ status: "signed out" as const }),
+
     // The fixtures world is always signed in as Maya; these only keep the type.
     setUp: async () => structuredClone(local),
+    setUpFolder: async () => structuredClone(local),
     login: async () => ({ ...me, token: "fixtures" }),
     register: async () => ({ ...me }),
     clerkExchange: async () => ({ ...me, token: "fixtures" }),

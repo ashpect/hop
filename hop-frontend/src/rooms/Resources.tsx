@@ -1,21 +1,23 @@
 // Resources (hop-design.md 6.3, 02-resources.md): what the owner shares, and
-// what could be shared, at a glance. Tabs On, Off and All, one search, one
-// "Add resource". Grouped by device, the current device first; custom
+// what could be shared, at a glance. Tabs On, Off and All, one search, "Add
+// resource", and "Add a custom resource", a pop-up (design: CustomAdd) that
+// /resources?add=custom opens; custom resources come later. Grouped by device, the current device first; custom
 // resources first, then one "Files" row per device that opens and closes,
 // four files at a time. No switches in the list: a row opens the resource.
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import type { Resource } from "../api/types";
 import { useChange, useDevices, useLocal, useResources } from "../lib/queries";
 import { hasDoor, useMode } from "../lib/mode";
 import { filesRow, groupByDevice, hasMore, isOn, shownFiles, tabCounts, type View } from "../lib/resources";
+import { homeWords } from "../lib/server";
 import { ago } from "../lib/time";
 import { useNow } from "../lib/useTick";
 import { deviceState, reachable, upperFirst } from "../lib/words";
 import { toast } from "../components/Toast";
 import { Dot, Icon, Thing } from "../ui/marks";
-import { Empty, Failed, Heading, LinkButton, MainButton } from "../ui/parts";
+import { Empty, Failed, Heading, LinkButton, MainButton, SecondButton } from "../ui/parts";
 
 const TABS: [View, string][] = [["on", "On"], ["off", "Off"], ["all", "All"]];
 
@@ -67,6 +69,30 @@ function Row({ r, view, now, inner }: { r: Resource; view: View; now: number; in
   );
 }
 
+/** Add a custom resource: a real dialog. Not in this version yet, so nothing
+    in it can be sent. Escape and Cancel close it, and focus goes back. */
+function CustomAdd({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} className="pop" aria-labelledby="pop-h" onClose={onClose}>
+      <div className="step-top">
+        <h2 id="pop-h">Add a custom resource.</h2>
+        <p className="lede">A resource can be anything, go wild.<br />Claude Code sets it up, and you approve it.</p>
+      </div>
+      <p className="say-band">Not in this version yet. Files and folders work today.</p>
+      <div className="step-acts">
+        <MainButton disabled>Coming later</MainButton>
+        <button type="button" className="btn-quiet big" onClick={() => ref.current?.close()}>Cancel</button>
+        <Link to="/learn/custom" className="link small end">{Icon.info(17)}How it works</Link>
+      </div>
+    </dialog>
+  );
+}
+
 export function Resources() {
   const now = useNow();
   const mode = useMode();
@@ -78,10 +104,11 @@ export function Resources() {
   const [q, setQ] = useState("");
   const [more, setMore] = useState<Record<string, boolean>>({});
   const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [params, setParams] = useSearchParams();
   // "Add resource" opens the hop folder and says where it is (02 open point 5).
   const add = useChange(
     async () => (hasDoor(mode) ? api.openFolder() : null),
-    () => toast(`Drop a file or a folder into ${local?.hop_folder ?? "the hop folder on your Mac"}. It shows here with every action off.`, "ok"),
+    () => toast(`Drop a file or a folder into ${local ? homeWords(local.hop_folder) : "the hop folder on your Mac"}. It shows here with every action off.`, "ok"),
   );
   if (resources.error) return <Failed error={resources.error} />;
   if (!list) return null;
@@ -115,6 +142,7 @@ export function Resources() {
             <MainButton style={{ padding: "0 20px 0 16px", gap: 8 }} disabled={add.isPending} onClick={() => add.mutate(undefined)}>
               {Icon.plus()}Add resource
             </MainButton>
+            <SecondButton onClick={() => setParams({ add: "custom" })}>Add a custom resource</SecondButton>
           </div>
         </div>
         {groups.length > 0 && (
@@ -195,6 +223,8 @@ export function Resources() {
         ) : (
           <Empty>{view === "on" ? "Nothing is shared yet." : view === "off" ? "Nothing is off." : "Nothing is here yet."}</Empty>
         ))}
+
+      {params.get("add") === "custom" && <CustomAdd onClose={() => setParams({}, { replace: true })} />}
 
       <p className="legend">
         <span><span aria-hidden="true" className="dot s7" />Actively shared</span>

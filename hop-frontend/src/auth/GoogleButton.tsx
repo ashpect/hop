@@ -65,7 +65,7 @@ export default function GoogleButton({ busy: outerBusy }: { busy?: boolean }) {
 
   return (
     <>
-      <SecondButton onClick={() => void go()} disabled={disabled} className="wide-btn" style={{ marginTop: 22 }}>
+      <SecondButton onClick={() => void go()} disabled={disabled} className="wide-btn" style={{ marginTop: 0 }}>
         <GoogleMark />
         {busy ? "Taking you to Google…" : "Continue with Google"}
       </SecondButton>

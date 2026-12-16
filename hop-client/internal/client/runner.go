@@ -39,6 +39,7 @@ type Runner struct {
 	Own      func(key string) (Item, bool) // this device's own list: what it registered
 	Agent    agent.Agent
 	Saved    func()        // a new version was saved in the hop folder
+	Runs     *sync.RWMutex // held for reading while a run goes on, so the hop folder does not move under it; nil for none
 	Limit    time.Duration // RunLimit
 	Slots    int           // Slots
 	TempRoot string        // where boxes are made; "" for the system's temp folder
@@ -293,6 +294,11 @@ func (r *Runner) Loop(ctx context.Context) error {
 			go func() {
 				defer wg.Done()
 				defer func() { <-slots }()
+				if r.Runs != nil {
+					// ponytail: a run handed out while the folder moves waits, then looks in the old place and fails; the move takes a moment.
+					r.Runs.RLock()
+					defer r.Runs.RUnlock()
+				}
 				started := time.Now()
 				res := r.Handle(ctx, work.Device.AnswerRequests, run)
 				slog.Info("run", "request", run.RequestID, "resource", run.Resource.Name, "action", run.Action.Name,

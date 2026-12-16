@@ -157,6 +157,12 @@ describe("the local door in fixtures", () => {
     expect((await api.devices()).devices[0].agents.map((a) => a.name)).toEqual(["Hermes"]);
     expect((await api.connectAgent("claude-code")).agents[0].connected).toBe(true);
   });
+  it("moves the hop folder, keeping its name, and says when it is there already", async () => {
+    const api = world();
+    expect((await api.localStatus()).hop_folder).toBe("/Users/maya/Desktop/hop-shared");
+    expect((await api.moveFolder("/Users/maya/Documents")).hop_folder).toBe("/Users/maya/Documents/hop-shared");
+    await expect(api.moveFolder("/Users/maya/Documents")).rejects.toMatchObject({ message: "The hop folder is there already." });
+  });
 });
 
 describe("People and Rules in the sample world", () => {

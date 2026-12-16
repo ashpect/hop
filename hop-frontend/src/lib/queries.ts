@@ -3,10 +3,14 @@
 // page (the badge, a section label, a heading line) agrees after an answer.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import type { ActivityQuery, GrantsQuery } from "../api";
 import { errorText } from "../api/http";
+import type { LoginItem } from "../api/types";
 import { toast } from "../components/Toast";
+import { askShell, hasDoor, hasShell, useMode } from "./mode";
+import { signOutEverywhere } from "./sso";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, refetchInterval: false, staleTime: Infinity });
 export const useWaiting = (enabled = true) => useQuery({ queryKey: ["requests"], queryFn: api.waiting, enabled });
@@ -21,6 +25,9 @@ export const useConversation = () => useQuery({ queryKey: ["conversation"], quer
 /** the client's local door; only asked when there is one */
 export const useLocal = (enabled: boolean) =>
   useQuery({ queryKey: ["local"], queryFn: api.localStatus, enabled, refetchInterval: false });
+/** Open Hop when you log in, through the Hop app's shell; only asked inside it */
+export const useLoginItem = () =>
+  useQuery({ queryKey: ["login"], queryFn: () => askShell<LoginItem>({ ask: "login" })!, enabled: hasShell(), refetchInterval: false });
 /** a change of server, through the door; read every 2 seconds while it waits */
 export const useServerChange = (enabled: boolean) =>
   useQuery({ queryKey: ["server-change"], queryFn: api.serverChange, enabled,
@@ -35,6 +42,18 @@ export function useChange<V, T>(fn: (v: V) => Promise<T>, onDone?: (t: T, v: V) 
     onError: (e) => toast(errorText(e), "err"),
     onSettled: () => qc.invalidateQueries(),
   });
+}
+
+/** Sign out (design: IconMenu, Settings). The Hop app asks first (ask), then
+    signs this Mac out through its door and loads the app again, at step 1. On
+    its own the app signs out at once. With hop run there is none: null. */
+export function useSignOut(): { ask: boolean; busy: boolean; go: () => void } | null {
+  const mode = useMode();
+  const navigate = useNavigate();
+  const app = !!useLocal(hasDoor(mode)).data?.app;
+  const mac = useChange((_: void) => api.signOutMac(), () => window.location.assign("/"));
+  if (mode.kind === "standalone") return { ask: false, busy: false, go: () => void signOutEverywhere().then(() => navigate("/signin")) };
+  return app ? { ask: true, busy: mac.isPending, go: () => mac.mutate() } : null;
 }
 
 /** Revoke on a grant: the grant ends now. Its line stays, dimmed, reading

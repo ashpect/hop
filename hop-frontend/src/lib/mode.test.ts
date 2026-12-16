@@ -1,6 +1,6 @@
 // Client mode or sign in (contract 4.9, GET /local/v1/status).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { detectMode, inApp, openPage, postHeight } from "./mode";
+import { askShell, detectMode, hasShell, inApp, openPage, postHeight } from "./mode";
 
 const answer = (status: number, body: string) => (async () => new Response(body, { status })) as unknown as typeof fetch;
 const STATUS = JSON.stringify({
@@ -39,10 +39,13 @@ describe("how the app was opened", () => {
     expect(await detectMode(true, answer(500, ""))).toEqual({ kind: "fixtures" });
   });
   it("knows the Hop app before this Mac is set up, with what the sign in needs", async () => {
-    const body = { app: true, setup: true, server: "https://hop.ashpect.me", username: "maya", hop_folder: "/Users/maya/Desktop/hop", new_folder: "/Users/maya/Desktop/hop-shared", message: "" };
+    const body = { app: true, setup: true, server: "https://hop.ashpect.me", username: "maya", message: "" };
     const m = await detectMode(false, answer(200, JSON.stringify(body)));
     expect(m).toEqual({ kind: "setup", status: body });
     expect(inApp(m)).toBe(true);
+    // step 2: signed in, no hop folder yet
+    const folder = { ...body, step: "folder", hop_folder: "/Users/maya/Desktop/hop-shared" };
+    expect(await detectMode(false, answer(200, JSON.stringify(folder)))).toEqual({ kind: "setup", status: folder });
   });
   it("knows the Hop app waits while another hop runs on this Mac", async () => {
     const m = await detectMode(false, answer(200, JSON.stringify({ app: true, busy: true })));
@@ -73,6 +76,15 @@ describe("the Hop app's shell", () => {
     expect(sent).toEqual([{ open: "/requests" }]);
     expect(went).toEqual(["/requests"]);
     expect(inApp({ kind: "standalone" })).toBe(true);
+  });
+  it("asks the shell with a reply, and nothing without it", async () => {
+    expect(hasShell()).toBe(false);
+    expect(askShell({ ask: "login" })).toBeNull();
+    const asked: unknown[] = [];
+    vi.stubGlobal("webkit", { messageHandlers: { hopAsk: { postMessage: async (m: unknown) => (asked.push(m), { on: true, can: true, version: "1.0.107" }) } } });
+    expect(hasShell()).toBe(true);
+    expect(await askShell({ ask: "login" })).toEqual({ on: true, can: true, version: "1.0.107" });
+    expect(asked).toEqual([{ ask: "login" }]);
   });
   it("hears the popover's height when it changes, and nothing without the shell", () => {
     let h = 180.4;

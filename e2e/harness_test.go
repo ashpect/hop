@@ -625,6 +625,10 @@ type device struct {
 	Online         bool   `json:"online"`
 	AnswerRequests bool   `json:"answer_requests"`
 	Resources      int    `json:"resources"`
+	Agents         []struct {
+		Name  string `json:"name"`
+		State string `json:"state"`
+	} `json:"agents"`
 }
 
 type rule struct {
@@ -713,7 +717,13 @@ func (w *world) activity(who, query string) []activityItem {
 
 func (w *world) item(id string) activityItem {
 	w.t.Helper()
-	items := w.activity("maya", "side=all&id="+url.QueryEscape(id))
+	return w.itemOf("maya", id)
+}
+
+// itemOf is one request in who's activity, either side.
+func (w *world) itemOf(who, id string) activityItem {
+	w.t.Helper()
+	items := w.activity(who, "side=all&id="+url.QueryEscape(id))
 	if len(items) != 1 {
 		w.t.Fatalf("activity item %s: %d items", id, len(items))
 	}
@@ -1211,5 +1221,6 @@ func fakeAgentScript() map[string]any {
 	return map[string]any{"answers": []any{
 		map[string]any{"when": "timeline", "text": "Client A's launch is planned for 14 March."},
 		map[string]any{"when": "add a line", "write": map[string]any{"path": "", "append": "Reviewed by Dev.\n"}},
+		map[string]any{"when": "take your time", "text": "The notes are short.", "sleep_seconds": 6}, // a run long enough to try a move of the hop folder
 	}}
 }

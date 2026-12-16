@@ -202,6 +202,7 @@ func (s *Server) registerRoutes() {
 	mux.HandleFunc("/api/v1/client/agents", device([]string{http.MethodPut}, clientHandler.Agents))
 	mux.HandleFunc("/api/v1/client/work", device(get, clientHandler.Work))
 	mux.HandleFunc("POST /api/v1/client/results/{request_id}", device(post, clientHandler.Result))
+	mux.HandleFunc("/api/v1/client/signout", device(post, clientHandler.SignOut))
 
 	// OAuth 2.1 for /mcp. Metadata, register and token are CORS-wrapped
 	// (browser MCP clients fetch them cross-origin); authorize is a top-level

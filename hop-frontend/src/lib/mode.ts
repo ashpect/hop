@@ -3,11 +3,12 @@
 //  - client: through the client's local door, already signed in;
 //  - locked: through the door, but not with `hop open`, so no key;
 //  - standalone: on its own, with its own sign in;
-//  - setup: the Hop app's door, this Mac not set up yet: sign in sets it up;
+//  - setup: the Hop app's door, this Mac not set up yet: sign in (step 1),
+//    then its hop folder (step 2, status.step "folder");
 //  - busy: the Hop app's door, while another hop runs on this Mac.
 import { createContext, useContext } from "react";
 import { doorHeaders } from "../api/http";
-import type { LocalStatus, SetupStatus } from "../api/types";
+import type { LocalStatus, SetupStatus, ShellAsk } from "../api/types";
 
 export type Mode =
   | { kind: "fixtures" }
@@ -47,6 +48,14 @@ export function shell(): Bridge | null {
   const w = globalThis as { webkit?: { messageHandlers?: { hop?: Bridge } } };
   return w.webkit?.messageHandlers?.hop ?? null;
 }
+
+/** the shell's second handler, with a reply (hopAsk): open at login and the
+    folder picker. null outside the Hop app's window. */
+export function askShell<T>(m: ShellAsk): Promise<T> | null {
+  const w = globalThis as { webkit?: { messageHandlers?: { hopAsk?: { postMessage: (m: ShellAsk) => Promise<T> } } } };
+  return w.webkit?.messageHandlers?.hopAsk?.postMessage(m) ?? null;
+}
+export const hasShell = (): boolean => !!(globalThis as { webkit?: { messageHandlers?: { hopAsk?: unknown } } }).webkit?.messageHandlers?.hopAsk;
 
 /** run inside the Hop app, not a browser: no terminal commands to tell the owner */
 export const inApp = (m: Mode): boolean => m.kind === "setup" || m.kind === "busy" || (m.kind === "client" && !!m.status.app) || !!shell();

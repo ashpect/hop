@@ -15,7 +15,7 @@ import (
 // Settings are the client's settings (docs/internals.md, part 4.10).
 type Settings struct {
 	Home      string // HOP_CLIENT_HOME, --home: everything the client owns
-	Folder    string // HOP_FOLDER, --folder: the hop folder; empty: the one hop init kept, or ~/Desktop/hop
+	Folder    string // HOP_FOLDER, --folder: the hop folder; empty: the one hop init kept, or ~/Desktop/hop-shared
 	UseFolder bool   // --use-folder: hop init may take a folder that already holds things
 	NoBrowser bool   // --no-browser: hop run's door opens nothing on this Mac; the app shows the address
 	Door      string // HOP_DOOR_ADDR, --door: the local door, on 127.0.0.1 only
@@ -56,11 +56,13 @@ type Config struct {
 	Name     string `json:"name"`
 	Token    string `json:"token"` // the device credential, hopd_...
 	Username string `json:"username"`
-	Folder   string `json:"folder"` // the hop folder hop init set up
+	Folder   string `json:"folder"`            // the hop folder hop init set up
+	Welcome  bool   `json:"welcome,omitempty"` // hop app: steps 3 and 4 of the first run are not done
+	Agent    bool   `json:"agent,omitempty"`   // Claude Code was connected when the owner signed out
 }
 
 // folder is the hop folder as an absolute path: the one given, else the one
-// hop init kept, else ~/Desktop/hop.
+// hop init kept, else ~/Desktop/hop-shared.
 func (s Settings) folder(kept string) (string, error) {
 	f := s.Folder
 	if f == "" {
@@ -71,7 +73,7 @@ func (s Settings) folder(kept string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		f = filepath.Join(home, "Desktop", "hop")
+		f = filepath.Join(home, "Desktop", "hop-shared")
 	}
 	return filepath.Abs(f)
 }

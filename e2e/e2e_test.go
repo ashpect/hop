@@ -1114,7 +1114,12 @@ func TestE2E(t *testing.T) {
 		w.deviceNamed(laptop.ident)
 	})
 
-	step("HopApp_SignsUpThroughTheDoor_CountsWhatWaits_03", func(t *testing.T) { hopAppScenario(t, w) })
+	// hop app, the client inside Hop.app, on a Mac of its own (hopapp_test.go).
+	app := &appScenario{w: w}
+	step("HopApp_SignsUp_ThenItsFolder_ThenWelcome_EachStepStaysOverAQuit_CountsWhatWaits_03_05", app.signUp)
+	step("HopApp_MovesItsFolder_TheListSwitchesAndGrantStay_RefusesWhatCannotBeDone_05", app.moveFolder)
+	step("HopApp_SignsOutAndInAgain_TheSameDeviceSwitchesAndGrant_D40_05", app.signOutIn)
+	step("HopApp_AnotherAccountAfterASignOut_ANewDeviceAndFolder_NothingOfTheFirst_D40_05", app.anotherAccount)
 
 	step("Boxes_AreRemovedAfterEachRun_03", func(t *testing.T) {
 		for _, c := range []*hopClient{w.mac, w.home, w.mac2} {
@@ -1125,7 +1130,7 @@ func TestE2E(t *testing.T) {
 		}
 	})
 
-	if !ok {
+	if !ok && w.mac != nil {
 		t.Logf("logs: server %s, clients %s %s %s", w.server.log, w.mac.log, w.home.log, w.mac2.log)
 	}
 	// E2E_HOLD=<file>: keep the world up to look at the app, until the file is removed.

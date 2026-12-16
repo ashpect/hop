@@ -61,6 +61,14 @@ type DeviceRepository interface {
 	Remove(ownerID, id string) error
 	// SetAgents keeps the agents the client reports.
 	SetAgents(id string, agents []wire.Agent) error
+	// Renew gives a device of the owner that is not removed a new
+	// credential, which ends the old one. ErrNotFound for any other id.
+	Renew(ownerID, id, tokenHash string) (*Device, error)
+	// SignOut ends the device's credential and the API keys it made: the
+	// device stays with its resources, switches, grants and rules, its
+	// agents read "not connected", it is offline at once, and the requests
+	// allowed for it and not yet sent fail as unreachable.
+	SignOut(id string) error
 }
 
 type deviceRepository struct {
@@ -270,4 +278,36 @@ func (r *deviceRepository) SetAgents(id string, agents []wire.Agent) error {
 		return fmt.Errorf("repository.DeviceRepository.SetAgents: %w", err)
 	}
 	return nil
+}
+
+func (r *deviceRepository) Renew(ownerID, id, tokenHash string) (*Device, error) {
+	res, err := r.conn.ExecContext(context.Background(),
+		`UPDATE devices SET token_hash = ? WHERE id = ? AND owner_id = ? AND removed_at IS NULL;`, tokenHash, id, ownerID)
+	if err := oneRow("repository.DeviceRepository.Renew", res, err); err != nil {
+		return nil, err
+	}
+	return r.Get(ownerID, id)
+}
+
+func (r *deviceRepository) SignOut(id string) error {
+	return inTx(r.conn, "repository.DeviceRepository.SignOut", func(ctx context.Context, tx *sql.Tx) error {
+		// token_hash: unique, and no SHA-256 hex has a space. last_seen: a
+		// minute back, so offline now. agents: as SetAgents wrote them, where
+		// a name's own quotes are escaped.
+		res, err := tx.ExecContext(ctx,
+			`UPDATE devices SET token_hash = CONCAT('signed out ', id), last_seen = LEAST(last_seen, NOW() - INTERVAL 60 SECOND),
+			 agents = REPLACE(agents, '"state":"connected"', '"state":"not connected"')
+			 WHERE id = ? AND removed_at IS NULL;`, id)
+		if err := oneRow("repository.DeviceRepository.SignOut", res, err); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE api_keys SET revoked_at = NOW() WHERE device_id = ? AND revoked_at IS NULL;`, id); err != nil {
+			return fmt.Errorf("repository.DeviceRepository.SignOut: keys: %w", err)
+		}
+		if err := failUnreachable(ctx, tx, `r.device_id = ?`, id); err != nil {
+			return fmt.Errorf("repository.DeviceRepository.SignOut: %w", err)
+		}
+		return nil
+	})
 }

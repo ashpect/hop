@@ -69,3 +69,23 @@ func clampHeight(_ h: Any?) -> Double? {
     guard let n = h as? Double, n.isFinite else { return nil }
     return min(600, max(80, n))
 }
+
+// What a page asks the shell through hopAsk, the handler with a reply. Anything else is refused.
+enum Ask: Equatable {
+    case login           // {"ask":"login"}: is Open at Login on, and can it be
+    case setLogin(Bool)  // {"login":true} or {"login":false}
+    case folder          // {"ask":"folder"}: the system's folder picker
+
+    init?(_ body: Any?) {
+        guard let o = body as? [String: Any], o.count == 1 else { return nil }
+        if let n = o["login"] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() {  // true, not 1
+            self = .setLogin(n.boolValue)
+            return
+        }
+        switch o["ask"] as? String {
+        case "login": self = .login
+        case "folder": self = .folder
+        default: return nil
+        }
+    }
+}

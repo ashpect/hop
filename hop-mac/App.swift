@@ -7,7 +7,7 @@ let paper = NSColor(srgbRed: 0xFB / 255, green: 0xF7 / 255, blue: 0xEF / 255, al
 // The window with the rooms, the menu bar item with its popover, and the child behind both.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate,
-    WKUIDelegate, WKScriptMessageHandler, NSMenuItemValidation
+    WKUIDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, NSMenuItemValidation
 {
     let child: Child
     let logURL: URL
@@ -112,9 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.setFrameAutosaveName("HopWindow")
 
         // One store for both views, so the door key the window's page keeps is the popover's too.
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.userContentController.add(self, name: "hop")
+        let config = webConfig()
         web = WKWebView(frame: .zero, configuration: config)
         web.allowsBackForwardNavigationGestures = true
         web.underPageBackgroundColor = paper
@@ -133,6 +131,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         popover.contentSize = NSSize(width: 460, height: 120)
         popover.behavior = .transient
         popover.appearance = NSAppearance(named: .aqua)
+    }
+
+    func webConfig() -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(self, name: "hop")
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "hopAsk")
+        return config
     }
 
     @objc func showWindow(_ sender: Any?) {
@@ -231,11 +237,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     // MARK: the bridge (window.webkit.messageHandlers.hop)
 
-    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+    // Only the main frame of a page of the door is heard.
+    func fromDoor(_ message: WKScriptMessage) -> Bool {
         let o = message.frameInfo.securityOrigin
-        guard message.frameInfo.isMainFrame, let door,
-              o.protocol == door.scheme, o.host == door.host, o.port == (door.port ?? 0),
-              let body = message.body as? [String: Any] else { return }
+        guard message.frameInfo.isMainFrame, let door else { return false }
+        return o.protocol == door.scheme && o.host == door.host && o.port == (door.port ?? 0)
+    }
+
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard fromDoor(message), let body = message.body as? [String: Any] else { return }
         if let u = openTarget(body["open"], door: door) {
             popover.close()
             if failure == nil { web.load(URLRequest(url: u)) }
@@ -243,6 +253,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
         if let h = clampHeight(body["height"]) {
             popover.contentSize = NSSize(width: 460, height: h)
+        }
+    }
+
+    // MARK: questions with an answer (window.webkit.messageHandlers.hopAsk, a promise in the page)
+
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void)
+    {
+        guard fromDoor(message), let ask = Ask(message.body) else {
+            replyHandler(nil, "Hop cannot answer that.")
+            return
+        }
+        switch ask {
+        case .login:
+            replyHandler(loginNow(), nil)
+        case .setLogin(let on):
+            setLogin(on)
+            replyHandler(loginNow(), nil)
+        case .folder:
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.allowsMultipleSelection = false
+            panel.canCreateDirectories = true
+            panel.prompt = "Choose"
+            popover.close()
+            showWindow(nil)
+            panel.beginSheetModal(for: window) { r in
+                if r == .OK, let u = panel.url {
+                    replyHandler(["path": u.path], nil)
+                } else {
+                    replyHandler(["path": NSNull()], nil)
+                }
+            }
         }
     }
 
@@ -314,12 +358,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     @objc func toggleLogin() {
+        setLogin(SMAppService.mainApp.status != .enabled)
+    }
+
+    // On only from an Applications folder, as the menu item; off always.
+    func setLogin(_ on: Bool) {
         let app = SMAppService.mainApp
         do {
-            if app.status == .enabled { try app.unregister() } else { try app.register() }
+            if on && inApplications { try app.register() }
+            if !on { try app.unregister() }
         } catch {
             NSLog("Open at Login: %@", error.localizedDescription)
         }
+    }
+
+    func loginNow() -> [String: Any] {
+        ["on": SMAppService.mainApp.status == .enabled, "can": inApplications,
+         "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""]
     }
 
     // Read each time a menu opens, so the tick follows a change made in System Settings.

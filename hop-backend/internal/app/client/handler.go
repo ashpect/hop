@@ -127,6 +127,16 @@ func (h *Handler) Agents(w http.ResponseWriter, r *http.Request) {
 	requests.WriteJSON(w, map[string]string{"status": "saved"})
 }
 
+// SignOut handles POST /api/v1/client/signout: the owner signed out on the
+// device. The device stays; its credential and the keys it made end.
+func (h *Handler) SignOut(w http.ResponseWriter, r *http.Request) {
+	if err := h.devices.SignOut(caller(r).DeviceID); err != nil {
+		requests.Internal(w, "client handler", err)
+		return
+	}
+	requests.WriteJSON(w, map[string]string{"status": "signed out"})
+}
+
 // whole reads a whole number query value from lo to hi, or def.
 func whole(v string, lo, hi, def int) int {
 	n, err := strconv.Atoi(v)

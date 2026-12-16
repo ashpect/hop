@@ -52,18 +52,18 @@
    "h": 1000,
    "title": "Home",
    "w": 1280,
-   "x": 1293,
+   "x": -67,
    "y": -290,
    "is_interactive": true
   },
   "Main.dc.html": {
    "expand": "fill",
-   "h": 1120,
+   "h": 800,
    "is_interactive": true,
-   "title": "First run · connect your agent",
+   "title": "Onboarding 1 · sign in",
    "w": 1280,
-   "x": -67,
-   "y": -290
+   "x": 0,
+   "y": -3300
   },
   "Notif.dc.html": {
    "expand": "fill",
@@ -181,682 +181,113 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "xReq_Main.dc.html": {
-   "expand": "fill",
-   "h": 500,
-   "title": "0 · The loop today",
-   "w": 1280,
-   "x": 0,
-   "y": 0,
-   "page": "x-requests"
-  },
-  "xReq_WhereRoomCards.dc.html": {
-   "expand": "fill",
-   "h": 1320,
-   "is_interactive": true,
-   "title": "1A · Requests room · final",
-   "w": 1280,
-   "x": 0,
-   "y": 920,
-   "page": "x-requests"
-  },
-  "xReq_RuleScreen.dc.html": {
-   "expand": "fill",
-   "h": 860,
-   "is_interactive": true,
-   "title": "1B · Set a rule, from a card",
-   "w": 1280,
+  "OnbFolder.dc.html": {
    "x": 1360,
-   "y": 920,
-   "page": "x-requests"
-  },
-  "xReq_AllowStates.dc.html": {
-   "expand": "fill",
-   "h": 460,
-   "title": "1C · Allow button, states",
-   "w": 900,
-   "x": 2720,
-   "y": 920,
-   "page": "x-requests"
-  },
-  "xReq_CardToday.dc.html": {
-   "expand": "fill",
-   "h": 440,
-   "is_interactive": true,
-   "title": "2A · Card, first version",
-   "w": 720,
-   "x": 0,
-   "y": 2660,
-   "page": "x-requests"
-  },
-  "xReq_CardSentence.dc.html": {
-   "expand": "fill",
-   "h": 540,
-   "is_interactive": true,
-   "title": "2B · Card as a sentence",
-   "w": 720,
-   "x": 800,
-   "y": 2660,
-   "page": "x-requests"
-  },
-  "xReq_CardKinds.dc.html": {
-   "expand": "fill",
-   "h": 520,
-   "is_interactive": true,
-   "title": "2C · Three cards, by what was asked",
-   "w": 1040,
-   "x": 1600,
-   "y": 2660,
-   "page": "x-requests"
-  },
-  "xReq_WhereMenuBar.dc.html": {
-   "expand": "fill",
-   "h": 600,
-   "is_interactive": true,
-   "title": "3A · Notif, from the menu bar · final",
-   "w": 1280,
-   "x": 0,
-   "y": 3620,
-   "page": "x-requests"
-  },
-  "xReq_AskWho.dc.html": {
-   "expand": "fill",
-   "h": 320,
-   "title": "4A · Who and what only",
-   "w": 720,
-   "x": 0,
-   "y": 4640,
-   "page": "x-requests"
-  },
-  "xReq_AskQuestion.dc.html": {
-   "expand": "fill",
-   "h": 360,
-   "title": "4B · With the question",
-   "w": 720,
-   "x": 800,
-   "y": 4640,
-   "page": "x-requests"
-  },
-  "xReq_AskAnswer.dc.html": {
-   "expand": "fill",
-   "h": 500,
-   "is_interactive": true,
-   "title": "4C · The answer waits for you",
-   "w": 720,
-   "x": 1600,
-   "y": 4640,
-   "page": "x-requests"
-  },
-  "xReq_AskTwoSteps.dc.html": {
-   "expand": "fill",
-   "h": 560,
-   "is_interactive": true,
-   "title": "4D · Two yeses",
-   "w": 720,
-   "x": 2400,
-   "y": 4640,
-   "page": "x-requests"
-  },
-  "xReq_Log1.dc.html": {
-   "expand": "fill",
-   "h": 960,
-   "is_interactive": true,
-   "title": "5A · Log, one feed",
-   "w": 1280,
-   "x": 0,
-   "y": 5620,
-   "page": "x-requests"
-  },
-  "xReq_Log2.dc.html": {
-   "expand": "fill",
-   "h": 890,
-   "is_interactive": true,
-   "title": "5B · Log, asked and answered",
-   "w": 1280,
-   "x": 1360,
-   "y": 5620,
-   "page": "x-requests"
-  },
-  "xReq_Log3.dc.html": {
-   "expand": "fill",
-   "h": 980,
-   "is_interactive": true,
-   "title": "5C · Log, who knows what",
-   "w": 1280,
-   "x": 2720,
-   "y": 5620,
-   "page": "x-requests"
-  },
-  "xReq_LogUnified.dc.html": {
-   "x": 4080,
-   "y": 5620,
-   "w": 1280,
-   "h": 1040,
-   "title": "5D · Activity, unified · final",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-requests"
-  },
-  "xAct_Main.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1280,
-   "h": 1040,
-   "title": "0 · Activity today (the main canvas)",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-activity"
-  },
-  "xAct_Find1.dc.html": {
-   "x": 0,
-   "y": 3180,
-   "w": 1280,
-   "h": 760,
-   "title": "2A · Narrow it down",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-activity"
-  },
-  "xAct_Find2.dc.html": {
-   "x": 1360,
-   "y": 3180,
-   "w": 1280,
-   "h": 920,
-   "title": "2B · One exchange, on its own page",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-activity"
-  },
-  "xAct_Find3.dc.html": {
-   "x": 2720,
-   "y": 3180,
+   "y": -3300,
    "w": 1280,
    "h": 800,
-   "title": "2C · Asked of you, and by your agents",
+   "title": "Onboarding 2 · your hop folder",
    "expand": "fill",
-   "is_interactive": true,
-   "page": "x-activity"
+   "is_interactive": true
   },
-  "xAct_Feed1.dc.html": {
-   "x": 0,
-   "y": 1460,
-   "w": 1280,
-   "h": 1320,
-   "title": "1A · Everything in one feed",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-activity"
-  },
-  "xAct_Feed2.dc.html": {
-   "x": 1360,
-   "y": 1460,
-   "w": 1280,
-   "h": 1160,
-   "title": "1B · One line per ask",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-activity"
-  },
-  "xAct_Feed3.dc.html": {
+  "OnbAgent.dc.html": {
    "x": 2720,
-   "y": 1460,
-   "w": 1280,
-   "h": 1270,
-   "title": "1C · Days, with what is new",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-activity"
-  },
-  "xAct_ActivityFinal.dc.html": {
-   "x": 0,
-   "y": 4520,
-   "w": 1280,
-   "h": 1160,
-   "title": "Final · Activity",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-activity"
-  },
-  "xAct_ActivityExchange.dc.html": {
-   "x": 1360,
-   "y": 4520,
-   "w": 1280,
-   "h": 920,
-   "title": "Final · One exchange, opened",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-activity"
-  },
-  "xPeople_Main.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1280,
-   "h": 1060,
-   "title": "0 · A person, as it is on the main canvas today",
-   "expand": "fill",
-   "page": "x-people"
-  },
-  "xPeople_PeopleList1.dc.html": {
-   "x": 0,
-   "y": 1480,
-   "w": 1280,
-   "h": 720,
-   "title": "1A · People, at a glance",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-people"
-  },
-  "xPeople_PeopleList2.dc.html": {
-   "x": 1360,
-   "y": 1480,
+   "y": -3300,
    "w": 1280,
    "h": 800,
-   "title": "1B · People, by what needs you",
+   "title": "Onboarding 3 · connect your agent",
    "expand": "fill",
-   "is_interactive": true,
-   "page": "x-people"
+   "is_interactive": true
   },
-  "xPeople_PeopleList3.dc.html": {
-   "x": 2720,
-   "y": 1480,
-   "w": 1280,
-   "h": 960,
-   "title": "1C · People, open in place",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-people"
-  },
-  "xPeople_Person1.dc.html": {
-   "x": 0,
-   "y": 2860,
-   "w": 1280,
-   "h": 1100,
-   "title": "2A · A person, by state",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-people"
-  },
-  "xPeople_Person3.dc.html": {
-   "x": 1360,
-   "y": 2860,
-   "w": 1280,
-   "h": 1280,
-   "title": "2C · A person, in order with one timeline",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-people"
-  },
-  "xPeople_About1.dc.html": {
-   "x": 0,
-   "y": 4560,
-   "w": 1280,
-   "h": 1380,
-   "title": "3A · Today’s page, put right",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-people"
-  },
-  "xPeople_About2.dc.html": {
-   "x": 1360,
-   "y": 4560,
-   "w": 1280,
-   "h": 1260,
-   "title": "3B · The map",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-people"
-  },
-  "xPeople_About3.dc.html": {
-   "x": 2720,
-   "y": 4560,
-   "w": 1280,
-   "h": 1180,
-   "title": "3C · Two sides of one line",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-people"
-  },
-  "xPeople_About4.dc.html": {
+  "OnbReady.dc.html": {
    "x": 4080,
-   "y": 4560,
+   "y": -3300,
    "w": 1280,
-   "h": 1420,
-   "title": "3D · Three sentences first",
+   "h": 800,
+   "title": "Onboarding 4 · you are set",
    "expand": "fill",
-   "is_interactive": true,
-   "page": "x-people"
+   "is_interactive": true
   },
-  "xDev_Main.dc.html": {
-   "expand": "fill",
-   "h": 660,
-   "is_interactive": true,
-   "title": "1B · A list, like Resources",
+  "OnbHome.dc.html": {
+   "x": 5440,
+   "y": -3300,
    "w": 1280,
+   "h": 800,
+   "title": "The first Home, after onboarding",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IconMenu.dc.html": {
    "x": 0,
-   "y": 0,
-   "page": "x-devices"
-  },
-  "xDev_DeviceMac.dc.html": {
-   "expand": "fill",
-   "h": 820,
-   "is_interactive": true,
-   "title": "2A · A device opened",
+   "y": -1890,
    "w": 1280,
-   "x": 0,
-   "y": 1120,
-   "page": "x-devices"
-  },
-  "xDev_DeviceHalted.dc.html": {
+   "h": 1000,
+   "title": "The menu behind your icon",
    "expand": "fill",
-   "h": 660,
-   "title": "2B · A device opened, not reachable",
-   "w": 1280,
+   "is_interactive": true
+  },
+  "Settings.dc.html": {
    "x": 1360,
-   "y": 1120,
-   "page": "x-devices"
-  },
-  "xDev_Add.dc.html": {
-   "expand": "fill",
-   "h": 560,
-   "title": "3A · Add a device",
+   "y": -1890,
    "w": 1280,
-   "x": 0,
-   "y": 2480,
-   "page": "x-devices"
-  },
-  "xDev_DevicesJoin.dc.html": {
-   "x": 1360,
-   "y": 2480,
-   "w": 1280,
-   "h": 760,
-   "title": "3B · A device waiting to join, in the list",
+   "h": 800,
+   "title": "Settings",
    "expand": "fill",
-   "is_interactive": true,
-   "page": "x-devices"
+   "is_interactive": true
   },
-  "xDev_NotifJoin.dc.html": {
+  "SettingsFolder.dc.html": {
    "x": 2720,
-   "y": 2480,
+   "y": -1890,
    "w": 1280,
-   "h": 640,
-   "title": "3C · The same ask, in the notif",
+   "h": 800,
+   "title": "Settings · moving the hop folder",
    "expand": "fill",
-   "is_interactive": true,
-   "page": "x-devices"
+   "is_interactive": true
   },
-  "xRules_Main.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1280,
-   "h": 920,
-   "title": "0 · Rules today, from the main canvas",
-   "expand": "fill",
-   "page": "x-rules"
-  },
-  "xRules_Rules1.dc.html": {
-   "x": 0,
-   "y": 1340,
-   "w": 1280,
-   "h": 620,
-   "title": "1A · A glance list",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Rules2.dc.html": {
-   "x": 1360,
-   "y": 1340,
-   "w": 1280,
-   "h": 700,
-   "title": "1B · The doorway on top",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Rules3.dc.html": {
-   "x": 2720,
-   "y": 1340,
-   "w": 1280,
-   "h": 920,
-   "title": "1C · One rule, opened",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Rules4.dc.html": {
-   "x": 4080,
-   "y": 1340,
+  "CustomLearn.dc.html": {
+   "x": 9520,
+   "y": -3300,
    "w": 1280,
    "h": 900,
-   "title": "1D · Cards you can change",
+   "title": "Learn 3 · custom resources",
    "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
+   "is_interactive": true
   },
-  "xRules_Make1.dc.html": {
-   "x": 0,
-   "y": 2680,
-   "w": 1280,
-   "h": 860,
-   "title": "2A · Say it, get the card",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Make2.dc.html": {
-   "x": 1360,
-   "y": 2680,
-   "w": 1280,
-   "h": 900,
-   "title": "2B · The card you change",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Make3.dc.html": {
-   "x": 2720,
-   "y": 2680,
+  "CustomAdd.dc.html": {
+   "x": 10880,
+   "y": -3300,
    "w": 1280,
    "h": 800,
-   "title": "2C · Words and card, side by side",
+   "title": "Resources, empty · add a custom resource",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HopLearn.dc.html": {
+   "x": 8160,
+   "y": -3300,
+   "w": 1280,
+   "h": 1125,
+   "title": "Learn 2 · how a hop works, in and out",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ShareLearn.dc.html": {
    "expand": "fill",
    "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Make4.dc.html": {
-   "x": 4080,
-   "y": 2680,
+   "x": 6800,
+   "y": -3300,
    "w": 1280,
-   "h": 940,
-   "title": "2D · The card with chips",
+   "h": 1020,
+   "title": "Learn 1 · concept of resource sharing"
+  },
+  "OnbHomeHops.dc.html": {
    "expand": "fill",
    "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Room1.dc.html": {
-   "x": 0,
-   "y": 4040,
+   "x": 12240,
+   "y": -3300,
    "w": 1280,
-   "h": 1090,
-   "title": "3A · Rules under the line, lately on the right",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Room2.dc.html": {
-   "x": 1360,
-   "y": 4040,
-   "w": 1280,
-   "h": 840,
-   "title": "3B · Rules on the left, say it on the right",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Room3.dc.html": {
-   "x": 2720,
-   "y": 4040,
-   "w": 1280,
-   "h": 990,
-   "title": "3C · Full width, two columns of rules",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Chosen1.dc.html": {
-   "x": 0,
-   "y": 5550,
-   "w": 1280,
-   "h": 1100,
-   "title": "4A · At rest",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Chosen2.dc.html": {
-   "x": 1360,
-   "y": 5550,
-   "w": 1280,
-   "h": 1460,
-   "title": "4B · In a conversation",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xRules_Chosen3.dc.html": {
-   "x": 2720,
-   "y": 5550,
-   "w": 1280,
-   "h": 2440,
-   "title": "4C · All rules open",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-rules"
-  },
-  "xHome_Main.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1280,
-   "h": 860,
-   "title": "A · Inbox: only what waits for you",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-home"
-  },
-  "xHome_Doors.dc.html": {
-   "x": 1360,
-   "y": 0,
-   "w": 1280,
-   "h": 1010,
-   "title": "B · Open doors: what is open, by when it closes",
-   "expand": "fill",
-   "page": "x-home"
-  },
-  "xHome_Letter.dc.html": {
-   "x": 2720,
-   "y": 0,
-   "w": 1280,
-   "h": 1180,
-   "title": "C · The letter: a note you read in ten seconds",
-   "expand": "fill",
-   "page": "x-home"
-  },
-  "xHome_People.dc.html": {
-   "x": 0,
-   "y": 1560,
-   "w": 1280,
-   "h": 930,
-   "title": "D · People: who can reach you",
-   "expand": "fill",
-   "page": "x-home"
-  },
-  "xHome_Switchboard.dc.html": {
-   "x": 1360,
-   "y": 1560,
-   "w": 1280,
-   "h": 1034,
-   "title": "E · Switchboard: a line for every open access",
-   "expand": "fill",
-   "page": "x-home"
-  },
-  "xHome_Day.dc.html": {
-   "x": 2720,
-   "y": 1560,
-   "w": 1280,
-   "h": 1040,
-   "title": "F · The day: behind you and ahead of you",
-   "expand": "fill",
-   "page": "x-home"
-  },
-  "xRes_Main.dc.html": {
-   "x": 440,
-   "y": 0,
-   "w": 1280,
-   "h": 1190,
-   "title": "On · what is accessible now",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-resources"
-  },
-  "xRes_OnOpen.dc.html": {
-   "x": 1840,
-   "y": 0,
-   "w": 1280,
-   "h": 1250,
-   "title": "On · after Show all on MacBook",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-resources"
-  },
-  "xRes_Off.dc.html": {
-   "x": 3240,
-   "y": 0,
-   "w": 1280,
-   "h": 1280,
-   "title": "Off · what you could turn on",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-resources"
-  },
-  "xRes_All.dc.html": {
-   "x": 4640,
-   "y": 0,
-   "w": 1280,
-   "h": 1480,
-   "title": "All · everything",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-resources"
-  },
-  "xRes_ResourceUber.dc.html": {
-   "x": 440,
-   "y": 1620,
-   "w": 1280,
-   "h": 1100,
-   "title": "A resource opened · an agent resource",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-resources"
-  },
-  "xRes_ResourceCalendar.dc.html": {
-   "x": 1840,
-   "y": 1620,
-   "w": 1280,
-   "h": 960,
-   "title": "A resource opened · several people, different times",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-resources"
-  },
-  "xRes_ResourceFile.dc.html": {
-   "x": 3240,
-   "y": 1620,
-   "w": 1280,
-   "h": 700,
-   "title": "A resource opened · a file",
-   "expand": "fill",
-   "is_interactive": true,
-   "page": "x-resources"
+   "h": 880,
+   "title": "Home once hops come · the learn rows move down"
   }
  },
  "createdOnFiles": {
@@ -924,189 +355,21 @@
    "x": 0,
    "y": 12227
   },
-  "xReq_note_ca5kns": {
-   "kind": "title1",
-   "maxW": 1280,
-   "text": "3 · Notif",
-   "w": 240,
-   "x": 0,
-   "y": 3320,
-   "page": "x-requests"
+  "s-onboarding": {
+   "kind": "section",
+   "x": -80,
+   "y": -3380,
+   "w": 13680,
+   "h": 1285,
+   "name": "Onboarding"
   },
-  "xReq_t1": {
-   "kind": "title1",
-   "maxW": 3620,
-   "text": "1 · The Requests room",
-   "w": 240,
-   "x": 0,
-   "y": 620,
-   "page": "x-requests"
-  },
-  "xReq_t2": {
-   "kind": "title1",
-   "maxW": 2640,
-   "text": "2 · The request card, earlier versions",
-   "w": 240,
-   "x": 0,
-   "y": 2360,
-   "page": "x-requests"
-  },
-  "xReq_t4": {
-   "kind": "title1",
-   "maxW": 3120,
-   "text": "4 · Ask cards, for a later version",
-   "w": 240,
-   "x": 0,
-   "y": 4340,
-   "page": "x-requests"
-  },
-  "xReq_t5": {
-   "kind": "title1",
-   "maxW": 5360,
-   "text": "5 · Activity log",
-   "w": 240,
-   "x": 0,
-   "y": 5320,
-   "page": "x-requests"
-  },
-  "xAct_t2": {
-   "x": 0,
-   "y": 2880,
-   "text": "2 · Finding one thing",
-   "kind": "title1",
-   "maxW": 4000,
-   "page": "x-activity"
-  },
-  "xAct_t1": {
-   "x": 0,
-   "y": 1160,
-   "text": "1 · What the feed holds",
-   "kind": "title1",
-   "maxW": 4000,
-   "page": "x-activity"
-  },
-  "xAct_t3": {
-   "x": 0,
-   "y": 4220,
-   "text": "Final · Activity",
-   "kind": "title1",
-   "maxW": 2640,
-   "page": "x-activity"
-  },
-  "xPeople_t1": {
-   "x": 0,
-   "y": 1180,
-   "text": "1 · The People list",
-   "kind": "title1",
-   "maxW": 4000,
-   "page": "x-people"
-  },
-  "xPeople_t2": {
-   "x": 0,
-   "y": 2560,
-   "text": "2 · A person opened",
-   "kind": "title1",
-   "maxW": 2640,
-   "page": "x-people"
-  },
-  "xPeople_t3": {
-   "x": 0,
-   "y": 4260,
-   "text": "3 · A person, second round",
-   "kind": "title1",
-   "maxW": 5360,
-   "page": "x-people"
-  },
-  "xDev_t1": {
-   "kind": "title1",
-   "maxW": 1280,
-   "text": "1 · The room",
-   "w": 240,
-   "x": 0,
-   "y": -300,
-   "page": "x-devices"
-  },
-  "xDev_t2": {
-   "kind": "title1",
-   "maxW": 2640,
-   "text": "2 · A device opened",
-   "w": 240,
-   "x": 0,
-   "y": 820,
-   "page": "x-devices"
-  },
-  "xDev_t3": {
-   "kind": "title1",
-   "maxW": 4000,
-   "text": "3 · Add a device",
-   "w": 240,
-   "x": 0,
-   "y": 2180,
-   "page": "x-devices"
-  },
-  "xRules_t1": {
-   "x": 0,
-   "y": 1040,
-   "text": "1 · The Rules room",
-   "kind": "title1",
-   "maxW": 5360,
-   "page": "x-rules"
-  },
-  "xRules_t2": {
-   "x": 0,
-   "y": 2380,
-   "text": "2 · Making a rule",
-   "kind": "title1",
-   "maxW": 5360,
-   "page": "x-rules"
-  },
-  "xRules_t3": {
-   "x": 0,
-   "y": 3740,
-   "text": "3 · One screen: say it and see your rules",
-   "kind": "title1",
-   "maxW": 4000,
-   "page": "x-rules"
-  },
-  "xRules_t4": {
-   "x": 0,
-   "y": 5250,
-   "text": "4 · The chosen room (3A), three states",
-   "kind": "title1",
-   "maxW": 4000,
-   "page": "x-rules"
-  },
-  "xHome_t1": {
-   "x": 0,
-   "y": -300,
-   "text": "Home, six ways to open the app",
-   "kind": "title1",
-   "maxW": 4000,
-   "page": "x-home"
-  },
-  "xRes_t1": {
-   "x": 0,
-   "y": -300,
-   "text": "hop · Resources, final: the list, and the page a resource opens on",
-   "kind": "title1",
-   "maxW": 5880,
-   "page": "x-resources"
-  },
-  "xRes_s1": {
-   "x": 0,
-   "y": 0,
-   "text": "The list\nFilter: On, Off, All. Agent resources show by the filter. Files is a row that opens: four, then Show all. Click a name to open its page.",
-   "w": 400,
-   "size": "l",
-   "page": "x-resources"
-  },
-  "xRes_s2": {
-   "x": 0,
-   "y": 1620,
-   "text": "A resource, opened\nIts own page. Every action with its switch, the agent's prompt, the parameters and what it answers. Who holds what and for how long. What happened lately. \"Resources\" at the top goes back.",
-   "w": 400,
-   "size": "l",
-   "page": "x-resources"
+  "s-settings": {
+   "kind": "section",
+   "x": -80,
+   "y": -1970,
+   "w": 4160,
+   "h": 1160,
+   "name": "Your icon, and Settings"
   }
  },
  "order": [
@@ -1130,108 +393,23 @@
   "DeviceAdd.dc.html",
   "DevicesJoin.dc.html",
   "NotifJoin.dc.html",
-  "xReq_Main.dc.html",
-  "xReq_WhereRoomCards.dc.html",
-  "xReq_RuleScreen.dc.html",
-  "xReq_AllowStates.dc.html",
-  "xReq_CardToday.dc.html",
-  "xReq_CardSentence.dc.html",
-  "xReq_CardKinds.dc.html",
-  "xReq_WhereMenuBar.dc.html",
-  "xReq_AskWho.dc.html",
-  "xReq_AskQuestion.dc.html",
-  "xReq_AskAnswer.dc.html",
-  "xReq_AskTwoSteps.dc.html",
-  "xReq_Log1.dc.html",
-  "xReq_Log2.dc.html",
-  "xReq_Log3.dc.html",
-  "xReq_LogUnified.dc.html",
-  "xAct_Main.dc.html",
-  "xAct_Find1.dc.html",
-  "xAct_Find2.dc.html",
-  "xAct_Find3.dc.html",
-  "xAct_Feed1.dc.html",
-  "xAct_Feed2.dc.html",
-  "xAct_Feed3.dc.html",
-  "xAct_ActivityFinal.dc.html",
-  "xAct_ActivityExchange.dc.html",
-  "xPeople_Main.dc.html",
-  "xPeople_PeopleList1.dc.html",
-  "xPeople_PeopleList2.dc.html",
-  "xPeople_PeopleList3.dc.html",
-  "xPeople_Person1.dc.html",
-  "xPeople_Person3.dc.html",
-  "xPeople_About1.dc.html",
-  "xPeople_About2.dc.html",
-  "xPeople_About3.dc.html",
-  "xPeople_About4.dc.html",
-  "xDev_Main.dc.html",
-  "xDev_DeviceMac.dc.html",
-  "xDev_DeviceHalted.dc.html",
-  "xDev_Add.dc.html",
-  "xDev_DevicesJoin.dc.html",
-  "xDev_NotifJoin.dc.html",
-  "xRules_Main.dc.html",
-  "xRules_Rules1.dc.html",
-  "xRules_Rules2.dc.html",
-  "xRules_Rules3.dc.html",
-  "xRules_Rules4.dc.html",
-  "xRules_Make1.dc.html",
-  "xRules_Make2.dc.html",
-  "xRules_Make3.dc.html",
-  "xRules_Make4.dc.html",
-  "xRules_Room1.dc.html",
-  "xRules_Room2.dc.html",
-  "xRules_Room3.dc.html",
-  "xRules_Chosen1.dc.html",
-  "xRules_Chosen2.dc.html",
-  "xRules_Chosen3.dc.html",
-  "xHome_Main.dc.html",
-  "xHome_Doors.dc.html",
-  "xHome_Letter.dc.html",
-  "xHome_People.dc.html",
-  "xHome_Switchboard.dc.html",
-  "xHome_Day.dc.html",
-  "xRes_Main.dc.html",
-  "xRes_OnOpen.dc.html",
-  "xRes_Off.dc.html",
-  "xRes_All.dc.html",
-  "xRes_ResourceUber.dc.html",
-  "xRes_ResourceCalendar.dc.html",
-  "xRes_ResourceFile.dc.html"
+  "OnbFolder.dc.html",
+  "OnbAgent.dc.html",
+  "OnbReady.dc.html",
+  "OnbHome.dc.html",
+  "IconMenu.dc.html",
+  "Settings.dc.html",
+  "SettingsFolder.dc.html",
+  "HopLearn.dc.html",
+  "CustomLearn.dc.html",
+  "CustomAdd.dc.html",
+  "ShareLearn.dc.html",
+  "OnbHomeHops.dc.html"
  ],
  "pages": [
   {
    "id": "main",
    "name": "Main"
-  },
-  {
-   "id": "x-requests",
-   "name": "Requests · experiments"
-  },
-  {
-   "id": "x-activity",
-   "name": "Activity · experiments"
-  },
-  {
-   "id": "x-people",
-   "name": "People · experiments"
-  },
-  {
-   "id": "x-devices",
-   "name": "Devices · experiments"
-  },
-  {
-   "id": "x-rules",
-   "name": "Rules · experiments"
-  },
-  {
-   "id": "x-home",
-   "name": "Home · experiments"
-  },
-  {
-   "id": "x-resources",
-   "name": "Resources · final copy"
   }
  ],
  "title": "hop · the app"

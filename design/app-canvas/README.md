@@ -1,10 +1,15 @@
 # The app canvas, as files
 
-A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifact/JPBQWWHPnQssSsbvXT6dwg), taken on 2026-12-15. One file per screen. Each file is the screen's markup with its styles inline, and a small script at the end that holds the sample data.
+A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifact/JPBQWWHPnQssSsbvXT6dwg), taken on 2026-12-17. One file per screen. Each file is the screen's markup with its styles inline, and a small script at the end that holds the sample data.
 
 | File | Screen |
 |---|---|
-| Main.dc.html | First run, connect your agent |
+| Main.dc.html, OnbFolder.dc.html, OnbAgent.dc.html, OnbReady.dc.html | Onboarding, steps 1 to 4 |
+| OnbHome.dc.html, OnbHomeHops.dc.html | The first Home, and Home once hops come |
+| ShareLearn.dc.html, HopLearn.dc.html, CustomLearn.dc.html | The three learn pages |
+| CustomAdd.dc.html | Resources, with the pop-up to add a custom resource |
+| IconMenu.dc.html | The menu behind the owner's icon |
+| Settings.dc.html, SettingsFolder.dc.html | Settings, and moving the hop folder |
 | Home.dc.html | Home |
 | Approvals.dc.html | Requests |
 | Notif.dc.html, NotifJoin.dc.html | The notification in the menu bar |

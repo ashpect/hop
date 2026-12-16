@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · Onboarding, your hop folder</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26;text-decoration:none}a:hover{color:#8F3E1D}
+button{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5; display: flex; flex-direction: column">
+<header style="padding: 14px 44px"><span style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A">hop<span style="color: #B04E26">.</span></span></header>
+<main style="flex: 1 1 auto; display: flex; align-items: flex-start; justify-content: center; box-sizing: border-box; padding: 64px 24px 60px">
+<section aria-label="Your hop folder." style="width: 100%; max-width: 520px; box-sizing: border-box; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 30px 34px 26px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A; padding-bottom: 6px">Step 2 of 4</span>
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.2">Your hop folder.</h1>
+<p style="margin: 0; color: #55493A">The default folder for your shared files and resources. You can move it later in Settings.</p>
+</div>
+<div style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #E6DECD; border-radius: 14px"><span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #F2EBDC; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></svg></span><div style="flex: 1 1 auto; min-width: 0"><div style="font-size: 16px; font-weight: 600; line-height: 1.3">hop-shared</div><div style="font-family: ui-monospace, Menlo, monospace; font-size: 13.5px; color: #756A5C; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">~/Desktop/hop-shared</div></div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px"><a href="OnbAgent.dc.html" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 0 22px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap">Use this folder</a></div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    return { ok: !s.x };
+  }
+}
+</script>
+</body>
+</html>

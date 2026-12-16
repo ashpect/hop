@@ -50,6 +50,9 @@ type fakeServer struct {
 	logins         []string          // the bodies of register and login
 	waitingN       int               // requests that wait on the owner
 	asksN          int               // people who ask to connect
+	deviceIDs      []string          // the device_id of each POST /api/v1/devices
+	signouts       int               // POST /api/v1/client/signout that ended the credential
+	signoutStatus  int               // its answer, when not 0: as an older server, or one that fails
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -116,8 +119,16 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		f.removed = false // the device is added again
 		var req wire.RegisterDeviceRequest
 		json.Unmarshal(body, &req)
+		f.deviceIDs = append(f.deviceIDs, req.DeviceID)
 		writeJSON(w, 200, wire.RegisterDeviceResponse{Token: f.token, Device: wire.Device{
 			ID: f.id, Ident: "hop@maya-macbook", Name: req.Name, Online: true, AnswerRequests: true}})
+	case route == "POST /api/v1/client/signout":
+		if f.signoutStatus != 0 {
+			http.Error(w, "404 page not found", f.signoutStatus)
+			return
+		}
+		f.removed, f.signouts = true, f.signouts+1 // the credential ends
+		writeJSON(w, 200, map[string]string{"status": "signed out"})
 	case route == "GET /api/v1/client/me":
 		me := wire.ClientMe{Owner: wire.Person{Username: "maya", Name: "Maya Iyer"}}
 		me.Device.ID, me.Device.Ident, me.Device.Name, me.Device.AnswerRequests = f.id, "hop@maya-macbook", "MacBook", f.answerRequests

@@ -112,11 +112,11 @@ func (d *Door) move(server, username, jwt string) serverChange {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	old, oldAPI := d.server()
-	cfg, err := addDevice(ctx, server, username, jwt, old.Name)
+	cfg, err := addDevice(ctx, server, username, jwt, old.Name, "")
 	if err != nil {
 		return serverChange{State: "failed", Server: server, Message: changeWords(server, err)}
 	}
-	cfg.Folder = old.Folder // the hop folder stays the same
+	cfg.Folder, cfg.Welcome = old.Folder, old.Welcome // the hop folder stays the same
 	if err := SaveConfig(d.Settings.Home, cfg); err != nil {
 		slog.Warn("the new server could not be kept in config.json", "err", err)
 		return serverChange{State: "failed", Server: server, Message: "This Mac could not keep the new server. Nothing has changed."}

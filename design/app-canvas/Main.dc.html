@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>hop · First run, connect your agent</title>
+<title>hop · Onboarding, sign in</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -11,181 +11,32 @@
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
 <style>
 body{margin:0}
-a{color:#B04E26}a:hover{color:#8F3E1D}
+a{color:#B04E26;text-decoration:none}a:hover{color:#8F3E1D}
 button{font:inherit}
-button:focus-visible,a:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
-@keyframes hopPulse{0%,100%{box-shadow:0 0 0 0 rgba(169,118,28,0.35)}50%{box-shadow:0 0 0 7px rgba(169,118,28,0)}}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
 </style>
 </helmet>
-<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5">
-
-<nav aria-label="Rooms" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 44px; border-bottom: 1px solid #E6DECD">
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px">
-<a href="Main.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A; text-decoration: none">hop<span style="color: #B04E26">.</span></a>
-<div style="display: flex; flex-wrap: wrap; gap: 0 24px">
-<a href="Main.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; color: #27211A; font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 #B04E26">Home</a>
-<a href="Approvals.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Requests</a>
-<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Resources</a>
-<a href="People.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">People</a>
-<a href="Rules.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Rules</a>
-<a href="Activity.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Activity</a>
-<a href="Devices.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; color: #756A5C; text-decoration: none">Devices</a>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5; display: flex; flex-direction: column">
+<header style="padding: 14px 44px"><span style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A">hop<span style="color: #B04E26">.</span></span></header>
+<main style="flex: 1 1 auto; display: flex; align-items: flex-start; justify-content: center; box-sizing: border-box; padding: 64px 24px 60px">
+<section aria-label="Welcome to hop.Make your account." style="width: 100%; max-width: 520px; box-sizing: border-box; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 30px 34px 26px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A; padding-bottom: 6px">Step 1 of 4</span>
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.2"><sc-if value="{{ old }}" hint-placeholder-val="{{ true }}">Welcome to hop.</sc-if><sc-if value="{{ isNew }}" hint-placeholder-val="{{ false }}">Make your account.</sc-if></h1>
+<p style="margin: 0; color: #55493A"><sc-if value="{{ old }}" hint-placeholder-val="{{ true }}">Sign in to set hop up on this Mac.</sc-if><sc-if value="{{ isNew }}" hint-placeholder-val="{{ false }}">Your username is how other people find you.</sc-if></p>
 </div>
-</div>
-<div style="display: flex; align-items: center; gap: 16px">
-<sc-if value="{{ noneYet }}" hint-placeholder-val="{{ true }}">
-<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #7E5A10; background: #F8EDD3; border-radius: 999px; padding: 7px 14px; white-space: nowrap"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #C08A22"></span>No agent connected yet</span>
-</sc-if>
-<sc-if value="{{ someOn }}" hint-placeholder-val="{{ false }}">
-<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2E5C3E; background: #E9F1E7; border-radius: 999px; padding: 7px 14px; white-space: nowrap"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 999px; background: #3E7A52"></span>This Mac · agent connected</span>
-</sc-if>
-<span role="img" aria-label="Maya" style="width: 34px; height: 34px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: #6B5636">M</span>
-</div>
-</nav>
-
-<main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 52px 44px 60px; display: flex; flex-direction: column; gap: 36px">
-
-<div style="display: flex; flex-direction: column; gap: 8px">
-<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 40px; line-height: 1.15; color: #27211A">Good evening, Maya.</h1>
-<p style="margin: 0; font-size: 17px; color: #6B6157; max-width: 760px">Your world is empty right now. No one can reach your stuff, and nothing can, until you say otherwise.</p>
-</div>
-
-<div style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 20px">
-
-<section aria-label="Connect your agent" style="flex: 3 1 520px; min-width: 0; box-sizing: border-box; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 30px; display: flex; flex-direction: column; gap: 18px">
-<div style="display: flex; flex-direction: column; gap: 10px">
-<h2 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 400; font-size: 26px; line-height: 1.2; color: #27211A">Connect your agent.</h2>
-<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #6B6157; max-width: 600px">One connection does both jobs: sending your asks, and answering your friends’. hop looked on this Mac and found four. One click each. Nothing to copy, nothing to install.</p>
-</div>
-
-<div style="display: flex; flex-direction: column; border: 1px solid #E6DECD; border-radius: 14px">
-
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 20px">
-<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #F2EBDC; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"></rect><path d="M7.5 9.5l3 2.5-3 2.5M13 14.5h4"></path></svg></span>
-<div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-<span style="font-size: 16px; font-weight: 600; color: #27211A">Claude Code</span>
-<span style="font-size: 13.5px; color: #756A5C">Lives in your terminal · found on this Mac</span>
-</div>
-<sc-if value="{{ ccOff }}" hint-placeholder-val="{{ true }}">
-<button type="button" onClick="{{ connectCc }}" style="flex: none; min-height: 44px; padding: 0 24px; border: 0; border-radius: 999px; background: #27211A; color: #FBF7EF; font-size: 14.5px; font-weight: 600; cursor: pointer">Connect</button>
-</sc-if>
-<sc-if value="{{ ccOn }}" hint-placeholder-val="{{ false }}">
-<span style="display: inline-flex; align-items: center; gap: 12px">
-<span role="status" style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #2E5C3E"><span aria-hidden="true" style="width: 9px; height: 9px; border-radius: 999px; background: #3E7A52"></span>Connected · just now</span>
-<button type="button" onClick="{{ dropCc }}" style="min-height: 44px; padding: 0 8px; border: 0; background: none; color: #756A5C; font-size: 13px; font-weight: 600; cursor: pointer">Disconnect</button>
-</span>
-</sc-if>
-</div>
-
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 20px; border-top: 1px solid #EFE8D8">
-<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #F2EBDC; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L19.5 9M19.5 12a7.5 7.5 0 0 1-12.8 5.3L4.5 15"></path><path d="M19.5 4.5V9H15M4.5 19.5V15H9"></path></svg></span>
-<div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-<span style="font-size: 16px; font-weight: 600; color: #27211A">Hermes</span>
-<span style="font-size: 13.5px; color: #756A5C">Runs on its own · found running on this Mac</span>
-</div>
-<sc-if value="{{ hOff }}" hint-placeholder-val="{{ true }}">
-<button type="button" onClick="{{ connectH }}" style="flex: none; min-height: 44px; padding: 0 24px; border: 1px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer">Connect</button>
-</sc-if>
-<sc-if value="{{ hOn }}" hint-placeholder-val="{{ false }}">
-<span style="display: inline-flex; align-items: center; gap: 12px">
-<span role="status" style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #2E5C3E"><span aria-hidden="true" style="width: 9px; height: 9px; border-radius: 999px; background: #3E7A52"></span>Connected · just now</span>
-<button type="button" onClick="{{ dropH }}" style="min-height: 44px; padding: 0 8px; border: 0; background: none; color: #756A5C; font-size: 13px; font-weight: 600; cursor: pointer">Disconnect</button>
-</span>
-</sc-if>
-</div>
-
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 20px; border-top: 1px solid #EFE8D8">
-<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #F2EBDC; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"></rect><path d="M7.5 9.5l3 2.5-3 2.5M13 14.5h4"></path></svg></span>
-<div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-<span style="font-size: 16px; font-weight: 600; color: #27211A">Codex</span>
-<span style="font-size: 13.5px; color: #756A5C">Lives in your terminal · found on this Mac</span>
-</div>
-<sc-if value="{{ cxOff }}" hint-placeholder-val="{{ true }}">
-<button type="button" onClick="{{ connectCx }}" style="flex: none; min-height: 44px; padding: 0 24px; border: 1px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer">Connect</button>
-</sc-if>
-<sc-if value="{{ cxOn }}" hint-placeholder-val="{{ false }}">
-<span style="display: inline-flex; align-items: center; gap: 12px">
-<span role="status" style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #2E5C3E"><span aria-hidden="true" style="width: 9px; height: 9px; border-radius: 999px; background: #3E7A52"></span>Connected · just now</span>
-<button type="button" onClick="{{ dropCx }}" style="min-height: 44px; padding: 0 8px; border: 0; background: none; color: #756A5C; font-size: 13px; font-weight: 600; cursor: pointer">Disconnect</button>
-</span>
-</sc-if>
-</div>
-
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 20px; border-top: 1px solid #EFE8D8">
-<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: #F2EBDC; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#55493A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L19.5 9M19.5 12a7.5 7.5 0 0 1-12.8 5.3L4.5 15"></path><path d="M19.5 4.5V9H15M4.5 19.5V15H9"></path></svg></span>
-<div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-<span style="font-size: 16px; font-weight: 600; color: #27211A">OpenClaw</span>
-<span style="font-size: 13.5px; color: #756A5C">Runs on its own · found running on this Mac</span>
-</div>
-<sc-if value="{{ ocOff }}" hint-placeholder-val="{{ true }}">
-<button type="button" onClick="{{ connectOc }}" style="flex: none; min-height: 44px; padding: 0 24px; border: 1px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer">Connect</button>
-</sc-if>
-<sc-if value="{{ ocOn }}" hint-placeholder-val="{{ false }}">
-<span style="display: inline-flex; align-items: center; gap: 12px">
-<span role="status" style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #2E5C3E"><span aria-hidden="true" style="width: 9px; height: 9px; border-radius: 999px; background: #3E7A52"></span>Connected · just now</span>
-<button type="button" onClick="{{ dropOc }}" style="min-height: 44px; padding: 0 8px; border: 0; background: none; color: #756A5C; font-size: 13px; font-weight: 600; cursor: pointer">Disconnect</button>
-</span>
-</sc-if>
-</div>
-
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 20px; border-top: 1px solid #EFE8D8">
-<span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 12px; border: 1px dashed #C9BEA8; box-sizing: border-box; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"></rect><path d="M7.5 9.5l3 2.5-3 2.5M13 14.5h4"></path></svg></span>
-<div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-<span style="font-size: 16px; font-weight: 600; color: #55493A">Other agents</span>
-<span style="font-size: 13.5px; color: #756A5C">Not found on this Mac. hop looks again each time you open it.</span>
-</div>
-<a href="DeviceAdd.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-size: 13.5px; font-weight: 600; color: #B04E26; text-decoration: none">Connect →</a>
-</div>
-
-</div>
-
-<sc-if value="{{ noneYet }}" hint-placeholder-val="{{ true }}">
-<p style="margin: 0; font-size: 13.5px; line-height: 1.55; color: #756A5C; max-width: 620px">Connecting shares nothing. Your agent can ask through hop, and it can answer for you only inside what you switch on later.</p>
-</sc-if>
-<sc-if value="{{ someOn }}" hint-placeholder-val="{{ false }}">
-<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 18px; border: 1px solid #D9E4D4; background: #F0F5EC; border-radius: 12px">
-<span style="font-size: 14.5px; color: #27211A; flex: 1 1 320px; min-width: 0"><span style="font-weight: 600">That’s it.</span> Say <em style="font-family: 'Newsreader', Georgia, serif; font-size: 16px">“hop over to Ashish”</em> in your agent to ask. Nothing of yours is shared yet.</span>
-<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 600; color: #2E5C3E; text-decoration: none; white-space: nowrap">Choose what to share →</a>
-</div>
-</sc-if>
+<div style="display: flex; flex-direction: column; gap: 14px"><div style="display: flex; flex-direction: column; gap: 6px"><label for="u" style="font-size: 13.5px; font-weight: 600; color: #55493A">Username</label><input id="u" type="text" autocomplete="username" style="width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 18px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font: inherit"></div><sc-if value="{{ isNew }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; gap: 14px"><div style="flex: 1 1 180px"><div style="display: flex; flex-direction: column; gap: 6px"><label for="n" style="font-size: 13.5px; font-weight: 600; color: #55493A">Name</label><input id="n" type="text" autocomplete="name" style="width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 18px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font: inherit"></div></div><div style="flex: 1 1 180px"><div style="display: flex; flex-direction: column; gap: 6px"><label for="e" style="font-size: 13.5px; font-weight: 600; color: #55493A">Email</label><input id="e" type="email" autocomplete="email" style="width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 18px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font: inherit"></div></div></div></sc-if><sc-if value="{{ old }}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-direction: column; gap: 6px"><label for="p" style="font-size: 13.5px; font-weight: 600; color: #55493A">Password</label><input id="p" type="password" autocomplete="current-password" style="width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 18px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font: inherit"></div></sc-if><sc-if value="{{ isNew }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 6px"><label for="p2" style="font-size: 13.5px; font-weight: 600; color: #55493A">Password, at least 8 characters</label><input id="p2" type="password" autocomplete="new-password" style="width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 18px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font: inherit"></div></sc-if><sc-if value="{{ other }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 6px"><label for="srv" style="font-size: 13.5px; font-weight: 600; color: #55493A">Server</label><input id="srv" type="text" autocomplete="off" value="https://hop.ashpect.me" style="width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 18px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font: inherit"></div></sc-if></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px"><sc-if value="{{ old }}" hint-placeholder-val="{{ true }}"><a href="OnbFolder.dc.html" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 0 22px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap">Sign in</a></sc-if><sc-if value="{{ isNew }}" hint-placeholder-val="{{ false }}"><a href="OnbFolder.dc.html" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 0 22px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap">Make my account</a></sc-if><button type="button" onClick="{{ flip }}" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border: 0; background: none; color: #8F3E1D; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap"><sc-if value="{{ old }}" hint-placeholder-val="{{ true }}">Make an account</sc-if><sc-if value="{{ isNew }}" hint-placeholder-val="{{ false }}">I have an account</sc-if></button><span style="margin-left: auto; font-size: 13px; color: #756A5C"><sc-if value="{{ same }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ server }}" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; border: 0; background: none; color: #756A5C; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap">Another server</button></sc-if></span></div>
 </section>
-
-<section aria-label="Add a friend" style="flex: 2 1 320px; min-width: 0; box-sizing: border-box; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 30px; display: flex; flex-direction: column; gap: 12px">
-<h2 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 400; font-size: 26px; line-height: 1.2; color: #27211A">No one’s here yet.</h2>
-<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #6B6157">hop is for your circle. Invite a friend with a link. You’ll see only what they choose to offer, and they see nothing of yours until you grant it.</p>
-<a href="People.dc.html" style="margin-top: auto; align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border: 1px solid #27211A; border-radius: 999px; color: #27211A; font-size: 14.5px; font-weight: 600; text-decoration: none">Add a friend</a>
-</section>
-
-</div>
-
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 18px 26px; border: 1px dashed #D8CDB6; border-radius: 14px">
-<span style="flex: 1 1 380px; min-width: 0; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 18px; color: #6B6157">Nothing is shared yet.</span>
-<a href="Resources.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 600; color: #B04E26; text-decoration: none">Drop in a file or a folder when you’re ready →</a>
-</div>
-
 </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1120}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
 class Component extends DCLogic {
   renderVals() {
     const s = this.state || {};
-    const cc = !!s.cc;
-    const h = !!s.h;
-    const cx = !!s.cx;
-    const oc = !!s.oc;
-    return {
-      ccOn: cc, ccOff: !cc, hOn: h, hOff: !h, cxOn: cx, cxOff: !cx, ocOn: oc, ocOff: !oc,
-      someOn: cc || h || cx || oc, noneYet: !(cc || h || cx || oc),
-      connectCc: () => this.setState({ cc: true }),
-      dropCc: () => this.setState({ cc: false }),
-      connectH: () => this.setState({ h: true }),
-      dropH: () => this.setState({ h: false }),
-      connectCx: () => this.setState({ cx: true }),
-      dropCx: () => this.setState({ cx: false }),
-      connectOc: () => this.setState({ oc: true }),
-      dropOc: () => this.setState({ oc: false })
-    };
+    const n = !!s.n, o = !!s.o;
+    return { isNew: n, old: !n, other: o, same: !o, flip: () => this.setState({ n: !n }), server: () => this.setState({ o: true }) };
   }
 }
 </script>

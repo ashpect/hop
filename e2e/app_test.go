@@ -70,7 +70,10 @@ var (
 		"card?": shape{"id": "string", "kind": "string", "sentences": list{sSentence}, "notes": list{"string"}, "showing": "bool"}}}}}}
 	sConnections = shape{"connections": list{sConnRow}}
 	sLocalStatus = shape{"server": "string", "username": "string", "device": shape{"id": "string", "ident": "string", "name": "string"},
-		"hop_folder": "string", "agents": list{shape{"id": "string", "name": "string", "found": "bool", "connected": "bool"}}}
+		"hop_folder": "string", "agents": list{shape{"id": "string", "name": "string", "found": "bool", "connected": "bool"}},
+		"app?": "bool", "welcome?": "bool"}
+	sSetupStatus = shape{"app": "bool", "setup": "bool", "step?": "string", "server": "string", "username": "string",
+		"hop_folder?": "string", "message": "string"}
 	sServerChange = shape{"state": "string", "server?": "string", "verify_url?": "string", "message?": "string",
 		"old_server?": "string", "device_id?": "string"}
 )
@@ -217,7 +220,8 @@ func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 
 	// Every room's page is the app.
 	for _, p := range []string{"/", "/welcome", "/requests", "/resources", "/resources/" + resID, "/people", "/people/dev",
-		"/rules", "/rules?rule=1", "/activity", "/activity/" + itemID, "/devices", "/devices/" + dev, "/devices/add"} {
+		"/rules", "/rules?rule=1", "/activity", "/activity/" + itemID, "/devices", "/devices/" + dev, "/devices/add",
+		"/settings", "/learn/sharing", "/learn/hop", "/learn/custom"} {
 		status, text := get(p)
 		if status != 200 || !strings.Contains(text, `<div id="root"></div>`) {
 			t.Errorf("the page %s: %d %.80s", p, status, text)

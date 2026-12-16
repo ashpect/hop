@@ -79,7 +79,7 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	return work(ctx, s, door, moved, runAgent, func(first bool) {
 		if !first {
 			_, api := door.server()
-			slog.Info("hop goes on at the new server", "server", api.Base)
+			slog.Info("hop goes on", "server", api.Base, "hop_folder", door.folder())
 			return
 		}
 		slog.Info("hop is running", "device", cfg.Ident, "hop_folder", s.Folder, "door", "http://"+ln.Addr().String(),
@@ -116,14 +116,15 @@ func kick(ch chan struct{}) func() {
 // work keeps the hop folder registered and runs the requests at the door's
 // server, until ctx ends or the server no longer knows this device. started
 // is called once the folder is registered, first at the start and then after
-// each Change server.
+// each Change server or move of the hop folder.
 func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runAgent agent.Agent, started func(first bool)) error {
-	// The watcher and the runner work with one server. After Change server
-	// they start again at the new one; the door stays, with its key.
+	// The watcher and the runner work with one server and one hop folder.
+	// After Change server or a move they start again; the door stays, with its key.
 	for first := true; ; first = false {
 		_, api := door.server()
+		folder := door.folder()
 		work, stop := context.WithCancel(ctx)
-		watcher := &Watcher{Folder: s.Folder, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) error {
+		watcher := &Watcher{Folder: folder, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) error {
 			ctx, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
 			_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, nil)
@@ -146,7 +147,7 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 			}
 		}
 		started(first)
-		runner := &Runner{API: api, Folder: s.Folder, Own: watcher.Item, Agent: runAgent, Saved: watcher.Kick,
+		runner := &Runner{API: api, Folder: folder, Own: watcher.Item, Agent: runAgent, Saved: watcher.Kick, Runs: &door.runs,
 			Limit: RunLimit, Slots: Slots, MaxFile: MaxFile, MaxCopy: MaxCopy}
 		ended := make(chan error, 1)
 		go func() { ended <- runner.Loop(work) }()

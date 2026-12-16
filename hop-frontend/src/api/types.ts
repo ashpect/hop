@@ -169,11 +169,12 @@ export interface LocalStatus {
   hop_folder: string;
   agents: { id: string; name: string; found: boolean; connected: boolean }[];
   app?: true; // the door belongs to the Hop app ("hop app"), not to hop run
+  welcome?: true; // steps 3 and 4 of setting up are not done yet (/welcome)
 }
-// The Hop app's door before this Mac is set up, or while another hop runs here.
-// username and hop_folder are the account this Mac was set up for before ("" when none);
-// any other account gets new_folder.
-export interface SetupStatus { app: true; setup: true; server: string; username: string; hop_folder: string; new_folder: string; message: string }
+// The Hop app's door before this Mac is set up: step 1, sign in, or with step
+// "folder" step 2, signed in with no hop folder yet. hop_folder is the folder
+// "Use this folder" makes, and message says why none can be taken ("" when it can).
+export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string }
 // POST /local/v1/setup: sign in, or with new make the account first.
 export interface SetupRequest { server: string; username: string; password: string; new?: boolean; name?: string; email?: string }
 // Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).
@@ -185,6 +186,12 @@ export interface ServerChange {
   old_server?: string; // done: the server it left, which still lists the device
   device_id?: string;  // done: this device's id on the new server
 }
+
+// The Hop app's shell answers these (window.webkit.messageHandlers.hopAsk).
+export type ShellAsk = { ask: "login" } | { login: boolean } | { ask: "folder" };
+// Open Hop when you log in: can is false when Hop is not in an Applications folder.
+export interface LoginItem { on: boolean; can: boolean; version: string }
+export interface FolderPick { path: string | null }
 
 /* ---- Kept routes (contract part 3.1, shapes from docs/contract.md) ---- */
 

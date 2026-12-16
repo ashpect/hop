@@ -1,22 +1,23 @@
-// Sign in, for when the app runs on its own (05-onboarding.md step 2). Two
-// modes on one card: sign in, or make an account (register, then sign in).
-// With a Clerk key there is a third door, Continue with Google, lazily
-// imported so with no key nothing of Clerk loads. Through the client the
-// owner is already signed in, so this page sends them home. In the Hop app
-// before this Mac is set up (mode setup) the same card signs in through the
-// door, which registers the Mac and makes its hop folder (05 steps 2 and 3).
+// Sign in. On its own (05-onboarding.md step 2) the card signs in, or makes
+// an account (register, then sign in); with a Clerk key there is a third
+// door, Continue with Google, lazily imported so with no key nothing of Clerk
+// loads. Through the client the owner is already signed in, so this page
+// sends them home. In the Hop app before this Mac is set up (mode setup) it
+// is step 1 of 4: signing in through the door registers this Mac; then step 2,
+// the hop folder (design: Main, OnbFolder). Steps 3 and 4 are /welcome.
 import { lazy, Suspense, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { api } from "../api";
 import { errorText } from "../api/http";
+import type { SetupStatus } from "../api/types";
 import { setSession, useSession } from "../lib/auth";
-import { caution, homeWords, setupFolder } from "../lib/server";
+import { caution } from "../lib/server";
 import { useMode } from "../lib/mode";
 import { peekNext } from "../lib/next";
 import { clerkEnabled, useClerkState } from "../lib/sso";
-import { AuthLayout } from "../components/AuthLayout";
-import { MainButton } from "../ui/parts";
+import { StepCard } from "../components/AuthLayout";
+import { FolderLine, LinkButton, MainButton } from "../ui/parts";
 
 const GoogleButton = lazy(() => import("../auth/GoogleButton"));
 
@@ -33,8 +34,7 @@ export function SignIn() {
   const [other, setOther] = useState(false);
 
   if (!setup && (mode.kind !== "standalone" || session)) return <Navigate to={peekNext()} replace />;
-
-  const folder = setup && setupFolder(setup, f.username, server, isNew);
+  if (setup?.step === "folder") return <FolderStep s={setup} />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -45,7 +45,7 @@ export function SignIn() {
         const who = { username: f.username.trim(), password: f.password };
         await api.setUp({ server: server.trim(), ...who, ...(isNew && { new: true, name: f.name.trim(), email: f.email.trim() }) });
         setF((s) => ({ ...s, password: "" })); // the browser keeps no password once the door has it
-        window.location.assign("/"); // set up: the door now answers as the client
+        window.location.assign("/"); // the door now answers with step 2, or as the client
         return;
       }
       if (isNew) await api.register({ username: f.username.trim(), name: f.name.trim(), email: f.email.trim(), password: f.password });
@@ -60,19 +60,25 @@ export function SignIn() {
   }
 
   const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
+  const field = (id: string, label: string, k: keyof typeof f, more: object) => (
+    <div>
+      <label className="field-label" htmlFor={id}>{label}</label>
+      <input id={id} className="input" value={f[k]} onChange={set(k)} required {...more} />
+    </div>
+  );
 
   return (
-    <AuthLayout>
-      <div className="auth-title">{isNew ? "Make your account." : setup ? "Welcome to hop." : "Welcome back."}</div>
-      <div className="auth-line">
-        {isNew ? "Your username is how other people find you on hop." : setup ? "Sign in to set hop up on this Mac." : "Sign in to answer what waits on you."}
-      </div>
+    <StepCard
+      step={setup ? 1 : undefined}
+      title={isNew ? "Make your account." : setup ? "Welcome to hop." : "Welcome back."}
+      line={isNew ? `Your username is how other people find you${setup ? "" : " on hop"}.` : setup ? "Sign in to set hop up on this Mac." : "Sign in to answer what waits on you."}
+    >
       {setup?.message && <div className="say-amber" role="status">{setup.message}</div>}
 
       {clerkEnabled && !setup && (
-        <>
+        <div>
           {clerk.status === "error" && (
-            <div className="say-amber" role="status">
+            <div className="say-amber" role="status" style={{ marginBottom: 14 }}>
               {clerk.notConfigured
                 ? "Google sign-in is not on for this server. Use your username and password below."
                 : clerk.message || "Google sign-in did not finish. Use your username and password below."}
@@ -82,60 +88,63 @@ export function SignIn() {
             <GoogleButton busy={clerk.status === "exchanging"} />
           </Suspense>
           <div className="or"><span />or<span /></div>
-        </>
-      )}
-
-      <form onSubmit={submit}>
-        <label className="field-label" htmlFor="si-user">Username</label>
-        <input id="si-user" className="input" value={f.username} onChange={set("username")} autoComplete="username" required />
-        {isNew && (
-          <>
-            <label className="field-label" htmlFor="si-name">Name</label>
-            <input id="si-name" className="input" value={f.name} onChange={set("name")} autoComplete="name" required />
-            <label className="field-label" htmlFor="si-email">Email</label>
-            <input id="si-email" className="input" type="email" value={f.email} onChange={set("email")} autoComplete="email" required />
-          </>
-        )}
-        <label className="field-label" htmlFor="si-pass">{isNew ? "Password, at least 8 characters" : "Password"}</label>
-        <input id="si-pass" className="input" type="password" value={f.password} onChange={set("password")}
-          autoComplete={isNew ? "new-password" : "current-password"} minLength={isNew ? 8 : undefined} required />
-        {err && <div className="say-red" role="alert">{err}</div>}
-        <MainButton type="submit" className="wide-btn" disabled={busy}>
-          {busy ? "…" : isNew ? "Make my account" : "Sign in"}
-        </MainButton>
-      </form>
-
-      {setup && (
-        <div className="setup-notes">
-          <p>This Mac becomes one of your devices{folder && <>, with its hop folder at <span className="mono">{homeWords(folder)}</span></>}. Nothing is shared until you switch it on.</p>
-          {other ? (
-            <>
-              <label className="field-label" htmlFor="si-server">Server address</label>
-              <input id="si-server" className="input" inputMode="url" value={server} onChange={(e) => setServer(e.target.value)} autoComplete="url" spellCheck={false} required />
-              {caution(server) && <div className="say-amber" role="status">{caution(server)}</div>}
-            </>
-          ) : (
-            <p>
-              On {hostOf(server)}{" "}
-              <button type="button" className="link small" onClick={() => setOther(true)}>Use another server</button>
-            </p>
-          )}
         </div>
       )}
 
-      <div className="switch-mode">
-        {isNew ? "Already have one? " : "New here? "}
-        <button type="button" onClick={() => setNew(!isNew)}>{isNew ? "Sign in" : "Make an account"}</button>
-      </div>
-    </AuthLayout>
+      <form className="step-form" onSubmit={submit}>
+        <div className="step-fields">
+          {field("si-user", "Username", "username", { autoComplete: "username" })}
+          {isNew && (
+            <div className="step-pair">
+              {field("si-name", "Name", "name", { autoComplete: "name" })}
+              {field("si-email", "Email", "email", { type: "email", autoComplete: "email" })}
+            </div>
+          )}
+          {field("si-pass", isNew ? "Password, at least 8 characters" : "Password", "password",
+            { type: "password", autoComplete: isNew ? "new-password" : "current-password", minLength: isNew ? 8 : undefined })}
+          {setup && other && (
+            <div>
+              <label className="field-label" htmlFor="si-server">Server</label>
+              <input id="si-server" className="input" inputMode="url" value={server} onChange={(e) => setServer(e.target.value)} autoComplete="url" spellCheck={false} required />
+              {caution(server) && <div className="say-amber" role="status">{caution(server)}</div>}
+            </div>
+          )}
+          {err && <div className="say-red" role="alert">{err}</div>}
+        </div>
+        <div className="step-acts">
+          <MainButton type="submit" disabled={busy}>{busy ? "…" : isNew ? "Make my account" : "Sign in"}</MainButton>
+          <LinkButton onClick={() => setNew(!isNew)}>{isNew ? "I have an account" : "Make an account"}</LinkButton>
+          {setup && !other && <button type="button" className="btn-quiet end" onClick={() => setOther(true)}>Another server</button>}
+        </div>
+      </form>
+    </StepCard>
   );
 }
 
-/** "hop.ashpect.me" for https://hop.ashpect.me */
-function hostOf(address: string): string {
-  try {
-    return new URL(address).host || address;
-  } catch {
-    return address;
-  }
+/** step 2: where the hop folder goes. Only now does hop touch the Desktop, so
+    macOS asks here; "Use this folder" makes it and starts hop on this Mac. */
+function FolderStep({ s }: { s: SetupStatus }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const use = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await api.setUpFolder();
+      window.location.assign("/welcome");
+    } catch (e) {
+      setErr(errorText(e)); // the door's words: no folder can be taken, or macOS keeps hop out
+      setBusy(false);
+    }
+  };
+  return (
+    <StepCard step={2} title="Your hop folder." line="The default folder for your shared files and resources. You can move it later in Settings.">
+      {s.message && <div className="say-amber" role="status">{s.message}</div>}
+      {s.hop_folder && <FolderLine path={s.hop_folder} boxed />}
+      {err && <div className="say-red" role="alert">{err}</div>}
+      <div className="step-acts">
+        <MainButton disabled={busy} onClick={() => void use()}>{busy ? "…" : "Use this folder"}</MainButton>
+      </div>
+    </StepCard>
+  );
 }

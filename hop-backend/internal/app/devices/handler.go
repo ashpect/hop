@@ -75,7 +75,9 @@ func (h *Handler) Devices(w http.ResponseWriter, r *http.Request) {
 }
 
 // register is POST /api/v1/devices, with a web session only: the device
-// credential is shown this once (4.1).
+// credential is shown this once (4.1). A device_id of the caller's that is
+// not removed signs that device in again; any other adds a new device, and
+// never says whether the id is someone else's.
 func (h *Handler) register(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	if id.DeviceID != "" {
 		http.Error(w, "sign in with a web session to add a device", http.StatusForbidden)
@@ -96,7 +98,10 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request, id *auth.Iden
 		return
 	}
 	token := TokenPrefix + hex.EncodeToString(b)
-	d, err := h.devices.Create(id.UserID, id.Username, name, HashToken(token))
+	d, err := h.devices.Renew(id.UserID, req.DeviceID, HashToken(token))
+	if errors.Is(err, repository.ErrNotFound) {
+		d, err = h.devices.Create(id.UserID, id.Username, name, HashToken(token))
+	}
 	if errors.Is(err, repository.ErrTooManyDevices) {
 		http.Error(w, "you have 20 devices; remove one first", http.StatusConflict)
 		return

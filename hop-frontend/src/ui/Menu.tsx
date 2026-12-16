@@ -1,14 +1,19 @@
 // The top menu (hop-design.md 5.1), the same on every screen: the logo, the
 // rooms in fixed order, the amber count on Requests when something waits,
-// the status pill with the devices online now, and the owner's mark.
-import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useDevices, useMe, useWaiting } from "../lib/queries";
-import { useMode } from "../lib/mode";
-import { signOutEverywhere } from "../lib/sso";
-import { nameOf } from "../lib/words";
+// the status pill with the devices online now, and the owner's mark with the
+// account menu. The learn pages count as Home.
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { api } from "../api";
+import { errorText } from "../api/http";
+import type { Me } from "../api/types";
+import { toast } from "../components/Toast";
+import { useDevices, useMe, useSignOut, useWaiting } from "../lib/queries";
+import { hasDoor, useMode } from "../lib/mode";
+import { firstOf, nameOf } from "../lib/words";
 import { initial, tint } from "../lib/tint";
 import { Dot } from "./marks";
+import { MainButton } from "./parts";
 
 const ROOMS: [string, string][] = [
   ["/", "Home"], ["/requests", "Requests"], ["/resources", "Resources"], ["/people", "People"],
@@ -20,7 +25,7 @@ export function Menu() {
   const waiting = useWaiting().data?.requests.length ?? 0;
   const devices = useDevices().data?.devices;
   const online = devices?.filter((d) => d.online).length ?? 0;
-  const here = (to: string) => (to === "/" ? pathname === "/" || pathname === "/welcome" : pathname.startsWith(to));
+  const here = (to: string) => (to === "/" ? pathname === "/" || pathname.startsWith("/learn") : pathname.startsWith(to));
   return (
     <nav aria-label="Rooms" className="menu">
       <div className="menu-left">
@@ -49,31 +54,81 @@ export function Menu() {
   );
 }
 
-/** the owner's mark. On its own, the app signs in, so the mark holds Sign out. */
+/** the owner's mark, and the account menu under it (design: IconMenu). It
+    closes on Escape, on a click outside it, and after a choice. */
 function Owner() {
   const me = useMe().data;
-  const mode = useMode();
-  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      btn.current?.focus();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
   if (!me) return null;
   const [bg, ink] = tint(me.username);
-  const who = nameOf(me);
-  if (mode.kind !== "standalone")
-    return <span role="img" aria-label={who} className="owner" style={{ background: bg, color: ink }}>{initial(who)}</span>;
   return (
-    <>
-      <button type="button" className="owner" aria-label={who} aria-expanded={open} style={{ background: bg, color: ink }} onClick={() => setOpen(!open)}>
-        {initial(who)}
+    <div ref={box} className="acct-wrap">
+      <button ref={btn} type="button" className="owner-btn" aria-label={`${firstOf(me)}, your account`} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span aria-hidden="true" className="owner" style={{ background: bg, color: ink }}>{initial(nameOf(me))}</span>
       </button>
-      {open && (
-        <div className="owner-menu">
-          <span>{who} ({me.username})</span>
-          <button type="button" className="link small" style={{ padding: 0 }}
-            onClick={() => void signOutEverywhere().then(() => navigate("/signin"))}>
-            Sign out
-          </button>
+      {open && <AccountMenu me={me} onDone={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+/** name and username; Settings; Open hop folder (with a door); How hop works;
+    Sign out, which the Hop app asks about first (useSignOut) */
+export function AccountMenu({ me, onDone }: { me: Me; onDone: () => void }) {
+  const mode = useMode();
+  const out = useSignOut();
+  const [asking, setAsking] = useState(false);
+  if (asking && out)
+    return (
+      <div className="acct">
+        <div className="acct-out">
+          <div>
+            <strong>Sign out on this Mac?</strong>
+            <span>What lives here can’t be reached until you sign in again. Nothing is deleted.</span>
+          </div>
+          <div className="acct-acts">
+            <MainButton className="small-btn" disabled={out.busy} onClick={out.go}>Sign out</MainButton>
+            <button type="button" className="btn-quiet" onClick={() => setAsking(false)}>Stay</button>
+          </div>
+        </div>
+      </div>
+    );
+  const openFolder = () => {
+    void api.openFolder().catch((e) => toast(errorText(e), "err"));
+    onDone();
+  };
+  return (
+    <div className="acct">
+      <div className="acct-who">
+        <strong>{nameOf(me)}</strong>
+        <span>{me.username}</span>
+      </div>
+      <div className="acct-list">
+        <Link to="/settings" className="acct-item" onClick={onDone}>Settings</Link>
+        {hasDoor(mode) && <button type="button" className="acct-item" onClick={openFolder}>Open hop folder</button>}
+        <Link to="/learn/hop" className="acct-item" onClick={onDone}>How hop works</Link>
+      </div>
+      {out && (
+        <div className="acct-list">
+          <button type="button" className="acct-item" onClick={() => (out.ask ? setAsking(true) : out.go())}>Sign out</button>
         </div>
       )}
-    </>
+    </div>
   );
 }

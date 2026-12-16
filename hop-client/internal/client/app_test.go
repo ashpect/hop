@@ -157,10 +157,12 @@ func TestAppSignsInThroughTheDoor(t *testing.T) {
 	code, body := a.call("GET", "/local/v1/status", "")
 	var st map[string]any
 	json.Unmarshal([]byte(body), &st)
-	if code != 200 || st["app"] != true || st["setup"] != true || st["server"] != "https://hop.ashpect.me" || st["hop_folder"] != s.Folder || st["message"] != "" {
+	if code != 200 || st["app"] != true || st["setup"] != true || st["server"] != "https://hop.ashpect.me" || st["message"] != "" ||
+		st["hop_folder"] != nil || st["step"] != nil {
 		t.Fatalf("status in setup: %d %s", code, body)
 	}
-	for _, c := range [][2]string{{"GET", "/api/v1/requests"}, {"POST", "/local/v1/open-folder"}, {"GET", "/local/v1/server/change"}} {
+	for _, c := range [][2]string{{"GET", "/api/v1/requests"}, {"POST", "/local/v1/open-folder"}, {"GET", "/local/v1/server/change"},
+		{"POST", "/local/v1/setup/folder"}, {"POST", "/local/v1/signout"}, {"POST", "/local/v1/welcome/done"}} {
 		if code, body := a.call(c[0], c[1], ""); code != 409 || body != "hop is not set up on this Mac yet" {
 			t.Fatalf("%s in setup: %d %s", c[1], code, body)
 		}
@@ -190,22 +192,48 @@ func TestAppSignsInThroughTheDoor(t *testing.T) {
 		t.Fatal("a refused sign in kept a config.json")
 	}
 
+	// Signing in adds the device and makes no folder: the next step does.
 	code, body = a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`/","username":"maya","password":"maya-password-1"}`)
-	if code != 200 || !strings.Contains(body, `"username":"maya"`) || !strings.Contains(body, `"app":true`) {
+	st = nil
+	json.Unmarshal([]byte(body), &st)
+	if code != 200 || st["step"] != "folder" || st["setup"] != true || st["username"] != "maya" || st["server"] != f.URL ||
+		st["hop_folder"] != s.Folder || st["message"] != "" {
 		t.Fatalf("setup: %d %s", code, body)
+	}
+	if _, err := os.Stat(s.Folder); err == nil {
+		t.Fatal("the sign in made the hop folder")
+	}
+	if cfg, err := LoadConfig(s.Home); err != nil || cfg.Token != deviceToken || cfg.Folder != "" || cfg.Welcome {
+		t.Fatalf("config.json once signed in: %+v %v", cfg, err)
+	}
+	if code, body := a.call("GET", "/api/v1/requests", ""); code != 409 || body != "hop is not set up on this Mac yet" {
+		t.Fatalf("a call before the folder: %d %s", code, body)
+	}
+	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"maya","password":"maya-password-1"}`); code != 409 || body != "hop is set up on this Mac already." {
+		t.Fatalf("a second sign in: %d %s", code, body)
+	}
+	code, body = a.call("POST", "/local/v1/setup/folder", "")
+	if code != 200 || !strings.Contains(body, `"hop_folder":"`+s.Folder+`"`) || !strings.Contains(body, `"welcome":true`) || !strings.Contains(body, `"app":true`) {
+		t.Fatalf("setup/folder: %d %s", code, body)
 	}
 	a.next("state", "running")
 	cfg, err := LoadConfig(s.Home)
-	if err != nil || cfg.Server != f.URL || cfg.Token != deviceToken || cfg.Folder != s.Folder {
+	if err != nil || cfg.Server != f.URL || cfg.Token != deviceToken || cfg.Folder != s.Folder || !cfg.Welcome {
 		t.Fatalf("config.json: %+v %v", cfg, err)
+	}
+	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 409 || body != "hop has its folder already." {
+		t.Fatalf("setup/folder once running: %d %s", code, body)
+	}
+	if code, body := a.call("POST", "/local/v1/welcome/done", ""); code != 200 || strings.Contains(body, "welcome") {
+		t.Fatalf("welcome/done: %d %s", code, body)
+	}
+	if cfg, _ := LoadConfig(s.Home); cfg.Welcome || cfg.Token != deviceToken {
+		t.Fatalf("config.json after welcome/done: %+v", cfg)
 	}
 	os.WriteFile(filepath.Join(s.Folder, "client-notes.md"), []byte("Client A\n"), 0o644)
 	waitFor(t, "the file to be registered", func() bool { return slices.Equal(keys(f.lastSync()), []string{"client-notes.md"}) })
 	if code, _ := a.call("GET", "/api/v1/requests", ""); code != 200 {
 		t.Fatalf("the app's calls once running: %d", code)
-	}
-	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"maya","password":"maya-password-1"}`); code != 409 {
-		t.Fatalf("a second sign in: %d %s", code, body)
 	}
 
 	// What waits on the owner: requests and people who ask to connect.
@@ -263,15 +291,15 @@ func TestAppMakesAnAccount(t *testing.T) {
 	want := filepath.Join(home, "Desktop", "hop-shared")
 	a := startApp(t, s)
 	a.next("state", "setup")
-	if _, body := a.call("GET", "/local/v1/status", ""); !strings.Contains(body, `"hop_folder":"`+want+`"`) {
-		t.Fatalf("status: %s", body)
-	}
 	account := `{"server":"` + f.URL + `","new":true,"username":"%s","name":"Nina Shah","email":"nina@example.com","password":"nina-password-1"}`
 	if code, body := a.call("POST", "/local/v1/setup", strings.Replace(account, "%s", "maya", 1)); code != 409 || body != "This username is already taken" {
 		t.Fatalf("a taken name: %d %q", code, body)
 	}
-	if code, body := a.call("POST", "/local/v1/setup", strings.Replace(account, "%s", "nina", 1)); code != 200 {
+	if code, body := a.call("POST", "/local/v1/setup", strings.Replace(account, "%s", "nina", 1)); code != 200 || !strings.Contains(body, `"hop_folder":"`+want+`"`) {
 		t.Fatalf("a new account: %d %s", code, body)
+	}
+	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 200 || !strings.Contains(body, `"hop_folder":"`+want+`"`) {
+		t.Fatalf("its hop folder: %d %s", code, body)
 	}
 	a.next("state", "running")
 	f.mu.Lock()
@@ -307,9 +335,10 @@ func TestChooseFolder(t *testing.T) {
 	if f, err := chooseFolder("", given); err != nil || f != given {
 		t.Fatalf("kept: %q %v", f, err)
 	}
-	if f, _ := chooseFolder("", ""); f != filepath.Join(desk, "hop") {
+	if f, _ := chooseFolder("", ""); f != filepath.Join(desk, "hop-shared") {
 		t.Fatalf("first: %q", f)
 	}
+	os.MkdirAll(filepath.Join(desk, "hop", "x"), 0o755) // the folder of an older hop is not a place hop looks
 	for _, top := range folderTops {
 		os.MkdirAll(filepath.Join(desk, top, "x"), 0o755)
 	}
@@ -399,7 +428,7 @@ func TestAppWaitsForAnOlderHopRun(t *testing.T) {
 func TestAppGivesAnotherAccountNothingOfTheOneBefore(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home, _ := os.UserHomeDir()
-	mayas := filepath.Join(home, "Desktop", "hop")
+	mayas := filepath.Join(home, "Desktop", "hop-shared")
 	f := newFakeServer(t)
 	s := appSettings(t)
 	calls := filepath.Join(t.TempDir(), "calls")
@@ -418,14 +447,17 @@ func TestAppGivesAnotherAccountNothingOfTheOneBefore(t *testing.T) {
 	s.Folder = "" // as Hop.app starts it
 	a := startApp(t, s)
 	a.next("state", "setup")
-	ninas := filepath.Join(home, "Desktop", "hop-shared")
-	_, body := a.call("GET", "/local/v1/status", "")
-	if !strings.Contains(body, `"username":"maya"`) || !strings.Contains(body, `"hop_folder":"`+mayas+`"`) || !strings.Contains(body, `"new_folder":"`+ninas+`"`) {
+	ninas := filepath.Join(home, "Desktop", "hop-shared-2")
+	if _, body := a.call("GET", "/local/v1/status", ""); !strings.Contains(body, `"username":"maya"`) || strings.Contains(body, "hop_folder") {
 		t.Fatalf("status: %s", body)
 	}
 	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"nina","password":"nina-password-1"}`); code != 200 ||
-		!strings.Contains(body, `"hop_folder":"`+ninas+`"`) || !strings.Contains(body, `"connected":false`) {
+		!strings.Contains(body, `"hop_folder":"`+ninas+`"`) || !strings.Contains(body, `"step":"folder"`) {
 		t.Fatalf("nina signs in: %d %s", code, body)
+	}
+	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 200 || !strings.Contains(body, `"hop_folder":"`+ninas+`"`) ||
+		!strings.Contains(body, `"connected":false`) {
+		t.Fatalf("nina's hop folder: %d %s", code, body)
 	}
 	a.next("state", "running")
 	if got := keys(f.lastSync()); len(got) != 0 {
@@ -443,7 +475,7 @@ func TestAppGivesAnotherAccountNothingOfTheOneBefore(t *testing.T) {
 }
 
 // TestAppSaysWhenMacOSKeepsItOut: a refused Desktop is not a folder that
-// holds things, and it adds no device.
+// holds things, and the sign in never looks at it.
 func TestAppSaysWhenMacOSKeepsItOut(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home, _ := os.UserHomeDir()
@@ -455,15 +487,20 @@ func TestAppSaysWhenMacOSKeepsItOut(t *testing.T) {
 	s.Folder = ""
 	a := startApp(t, s)
 	a.next("state", "setup")
-	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"maya","password":"maya-password-1"}`); code != 409 || body != errKeptOut.Error() {
+	os.Chmod(desk, 0)
+	if _, body := a.call("GET", "/local/v1/status", ""); strings.Contains(body, "macOS") {
+		t.Fatalf("status in setup looked at the Desktop: %s", body)
+	}
+	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"maya","password":"maya-password-1"}`); code != 200 ||
+		!strings.Contains(body, "macOS does not let hop use your Desktop") {
+		t.Fatalf("the sign in with the Desktop shut: %d %s", code, body)
+	}
+	os.Chmod(desk, 0o500)
+	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 409 || body != errKeptOut.Error() {
 		t.Fatalf("a Desktop where nothing can be made: %d %s", code, body)
 	}
-	if _, err := LoadConfig(s.Home); err != ErrNotSetUp {
-		t.Fatalf("a device was added: %v", err)
-	}
-	os.Chmod(desk, 0)
-	if _, body := a.call("GET", "/local/v1/status", ""); !strings.Contains(body, "macOS does not let hop use your Desktop") {
-		t.Fatalf("status with the Desktop shut: %s", body)
+	if cfg, err := LoadConfig(s.Home); err != nil || cfg.Folder != "" {
+		t.Fatalf("a folder was kept: %+v %v", cfg, err)
 	}
 }
 
@@ -507,16 +544,22 @@ func TestAppSignsInAgainOnceTheDeviceIsRemoved(t *testing.T) {
 	}
 	a.next("state", "setup")
 	code, body := a.call("GET", "/local/v1/status", "")
-	if code != 200 || !strings.Contains(body, `"server":"`+f.URL+`"`) || !strings.Contains(body, `"hop_folder":"`+s.Folder+`"`) ||
-		!strings.Contains(body, `"message":"`+removedWords+`"`) {
+	if code != 200 || !strings.Contains(body, `"server":"`+f.URL+`"`) || !strings.Contains(body, `"message":"`+removedWords+`"`) {
 		t.Fatalf("status once removed: %d %s", code, body)
 	}
 	// The kept folder holds a.txt: signing in again takes it all the same,
-	// also when the name is typed in another case.
-	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"Maya","password":"maya-password-1"}`); code != 200 {
+	// also when the name is typed in another case, with no folder step.
+	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"Maya","password":"maya-password-1"}`); code != 200 ||
+		!strings.Contains(body, `"hop_folder":"`+s.Folder+`"`) || strings.Contains(body, "step") || strings.Contains(body, "welcome") {
 		t.Fatalf("signing in again: %d %s", code, body)
 	}
 	a.next("state", "running")
+	f.mu.Lock()
+	ids := slices.Clone(f.deviceIDs)
+	f.mu.Unlock()
+	if !slices.Equal(ids, []string{"", f.id}) {
+		t.Fatalf("the device ids sent: %q", ids)
+	}
 	f.mu.Lock()
 	revoked, made := slices.Clone(f.revoked), len(f.keys)
 	f.mu.Unlock()
@@ -559,5 +602,172 @@ func TestLoginPath(t *testing.T) {
 	}
 	if got := LoginPath(filepath.Join(t.TempDir(), "no-shell"), "/usr/bin:/bin:/usr/local/bin"); got != "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:/Users/maya/.local/bin" {
 		t.Fatalf("a shell that fails: %q", got)
+	}
+}
+
+// TestAppSignsOutAndBackIn: the device stays on the server, and this Mac
+// keeps all but its credential, so the same account gets it all back.
+func TestAppSignsOutAndBackIn(t *testing.T) {
+	f := newFakeServer(t)
+	s := appSettings(t)
+	calls := filepath.Join(t.TempDir(), "calls")
+	s.ClaudeBin = filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(s.ClaudeBin, []byte("#!/bin/sh\necho \"$@\" >> "+calls+"\n"), 0o755)
+	a := startApp(t, s)
+	a.next("state", "setup")
+	signIn := `{"server":"` + f.URL + `","username":"maya","password":"maya-password-1"}`
+	a.call("POST", "/local/v1/setup", signIn)
+	a.call("POST", "/local/v1/setup/folder", "")
+	a.next("state", "running")
+	a.call("POST", "/local/v1/welcome/done", "")
+	os.WriteFile(filepath.Join(s.Folder, "a.txt"), []byte("a"), 0o644)
+	waitFor(t, "a.txt to be registered", func() bool { return slices.Equal(keys(f.lastSync()), []string{"a.txt"}) })
+	if code, body := a.call("POST", "/local/v1/agents/connect", `{"id":"claude-code"}`); code != 200 {
+		t.Fatalf("connect: %d %s", code, body)
+	}
+
+	if code, body := a.call("POST", "/local/v1/signout", ""); code != 200 || body != `{"status":"signed out"}` {
+		t.Fatalf("sign out: %d %s", code, body)
+	}
+	a.next("state", "setup")
+	if code, body := a.call("GET", "/local/v1/status", ""); code != 200 || !strings.Contains(body, `"setup":true`) ||
+		!strings.Contains(body, `"message":""`) || !strings.Contains(body, `"username":"maya"`) || strings.Contains(body, "step") {
+		t.Fatalf("status once signed out: %d %s", code, body)
+	}
+	if code, body := a.call("GET", "/api/v1/requests", ""); code != 409 {
+		t.Fatalf("a call once signed out: %d %s", code, body)
+	}
+	cfg, err := LoadConfig(s.Home)
+	if err != ErrNotSetUp || cfg.Token != "" || !cfg.Agent || cfg.Folder != s.Folder || cfg.DeviceID != f.id || cfg.Server != f.URL || cfg.Username != "maya" {
+		t.Fatalf("config.json once signed out: %+v %v", cfg, err)
+	}
+	if id, name := readEntry(s.Home); id != "" || name != "" {
+		t.Fatalf("agents.json once signed out: %q %q", id, name)
+	}
+	if said, _ := os.ReadFile(calls); !strings.HasSuffix(string(said), "mcp remove --scope user hop\n") {
+		t.Fatalf("the Claude Code CLI was asked: %q", said)
+	}
+	f.mu.Lock()
+	signouts, revoked := f.signouts, len(f.revoked)
+	f.mu.Unlock()
+	if signouts != 1 || revoked != 0 {
+		t.Fatalf("the server was told %d times; keys revoked by hand %d", signouts, revoked)
+	}
+	if _, err := os.Stat(filepath.Join(s.Folder, "a.txt")); err != nil {
+		t.Fatal("the hop folder was touched")
+	}
+
+	// The same account: its device, its folder and Claude Code, with no folder step.
+	code, body := a.call("POST", "/local/v1/setup", signIn)
+	if code != 200 || !strings.Contains(body, `"hop_folder":"`+s.Folder+`"`) || !strings.Contains(body, `"connected":true`) ||
+		strings.Contains(body, "step") || strings.Contains(body, "welcome") {
+		t.Fatalf("signing in again: %d %s", code, body)
+	}
+	a.next("state", "running")
+	f.mu.Lock()
+	ids, made := slices.Clone(f.deviceIDs), len(f.keys)
+	f.mu.Unlock()
+	if !slices.Equal(ids, []string{"", f.id}) || made != 2 {
+		t.Fatalf("device ids sent %q, keys made %d", ids, made)
+	}
+	if cfg, _ := LoadConfig(s.Home); cfg.Token != deviceToken || cfg.Agent || cfg.Folder != s.Folder {
+		t.Fatalf("config.json signed in again: %+v", cfg)
+	}
+	if id, name := readEntry(s.Home); id != "key-2" || name != "hop" {
+		t.Fatalf("agents.json signed in again: %q %q", id, name)
+	}
+}
+
+// TestAppSignOutCanFail: nothing changes, and the owner is told why.
+func TestAppSignOutCanFail(t *testing.T) {
+	f := newFakeServer(t)
+	s := appSettings(t)
+	if _, err := SignIn(context.Background(), s, f.URL, "MacBook", nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	a := startApp(t, s)
+	a.next("state", "running")
+	for _, c := range []struct {
+		status int
+		says   string
+	}{
+		{404, "This hop server is older than this app and cannot sign a Mac out. Update the server first."},
+		{500, f.URL + " could not sign this Mac out. You are still signed in."},
+		{-1, "hop cannot reach " + f.URL + ". You are still signed in."},
+	} {
+		f.mu.Lock()
+		f.signoutStatus = c.status
+		f.mu.Unlock()
+		if c.status == -1 {
+			f.Close()
+		}
+		if code, body := a.call("POST", "/local/v1/signout", ""); code != 502 || body != c.says {
+			t.Fatalf("sign out with %d: %d %q", c.status, code, body)
+		}
+	}
+	if cfg, _ := LoadConfig(s.Home); cfg.Token != deviceToken {
+		t.Fatalf("config.json: %+v", cfg)
+	}
+	if _, body := a.call("GET", "/local/v1/status", ""); strings.Contains(body, "setup") {
+		t.Fatalf("status: %s", body)
+	}
+}
+
+// TestAppStartsAtTheFolderStep: signed in with no hop folder, hop app asks
+// for it, and touches the Desktop only then.
+func TestAppStartsAtTheFolderStep(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	home, _ := os.UserHomeDir()
+	want := filepath.Join(home, "Desktop", "hop-shared")
+	f := newFakeServer(t)
+	s := appSettings(t)
+	s.Folder = ""
+	SaveConfig(s.Home, Config{Server: f.URL, Token: deviceToken, Username: "maya", DeviceID: f.id})
+	a := startApp(t, s)
+	a.next("state", "setup")
+	if _, body := a.call("GET", "/local/v1/status", ""); !strings.Contains(body, `"step":"folder"`) || !strings.Contains(body, `"hop_folder":"`+want+`"`) ||
+		!strings.Contains(body, `"username":"maya"`) {
+		t.Fatalf("status: %s", body)
+	}
+	if _, err := os.Stat(want); err == nil {
+		t.Fatal("the hop folder was made before the owner chose it")
+	}
+	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 200 || !strings.Contains(body, `"welcome":true`) {
+		t.Fatalf("setup/folder: %d %s", code, body)
+	}
+	a.next("state", "running")
+	if info, err := os.Stat(want); err != nil || !info.IsDir() {
+		t.Fatalf("the hop folder: %v", err)
+	}
+}
+
+// TestAppMovesTheHopFolder: the watcher goes on at the new place, and the
+// server's list never empties on the way.
+func TestAppMovesTheHopFolder(t *testing.T) {
+	f := newFakeServer(t)
+	s := appSettings(t)
+	if _, err := SignIn(context.Background(), s, f.URL, "MacBook", nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(s.Folder, "a.txt"), []byte("a"), 0o644)
+	a := startApp(t, s)
+	a.next("state", "running")
+	waitFor(t, "a.txt to be registered", func() bool { return slices.Equal(keys(f.lastSync()), []string{"a.txt"}) })
+	to := t.TempDir()
+	dest := filepath.Join(to, "hop")
+	if code, body := a.call("POST", "/local/v1/folder/move", `{"to":"`+to+`"}`); code != 200 || !strings.Contains(body, `"hop_folder":"`+dest+`"`) {
+		t.Fatalf("move: %d %s", code, body)
+	}
+	os.WriteFile(filepath.Join(dest, "b.txt"), []byte("b"), 0o644)
+	waitFor(t, "b.txt to be registered", func() bool { return slices.Equal(keys(f.lastSync()), []string{"a.txt", "b.txt"}) })
+	f.mu.Lock()
+	for _, l := range f.syncs {
+		if len(l) == 0 {
+			t.Error("a sync took every resource away")
+		}
+	}
+	f.mu.Unlock()
+	if cfg, _ := LoadConfig(s.Home); cfg.Folder != dest {
+		t.Fatalf("config.json: %+v", cfg)
 	}
 }

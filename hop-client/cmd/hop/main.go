@@ -48,7 +48,7 @@ func main() {
 	cmd := os.Args[1]
 	fs := flag.NewFlagSet("hop "+cmd, flag.ExitOnError)
 	fs.StringVar(&s.Home, "home", s.Home, "the client's own folder (HOP_CLIENT_HOME)")
-	fs.StringVar(&s.Folder, "folder", s.Folder, "the hop folder (HOP_FOLDER); default: the one of hop init, or ~/Desktop/hop")
+	fs.StringVar(&s.Folder, "folder", s.Folder, "the hop folder (HOP_FOLDER); default: the one of hop init, or ~/Desktop/hop-shared")
 	server := fs.String("server", "", "init: the hop server's address")
 	name := fs.String("name", "", "init: this device's name (default: the computer's name)")
 	if cmd == "init" {

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · Onboarding, you are set</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26;text-decoration:none}a:hover{color:#8F3E1D}
+button{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5; display: flex; flex-direction: column">
+<header style="padding: 14px 44px"><span style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A">hop<span style="color: #B04E26">.</span></span></header>
+<main style="flex: 1 1 auto; display: flex; align-items: flex-start; justify-content: center; box-sizing: border-box; padding: 64px 24px 60px">
+<section aria-label="You’re set." style="width: 100%; max-width: 520px; box-sizing: border-box; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 30px 34px 26px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #55493A; padding-bottom: 6px">Step 4 of 4</span>
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.2">You’re set.</h1>
+<p style="margin: 0; color: #55493A">hop stays in your menu bar, also when you close the window.</p>
+</div>
+<div style="display: flex; flex-direction: column"><ul style="margin: 0; padding: 0; list-style: none"><li style="display: flex; align-items: center; gap: 12px; min-height: 44px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3E7A52" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg><span style="font-weight: 600">Signed in</span><span style="margin-left: auto; font-size: 13.5px; color: #756A5C">maya</span></li><li style="display: flex; align-items: center; gap: 12px; min-height: 44px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3E7A52" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg><span style="font-weight: 600">Your hop folder</span><span style="margin-left: auto; font-size: 13.5px; color: #756A5C">hop-shared</span></li><li style="display: flex; align-items: center; gap: 12px; min-height: 44px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3E7A52" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg><span style="font-weight: 600">Your agent</span><span style="margin-left: auto; font-size: 13.5px; color: #756A5C">Claude Code</span></li></ul><div style="display: flex; align-items: center; gap: 12px; margin-top: 10px; padding-top: 12px; border-top: 1px solid #EFE8D8"><button type="button" role="switch" aria-checked="{{ login.aria }}" aria-label="Open Hop when you log in" onClick="{{ login.flip }}" style="flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; border: 0; background: none; cursor: pointer"><span aria-hidden="true" style="position: relative; display: inline-block; width: 34px; height: 20px; border-radius: 999px; background: {{ login.track }}"><span style="position: absolute; top: 2px; left: {{ login.knob }}; width: 16px; height: 16px; border-radius: 999px; background: #FFFEFA"></span></span></button><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-weight: 600">Open Hop when you log in</span><span style="font-size: 13.5px; color: #756A5C">{{ loginNote }}</span></span></div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px"><a href="OnbHome.dc.html" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 0 22px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap">Open hop</a></div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const sw = (k) => { const on = s[k] != null ? s[k] : true; return { aria: on ? 'true' : 'false', track: on ? '#27211A' : '#9A8F7E', knob: on ? '16px' : '2px', flip: () => this.setState({ [k]: !on }) }; };
+    return { login: sw('login'), loginNote: s.login === false ? 'Nobody can reach your things until you open it.' : 'So your things can be reached.' };
+  }
+}
+</script>
+</body>
+</html>

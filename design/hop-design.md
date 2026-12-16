@@ -9,11 +9,11 @@ Read it before drawing or changing any hop screen.
 
 | | |
 |---|---|
-| Status | Every room is designed and approved. First run is updated but not fully reviewed. |
-| Source of truth for pixels | The design canvas "hop · the app", page "Main" (20 screens). This document explains it; where the two disagree, the canvas wins and this document should be corrected. |
+| Status | Every room is designed and approved. Onboarding, Settings, the icon's menu and the learn pages were approved on 17 December 2026. |
+| Source of truth for pixels | The design canvas "hop · the app", page "Main" (32 screens). This document explains it; where the two disagree, the canvas wins and this document should be corrected. |
 | Source of truth for behaviour | The product notes `00-overview.md` to `04-design.md`. A design never changes what the product does. Where a screen needs behaviour the notes do not have, record it as a backend need, do not assume it. |
 | Scope | The owner's desktop app and the menu bar notification. Not covered: phone screens, the asker's side, the landing page, groups. |
-| Last updated | 13 December 2026 |
+| Last updated | 17 December 2026 |
 
 ---
 
@@ -227,8 +227,8 @@ for decoration, and do not introduce a fourth meaning colour.
 | Use | Family | Size / weight |
 |---|---|---|
 | Room heading (h1) | Newsreader, serif | 32 to 34px, weight 460, line height 1.15 to 1.2 |
-| First run heading | Newsreader | 40px, weight 460 |
-| Card title in voice (first run) | Newsreader italic | 26px, weight 400 |
+| The heading of an onboarding step | Newsreader | 32px, weight 460 |
+| Card title in voice (the first Home, Hop in, Hop out) | Newsreader | 23 to 24px, weight 460 |
 | The action inside a sentence | Newsreader italic | 1.1em of its sentence, weight 500 |
 | A quoted question | Newsreader italic | 17 to 18px |
 | Request, grant and rule sentence | Instrument Sans | 17px, line height 1.45 |
@@ -287,6 +287,11 @@ avatar. The menu is identical on every screen.
 Devices. It replaced "This Mac · online" and "last contact 4m ago".
 Reason: which device the owner sits at and when it last reported are internal facts. What the
 owner wants from the corner is "is my side up", with one click to the detail.
+
+**The icon's menu.** The owner's mark opens a small menu: the name and username, then Settings,
+Open hop folder and How hop works, then Sign out. Sign out asks first, inside the menu: "Sign out
+on this Mac? What lives here can’t be reached until you sign in again. Nothing is deleted."
+While it is open the mark carries an accent ring.
 
 ### 5.2 The marked sentence
 Who, resource and time: bold ink with a 1px underline, offset 4px, colour `#8C8171`. The action:
@@ -555,22 +560,27 @@ Decisions and reasons:
 - There is no "add resource" on a device. Resources are added in Resources, or registered by an
   agent and approved in Requests.
 
-### 6.8 First run
-**Job:** get one agent connected with one click.
+### 6.8 Onboarding
+**Job:** set hop up in four small steps, one thing on each, with nothing shared by any of them.
 
-- Heading "Good evening, Maya." and a line saying nothing can reach the owner yet.
-- "Connect your agent.": one row per known agent (Claude Code, Hermes, Codex, OpenClaw) with
-  Connect, then "Other agents" with a text link "Connect →" that leads to adding a device.
-- "No one's here yet.": invite a person.
-- A quiet strip: "Nothing is shared yet."
+One card in the middle of an empty page, with "Step 1 of 4" above its heading. No rooms menu.
+
+1. "Welcome to hop.": sign in, or make an account. "Another server" is a quiet link.
+2. "Your hop folder.": "The default folder for your shared files and resources. You can move it
+   later in Settings." The folder is `~/Desktop/hop-shared`, and the button is "Use this folder".
+3. "Connect your agent.": one row per known agent, with Connect. "Not now" leaves it for later.
+4. "You’re set.": what is done, the switch "Open Hop when you log in", and "Open hop".
+
+Then the first Home: "Good evening, Maya.", "Nothing is shared yet, and nothing waits on you.",
+two cards ("Share something." and "Connect a person.") and the three learn rows (6.11).
 
 Decisions and reasons:
-- Connecting is one click per agent, with nothing to copy or install.
-- Known agents each get their own row. Everything else is one "Other agents" row with a text
-  link, not a button, so the primary actions stay the named agents.
-- Reassurance copy was cut to the fact alone.
-
-Not yet brought to the current language: the first agent's filled button (section 11, item 3).
+- The hop folder is always a folder of its own, made by hop. Taking a folder the owner already
+  has was drawn and rejected: "i liked the older folder where we were able to have a dedicated
+  folder".
+- Nothing about macOS asking for the Desktop is said. The line was drawn and removed.
+- A person who connects sees what is switched on, so the first Home says "They see only what you
+  switch on." It once said they see nothing until the owner allows it, which is not true.
 
 ### 6.9 Menu bar notification
 **Job:** answer a request without opening the app.
@@ -578,6 +588,41 @@ Not yet brought to the current language: the first agent's filled button (sectio
 "hop." with the waiting count in the menu bar. The popover: "N waiting", a link "Open hop", then
 notification rows (5.11) for people, and one line linking to the agents' requests.
 It is deliberately the simplest surface: name, the three facts, Allow, Deny.
+
+### 6.10 Settings
+**Job:** the few things about hop itself, in one place.
+
+Opened from the icon's menu. Four boxes: "Hop folder" (its place, Open, Change), "This Mac" (the
+login switch, and a link to this Mac's page in Devices), "Account" (name, username, email, Sign
+out) and "Server" (which one, Change server). The version is a quiet line under them.
+
+Decisions and reasons:
+- Change moves the hop folder itself, with everything in it. Who can reach what stays the same. It
+  asks first, in place: "Move hop-shared to ~/Documents?"
+- Sign out keeps the device and its access. Nothing on it can be reached until the owner signs in
+  again.
+
+### 6.11 The learn pages
+**Job:** let a new owner understand sharing, a hop and custom resources from pictures.
+
+Three rows with an "i" on Home, in this order, each opening a page. The pages link to each other
+at the top right.
+
+| Row | Page | What it shows |
+|---|---|---|
+| "Concept of resource sharing" | "The concept of resource sharing." | What a resource is; the switches Read, Ask and Write, each with one line; a request and the owner's answer; ending it |
+| "See how a hop works" | "How a hop works." | Hop in and Hop out side by side, the same four steps: someone asks through their agent, and the owner tells an agent "Hey, hop over to Ashish and get a free slot from his calendar." |
+| "Learn about custom resources" | "Custom resources." | Telling an agent what to share, its proposal, the switches, a request |
+
+Decisions and reasons:
+- The rows stand under the two cards of the first Home. Once hops come, they go to the end of
+  Home, under "Open now". When they leave for good is not decided.
+- Read, ask and write are explained once, on the first page. The hop page uses ask only.
+- The steps are made of the app's own pieces (the request card, the switch, the marked sentence),
+  so a new owner meets the real thing first as a picture. "Read" and "ask" are used there only as
+  the names of actions.
+- "Add a custom resource" opens a pop-up on Resources: "A resource can be anything, go wild." How
+  it reaches the agent is not decided.
 
 ---
 
@@ -598,7 +643,10 @@ It is deliberately the simplest surface: name, the three facts, Allow, Deny.
 | Activity | "See details" on an opened row | The exchange page |
 | Devices list | A row; the add row | The device page; Add a device |
 | Device page | A resource row | Its resource page |
-| First run | "Connect →" on Other agents | Add a device |
+| Any screen | The icon's menu: Settings, How hop works, Sign out | Settings; How a hop works; the sign in |
+| Home | The three "i" rows | The learn pages |
+| Learn pages | The button at the end | The next page; People; Resources with the pop-up |
+| Settings | This Mac's row | Its page in Devices |
 | Notification | "Open hop", the agents line | Requests |
 
 State does not carry between screens in the prototype: answering on one screen does not change
@@ -694,9 +742,8 @@ These are known. Do not copy them as if they were decisions.
    sentence changes only if the notes change.
 2. **Underlined links.** "Your rule" in Requests and "Write a rule" are still underlined. The
    rule (5.3) says they should not be.
-3. **Filled buttons from before the rule.** "Add resource" on Resources, "Approve" on the
-   resource page and the first "Connect" on First run are still solid ink. They should become
-   the main white pill.
+3. **Filled buttons from before the rule.** "Add resource" on Resources and "Approve" on the
+   resource page are still solid ink. They should become the main white pill.
 4. **Dead ends in the prototype.** The Home server and iPhone rows, a rule card, "Review", "Add
    resource", "Connect a person", and most "See details" links open nothing. Every row in People
    opens the same person.

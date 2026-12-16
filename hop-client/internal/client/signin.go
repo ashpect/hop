@@ -57,7 +57,7 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 	if err != nil {
 		return Config{}, err
 	}
-	cfg, err := addDevice(ctx, server, username, jwt, name)
+	cfg, err := addDevice(ctx, server, username, jwt, name, "")
 	if err != nil {
 		return Config{}, fmt.Errorf("Could not add this device: %w", err)
 	}
@@ -162,10 +162,11 @@ func waitSignIn(ctx context.Context, server string, start deviceStart) (username
 }
 
 // addDevice adds this device at the server with the session of its sign in
-// (step 4), and gives the config that keeps its credential.
-func addDevice(ctx context.Context, server, username, jwt, name string) (Config, error) {
+// (step 4), and gives the config that keeps its credential. A deviceID of
+// this account's signs that device in again, as it is.
+func addDevice(ctx context.Context, server, username, jwt, name, deviceID string) (Config, error) {
 	var reg wire.RegisterDeviceResponse
-	if _, err := (&API{Base: server, Token: jwt}).Call(ctx, "POST", "/api/v1/devices", wire.RegisterDeviceRequest{Name: name}, &reg); err != nil {
+	if _, err := (&API{Base: server, Token: jwt}).Call(ctx, "POST", "/api/v1/devices", wire.RegisterDeviceRequest{Name: name, DeviceID: deviceID}, &reg); err != nil {
 		return Config{}, err
 	}
 	if reg.Token == "" {

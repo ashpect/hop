@@ -1,6 +1,5 @@
 // Change server (docs/internals.md 4.9): what the app says about an address
-// before it moves this device there. hop init says the same.
-import type { SetupStatus } from "../api/types";
+// before it moves this device there. hop init says the same. Paths in the owner's words.
 
 export const CAUTION = "This address is not encrypted. Use it only on a network you trust.";
 
@@ -24,8 +23,5 @@ export function caution(address: string): string {
 /** a path in the owner's home folder as ~/...: /Users/maya/Desktop/hop is ~/Desktop/hop */
 export const homeWords = (path: string): string => path.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
 
-/** the hop folder a sign in of the Hop app takes: the account this Mac was set
-    up for keeps its own, and any other gets a new one, never that one's files */
-export function setupFolder(s: SetupStatus, username: string, server: string, isNew: boolean): string {
-  return !isNew && username.trim().toLowerCase() === s.username && server.trim() === s.server ? s.hop_folder : s.new_folder;
-}
+/** the last part of a path: hop-shared for /Users/maya/Desktop/hop-shared */
+export const folderName = (path: string): string => path.split("/").filter(Boolean).pop() ?? path;

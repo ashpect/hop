@@ -45,6 +45,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A05-5 | Sign in: approve in the browser, no code typed | no |
 | A05-6 | The hop folder's place | no (A02-9) |
 | A05-7 to A05-9 | Hop.app: its folder, opening at login, one person at a time | no |
+| A05-10 to A05-13 | Onboarding in four steps, moving the hop folder, signing out, the learn pages | no |
 | G1 to G5, G-S1, G-S3, G-S4, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
 | GR1 to GR14 | Gaps from the reviews, not fixed | see each |
 | P1 to P9, P-S1 to P-S5, PC1, PC2, PA1 to PA10, PJ1, PF1, PF2 | Proposed lines from the builders | see each |
@@ -110,7 +111,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A02-9. The hop folder on the desktop.** Changes the code.
 - Note: `02-resources.md` line 270, open point 9; and `05-onboarding.md` line 119, open point 6.
 - As it is: "Proposed: yes."
-- The build: `~/Desktop/hop` by default (`--folder` or `HOP_FOLDER` to change it), made when missing. If a folder is already there and holds things, `hop init` stops and asks for another place, or for `--use-folder` (PR2, built).
+- The build: `~/Desktop/hop-shared` by default (`--folder` or `HOP_FOLDER` to change it), made when missing. If a folder is already there and holds things, `hop init` stops and asks for another place, or for `--use-folder` (PR2, built).
 - Proposed: PR2.
 - Why: on Ashish's Mac `~/Desktop/hop` already holds 13 code projects.
 
@@ -250,11 +251,11 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A05-6. Where the hop folder goes.**
 - Note: `05-onboarding.md` line 119, open point 6. As A02-9.
 
-**A05-7. Hop.app picks the hop folder by itself.**
-- Note: `05-onboarding.md` line 119, open point 6.
-- The build: the hop folder is `~/Desktop/hop`. When that one holds things already, it is `~/Desktop/hop-shared`, then `hop-shared-2` to `-9`. Nothing asks; the sign in screen names the folder.
-- Proposed: add to the note: "When `~/Desktop/hop` holds things already, hop takes `~/Desktop/hop-shared`."
-- Why: the person does nothing in step 3.
+**A05-7. The hop folder is `~/Desktop/hop-shared`.**
+- Note: `05-onboarding.md` line 119, open point 6, and `02-resources.md`, open point 9.
+- The build: hop makes a folder of its own, `~/Desktop/hop-shared`, at step 2 of its onboarding. When that one holds things already, it is `hop-shared-2` to `-9`. It never takes a folder that holds things.
+- Proposed: "Hop makes one folder of its own on the Desktop, hop-shared. You can move it later in Settings."
+- Why: your words of 2026-12-16: "the path where you actually keep all of the shared should be, say, /desktop/hop-shared", and "i liked the older folder where we were able to have a dedicated folder".
 
 **A05-8. Hop.app opens at login.**
 - The build: "Open at Login" switches itself on once, the first time hop runs signed in from Applications. The Hop menu switches it off.
@@ -265,6 +266,29 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: another account that signs in gets a hop folder of its own and no connected agent, never the files or the Claude Code entry of the account before.
 - Proposed: a new line in `05-onboarding.md` that says so.
 - Why: the second person must never share the first one's files.
+
+**A05-10. Onboarding is four steps on one card.**
+- Note: `05-onboarding.md`, "The steps" (steps 2 to 4) and "Step 4: connect an agent".
+- As it is: the first-run screen, with "Your world is empty right now. No one can reach your stuff, and nothing can, until you say otherwise."
+- The build: sign in, your hop folder, connect your agent, you're set; then the first Home with "Share something." and "Connect a person." The old first-run screen is gone, and its sentences with it. Claude Code connects, and the others read "coming later" (GA1).
+- Proposed: the steps and the screen described as the design has them (`hop-design.md` 6.8).
+- Why: your design, approved on 2026-12-17.
+
+**A05-11. The hop folder can be moved.**
+- The build: Settings, Hop folder, Change. The folder moves with everything in it, on the same disk. Every switch and every grant stays.
+- Proposed: a new line in `05-onboarding.md`: "You can move the hop folder in Settings. Who can reach what stays the same."
+- Why: your words: "this should be setting in the settings page later on".
+
+**A05-12. Signing out.**
+- Note: `05-onboarding.md`, "Leaving", which has no line for it.
+- The build: Sign out in the icon's menu, and in Settings. The device stays, with its resources, its switches and its grants, but nothing on it can be reached, and the Claude Code on it can send nothing. Signing in again as the same person brings all of it back. Another person gets a device and a folder of their own.
+- Proposed: a new line in "Leaving": "Signs out on a device | Nothing there can be reached, and its agents send nothing, until the same person signs in again. Nothing is deleted."
+- Why: your words: "there should be certain options like sign out".
+
+**A05-13. The learn pages.**
+- The build: three pages behind the "i" rows on Home: resource sharing, how a hop works, custom resources (`hop-design.md` 6.11). "Add a custom resource" opens a pop-up that says "Coming later": how it reaches the agent is not decided (`02-resources.md`, "the proposal").
+- Proposed: nothing in the notes.
+- Why: your words: "this could be very important part while onboarding".
 
 ## 2. Gaps: where the build does less than a note says
 
@@ -699,7 +723,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 **PR2. The default hop folder may already exist.** The code already does this.
 - Note: `02-resources.md` line 270, open point 9.
 - As it is: "I read it as a folder named hop on the desktop, made at init. Proposed: yes."
-- Proposed: "A folder named hop on the desktop, made at init. If one is already there and holds things, `hop init` asks for another place."
+- Proposed: "A folder named hop-shared on the desktop, made at init. If one is already there and holds things, `hop init` asks for another place."
 - Why: on Ashish's Mac `~/Desktop/hop` holds 13 code projects, this repo among them. Without the question, `hop run` would register each one as a resource, so their names and sizes would go to the server (review rev-client-box, finding 6). `hop init` now stops there, and takes the folder only with `--use-folder`.
 
 **PR3. Revoke everything and an allow rule that already ran out.** Changes the code if yes.

@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 // "Hop --check" tests the pure parts and exits; "Hop --check <stand-in>" also runs the child
 // handling against a stand-in script. Neither opens a window.
@@ -35,6 +36,16 @@ import AppKit
     expect(clampHeight(10.0) == 80 && clampHeight(900.0) == 600 && clampHeight(300.0) == 300 && clampHeight("x") == nil,
            "the popover height")
 
+    func ask(_ json: String) -> Ask? { Ask(try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)) }
+    expect(ask(#"{"ask":"login"}"#) == .login, "asks login")
+    expect(ask(#"{"ask":"folder"}"#) == .folder, "asks folder")
+    expect(ask(#"{"login":true}"#) == .setLogin(true) && ask(#"{"login":false}"#) == .setLogin(false), "sets login")
+    for bad in [#"{"login":1}"#, #"{"login":"true"}"#, #"{"ask":"other"}"#, #"{"ask":5}"#, #"{"ask":"login","login":true}"#,
+                #"{"open":"/"}"#, "{}", "[]", #""login""#, "null"] {
+        expect(ask(bad) == nil, "refuses \(bad)")
+    }
+    failed += checkAsk(door: door)
+
     if CommandLine.arguments.count > 2 { failed += checkChild(URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL) }
 
     if failed.isEmpty {
@@ -43,6 +54,37 @@ import AppKit
     }
     print("hop check: failed: " + failed.joined(separator: "; "))
     exit(1)
+}
+
+// A page asks through hopAsk, with no window: the door's page gets its answer, a question it may not
+// ask and a page of another origin get an error. Only the reading question: the others change things.
+@MainActor func checkAsk(door: URL) -> [String] {
+    let shell = AppDelegate(binary: URL(fileURLWithPath: "/nonexistent"), logURL: URL(fileURLWithPath: "/dev/null"))
+    shell.door = door
+    let config = shell.webConfig()
+    func ask(from page: String, _ m: String) -> Result<Any, any Error>? {
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.loadHTMLString("<p>hop</p>", baseURL: URL(string: page))
+        let deadline = Date().addingTimeInterval(10)
+        while (view.isLoading || view.url?.absoluteString != page) && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        var out: Result<Any, any Error>?
+        view.callAsyncJavaScript("return await window.webkit.messageHandlers.hopAsk.postMessage(\(m))",
+                                 in: nil, in: .page) { out = $0 }
+        while out == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        return out
+    }
+    var failed: [String] = []
+    let r = ask(from: "http://127.0.0.1:5000/settings", #"{ask: "login"}"#)
+    if case .success(let a as [String: Any]) = r, a["on"] is Bool, a["can"] is Bool, a["version"] is String, a.count == 3 {
+    } else {
+        failed.append("hopAsk login from the door: \(String(describing: r))")
+    }
+    for (page, m) in [("http://127.0.0.1:5000/settings", #"{ask: "nothing"}"#), ("http://127.0.0.1:5001/", #"{ask: "login"}"#)] {
+        if case .failure = ask(from: page, m) {} else { failed.append("hopAsk answered \(m) from \(page)") }
+    }
+    return failed
 }
 
 // Runs the stand-in as the child: its events arrive, it is started again when it ends, and stop ends it.
