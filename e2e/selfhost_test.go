@@ -150,7 +150,8 @@ func TestSelfHost(t *testing.T) {
 		}
 		for _, said := range []string{"FOR TESTS ONLY: the server answers from the fake model", "hop is running at " + w.url,
 			"open " + w.url + " in a browser on this computer", "build/hop init --server " + w.url,
-			"it is not encrypted", "network you trust", "To stop hop: selfhost/down.sh"} {
+			"it is not encrypted", "network you trust", "Anyone who can reach it can make an account there",
+			"To stop hop: selfhost/down.sh"} {
 			contains(t, "up.sh said", out, said)
 		}
 		// Only the server's port is published, and only on this computer.

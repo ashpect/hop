@@ -15,7 +15,7 @@ selfhost/up.sh
 The first time, it:
 
 1. Makes `selfhost/.env`, readable by you only: this hop's name in Docker (`COMPOSE_PROJECT_NAME`, `hop-selfhost-` and a number made from the folder, so another copy of the repo is another hop), new random secrets, the database's password, the port `3931`, and the address the other computers use, which is this computer's address on the network, such as `http://192.168.1.10:3931`.
-2. Asks for your Anthropic API key, once, and does not show it as you type. The server uses it for two things: the conversation in which you write a rule, and the check of each question and instruction that another person's agent sends. The server does not start without one. The key stays in `selfhost/.env`.
+2. Asks for your Anthropic API key, once, and does not show it as you type. When `ANTHROPIC_API_KEY` is set in your shell, it takes that one instead, and says so. The server uses it for two things: the conversation in which you write a rule, and the check of each question and instruction that another person's agent sends. The server does not start without one. The key stays in `selfhost/.env`.
 3. Builds the server and the app in Docker, starts the server and its database, and waits until hop answers.
 4. Prints the address to open, the line to run on each Mac, and how to stop it.
 
@@ -69,8 +69,9 @@ A Mac that is set up on another hop server moves here with Change server, on its
 ## What stays rough
 
 - **Plain http on the network.** Anyone on the network can read what goes to hop and back: the password at sign in, the files and the answers that are shared. Use it only on a network you trust.
+- **Anyone who can reach the address can make an account.** Every account's rule conversation then calls Claude with your Anthropic key, up to 200 messages in 24 hours each.
 - **On a Mac, hop sees every caller as one address.** Docker Desktop passes each connection on from an address of its own, so the count of wrong passwords counts everyone together: ten wrong passwords for your username, from anyone on the network, shut your password sign in for 15 minutes. The app through `hop open` on a device that is set up does not use your password and keeps working.
-- **The address must not change.** It is in `selfhost/.env` and in every Mac's `config.json`. Give the server's computer a fixed address in your router (often called a DHCP reservation). If it changes anyway: put the new address in `PUBLIC_BASE_URL` in `selfhost/.env` and run `up.sh`. Then on each Mac stop `hop run`, put the new address in `server` in `~/.hop-client/config.json`, start `hop run` again, and Connect Claude Code again on the device's page.
+- **The address must not change.** It is in `selfhost/.env` and in every Mac's `config.json`. Give the server's computer a fixed address in your router (often called a DHCP reservation). If it changes anyway: put the new address in `PUBLIC_BASE_URL` in `selfhost/.env` and run `up.sh`. Then on each Mac stop `hop run`, put the new address in `server` in `~/.hop-client/config.json`, start `hop run` again, and on the device's page Disconnect Claude Code, then Connect it. Change server in the app is not for this: on the same server under a new address, it adds the Mac a second time.
 - **Everyone who shares must be on this one server.** A connection is between two accounts on the same server. A person on another hop server cannot connect with a person here.
 - **No link to hop.ashpect.me.** Accounts, connections and devices there are not here, and nothing moves between the two.
 - **The client is built from source** on each Mac. There is no installer yet. Only a Mac shares: the client's box needs macOS.
@@ -83,6 +84,8 @@ A Mac that is set up on another hop server moves here with Change server, on its
 | Start | `selfhost/up.sh` | As above. Docker also starts hop again after the computer restarts, as long as Docker itself starts (Docker Desktop: "Start Docker Desktop when you sign in") |
 | Update | `git pull`, then `selfhost/up.sh` | Builds the new server and app, and starts them on the same data. Build the client again on each Mac too |
 | Remove everything | `selfhost/down.sh --wipe` | Asks first, then removes the data for good. `selfhost/.env` stays; remove it too for new secrets and a new address |
+
+When hop does not answer, `docker compose logs server`, run in `selfhost/`, says why. Its line `reachable on LAN (same wifi)` names the container's own address, which no other computer reaches: the address to use is `PUBLIC_BASE_URL` in `selfhost/.env`.
 
 ## Back up
 

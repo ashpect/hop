@@ -15,7 +15,7 @@ for tool in docker curl openssl; do
   fi
 done
 if ! docker info >/dev/null 2>&1; then
-  echo "Docker is not running. Start it, then run this again." >&2
+  echo "Docker is not running, or this user may not use it (docker info says which). Fix that, then run this again." >&2
   exit 1
 fi
 
@@ -93,6 +93,8 @@ elif ! grep -q '^ANTHROPIC_API_KEY=.' .env; then
     stty echo
     trap - INT TERM
     echo
+  else
+    echo "Using the ANTHROPIC_API_KEY of this shell. It is kept in selfhost/.env."
   fi
   if [ -z "$key" ]; then
     echo "No key was given, so hop was not started." >&2
@@ -139,7 +141,8 @@ hop is running at $address
 3. The people you share with make their accounts at $address too, and connect with you in People.
 
 $address is plain http: what goes to it is not encrypted. Use it only on a network you trust,
-such as your home Wi-Fi.
+such as your home Wi-Fi. Anyone who can reach it can make an account there, and every account's
+rule conversation uses your Anthropic key.
 
 To stop hop: selfhost/down.sh. Your data is kept, and selfhost/up.sh starts it again.
 EOF

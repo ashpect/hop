@@ -236,7 +236,7 @@ When the hop folder is missing it answers 409: `The hop folder is missing: <path
 
 ### Change server
 
-The page of the device the app runs on (Devices, then this device) has a part "Server": `This device is on <address>.` and Change server. The door does the change with the same sign in as `hop init`, against the other server:
+The page of the device the app runs on (Devices, then this device) has a part "Server": `This device is on <address>.` and Change server. The door does the change with the same sign in as `hop init`, against the other server. It is for another hop server: the same server under another address (a name and an IP, or a new address after a change of the network) adds this device there a second time, so for that, put the new address in `server` in `config.json` (`docs/selfhost.md`, "What stays rough").
 
 1. `POST /local/v1/server/change` with the other server's address. The door starts the sign in there (`POST /api/v1/device/start`), opens the page that approves it in a new tab of the browser (not with `hop run --no-browser`), and answers at once with the change: `waiting`.
 2. The owner signs in on that page, if needed, and approves this device. Meanwhile the app reads the change every 2 seconds (`GET /local/v1/server/change`), says `Waiting for you to approve this device on <address>.`, links the page again, and has Stop waiting (`POST /local/v1/server/stop`).
