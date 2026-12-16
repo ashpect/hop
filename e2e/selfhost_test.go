@@ -232,7 +232,7 @@ func TestSelfHost(t *testing.T) {
 		equal(t, "containers after down.sh", len(left(t, "container")), 0)
 		equal(t, "the database's volume after down.sh", len(left(t, "volume")), 1)
 
-		// .env is lost (a fresh clone, git clean -xfd) while the data stays.
+		// .env is lost (git clean -xfd, a new clone in the same place) while the data stays.
 		// A new .env would hold a password the database refuses: up.sh makes
 		// none, and says how to get back to the data.
 		kept := filepath.Join(tmp, "env-kept")
