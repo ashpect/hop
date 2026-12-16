@@ -1,6 +1,6 @@
 // Client mode or sign in (contract 4.9, GET /local/v1/status).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { detectMode } from "./mode";
+import { detectMode, inApp, openPage, postHeight } from "./mode";
 
 const answer = (status: number, body: string) => (async () => new Response(body, { status })) as unknown as typeof fetch;
 const STATUS = JSON.stringify({
@@ -37,5 +37,57 @@ describe("how the app was opened", () => {
   });
   it("needs no server in fixtures", async () => {
     expect(await detectMode(true, answer(500, ""))).toEqual({ kind: "fixtures" });
+  });
+  it("knows the Hop app before this Mac is set up, with what the sign in needs", async () => {
+    const body = { app: true, setup: true, server: "https://hop.ashpect.me", hop_folder: "/Users/maya/Desktop/hop", message: "" };
+    const m = await detectMode(false, answer(200, JSON.stringify(body)));
+    expect(m).toEqual({ kind: "setup", status: body });
+    expect(inApp(m)).toBe(true);
+  });
+  it("knows the Hop app waits while another hop runs on this Mac", async () => {
+    const m = await detectMode(false, answer(200, JSON.stringify({ app: true, busy: true })));
+    expect(m).toEqual({ kind: "busy" });
+    expect(inApp(m)).toBe(true);
+  });
+  it("knows a running door that belongs to the Hop app from one of hop run", async () => {
+    const app = await detectMode(false, answer(200, STATUS.replace("{", '{"app":true,')));
+    expect(app.kind).toBe("client");
+    expect(inApp(app)).toBe(true);
+    expect(inApp(await detectMode(false, answer(200, STATUS)))).toBe(false);
+  });
+});
+
+describe("the Hop app's shell", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const bridge = () => {
+    const sent: unknown[] = [];
+    vi.stubGlobal("webkit", { messageHandlers: { hop: { postMessage: (m: unknown) => sent.push(m) } } });
+    return sent;
+  };
+  it("shows its window at a page when it is there, and the page goes there itself when not", () => {
+    const went: string[] = [];
+    openPage("/requests", (p) => went.push(p));
+    expect(went).toEqual(["/requests"]);
+    const sent = bridge();
+    openPage("/requests", (p) => went.push(p));
+    expect(sent).toEqual([{ open: "/requests" }]);
+    expect(went).toEqual(["/requests"]);
+    expect(inApp({ kind: "standalone" })).toBe(true);
+  });
+  it("hears the popover's height when it changes, and nothing without the shell", () => {
+    let h = 180.4;
+    let fire = () => {};
+    let made = 0;
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { made++; fire = cb; } observe() {} disconnect() {} });
+    const el = { getBoundingClientRect: () => ({ height: h }) } as unknown as Element;
+    postHeight(el);
+    expect(made).toBe(0); // no shell: nothing to tell
+    const sent = bridge();
+    postHeight(el);
+    fire();
+    fire();
+    h = 240;
+    fire();
+    expect(sent).toEqual([{ height: 181 }, { height: 240 }]);
   });
 });

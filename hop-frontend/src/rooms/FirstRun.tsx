@@ -41,7 +41,7 @@ export function FirstRun() {
   const cc = local?.agents.find((a) => a.id === "claude-code");
   const nobody = !!people && !people.some((c) => c.state === "connected");
   const nothingOn = !!resources && !resources.some(isOn);
-  const where = !hasDoor(mode) ? "install hop on this Mac to connect it" : cc?.found ? "found on this Mac" : "not found on this Mac";
+  const where = !hasDoor(mode) ? "install the Hop app on this Mac to connect it" : cc?.found ? "found on this Mac" : "not found on this Mac";
   const busy = connect.isPending || disconnect.isPending;
 
   return (

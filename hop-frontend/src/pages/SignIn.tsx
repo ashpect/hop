@@ -2,13 +2,16 @@
 // modes on one card: sign in, or make an account (register, then sign in).
 // With a Clerk key there is a third door, Continue with Google, lazily
 // imported so with no key nothing of Clerk loads. Through the client the
-// owner is already signed in, so this page sends them home.
+// owner is already signed in, so this page sends them home. In the Hop app
+// before this Mac is set up (mode setup) the same card signs in through the
+// door, which registers the Mac and makes its hop folder (05 steps 2 and 3).
 import { lazy, Suspense, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { api } from "../api";
 import { errorText } from "../api/http";
 import { setSession, useSession } from "../lib/auth";
+import { caution, homeWords } from "../lib/server";
 import { useMode } from "../lib/mode";
 import { peekNext } from "../lib/next";
 import { clerkEnabled, useClerkState } from "../lib/sso";
@@ -25,14 +28,24 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [f, setF] = useState({ username: "", name: "", email: "", password: "" });
+  const setup = mode.kind === "setup" ? mode.status : null;
+  const [server, setServer] = useState(setup?.server ?? "");
+  const [other, setOther] = useState(false);
 
-  if (mode.kind !== "standalone" || session) return <Navigate to={peekNext()} replace />;
+  if (!setup && (mode.kind !== "standalone" || session)) return <Navigate to={peekNext()} replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setErr("");
     try {
+      if (setup) {
+        const who = { username: f.username.trim(), password: f.password };
+        await api.setUp({ server: server.trim(), ...who, ...(isNew && { new: true, name: f.name.trim(), email: f.email.trim() }) });
+        setF((s) => ({ ...s, password: "" })); // the browser keeps no password once the door has it
+        window.location.assign("/"); // set up: the door now answers as the client
+        return;
+      }
       if (isNew) await api.register({ username: f.username.trim(), name: f.name.trim(), email: f.email.trim(), password: f.password });
       // Signed in, this page sends the owner on to whatever the route guard
       // interrupted (a /device approval, usually), or home.
@@ -48,12 +61,13 @@ export function SignIn() {
 
   return (
     <AuthLayout>
-      <div className="auth-title">{isNew ? "Make your account." : "Welcome back."}</div>
+      <div className="auth-title">{isNew ? "Make your account." : setup ? "Welcome to hop." : "Welcome back."}</div>
       <div className="auth-line">
-        {isNew ? "Your username is how other people find you on hop." : "Sign in to answer what waits on you."}
+        {isNew ? "Your username is how other people find you on hop." : setup ? "Sign in to set hop up on this Mac." : "Sign in to answer what waits on you."}
       </div>
+      {setup?.message && <div className="say-amber" role="status">{setup.message}</div>}
 
-      {clerkEnabled && (
+      {clerkEnabled && !setup && (
         <>
           {clerk.status === "error" && (
             <div className="say-amber" role="status">
@@ -89,10 +103,37 @@ export function SignIn() {
         </MainButton>
       </form>
 
+      {setup && (
+        <div className="setup-notes">
+          <p>This Mac becomes one of your devices, with its hop folder at <span className="mono">{homeWords(setup.hop_folder)}</span>. Nothing is shared until you switch it on.</p>
+          {other ? (
+            <>
+              <label className="field-label" htmlFor="si-server">Server address</label>
+              <input id="si-server" className="input" inputMode="url" value={server} onChange={(e) => setServer(e.target.value)} autoComplete="url" spellCheck={false} required />
+              {caution(server) && <div className="say-amber" role="status">{caution(server)}</div>}
+            </>
+          ) : (
+            <p>
+              On {hostOf(server)}{" "}
+              <button type="button" className="link small" onClick={() => setOther(true)}>Use another server</button>
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="switch-mode">
         {isNew ? "Already have one? " : "New here? "}
         <button type="button" onClick={() => setNew(!isNew)}>{isNew ? "Sign in" : "Make an account"}</button>
       </div>
     </AuthLayout>
   );
+}
+
+/** "hop.ashpect.me" for https://hop.ashpect.me */
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host || address;
+  } catch {
+    return address;
+  }
 }

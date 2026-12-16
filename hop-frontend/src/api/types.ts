@@ -168,7 +168,12 @@ export interface LocalStatus {
   device: { id: string; ident: string; name: string };
   hop_folder: string;
   agents: { id: string; name: string; found: boolean; connected: boolean }[];
+  app?: true; // the door belongs to the Hop app ("hop app"), not to hop run
 }
+// The Hop app's door before this Mac is set up, or while another hop runs here.
+export interface SetupStatus { app: true; setup: true; server: string; hop_folder: string; message: string }
+// POST /local/v1/setup: sign in, or with new make the account first.
+export interface SetupRequest { server: string; username: string; password: string; new?: boolean; name?: string; email?: string }
 // Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).
 export interface ServerChange {
   state: "none" | "waiting" | "done" | "failed";

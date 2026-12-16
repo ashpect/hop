@@ -711,6 +711,7 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     },
 
     // The fixtures world is always signed in as Maya; these only keep the type.
+    setUp: async () => structuredClone(local),
     login: async () => ({ ...me, token: "fixtures" }),
     register: async () => ({ ...me }),
     clerkExchange: async () => ({ ...me, token: "fixtures" }),

@@ -561,3 +561,32 @@ button.row-name { padding: 0; border: 0; background: none; cursor: pointer; }
   .x-bubble, .x-whole .x-bubble { max-width: 100%; }
   .search.wide input { width: 180px; }
 }
+
+/* ---- the Hop app's sign in: what setting up does, and the server ---- */
+.setup-notes { margin-top: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: var(--meta); }
+.setup-notes p { margin: 0; }
+.setup-notes .mono { font-family: var(--mono); font-size: 13px; color: var(--body); }
+.setup-notes .link { min-height: 32px; padding: 0 2px; vertical-align: baseline; }
+
+/* ---- 5.11 and 6.9: the menu bar popover (/menu), only the card ---- */
+html.popover, html.popover body { background: transparent; }
+.mcard { width: 460px; max-width: 100%; background: var(--card); border: 1px solid var(--edge); border-radius: 14px; overflow: hidden; }
+.mhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 8px 2px 16px; }
+.mcount { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--amber-text); }
+.mcount .dot { width: 9px; height: 9px; }
+.mquiet { font-size: 14px; color: var(--meta); }
+.mlist { list-style: none; margin: 0; padding: 0; }
+.mrow { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 16px; border-top: 1px solid var(--rule); }
+.mtext { flex: 1 1 auto; min-width: 0; }
+.mname { font-size: 14.5px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mmeta { font-size: 13px; color: var(--meta); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mact { font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 1.1em; }
+.mask { display: block; width: 100%; margin: 2px 0 0; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; font-family: var(--serif); font-style: italic; font-size: 14.5px; line-height: 1.4; color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mask.open { white-space: normal; overflow-wrap: anywhere; }
+.mallow { flex: none; gap: 8px; padding: 0 16px; }
+.clock { flex: none; width: 14px; height: 14px; border-radius: 999px; }
+.clock.once { border: 1.5px solid var(--ink); background: radial-gradient(circle, var(--ink) 2.5px, transparent 3px); }
+.clock.span { background: conic-gradient(var(--ink) 30%, var(--edge) 0); }
+.clock.forever { background: var(--accent); }
+.dot.pulse { animation: hopPulse 2.2s ease-in-out infinite; }
+@keyframes hopPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(169, 118, 28, 0.35); } 50% { box-shadow: 0 0 0 7px rgba(169, 118, 28, 0); } }

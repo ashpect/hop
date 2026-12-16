@@ -86,9 +86,9 @@ export function Device() {
             {valid && infoErr && (
               <div className="say-amber" role="status">
                 {infoErr.status === 410
-                  ? "That code has expired. Run hop init again for a new one."
+                  ? "That code has expired. Start the sign in again for a new one."
                   : infoErr.status === 404
-                    ? "No sign in waits on that code. Check the characters, or run hop init again."
+                    ? "No sign in waits on that code. Check the characters, or start the sign in again."
                     : infoErr.message}
               </div>
             )}

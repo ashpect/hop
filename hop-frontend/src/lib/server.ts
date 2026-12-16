@@ -19,3 +19,6 @@ export function caution(address: string): string {
     /^(127|10)\.\d+\.\d+\.\d+$/.test(host) || /^192\.168\.\d+\.\d+$/.test(host) || /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host);
   return home ? "" : CAUTION;
 }
+
+/** a path in the owner's home folder as ~/...: /Users/maya/Desktop/hop is ~/Desktop/hop */
+export const homeWords = (path: string): string => path.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");

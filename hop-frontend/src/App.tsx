@@ -3,7 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import { FIXTURES } from "./api";
 import { AppRoutes } from "./router";
-import { ModeContext, detectMode, type Mode } from "./lib/mode";
+import { ModeContext, detectMode, inApp, type Mode } from "./lib/mode";
 import { clerkEnabled } from "./lib/sso";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "./components/Toast";
@@ -19,12 +19,13 @@ export default function App() {
   }, []);
 
   if (!mode) return null;
-  // Opened from the client's door without `hop open`: the one thing to say.
+  // Opened from the client's door without its key: the one thing to say. The
+  // Hop app's window always has the key, so there it can only be a stale page.
   if (mode.kind === "locked")
     return (
       <main className="page">
         <span className="logo">hop<span>.</span></span>
-        <p className="lede">Run <code>hop open</code> to open hop.</p>
+        <p className="lede">{inApp(mode) ? "Quit hop and open it again." : <>Run <code>hop open</code> to open hop.</>}</p>
       </main>
     );
 

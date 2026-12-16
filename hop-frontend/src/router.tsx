@@ -6,6 +6,8 @@ import { clearNext, rememberNext, setSignedOut } from "./lib/next";
 import { CLAIM_USERNAME_PATH, SSO_CALLBACK_PATH, SSO_FINISH_PATH, clerkEnabled } from "./lib/sso";
 import { AuthWaiting } from "./components/AuthLayout";
 import { SignIn } from "./pages/SignIn";
+import { Busy } from "./pages/Busy";
+import { MenuBar } from "./pages/MenuBar";
 import { ClaimUsername } from "./pages/ClaimUsername";
 import { SsoFinish } from "./pages/SsoFinish";
 import { Shell } from "./ui/Shell";
@@ -27,12 +29,13 @@ const SsoCallback = lazy(() => import("./auth/SsoCallback"));
 // Approving a device's sign-in is a rare errand reached from a printed address.
 const Device = lazy(() => import("./pages/Device").then((m) => ({ default: m.Device })));
 
-/** the rooms need an owner: through the client there is one; on its own the app signs in first */
+/** the rooms need an owner: through the client there is one; on its own the
+    app signs in first, and so does the Hop app before this Mac is set up */
 function Protected() {
   const mode = useMode();
   const session = useSession();
   const location = useLocation();
-  const out = mode.kind === "standalone" && !session;
+  const out = (mode.kind === "standalone" && !session) || mode.kind === "setup";
 
   // Landing here signed in means whatever detour was remembered is over.
   useEffect(() => {
@@ -47,13 +50,14 @@ function Protected() {
     rememberNext(location.pathname + location.search);
     return <Navigate to="/signin" replace />;
   }
-  return <Shell />;
+  return mode.kind === "busy" ? <Busy /> : <Shell />;
 }
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/signin" element={<SignIn />} />
+      <Route path="/menu" element={<MenuBar />} />
       {clerkEnabled && (
         <Route
           path={SSO_CALLBACK_PATH}

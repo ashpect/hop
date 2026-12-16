@@ -9,7 +9,7 @@ import { errorText } from "../api/http";
 import { toast } from "../components/Toast";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, refetchInterval: false, staleTime: Infinity });
-export const useWaiting = () => useQuery({ queryKey: ["requests"], queryFn: api.waiting });
+export const useWaiting = (enabled = true) => useQuery({ queryKey: ["requests"], queryFn: api.waiting, enabled });
 export const useGrants = (q: GrantsQuery = {}, enabled = true) => useQuery({ queryKey: ["grants", q], queryFn: () => api.grants(q), enabled });
 export const useResources = () => useQuery({ queryKey: ["resources"], queryFn: api.resources });
 export const useDevices = () => useQuery({ queryKey: ["devices"], queryFn: api.devices });

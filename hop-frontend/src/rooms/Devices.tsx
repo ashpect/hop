@@ -2,7 +2,7 @@
 // 05-onboarding.md "Adding another device"): where resources live and whether
 // each place can be reached. The list; a device's page with its agents, what
 // lives there, the "Answer requests" switch, Rename and Remove; and "Add a
-// device" in two steps: install hop there, sign in (decision 40). No device
+// device" in two steps: install the Hop app there, sign in (decision 40). No device
 // waits to join: signing in sets it up. "Server" says which server the app is
 // on, and through the client the device the app runs on can change it.
 import { useEffect, useState, type FormEvent } from "react";
@@ -330,10 +330,11 @@ export function DeviceAdd() {
       <Heading title="Add a device.">Install hop there and sign in. That sets it up.</Heading>
       <ol className="steps">
         <li>
-          <div className="step-head"><span aria-hidden="true" className="step-no">1</span><span>Install hop there</span></div>
-          <p>On the other computer. Then run:</p>
+          <div className="step-head"><span aria-hidden="true" className="step-no">1</span><span>Install the Hop app there</span></div>
+          <p>On the other Mac. Then open it.</p>
+          <p className="note">No app there? In a terminal:</p>
           <code className="cmd">{cmd}</code>
-          <div><SecondButton onClick={copy}>Copy</SecondButton></div>
+          <div><SecondButton className="small-btn" onClick={copy}>Copy</SecondButton></div>
         </li>
         <li>
           <div className="step-head"><span aria-hidden="true" className="step-no">2</span><span>Sign in{me ? ` as ${firstOf(me)}` : ""}</span></div>

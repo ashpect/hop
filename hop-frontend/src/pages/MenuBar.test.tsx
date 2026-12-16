@@ -1,0 +1,65 @@
+// /menu, the menu bar popover (hop-design.md 5.11, 6.9): a row for each
+// request with Allow (its clock) and Deny, the question of an ask, a row for
+// each person who asks to connect, and one quiet line when nothing waits.
+// The shell's bridge (Open hop, the height) is in lib/mode.test.ts.
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { makeWorld } from "../api/fixtures";
+import type { WaitingResponse } from "../api/types";
+import { ModeContext, type Mode } from "../lib/mode";
+import { MenuBar } from "./MenuBar";
+
+const client: Mode = { kind: "fixtures" };
+
+function popover(waiting: WaitingResponse | null, mode: Mode = client) {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  if (waiting) qc.setQueryData(["requests"], waiting);
+  const html = renderToStaticMarkup(
+    <ModeContext.Provider value={mode}>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/menu"]}>
+          <MenuBar />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ModeContext.Provider>,
+  );
+  return { html, words: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() };
+}
+
+describe("the menu bar popover", () => {
+  it("lists each request with its facts, Allow with its clock, and Deny", async () => {
+    const w = await makeWorld().api.waiting();
+    w.connections = [{ username: "nora", name: "Nora Sen", created_at: "2026-12-16T10:00:00Z" }];
+    const { html, words } = popover(w);
+    const n = w.requests.length + 1;
+    expect(words.startsWith(`${n} waiting Open hop`)).toBe(true);
+    expect(html.match(/class="mrow"/g)).toHaveLength(n);
+    for (const r of w.requests) {
+      expect(words).toContain(`${r.action} · ${r.resource.name} · ${r.allow_words}`);
+      expect(html).toContain(`aria-label="Allow, ${r.allow_words}"`);
+      expect(html).toContain(`class="clock ${r.period}"`);
+    }
+    expect(words.match(/Deny/g)).toHaveLength(w.requests.length);
+    expect(words).toContain("Nora Sen wants to connect · @nora Accept Decline");
+  });
+  it("shows what an ask asks on one line, the whole of it a click away", async () => {
+    const w = await makeWorld().api.waiting();
+    const ask = w.requests.find((r) => r.inputs.question);
+    expect(ask).toBeTruthy();
+    const { html } = popover({ requests: [ask!], connections: [] });
+    expect(html).toContain('class="mask" aria-expanded="false"');
+    expect(html).toContain(`title="${ask!.inputs.question!.replace(/'/g, "&#x27;").replace(/"/g, "&quot;")}"`);
+  });
+  it("says one quiet line when nothing waits", () => {
+    const { html, words } = popover({ requests: [], connections: [] });
+    expect(words).toBe("Nothing waits on you. Open hop");
+    expect(html).not.toContain("mrow");
+  });
+  it("says why there is nothing before this Mac is set up, or while another hop runs", () => {
+    const setup: Mode = { kind: "setup", status: { app: true, setup: true, server: "https://hop.ashpect.me", hop_folder: "/Users/maya/Desktop/hop", message: "" } };
+    expect(popover(null, setup).words).toBe("hop is not set up on this Mac yet. Open hop");
+    expect(popover(null, { kind: "busy" }).words).toBe("hop is already running on this Mac, in a terminal. Open hop");
+  });
+});
