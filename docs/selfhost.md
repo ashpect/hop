@@ -93,7 +93,7 @@ cd selfhost
 docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -uhop --no-tablespaces --single-transaction hop' > ~/hop-backup.sql
 ```
 
-Keep a copy of `selfhost/.env` in a safe place too: it holds the secrets and your key.
+Keep a copy of `selfhost/.env` in a safe place too: it holds the secrets, your key, the password of the database and the name of this hop in Docker. Without it the data cannot be reached; with it, `selfhost/` in any copy of the repo reaches it. When `selfhost/.env` is gone from its folder (`git clean -xfd`, or a new clone in the same place) and the data of an earlier start is still in Docker, `up.sh` makes no new one: it says to put your copy back, or how to remove the data to start again empty.
 
 To bring a backup back, into a hop that `up.sh` started (an old one, or a new one after a wipe):
 

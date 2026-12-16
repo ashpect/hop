@@ -23,6 +23,13 @@ umask 077
 if [ ! -e .env ]; then
   # This hop's name in Docker, one for each folder: another copy of the repo is another hop.
   project=${COMPOSE_PROJECT_NAME:-hop-selfhost-$(pwd -P | cksum | cut -d ' ' -f 1)}
+  # A new .env would hold a password that the database of an earlier start refuses.
+  if docker volume inspect "${project}_db" >/dev/null 2>&1; then
+    echo "hop's data from an earlier start is still in Docker, in the volume ${project}_db, but selfhost/.env," >&2
+    echo "which holds the password of its database, is gone. Put your copy of it back in selfhost/, then run up.sh again." >&2
+    echo "To start again with no data instead, remove that data for good first: docker volume rm ${project}_db" >&2
+    exit 1
+  fi
   port=${HOP_PORT:-3931}
   address=${HOP_ADDRESS:-}
   if [ -z "$address" ]; then

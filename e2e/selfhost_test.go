@@ -230,7 +230,29 @@ func TestSelfHost(t *testing.T) {
 		contains(t, "down.sh", must(t, env, "down.sh", ""), "hop is stopped. Its data is kept")
 		equal(t, "containers after down.sh", len(left(t, "container")), 0)
 		equal(t, "the database's volume after down.sh", len(left(t, "volume")), 1)
-		out := must(t, env, "up.sh", "")
+
+		// .env is lost (a fresh clone, git clean -xfd) while the data stays.
+		// A new .env would hold a password the database refuses: up.sh makes
+		// none, and says how to get back to the data.
+		kept := filepath.Join(tmp, "env-kept")
+		if err := os.Rename(envFile, kept); err != nil {
+			t.Fatal(err)
+		}
+		out, err := script(t, firstRun, "up.sh", "")
+		if _, made := os.Stat(envFile); made == nil {
+			t.Fatal("up.sh made a new .env over the data of an earlier start")
+		}
+		if err == nil {
+			t.Fatal("up.sh with no .env and the data of an earlier start went on")
+		}
+		contains(t, "up.sh said", out, "is still in Docker, in the volume "+project+"_db")
+		contains(t, "up.sh said", out, "Put your copy of it back in selfhost/")
+		equal(t, "the volume", len(left(t, "volume")), 1)
+		if err := os.Rename(kept, envFile); err != nil {
+			t.Fatal(err)
+		}
+
+		out = must(t, env, "up.sh", "")
 		equal(t, "selfhost/.env is used as it is", readFile(t, envFile), before)
 		if strings.Contains(out, "Made selfhost/.env") {
 			t.Fatal("up.sh made a new .env")
