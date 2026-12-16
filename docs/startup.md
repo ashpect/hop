@@ -236,7 +236,7 @@ At every start the server logs `msg=settings rules_enabled=<true|false> ask_budg
 | `HOP_SANDBOX` | | on. `off` runs Claude Code without the `sandbox-exec` wrap |
 | `HOP_FAKE_AGENT` | | none. A script that answers ask and write in place of Claude Code. For trying and tests only |
 
-The server's address comes from `hop init --server` and stays in `config.json` (`docs/client.md`).
+The server's address comes from `hop init --server` and stays in `config.json`. Change server, on the device's page in the app, moves the device to another server (`docs/client.md`).
 
 ## The app's settings
 
