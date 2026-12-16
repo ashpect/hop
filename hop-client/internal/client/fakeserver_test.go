@@ -19,6 +19,8 @@ import (
 func TestMain(m *testing.M) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	openOnMac = func(string) error { return nil } // hop run's door opens Change server's page: never in a test
+	olderDoor = "127.0.0.1:9"                     // never the door of a real hop run on this Mac
+	waitEvery, turnEvery = 50*time.Millisecond, 50*time.Millisecond
 	os.Exit(m.Run())
 }
 
@@ -44,10 +46,15 @@ type fakeServer struct {
 	revoked        []string
 	ownerCalls     []*http.Request // owner routes reached through the door
 	ownerBodies    []string
+	accounts       map[string]string // username to password, for register and login
+	logins         []string          // the bodies of register and login
+	waitingN       int               // requests that wait on the owner
+	asksN          int               // people who ask to connect
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
-	f := &fakeServer{token: deviceToken, id: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", answerRequests: true, results: map[string]wire.Result{}}
+	f := &fakeServer{token: deviceToken, id: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", answerRequests: true, results: map[string]wire.Result{},
+		accounts: map[string]string{"maya": "maya-password-1"}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -77,11 +84,35 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		default:
 			writeJSON(w, 200, map[string]string{"id": "u-maya", "username": "maya", "name": "Maya Iyer", "email": "maya@example.com", "token": "jwt-maya"})
 		}
+	case route == "POST /api/v1/register":
+		var req map[string]string
+		json.Unmarshal(body, &req)
+		f.logins = append(f.logins, string(body))
+		if _, ok := f.accounts[req["username"]]; ok {
+			http.Error(w, "This username is already taken", http.StatusConflict)
+			return
+		}
+		f.accounts[req["username"]] = req["password"]
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]string{"id": "u-" + req["username"], "username": req["username"]})
+	case route == "POST /api/v1/login":
+		var req map[string]string
+		json.Unmarshal(body, &req)
+		f.logins = append(f.logins, string(body))
+		switch pw, ok := f.accounts[req["username"]]; {
+		case !ok:
+			http.Error(w, "User not found", http.StatusNotFound)
+		case pw != req["password"]:
+			http.Error(w, "Invalid password", http.StatusUnauthorized)
+		default:
+			writeJSON(w, 200, map[string]string{"id": "u-" + req["username"], "username": req["username"], "token": "jwt-maya"})
+		}
 	case route == "POST /api/v1/devices":
 		if auth != "Bearer jwt-maya" {
 			http.Error(w, "sign in with a web session to add a device", http.StatusForbidden)
 			return
 		}
+		f.removed = false // the device is added again
 		var req wire.RegisterDeviceRequest
 		json.Unmarshal(body, &req)
 		writeJSON(w, 200, wire.RegisterDeviceResponse{Token: f.token, Device: wire.Device{
@@ -154,7 +185,14 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		f.ownerCalls = append(f.ownerCalls, r.Clone(r.Context()))
 		f.ownerBodies = append(f.ownerBodies, string(body))
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		writeJSON(w, 200, map[string]any{"requests": []any{}, "path": r.URL.Path, "query": r.URL.RawQuery})
+		requests, asks := make([]any, 0, f.waitingN), make([]any, 0, f.asksN)
+		for range f.waitingN {
+			requests = append(requests, map[string]string{"id": "r"})
+		}
+		for range f.asksN {
+			asks = append(asks, map[string]string{"username": "dev"})
+		}
+		writeJSON(w, 200, map[string]any{"requests": requests, "connections": asks, "path": r.URL.Path, "query": r.URL.RawQuery})
 	default:
 		http.NotFound(w, r)
 	}

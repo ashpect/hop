@@ -330,7 +330,7 @@ cd hop-frontend && npm run build && npx vitest run && npm run lint
 cd e2e && E2E=1 go test -count=1 -v -timeout 40m .
 ```
 
-It needs the app built (step 1) and MySQL as `root` with no password. It builds the server and the client itself, makes a database `hopv1_e2e_<random>` and drops it, and uses the ports 3951 to 3956. It takes about 6 minutes, most of it waiting for one minute grants and rules to end. It runs the servers with the fake model and the built app, and the clients with the fake agent. `e2e/README.md` has its settings: `E2E_PORT_BASE`, `E2E_DEV_PORT`, `E2E_DB_PREFIX`, `E2E_DIR`, `E2E_KEEP`, `E2E_HOLD`, and `E2E_DEV_SERVER=1`, which also walks the app through its dev server.
+It needs the app built (step 1) and MySQL as `root` with no password. It builds the server and the client itself, makes a database `hopv1_e2e_<random>` and drops it, and uses the ports 3951 to 3957. It takes about 6 minutes, most of it waiting for one minute grants and rules to end. It runs the servers with the fake model and the built app, and the clients with the fake agent. `e2e/README.md` has its settings: `E2E_PORT_BASE`, `E2E_DEV_PORT`, `E2E_DB_PREFIX`, `E2E_DIR`, `E2E_KEEP`, `E2E_HOLD`, and `E2E_DEV_SERVER=1`, which also walks the app through its dev server.
 
 ### A server of your own, in Docker
 

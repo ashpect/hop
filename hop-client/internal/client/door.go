@@ -1,6 +1,7 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -40,11 +41,30 @@ type Door struct {
 	Open       func(target string) error                       // opens a folder or an address on this Mac
 	Exec       func(ctx context.Context, args ...string) error // runs the Claude Code CLI
 	Moved      func()                                          // the device is on a new server: hop run goes on there
+	App        bool                                            // the door of hop app, which also signs this Mac in
+	SignedIn   func()                                          // hop app: POST /local/v1/setup set this Mac up
 
-	mu       sync.Mutex // agents.json, Secret, Config, API and the change of server
+	mu       sync.Mutex // agents.json, Secret, Config, API, Settings.Folder, the state and the change of server
+	state    string     // hop app: "busy", "setup", or "" once it runs
+	message  string     // hop app in setup: why it signs in again
+	setupMu  sync.Mutex // one sign in at a time
 	agentMu  sync.Mutex // one Connect or Disconnect at a time
 	change   serverChange
 	stopWait context.CancelFunc // stops a change that waits for the owner; nil once it cannot be stopped
+}
+
+// folder is the hop folder; hop app's sign in may set it.
+func (d *Door) folder() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.Settings.Folder
+}
+
+// setState is hop app's state: "busy", "setup" with why, or "" once it runs.
+func (d *Door) setState(state, message string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.state, d.message = state, message
 }
 
 // server is the server this device is on now, and its credential there.
@@ -95,7 +115,15 @@ func (d *Door) Handler() http.Handler {
 				http.Error(w, "run hop open to open hop", http.StatusUnauthorized)
 				return
 			}
+			d.mu.Lock()
+			state := d.state
+			d.mu.Unlock()
+			own := r.Method+" "+p == "GET /local/v1/status" || r.Method+" "+p == "POST /local/v1/setup"
 			switch {
+			case state == "busy" && !own:
+				http.Error(w, "hop is already running on this Mac", http.StatusConflict)
+			case state == "setup" && !own:
+				http.Error(w, "hop is not set up on this Mac yet", http.StatusConflict)
 			case path.Clean(p) != p:
 				http.NotFound(w, r)
 			case strings.HasPrefix(p, "/local/"):
@@ -192,6 +220,30 @@ func (d *Door) static(w http.ResponseWriter, r *http.Request) {
 func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /local/v1/status":
+		d.mu.Lock()
+		state, message := d.state, d.message
+		d.mu.Unlock()
+		switch state {
+		case "busy":
+			writeJSON(w, http.StatusOK, map[string]any{"app": true, "busy": true})
+		case "setup":
+			kept, _ := LoadConfig(d.Settings.Home)
+			folder, _ := chooseFolder(d.folder(), kept.Folder)
+			writeJSON(w, http.StatusOK, map[string]any{"app": true, "setup": true, "server": cmp.Or(kept.Server, defaultServer),
+				"hop_folder": folder, "message": message})
+		default:
+			writeJSON(w, http.StatusOK, d.status(r.Context()))
+		}
+	case "POST /local/v1/setup":
+		var body setupRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if status, err := d.setup(r.Context(), body); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
 		writeJSON(w, http.StatusOK, d.status(r.Context()))
 	case "POST /local/v1/agents/connect", "POST /local/v1/agents/disconnect":
 		var body struct {
@@ -219,11 +271,12 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, d.status(r.Context()))
 	case "POST /local/v1/open-folder":
-		if _, err := os.Stat(d.Settings.Folder); err != nil {
-			http.Error(w, "The hop folder is missing: "+d.Settings.Folder+". Put it back, or make an empty folder there to take its resources away.", http.StatusConflict)
+		folder := d.folder()
+		if _, err := os.Stat(folder); err != nil {
+			http.Error(w, "The hop folder is missing: "+folder+". Put it back, or make an empty folder there to take its resources away.", http.StatusConflict)
 			return
 		}
-		if err := d.Open(d.Settings.Folder); err != nil {
+		if err := d.Open(folder); err != nil {
 			http.Error(w, "the hop folder could not be opened", http.StatusInternalServerError)
 			return
 		}
@@ -256,6 +309,7 @@ type localStatus struct {
 	Device    localDevice  `json:"device"`
 	HopFolder string       `json:"hop_folder"`
 	Agents    []localAgent `json:"agents"`
+	App       bool         `json:"app,omitempty"` // the door of hop app
 }
 
 type localDevice struct {
@@ -274,7 +328,7 @@ type localAgent struct {
 // status is GET /local/v1/status: the app runs through the client.
 func (d *Door) status(ctx context.Context) localStatus {
 	cfg, api := d.server()
-	st := localStatus{Server: cfg.Server, Username: cfg.Username, HopFolder: d.Settings.Folder,
+	st := localStatus{Server: cfg.Server, Username: cfg.Username, HopFolder: d.folder(), App: d.App,
 		Device: localDevice{ID: cfg.DeviceID, Ident: cfg.Ident, Name: cfg.Name}}
 	var me wire.ClientMe
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

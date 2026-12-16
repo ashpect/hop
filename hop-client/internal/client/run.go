@@ -32,6 +32,14 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	if s.Folder, err = s.folder(cfg.Folder); err != nil {
 		return err
 	}
+	unlock, err := lockHome(s.Home)
+	if err != nil {
+		return err
+	}
+	if unlock == nil {
+		return errors.New("hop is already running on this Mac. Quit it there first.")
+	}
+	defer unlock()
 	api := &API{Base: cfg.Server, Token: cfg.Token}
 	var me wire.ClientMe
 	if _, err := api.Call(ctx, "GET", "/api/v1/client/me", nil, &me); err != nil {
@@ -40,14 +48,9 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 		}
 		slog.Warn("the hop server cannot be reached yet; hop keeps trying", "server", cfg.Server, "err", err)
 	}
-	var runAgent agent.Agent = &claudeAgent{s: s}
-	if s.FakeAgent != "" {
-		fake, err := agent.LoadFake(s.FakeAgent)
-		if err != nil {
-			return fmt.Errorf("HOP_FAKE_AGENT: %w", err)
-		}
-		runAgent = fake
-		slog.Warn("runs answer from a script, not from an agent", "script", s.FakeAgent)
+	runAgent, err := agentOf(s)
+	if err != nil {
+		return err
 	}
 
 	ln, err := listenLoopback(s.Door)
@@ -62,13 +65,7 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 		open = func(string) error { return errors.New("hop run --no-browser opens nothing on this Mac") }
 	}
 	door := &Door{Port: port, Secret: randomHex(32), SecretFile: secretFile, Key: randomHex(32),
-		Settings: s, Config: cfg, API: api, Open: open, Exec: runCLI,
-		Moved: func() {
-			select {
-			case moved <- struct{}{}:
-			default:
-			}
-		}}
+		Settings: s, Config: cfg, API: api, Open: open, Exec: runCLI, Moved: kick(moved)}
 	if err := writePrivate(secretFile, []byte(door.Secret+"\n")); err != nil {
 		ln.Close()
 		return err
@@ -79,6 +76,48 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	defer srv.Close()
 	defer door.stopChange() // a change of server that waits ends with hop run
 
+	return work(ctx, s, door, moved, runAgent, func(first bool) {
+		if !first {
+			_, api := door.server()
+			slog.Info("hop goes on at the new server", "server", api.Base)
+			return
+		}
+		slog.Info("hop is running", "device", cfg.Ident, "hop_folder", s.Folder, "door", "http://"+ln.Addr().String(),
+			"sandbox", s.Sandbox, "model", s.Model)
+		if ready != nil {
+			ready(ln.Addr().String())
+		}
+	})
+}
+
+// agentOf is what answers ask and write: Claude Code, or a script in tests.
+func agentOf(s Settings) (agent.Agent, error) {
+	if s.FakeAgent == "" {
+		return &claudeAgent{s: s}, nil
+	}
+	fake, err := agent.LoadFake(s.FakeAgent)
+	if err != nil {
+		return nil, fmt.Errorf("HOP_FAKE_AGENT: %w", err)
+	}
+	slog.Warn("runs answer from a script, not from an agent", "script", s.FakeAgent)
+	return fake, nil
+}
+
+// kick is a callback that wakes ch once, however often it is called.
+func kick(ch chan struct{}) func() {
+	return func() {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// work keeps the hop folder registered and runs the requests at the door's
+// server, until ctx ends or the server no longer knows this device. started
+// is called once the folder is registered, first at the start and then after
+// each Change server.
+func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runAgent agent.Agent, started func(first bool)) error {
 	// The watcher and the runner work with one server. After Change server
 	// they start again at the new one; the door stays, with its key.
 	for first := true; ; first = false {
@@ -105,14 +144,8 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 					slog.Warn("could not report the agents", "err", err)
 				}
 			}
-			slog.Info("hop is running", "device", cfg.Ident, "hop_folder", s.Folder, "door", "http://"+ln.Addr().String(),
-				"sandbox", s.Sandbox, "model", s.Model)
-			if ready != nil {
-				ready(ln.Addr().String())
-			}
-		} else {
-			slog.Info("hop goes on at the new server", "server", api.Base)
 		}
+		started(first)
 		runner := &Runner{API: api, Folder: s.Folder, Own: watcher.Item, Agent: runAgent, Saved: watcher.Kick,
 			Limit: RunLimit, Slots: Slots, MaxFile: MaxFile, MaxCopy: MaxCopy}
 		ended := make(chan error, 1)

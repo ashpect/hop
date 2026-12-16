@@ -913,7 +913,38 @@ Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent
 | `HOP_SANDBOX` | | on; `off` runs Claude Code with its own limits only, without the `sandbox-exec` wrap |
 | `HOP_FAKE_AGENT` | | off (part 8.2) |
 
-The server's address comes from `hop init --server`, or later from Change server (4.9), and is kept in `config.json`. `--no-browser` on `hop init` prints the sign in address and does not open it; on `hop run` the door opens nothing on the Mac. Every test sets the home and the folder to a scratch place, and calls the binary by its full path. `hop open` finds the door through `--door` or `HOP_DOOR_ADDR`, so a client run on another port is opened with the same setting.
+`hop app` (4.11) takes a free port unless `--door` names one, and does not read `HOP_DOOR_ADDR`. The server's address comes from `hop init --server`, from `hop app`'s sign in, or later from Change server (4.9), and is kept in `config.json`. `--no-browser` on `hop init` prints the sign in address and does not open it; on `hop run` the door opens nothing on the Mac. Every test sets the home and the folder to a scratch place, and calls the binary by its full path. `hop open` finds the door through `--door` or `HOP_DOOR_ADDR`, so a client run on another port is opened with the same setting.
+
+### 4.11 `hop app`: the client inside Hop.app
+
+The Mac app's shell (Swift, `Contents/Resources/hop` and `Contents/Resources/app`) starts one `hop app` and reads its standard output; `docs/client.md` has the whole of it. The door is 4.9's, on a free port, with no `door-secret`. It ends when its standard input ends, or on SIGTERM or SIGINT.
+
+Events, one JSON object a line on standard output (the log is on standard error):
+
+```json
+{"event": "door", "url": "http://127.0.0.1:52144/open?k=<secret>"}
+{"event": "state", "state": "busy"}
+{"event": "state", "state": "setup"}
+{"event": "state", "state": "running"}
+{"event": "waiting", "count": 3}
+```
+
+`door` is first and once. `busy`: another `hop run` or `hop app` holds `<client home>/lock` (or a `hop run` from before the lock keeps `door-secret` and answers on 3941); it goes on by itself. `setup`: not set up, or the device was removed. `running` again after Change server. `waiting` is `len(requests) + len(connections)` of 4.8, every 5 seconds while running, sent on a change, and 0 when the state leaves running. `hop run` that cannot take the lock ends with `hop is already running on this Mac. Quit it there first.`
+
+`GET /local/v1/status` in each state (running: 4.9's status, with `"app": true`):
+
+```json
+{ "app": true, "setup": true, "server": "https://hop.ashpect.me", "hop_folder": "/Users/maya/Desktop/hop", "message": "" }
+{ "app": true, "busy": true }
+```
+
+In setup and busy every other `/api/` and `/local/` route is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`).
+
+| Route | Body | Reply |
+|---|---|---|
+| `POST /local/v1/setup` | `{"server", "username", "password"}`, plus `"new": true, "name", "email"` to make the account first | 200, the running status. The door calls 3.1's `POST /api/v1/register` (with `new`) and `POST /api/v1/login`, then 4.1 step 4 with the computer's name; it writes `config.json` and makes the hop folder (`docs/client.md`). A server's refusal: its own status and line. Else 502 `hop cannot reach <server>.` or `<server> did not answer as a hop server.` 400 `Invalid JSON payload`, 400 the address sentence of Change server, 409 when not in setup, 409 with a sentence when no hop folder can be taken |
+
+In the app's pages: `window.webkit.messageHandlers.hop.postMessage({open: "/requests"})` asks the shell to show the window at that path, and `postMessage({height: N})` tells it the height of the `/menu` page in CSS pixels; both only when that handler exists. The shell reloads the window at `/` and the popover at `/menu` on every `state` event.
 
 ---
 

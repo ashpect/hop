@@ -4,6 +4,7 @@
 //	                                                     sign in and set this device up
 //	hop run [--no-browser]                               register the hop folder, run requests, serve the app
 //	hop open                                             open the app through the running hop run
+//	hop app                                              the client inside Hop.app: events on stdout, ends with stdin
 //
 // Settings: HOP_CLIENT_HOME (--home), HOP_FOLDER (--folder), HOP_DOOR_ADDR
 // (--door), HOP_APP_DIR (--app), HOP_CLAUDE_BIN, HOP_CLAUDE_MODEL,
@@ -29,8 +30,11 @@ const usage = `hop: hop's client for this device.
                                                        sign in and set this device up
   hop run [--no-browser]                               register the hop folder, run requests, serve the app
   hop open                                             open the app
+  hop app                                              the client inside Hop.app: the door, the sign in and the work;
+                                                       events on stdout, one JSON object a line; ends with stdin
 
-Every command takes --home and --folder; run and open take --door; run takes --app.
+Every command takes --home and --folder; run, open and app take --door; run and app take --app.
+hop app's door takes a free port unless --door names one.
 With --no-browser, hop run opens nothing on this Mac: Change server's sign in page is only linked in the app.
 `
 
@@ -51,10 +55,13 @@ func main() {
 		fs.BoolVar(&s.UseFolder, "use-folder", false, "take a hop folder that already holds things")
 	}
 	fs.BoolVar(&s.NoBrowser, "no-browser", false, "init: print the sign in address, do not open it; run: open nothing on this Mac")
-	if cmd == "run" || cmd == "open" {
+	if cmd == "app" {
+		s.Door = "127.0.0.1:0"
+	}
+	if cmd == "run" || cmd == "open" || cmd == "app" {
 		fs.StringVar(&s.Door, "door", s.Door, "the local door, 127.0.0.1:<port> (HOP_DOOR_ADDR)")
 	}
-	if cmd == "run" {
+	if cmd == "run" || cmd == "app" {
 		fs.StringVar(&s.App, "app", s.App, "the built app's folder (HOP_APP_DIR)")
 	}
 	fs.Parse(os.Args[2:])
@@ -74,6 +81,9 @@ func main() {
 		if ctx.Err() != nil {
 			err = nil
 		}
+	case "app":
+		os.Setenv("PATH", client.LoginPath(os.Getenv("SHELL"), os.Getenv("PATH")))
+		err = client.App(ctx, s, os.Stdin, os.Stdout)
 	case "open":
 		err = client.Open(s, func(u string) error { return exec.Command("/usr/bin/open", u).Run() })
 	default:

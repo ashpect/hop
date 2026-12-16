@@ -40,6 +40,8 @@ func (d *Door) changeNow() serverChange {
 	return d.change
 }
 
+var errAddress = errors.New("The address must start with http:// or https://, such as http://192.168.1.20:3931.")
+
 // changeServer is POST /local/v1/server/change: it starts the sign in at the
 // other server and opens the page that approves it. A sign in that cannot
 // start is the change's state, failed; only a wrong address or a second
@@ -47,7 +49,7 @@ func (d *Door) changeNow() serverChange {
 func (d *Door) changeServer(raw string) (int, error) {
 	server, ok := serverAddress(raw)
 	if !ok {
-		return http.StatusBadRequest, errors.New("The address must start with http:// or https://, such as http://192.168.1.20:3931.")
+		return http.StatusBadRequest, errAddress
 	}
 	d.mu.Lock()
 	switch {

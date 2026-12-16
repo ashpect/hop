@@ -33,7 +33,8 @@ import (
 
 // The ports of this run: E2E_PORT_BASE is the server's (3951), the next
 // three are the doors of the MacBook, the Home server and the second MacBook,
-// then the Laptop's door and the second server, which the Laptop moves to;
+// then the Laptop's door, the second server, which the Laptop moves to, and
+// the door of hop app;
 // E2E_DEV_PORT is the app's dev server (5201). E2E_DB_PREFIX starts the name
 // of the run's databases (hopv1_e2e_). Two runs at once each set their own.
 var (
@@ -43,6 +44,7 @@ var (
 	doorMac2    = serverPort + 3
 	doorLaptop  = serverPort + 4
 	server2Port = serverPort + 5
+	doorApp     = serverPort + 6
 	devPort     = envPort("E2E_DEV_PORT", 5201)
 	dbPrefix    = cmp.Or(os.Getenv("E2E_DB_PREFIX"), "hopv1_e2e_")
 )
@@ -136,8 +138,8 @@ func newWorld(t *testing.T) *world {
 	tmp := runFolder(t)
 	w := &world{t: t, top: t, root: root, tmp: tmp, url: fmt.Sprintf("http://127.0.0.1:%d", serverPort), p: map[string]*person{}}
 
-	// The app the doors serve: the built app, or a stand-in page.
-	w.app = filepath.Join(root, "hop-frontend", "dist")
+	// The app the doors serve: the built app, or another build of it in E2E_APP.
+	w.app = cmp.Or(os.Getenv("E2E_APP"), filepath.Join(root, "hop-frontend", "dist"))
 	if _, err := os.Stat(filepath.Join(w.app, "index.html")); err != nil {
 		t.Fatalf("the app is not built: run npm ci and npm run build in hop-frontend first")
 	}

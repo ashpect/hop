@@ -1114,6 +1114,8 @@ func TestE2E(t *testing.T) {
 		w.deviceNamed(laptop.ident)
 	})
 
+	step("HopApp_SignsUpThroughTheDoor_CountsWhatWaits_03", func(t *testing.T) { hopAppScenario(t, w) })
+
 	step("Boxes_AreRemovedAfterEachRun_03", func(t *testing.T) {
 		for _, c := range []*hopClient{w.mac, w.home, w.mac2} {
 			left, _ := filepath.Glob(filepath.Join(c.dir, "tmp", "hop-run-*"))
