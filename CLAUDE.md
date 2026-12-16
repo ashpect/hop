@@ -36,7 +36,8 @@ Every access check and decision is the server's. The client checks a run against
 | Path | What |
 |---|---|
 | `hop-backend/` | The server, Go: accounts, connections, devices, resources, requests, grants, rules and the rule conversation, the free-text screen, `/mcp`, OAuth. Go commands for it run from here |
-| `hop-client/` | The client, Go with the standard library only: one binary, `hop` (`hop init`, `hop run`, `hop open`), the box, the Claude Code connector, the local door that serves the app |
+| `hop-mac/` | The Mac app, `Hop.app`: a small Swift shell (the window, the menu bar item) with the client and the app's pages inside it. It starts `hop app` and shows its door. `build.sh` makes `build/Hop.app` and `build/Hop.dmg`. `hop-mac/README.md` |
+| `hop-client/` | The client, Go with the standard library only: one binary, `hop` (`hop app` inside the Mac app; `hop init`, `hop run`, `hop open` in a terminal), the box, the Claude Code connector, the local door that serves the app |
 | `hop-frontend/` | The app: React, Vite, TypeScript. Through the client's door, on its own with a sign in, or with the sample world (`VITE_FIXTURES=1`) |
 | `e2e/` | The end to end run: a Go module, standard library only. A real server, real clients, every example of `04-grants.md` |
 | `design/app-canvas/` | The screens of the app as designed. The app is built to it and to `hop-design.md` |
@@ -71,6 +72,8 @@ Build, from the repo root (`build/` is ignored by git):
 (cd hop-frontend && npm ci && npm run build) && rm -rf build/app && cp -R hop-frontend/dist build/app
 ```
 
+The Mac app, with the client and the app inside it: `hop-mac/build.sh`. Never open it, or run any `hop`, without scratch `HOP_CLIENT_HOME` and `HOP_FOLDER`: without them it is the owner's own.
+
 The server reads a `.env` from the folder it starts in. It needs `JWT_SECRET`, `ANTHROPIC_API_KEY` (or `HOP_FAKE_MODEL`, the fake model of the tests), MySQL running, and the database made once. Never read `hop-backend/.env`: it holds real keys.
 
 The gates. The server's MySQL tests skip without `TEST_DSN`, and CI fails on any skip, so give them a fresh database of your own:
@@ -81,6 +84,7 @@ mysql -uroot -e "DROP DATABASE IF EXISTS hop_test; CREATE DATABASE hop_test"
   go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./internal/app/repository -count=1)
 (cd hop-client && export GOFLAGS=-mod=readonly && go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./... -count=1)
 (cd hop-frontend && npm run build && npx vitest run && npm run lint)
+hop-mac/build.sh --no-dmg && build/Hop.app/Contents/MacOS/Hop --check hop-mac/check-child.sh
 (cd e2e && E2E=1 go test -count=1 -v -timeout 40m .)     # about 6 minutes, ports 3951 to 3957
 ```
 
