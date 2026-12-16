@@ -105,6 +105,10 @@ The schema is made at start by `db.InitDB`, which never drops anything, and whic
 
 ## Deploy
 
-The live site, `https://hop.ashpect.me`, still runs the OLD build, the one before Version 1 (commit `21ea465` and earlier). `main` holds Version 1 since 2026-12-16, so `main` is ahead of what is live. It runs on one machine from the container setup in `deploy/prod/`, started and updated by hand (`impl/10-plan.md`, section "The new server"). The deploy workflow (`.github/workflows/deploy.yml`) is disabled in GitHub's settings, so a push deploys nothing. CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request.
+Two setups, kept apart: `deploy/dev/` is hop on your own Wi-Fi, on plain http, to try it (`docs/selfhost.md`). `deploy/prod/` is hop on a server with a domain (`deploy/prod/README.md`). Each has its own `up.sh`, its own compose file and its own `.env`.
 
-Version 1 has no deploy and no migration of the live database yet. Never update the live server from `main` before that exists. The live database has the old tables, and the Version 1 server refuses to start on it (`db.InitDB`). `deploy/prod/` was neither changed nor tried for Version 1; its compose file still passes settings the new server no longer reads (`ENCRYPTION_KEY`, `ALLOW_PRIVATE_ENDPOINTS`). What a move would take is in `impl/22-build-report.md`.
+The live site, `https://hop.ashpect.me`, runs Version 1 since 2026-12-16, from `deploy/prod/`: the server, Caddy, MySQL and Phoenix in Docker on one machine (`impl/10-plan.md`, section "The new server"). The data of the old build was deleted that day at Ashish's word; nothing was carried over. The file `~/hop/COMMIT` on the machine names the commit that runs.
+
+A push deploys nothing. To update the live site, from the repo: `deploy/prod/ship.sh -i <key> <user>@<server>`. It sends the last commit to a fresh folder there, keeps `.env`, and runs `deploy/prod/up.sh`. Update the live site only when Ashish says so, and never print its `.env`. The workflow `.github/workflows/deploy.yml` is of the first server, which is gone: it is disabled in GitHub's settings and cannot deploy. CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request.
+
+There is no migration tool. `db.InitDB` adds what is new at start, never drops anything, and refuses a database of the old server.

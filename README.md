@@ -63,4 +63,4 @@ The server's test database must exist and be fresh. `docs/startup.md`, "Tests", 
 
 ## The live site
 
-`https://hop.ashpect.me` still runs the build from before Version 1. Version 1 is not deployed.
+`https://hop.ashpect.me` runs Version 1 since 2026-12-16, from `deploy/prod/` (`deploy/prod/README.md`). To try hop on your own Wi-Fi instead: `deploy/dev/up.sh` (`docs/selfhost.md`).
