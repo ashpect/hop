@@ -49,6 +49,11 @@ func main() {
 		}
 		boot.Info("settings", "fake_model", config.FakeModel)
 	}
+	if config.AppDir != "" {
+		boot.Info("settings", "app", config.AppDir)
+	} else {
+		boot.Info("settings", "app", "not served: no APP_DIR, and no folder app next to the server")
+	}
 
 	// The rule conversation's traces go to Phoenix when
 	// OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is its full /v1/traces address.

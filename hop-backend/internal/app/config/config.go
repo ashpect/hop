@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,6 +48,10 @@ type Config struct {
 	// sign-in's verify_url (<APP_BASE_URL>/device?code=...). Defaults to
 	// PublicBaseURL.
 	AppBaseURL string
+	// AppDir (APP_DIR) is the built app (hop-frontend/dist), served on every
+	// path that is not the server's own. Unset: the folder app next to the
+	// server's binary, when it holds index.html. Empty: no app, as before.
+	AppDir string
 	// FakeModel (HOP_FAKE_MODEL) is the path of a fake model's script
 	// (impl/21-contract.md, part 8). When set, the free-text screen answers
 	// from it and ANTHROPIC_API_KEY may be empty. Empty: the real model.
@@ -199,6 +204,20 @@ func LoadConfig() (*Config, error) {
 		appBaseURL = publicBaseURL
 	}
 
+	// APP_DIR: the built app (see Config field). One that is set but holds no
+	// app stops the start, as a fake model that cannot be read does.
+	appDir := strings.TrimSpace(os.Getenv("APP_DIR"))
+	if appDir != "" {
+		if _, err := os.Stat(filepath.Join(appDir, "index.html")); err != nil {
+			return nil, errors.New("APP_DIR has no index.html: " + appDir + " (set it to the built app, hop-frontend/dist)")
+		}
+	} else if exe, err := os.Executable(); err == nil {
+		next := filepath.Join(filepath.Dir(exe), "app")
+		if _, err := os.Stat(filepath.Join(next, "index.html")); err == nil {
+			appDir = next
+		}
+	}
+
 	// OAUTH_SIGNING_KEY: signs /mcp OAuth access tokens. Kept distinct from
 	// JWT_SECRET; derived from it when unset so the two token families can
 	// never validate against each other's key.
@@ -252,6 +271,7 @@ func LoadConfig() (*Config, error) {
 		RulesEnabled:           rulesEnabled,
 		PublicBaseURL:          publicBaseURL,
 		AppBaseURL:             appBaseURL,
+		AppDir:                 appDir,
 		FakeModel:              fakeModel,
 		AskBudget:              askBudget,
 		OAuthSigningKey:        oauthSigningKey,

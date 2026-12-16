@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +14,7 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	for _, k := range []string{"JWT_SECRET", "JWT_EXPIRATION", "LOG_LEVEL", "OAUTH_SIGNING_KEY", "OAUTH_REDIRECT_HOSTS", "RULES_ENABLED",
-		"HOP_FAKE_MODEL", "ANTHROPIC_MODEL", "ASK_BUDGET_PER_WEEK", "APP_BASE_URL", "PUBLIC_BASE_URL", "PORT"} {
+		"HOP_FAKE_MODEL", "ANTHROPIC_MODEL", "ASK_BUDGET_PER_WEEK", "APP_BASE_URL", "PUBLIC_BASE_URL", "PORT", "APP_DIR"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "a-key-for-the-test")
@@ -80,6 +82,25 @@ func TestVersionOneSettings(t *testing.T) {
 	}
 	if _, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "ASK_BUDGET_PER_WEEK": "ten"}); err == nil {
 		t.Error("ASK_BUDGET_PER_WEEK=ten was taken")
+	}
+}
+
+// APP_DIR: a folder that holds the app is served. One with no index.html
+// stops the start. Unset, with no folder app next to the binary, as in a test,
+// there is no app and the server answers as before.
+func TestAppDir(t *testing.T) {
+	app := t.TempDir()
+	if err := os.WriteFile(filepath.Join(app, "index.html"), []byte("<title>hop</title>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "APP_DIR": " " + app + " "}); err != nil || cfg.AppDir != app {
+		t.Errorf("APP_DIR with the app: %v, %+v", err, cfg)
+	}
+	if _, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "APP_DIR": t.TempDir()}); err == nil || !strings.Contains(err.Error(), "APP_DIR") {
+		t.Errorf("APP_DIR with no index.html: %v, want an error naming APP_DIR", err)
+	}
+	if cfg, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret"}); err != nil || cfg.AppDir != "" {
+		t.Errorf("no APP_DIR and no app next to the binary: %v, %+v", err, cfg)
 	}
 }
 

@@ -114,7 +114,13 @@ func (s *Server) registerRoutes() {
 
 	mux := s.mux
 
+	// Every path no route below takes. With the app (APP_DIR), a GET outside
+	// the server's own paths gets the app; the rest answers as before.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.AppDir != "" && (r.Method == http.MethodGet || r.Method == http.MethodHead) && !serverPath(r.URL.Path) {
+			serveApp(w, r, s.cfg.AppDir)
+			return
+		}
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
