@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -318,13 +319,14 @@ type hopRunTest struct {
 	done   chan error
 }
 
-func startHopRun(t *testing.T) *hopRunTest {
+func startHopRun(t *testing.T, noBrowser ...bool) *hopRunTest {
 	t.Helper()
 	h := &hopRunTest{a: newFakeServer(t), done: make(chan error, 1)}
 	root := t.TempDir()
 	h.claude = filepath.Join(root, "claude.log")
 	h.s = Settings{Home: filepath.Join(root, "home"), Folder: filepath.Join(root, "hop"), Door: "127.0.0.1:0",
-		App: filepath.Join(root, "app"), ClaudeBin: filepath.Join(root, "claude"), FakeAgent: filepath.Join(root, "agent.json")}
+		App: filepath.Join(root, "app"), ClaudeBin: filepath.Join(root, "claude"), FakeAgent: filepath.Join(root, "agent.json"),
+		NoBrowser: len(noBrowser) > 0 && noBrowser[0]}
 	os.WriteFile(h.s.ClaudeBin, []byte("#!/bin/sh\necho \"$@\" >> '"+h.claude+"'\n"), 0o755)
 	os.WriteFile(h.s.FakeAgent, []byte(`{"answers": [{"when": "timeline", "text": "Client A launches on 14 March."},
 		{"when": "take your time", "sleep_seconds": 130}]}`), 0o600)
@@ -466,5 +468,26 @@ func TestChangeServerWithARunInTheMiddle(t *testing.T) {
 	b.mu.Unlock()
 	if atA || atB != 0 {
 		t.Fatalf("the run's result went to the old server %v, to the new one %d times", atA, atB)
+	}
+}
+
+// hop run --no-browser opens nothing on this Mac: Change server's page is
+// only in the change, for the app to link, and the hop folder is not opened.
+func TestHopRunWithNoBrowserOpensNothing(t *testing.T) {
+	var opened atomic.Int32
+	openOnMac = func(string) error { opened.Add(1); return nil }
+	defer func() { openOnMac = func(string) error { return nil } }()
+	h := startHopRun(t, true)
+	defer h.cancel()
+	b := serverB(t, 202)
+	code, body := h.call(t, "POST", "/local/v1/server/change", `{"server":"`+b.URL+`"}`)
+	if c := change(t, body); code != 200 || c.State != "waiting" || c.VerifyURL != b.URL+"/device?code=HOP-7F3KQZ" {
+		t.Fatalf("change: %d %s", code, body)
+	}
+	if code, _ := h.call(t, "POST", "/local/v1/open-folder", ""); code != http.StatusInternalServerError {
+		t.Fatalf("open-folder: %d", code)
+	}
+	if n := opened.Load(); n != 0 {
+		t.Fatalf("hop run --no-browser opened %d things on this Mac", n)
 	}
 }

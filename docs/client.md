@@ -20,7 +20,7 @@ Call the binary by its path. On a Mac that still has the old daemon installed, `
 | Command | What it does |
 |---|---|
 | `hop init --server <url> [--name <name>] [--no-browser] [--use-folder]` | Signs this device in and sets it up (below). `--server` is required, `http` or `https`. `--name` defaults to the Mac's computer name, at most 60 characters. `--no-browser` prints the sign in address and does not open it |
-| `hop run [--door 127.0.0.1:<port>] [--app <folder>]` | Registers the hop folder, runs requests, serves the app. Runs until Ctrl-C |
+| `hop run [--door 127.0.0.1:<port>] [--app <folder>] [--no-browser]` | Registers the hop folder, runs requests, serves the app. Runs until Ctrl-C. `--no-browser` opens nothing on this Mac: Change server's sign in page is then only linked in the app, and "Add resource" cannot open the hop folder |
 | `hop open [--door 127.0.0.1:<port>]` | Opens the app through the running `hop run`, in the browser |
 | `hop help` | The commands |
 
@@ -238,7 +238,7 @@ When the hop folder is missing it answers 409: `The hop folder is missing: <path
 
 The page of the device the app runs on (Devices, then this device) has a part "Server": `This device is on <address>.` and Change server. The door does the change with the same sign in as `hop init`, against the other server:
 
-1. `POST /local/v1/server/change` with the other server's address. The door starts the sign in there (`POST /api/v1/device/start`), opens the page that approves it in a new tab of the browser, and answers at once with the change: `waiting`.
+1. `POST /local/v1/server/change` with the other server's address. The door starts the sign in there (`POST /api/v1/device/start`), opens the page that approves it in a new tab of the browser (not with `hop run --no-browser`), and answers at once with the change: `waiting`.
 2. The owner signs in on that page, if needed, and approves this device. Meanwhile the app reads the change every 2 seconds (`GET /local/v1/server/change`), says `Waiting for you to approve this device on <address>.`, links the page again, and has Stop waiting (`POST /local/v1/server/stop`).
 3. Once the owner has answered there, the change can no longer be stopped. Approved: the client adds the device on the new server (`POST /api/v1/devices`) and writes the new `config.json`, with the same hop folder. From then on the door passes the app's calls on to the new server, and the watcher and the runner start again there: the hop folder is registered there, every action off, and work is polled there. A run in the middle is stopped, and its result goes nowhere: never to the new server, which did not hand it out. If Claude Code was connected, its key is revoked on the old server when that server can be reached, the entry this client added is removed, and Connect adds one for the new server, with a key of the new server. Then the change is `done`.
 4. The app loads again, on this device's page at the new server, and says once: `This device is still listed on <old address>. Remove it there if you no longer use that server.` The old server keeps the old device until the owner removes it there.

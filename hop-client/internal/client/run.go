@@ -57,8 +57,12 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	secretFile := filepath.Join(s.Home, "door-secret")
 	moved := make(chan struct{}, 1)
+	open := openOnMac
+	if s.NoBrowser { // Change server's page is then only linked in the app
+		open = func(string) error { return errors.New("hop run --no-browser opens nothing on this Mac") }
+	}
 	door := &Door{Port: port, Secret: randomHex(32), SecretFile: secretFile, Key: randomHex(32),
-		Settings: s, Config: cfg, API: api, Open: openOnMac, Exec: runCLI,
+		Settings: s, Config: cfg, API: api, Open: open, Exec: runCLI,
 		Moved: func() {
 			select {
 			case moved <- struct{}{}:

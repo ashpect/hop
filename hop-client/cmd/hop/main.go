@@ -2,7 +2,7 @@
 //
 //	hop init --server URL [--name NAME] [--no-browser] [--use-folder]
 //	                                                     sign in and set this device up
-//	hop run                                              register the hop folder, run requests, serve the app
+//	hop run [--no-browser]                               register the hop folder, run requests, serve the app
 //	hop open                                             open the app through the running hop run
 //
 // Settings: HOP_CLIENT_HOME (--home), HOP_FOLDER (--folder), HOP_DOOR_ADDR
@@ -27,10 +27,11 @@ const usage = `hop: hop's client for this device.
 
   hop init --server URL [--name NAME] [--no-browser] [--use-folder]
                                                        sign in and set this device up
-  hop run                                              register the hop folder, run requests, serve the app
+  hop run [--no-browser]                               register the hop folder, run requests, serve the app
   hop open                                             open the app
 
 Every command takes --home and --folder; run and open take --door; run takes --app.
+With --no-browser, hop run opens nothing on this Mac: Change server's sign in page is only linked in the app.
 `
 
 func main() {
@@ -49,7 +50,7 @@ func main() {
 	if cmd == "init" {
 		fs.BoolVar(&s.UseFolder, "use-folder", false, "take a hop folder that already holds things")
 	}
-	noBrowser := fs.Bool("no-browser", false, "init: print the sign in address, do not open it")
+	fs.BoolVar(&s.NoBrowser, "no-browser", false, "init: print the sign in address, do not open it; run: open nothing on this Mac")
 	if cmd == "run" || cmd == "open" {
 		fs.StringVar(&s.Door, "door", s.Door, "the local door, 127.0.0.1:<port> (HOP_DOOR_ADDR)")
 	}
@@ -64,7 +65,7 @@ func main() {
 	switch cmd {
 	case "init":
 		open := func(u string) error { return exec.Command("/usr/bin/open", u).Run() }
-		if *noBrowser {
+		if s.NoBrowser {
 			open = nil
 		}
 		_, err = client.SignIn(ctx, s, *server, *name, open, os.Stdout)

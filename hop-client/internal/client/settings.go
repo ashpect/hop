@@ -17,6 +17,7 @@ type Settings struct {
 	Home      string // HOP_CLIENT_HOME, --home: everything the client owns
 	Folder    string // HOP_FOLDER, --folder: the hop folder; empty: the one hop init kept, or ~/Desktop/hop
 	UseFolder bool   // --use-folder: hop init may take a folder that already holds things
+	NoBrowser bool   // --no-browser: hop run's door opens nothing on this Mac; the app shows the address
 	Door      string // HOP_DOOR_ADDR, --door: the local door, on 127.0.0.1 only
 	App       string // HOP_APP_DIR, --app: the built app
 	ClaudeBin string // HOP_CLAUDE_BIN: the Claude Code CLI
