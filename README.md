@@ -48,7 +48,7 @@ To look at the app with no server at all: `cd hop-frontend && VITE_FIXTURES=1 np
 
 ## A server of your own
 
-`selfhost/up.sh` starts the server and its database in Docker on a computer of yours, for the Macs on your home network: `docs/selfhost.md`.
+`deploy/dev/up.sh` starts the server and its database in Docker on a computer of yours, for the Macs on your home network: `docs/selfhost.md`.
 
 ## Tests
 

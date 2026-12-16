@@ -7,14 +7,14 @@ set -eu
 cd "$(dirname "$0")"
 
 if [ ! -e .env ]; then
-  echo "There is no selfhost/.env, so hop was not started from this folder." >&2
+  echo "There is no deploy/dev/.env, so hop was not started from this folder." >&2
   exit 1
 fi
 unset COMPOSE_PROJECT_NAME # .env names this folder's hop, as for up.sh
 case "${1:-}" in
   "")
     docker compose down
-    echo "hop is stopped. Its data is kept: selfhost/up.sh starts it again."
+    echo "hop is stopped. Its data is kept: deploy/dev/up.sh starts it again."
     ;;
   --wipe)
     echo "This removes everything this hop server keeps: every account, connection, rule, grant and request."

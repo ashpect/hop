@@ -22,11 +22,11 @@ fi
 umask 077
 if [ ! -e .env ]; then
   # This hop's name in Docker, one for each folder: another copy of the repo is another hop.
-  project=${COMPOSE_PROJECT_NAME:-hop-selfhost-$(pwd -P | cksum | cut -d ' ' -f 1)}
+  project=${COMPOSE_PROJECT_NAME:-hop-dev-$(pwd -P | cksum | cut -d ' ' -f 1)}
   # A new .env would hold a password that the database of an earlier start refuses.
   if docker volume inspect "${project}_db" >/dev/null 2>&1; then
-    echo "hop's data from an earlier start is still in Docker, in the volume ${project}_db, but selfhost/.env," >&2
-    echo "which holds the password of its database, is gone. Put your copy of it back in selfhost/, then run up.sh again." >&2
+    echo "hop's data from an earlier start is still in Docker, in the volume ${project}_db, but deploy/dev/.env," >&2
+    echo "which holds the password of its database, is gone. Put your copy of it back in deploy/dev/, then run up.sh again." >&2
     echo "To start again with no data instead, remove that data for good first: docker volume rm ${project}_db" >&2
     exit 1
   fi
@@ -60,10 +60,10 @@ if [ ! -e .env ]; then
     echo "DB_PASSWORD=$(openssl rand -hex 32)"
     echo "ANTHROPIC_API_KEY="
   } >.env
-  echo "Made selfhost/.env."
+  echo "Made deploy/dev/.env."
 elif [ -n "${HOP_PORT:-}${HOP_ADDRESS:-}" ]; then
-  echo "selfhost/.env is there already, and HOP_PORT and HOP_ADDRESS count only on the run that makes it, even one that failed." >&2
-  echo "To use another port, change it in HOP_PORT and in PUBLIC_BASE_URL in selfhost/.env. For another address, change" >&2
+  echo "deploy/dev/.env is there already, and HOP_PORT and HOP_ADDRESS count only on the run that makes it, even one that failed." >&2
+  echo "To use another port, change it in HOP_PORT and in PUBLIC_BASE_URL in deploy/dev/.env. For another address, change" >&2
   echo "PUBLIC_BASE_URL. Then run up.sh again without them. docs/selfhost.md says more." >&2
   exit 1
 fi
@@ -81,7 +81,7 @@ elif ! grep -q '^ANTHROPIC_API_KEY=.' .env; then
     echo "hop needs an Anthropic API key. The server uses it for two things: the conversation in which"
     echo "you write a rule, and the check of each question and instruction that another person's agent"
     echo "sends. The server does not start without one. You can make one at"
-    echo "https://console.anthropic.com/settings/keys. It is kept in selfhost/.env, on this computer."
+    echo "https://console.anthropic.com/settings/keys. It is kept in deploy/dev/.env, on this computer."
     if [ ! -t 0 ]; then
       echo "Run up.sh in a terminal to type it, or set ANTHROPIC_API_KEY." >&2
       exit 1
@@ -94,7 +94,7 @@ elif ! grep -q '^ANTHROPIC_API_KEY=.' .env; then
     trap - INT TERM
     echo
   else
-    echo "Using the ANTHROPIC_API_KEY of this shell. It is kept in selfhost/.env."
+    echo "Using the ANTHROPIC_API_KEY of this shell. It is kept in deploy/dev/.env."
   fi
   if [ -z "$key" ]; then
     echo "No key was given, so hop was not started." >&2
@@ -144,7 +144,7 @@ $address is plain http: what goes to it is not encrypted. Use it only on a netwo
 such as your home Wi-Fi. Anyone who can reach it can make an account there, and every account's
 rule conversation uses your Anthropic key.
 
-To stop hop: selfhost/down.sh. Your data is kept, and selfhost/up.sh starts it again.
+To stop hop: deploy/dev/down.sh. Your data is kept, and deploy/dev/up.sh starts it again.
 EOF
 if [ -n "${warning:-}" ]; then
   echo

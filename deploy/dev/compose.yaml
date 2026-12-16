@@ -2,13 +2,13 @@
 # database. up.sh starts it and makes .env next to this file; down.sh stops
 # it. docs/selfhost.md says how it is used.
 # up.sh names the project in .env (COMPOSE_PROJECT_NAME), which wins over this.
-name: hop-selfhost
+name: hop-dev
 
 services:
   server:
     build:
-      context: ..
-      dockerfile: selfhost/Dockerfile
+      context: ../..
+      dockerfile: deploy/dev/Dockerfile
     environment:
       PORT: "3931"
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?run up.sh}

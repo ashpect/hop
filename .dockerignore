@@ -1,4 +1,4 @@
-# For deploy/docker. An allow-list: everything is left out, then only what
+# For deploy/dev and deploy/prod. An allow-list: everything is left out, then only what
 # the two images need is let back in.
 *
 !hop-backend/go.mod
@@ -13,8 +13,7 @@
 !hop-frontend/tsconfig*.json
 !hop-frontend/public
 !hop-frontend/src
-!deploy/docker/Caddyfile
-!deploy/docker/Caddyfile.domain
+!deploy/prod/Caddyfile
 
 # Never these, even inside a folder let in above.
 **/.env

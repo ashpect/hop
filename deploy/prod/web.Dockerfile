@@ -1,4 +1,4 @@
-# The web app, built as deploy.yml builds it, served by Caddy. Build context: the repo root.
+# The web app, served by Caddy. Build context: the repo root.
 FROM node:22 AS build
 WORKDIR /app
 COPY hop-frontend/package.json hop-frontend/package-lock.json ./
@@ -11,5 +11,5 @@ FROM caddy:2.9-alpine
 # Caddy runs as nobody, so nobody must own the folders Caddy writes.
 RUN chown -R 65534:65534 /data /config
 COPY --from=build /app/dist /srv
-COPY deploy/docker/Caddyfile deploy/docker/Caddyfile.domain /etc/caddy/
+COPY deploy/prod/Caddyfile /etc/caddy/
 USER 65534:65534

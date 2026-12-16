@@ -45,8 +45,8 @@ Every access check and decision is the server's. The client checks a run against
 | `docs/research/` | Older research notes. Background only |
 | `impl/` | How Version 1 was built (above) |
 | `proposed-note-edits.md` | The assumptions, gaps and proposed line changes from the build, for Ashish to answer |
-| `deploy/` | Deploy files of the old server. `docker/` is the container setup that runs the live server. Not changed for Version 1 |
-| `selfhost/` | A server of your own at home: `up.sh` starts the Version 1 server, which serves the app, and MySQL in Docker; `down.sh` stops it. `docs/selfhost.md`. Not the live site, and it uses nothing of `deploy/` |
+| `deploy/dev/` | Hop on your own Wi-Fi, to try it: `up.sh` starts the server, which serves the app, and MySQL in Docker, on plain http; `down.sh` stops it. `docs/selfhost.md` |
+| `deploy/prod/` | Hop on a server with a domain, the way the live site runs: the server, Caddy with real certificates, MySQL and Phoenix in Docker. `up.sh` starts or updates it on the server; `ship.sh` sends the last commit there from your computer and runs it. `deploy/prod/README.md` |
 
 ## What must not come back
 
@@ -105,6 +105,6 @@ The schema is made at start by `db.InitDB`, which never drops anything, and whic
 
 ## Deploy
 
-The live site, `https://hop.ashpect.me`, still runs the OLD build, the one before Version 1 (commit `21ea465` and earlier). `main` holds Version 1 since 2026-12-16, so `main` is ahead of what is live. It runs on one machine from the container setup in `deploy/docker/`, started and updated by hand (`impl/10-plan.md`, section "The new server"). The deploy workflow (`.github/workflows/deploy.yml`) is disabled in GitHub's settings, so a push deploys nothing. CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request.
+The live site, `https://hop.ashpect.me`, still runs the OLD build, the one before Version 1 (commit `21ea465` and earlier). `main` holds Version 1 since 2026-12-16, so `main` is ahead of what is live. It runs on one machine from the container setup in `deploy/prod/`, started and updated by hand (`impl/10-plan.md`, section "The new server"). The deploy workflow (`.github/workflows/deploy.yml`) is disabled in GitHub's settings, so a push deploys nothing. CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request.
 
-Version 1 has no deploy and no migration of the live database yet. Never update the live server from `main` before that exists. The live database has the old tables, and the Version 1 server refuses to start on it (`db.InitDB`). `deploy/docker/` was neither changed nor tried for Version 1; its compose file still passes settings the new server no longer reads (`ENCRYPTION_KEY`, `ALLOW_PRIVATE_ENDPOINTS`). What a move would take is in `impl/22-build-report.md`.
+Version 1 has no deploy and no migration of the live database yet. Never update the live server from `main` before that exists. The live database has the old tables, and the Version 1 server refuses to start on it (`db.InitDB`). `deploy/prod/` was neither changed nor tried for Version 1; its compose file still passes settings the new server no longer reads (`ENCRYPTION_KEY`, `ALLOW_PRIVATE_ENDPOINTS`). What a move would take is in `impl/22-build-report.md`.

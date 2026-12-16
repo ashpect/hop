@@ -10,7 +10,7 @@ import (
 )
 
 // serverPath reports whether p is under one of the server's own routes, the
-// list of the old front door (deploy/docker/Caddyfile): an unknown path there
+// list of the front door of deploy/prod (its Caddyfile): an unknown path there
 // stays the server's 404, never the app's page. /connect/ is the removed
 // guide route, which answers 404 (impl/21-contract.md, 3.13).
 func serverPath(p string) bool {

@@ -1,4 +1,4 @@
-# Hop's Go server, built as deploy.yml builds it. Build context: the repo root.
+# Hop's Go server. Build context: the repo root.
 FROM golang:1.25 AS build
 WORKDIR /src
 COPY hop-backend/go.mod hop-backend/go.sum ./

@@ -1,6 +1,6 @@
 package e2e
 
-// The home server of selfhost/ (docs/selfhost.md), for real: up.sh builds and
+// The home server of deploy/dev/ (docs/selfhost.md), for real: up.sh builds and
 // starts the server and its database in Docker, with the fake model; two
 // people make accounts and connect; a real client joins with hop init and
 // answers a read sent over /mcp; the data stays when hop is stopped and
@@ -30,13 +30,13 @@ func TestSelfHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(root, "selfhost")
+	dir := filepath.Join(root, "deploy", "dev")
 	envFile := filepath.Join(dir, ".env")
 	if _, err := os.Stat(envFile); err == nil {
-		t.Fatal("selfhost/.env is there already, so a home server may run from this folder: move it away first, this run makes its own")
+		t.Fatal("deploy/dev/.env is there already, so a home server may run from this folder: move it away first, this run makes its own")
 	}
-	project := cmp.Or(os.Getenv("COMPOSE_PROJECT_NAME"), "hop-selfhost-test")
-	if regexp.MustCompile(`^hop-selfhost(-[0-9]+)?$`).MatchString(project) {
+	project := cmp.Or(os.Getenv("COMPOSE_PROJECT_NAME"), "hop-dev-test")
+	if regexp.MustCompile(`^hop-dev(-[0-9]+)?$`).MatchString(project) {
 		t.Fatal("COMPOSE_PROJECT_NAME is a name up.sh gives a real home server")
 	}
 	port := envPort("HOP_PORT", 3957)
@@ -53,7 +53,7 @@ func TestSelfHost(t *testing.T) {
 	// The scripts run with only what Docker needs, so no key of this shell
 	// reaches the server. The project's name is given to the first run only,
 	// which keeps it in .env: from then on every script and every docker
-	// compose in selfhost/ takes it from there, as for a real home server.
+	// compose in deploy/dev/ takes it from there, as for a real home server.
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "HOP_FAKE_MODEL=" + fakeModel}
 	firstRun := append(slices.Clip(env), "COMPOSE_PROJECT_NAME="+project, "HOP_PORT="+strconv.Itoa(port), "HOP_ADDRESS=127.0.0.1")
 	script := func(t *testing.T, env []string, name, stdin string, args ...string) (string, error) {
@@ -126,7 +126,7 @@ func TestSelfHost(t *testing.T) {
 		out := must(t, firstRun, "up.sh", "")
 		info, err := os.Stat(envFile)
 		if err != nil || info.Mode().Perm() != 0o600 {
-			t.Fatalf("selfhost/.env: %v %v", info, err)
+			t.Fatalf("deploy/dev/.env: %v %v", info, err)
 		}
 		settings = map[string]string{}
 		for _, line := range strings.Split(readFile(t, envFile), "\n") {
@@ -151,7 +151,7 @@ func TestSelfHost(t *testing.T) {
 		for _, said := range []string{"FOR TESTS ONLY: the server answers from the fake model", "hop is running at " + w.url,
 			"open " + w.url + " in a browser on this computer", "build/hop init --server " + w.url,
 			"it is not encrypted", "network you trust", "Anyone who can reach it can make an account there",
-			"To stop hop: selfhost/down.sh"} {
+			"To stop hop: deploy/dev/down.sh"} {
 			contains(t, "up.sh said", out, said)
 		}
 		// Only the server's port is published, and only on this computer.
@@ -168,9 +168,9 @@ func TestSelfHost(t *testing.T) {
 			if err == nil {
 				t.Fatalf("up.sh with %s and a .env there already went on with no word", setting)
 			}
-			contains(t, "up.sh said", out, "selfhost/.env is there already")
-			contains(t, "up.sh said", out, "change it in HOP_PORT and in PUBLIC_BASE_URL in selfhost/.env")
-			equal(t, "selfhost/.env", readFile(t, envFile), before)
+			contains(t, "up.sh said", out, "deploy/dev/.env is there already")
+			contains(t, "up.sh said", out, "change it in HOP_PORT and in PUBLIC_BASE_URL in deploy/dev/.env")
+			equal(t, "deploy/dev/.env", readFile(t, envFile), before)
 		}
 	})
 
@@ -247,15 +247,15 @@ func TestSelfHost(t *testing.T) {
 			t.Fatal("up.sh with no .env and the data of an earlier start went on")
 		}
 		contains(t, "up.sh said", out, "is still in Docker, in the volume "+project+"_db")
-		contains(t, "up.sh said", out, "Put your copy of it back in selfhost/")
+		contains(t, "up.sh said", out, "Put your copy of it back in deploy/dev/")
 		equal(t, "the volume", len(left(t, "volume")), 1)
 		if err := os.Rename(kept, envFile); err != nil {
 			t.Fatal(err)
 		}
 
 		out = must(t, env, "up.sh", "")
-		equal(t, "selfhost/.env is used as it is", readFile(t, envFile), before)
-		if strings.Contains(out, "Made selfhost/.env") {
+		equal(t, "deploy/dev/.env is used as it is", readFile(t, envFile), before)
+		if strings.Contains(out, "Made deploy/dev/.env") {
 			t.Fatal("up.sh made a new .env")
 		}
 		for _, who := range []string{"maya", "dev"} {

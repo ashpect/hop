@@ -1,0 +1,37 @@
+# Hop's front door on a server with a domain. Hop and Phoenix each get their
+# own host name, and Caddy gets a certificate for each by itself.
+
+{$HOP_HOST} {
+	encode zstd gzip
+
+	# The browser keeps to HTTPS for this host for a year. And no page of Hop
+	# opens inside a frame.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Frame-Options "DENY"
+	}
+
+	# The server's own paths. The rest is the web app.
+	@server path /api/* /mcp /mcp/* /oauth/* /connect/* /health /.well-known/*
+	handle @server {
+		reverse_proxy server:3000
+	}
+
+	# A file under /assets/ that is not there is a 404. Without this, a page
+	# from before an update asks for its old script and gets index.html.
+	handle /assets/* {
+		root * /srv
+		file_server
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+{$PHOENIX_HOST} {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy phoenix:6006
+}

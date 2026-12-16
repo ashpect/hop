@@ -13,7 +13,6 @@ jwt=$(openssl rand -hex 32)
 oauth=$(openssl rand -hex 32)
 phoenix=$(openssl rand -hex 32)
 admin=$(openssl rand -hex 32)
-enc=$(openssl rand -base64 32)
 umask 077
 sed -e "s|^DB_PASSWORD=\$|&$db|" \
   -e "s|^DB_ROOT_PASSWORD=\$|&$root|" \
@@ -21,6 +20,5 @@ sed -e "s|^DB_PASSWORD=\$|&$db|" \
   -e "s|^OAUTH_SIGNING_KEY=\$|&$oauth|" \
   -e "s|^PHOENIX_SECRET=\$|&$phoenix|" \
   -e "s|^PHOENIX_ADMIN_PASSWORD=\$|&$admin|" \
-  -e "s|^ENCRYPTION_KEY=\$|&$enc|" \
   sample.env >.env
-echo "Made .env. Now put your Anthropic key and HOP_HOST in it."
+echo "Made .env. Now put your Anthropic key, HOP_HOST and PHOENIX_HOST in it."

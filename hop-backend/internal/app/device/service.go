@@ -89,7 +89,7 @@ type Service struct {
 	sessions SessionMinter
 	// appBaseURL is where the human goes to approve — PUBLIC_BASE_URL, which
 	// in a real deployment is the origin serving BOTH the SPA and the broker
-	// (see deploy/Caddyfile). Empty falls back to the request's own origin.
+	// (see deploy/prod/Caddyfile). Empty falls back to the request's own origin.
 	appBaseURL string
 	// wrongCodes counts unknown codes per signed-in account (keepWrongCode).
 	wrongCodes *auth.Attempts

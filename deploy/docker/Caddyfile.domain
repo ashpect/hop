@@ -1,9 +1,0 @@
-# The domain way: Phoenix on its own host name, and Hop's site from Caddyfile.
-# The import comes first: Caddyfile starts with the global options (the log),
-# and Caddy takes them only from the first block.
-import Caddyfile
-
-{$PHOENIX_HOST} {
-	header Strict-Transport-Security "max-age=31536000"
-	reverse_proxy phoenix:6006
-}

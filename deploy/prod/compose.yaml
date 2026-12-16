@@ -1,6 +1,7 @@
-# All of Hop on one machine: the server, the web app behind Caddy, MySQL and
-# Phoenix, on one private network. This file alone is the local way. Add
-# compose.domain.yaml for the domain way. Settings come from .env (sample.env).
+# Hop on a server with a domain: the server, the web app behind Caddy with
+# real certificates, MySQL and Phoenix, on one network of their own. up.sh
+# starts it. Settings come from .env (sample.env). To try hop on your own
+# Wi-Fi instead, use deploy/dev.
 name: hop
 
 x-logs: &logs
@@ -14,22 +15,23 @@ services:
     image: hop-server
     build:
       context: ../..
-      dockerfile: deploy/docker/server.Dockerfile
+      dockerfile: deploy/prod/server.Dockerfile
     environment:
       PORT: "3000"
-      PUBLIC_BASE_URL: http://${HOP_HOST:?put HOP_HOST in .env}:${HOP_PORT:-8080}
+      PUBLIC_BASE_URL: https://${HOP_HOST:?put HOP_HOST in .env}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?put ANTHROPIC_API_KEY in .env}
       DB_HOST: db
       DB_USER: hop
       DB_PASSWORD: ${DB_PASSWORD:?run make-env.sh}
       DB_NAME: hop
       JWT_SECRET: ${JWT_SECRET:?run make-env.sh}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?run make-env.sh}
       OAUTH_SIGNING_KEY: ${OAUTH_SIGNING_KEY:?run make-env.sh}
-      # Off unless .env turns it on: a receiver may not be a private address
-      # such as phoenix:6006 or db:3306 on this network.
-      ALLOW_PRIVATE_ENDPOINTS: ${ALLOW_PRIVATE_ENDPOINTS:-false}
+      # Caddy is the only way in, and writes the caller's address last in
+      # X-Forwarded-For. So the count of wrong passwords counts each caller.
+      TRUST_X_FORWARDED_FOR: "true"
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://phoenix:6006/v1/traces
+      # The system key made in Phoenix (README). Without it Phoenix refuses the spans.
+      OTEL_EXPORTER_OTLP_TRACES_HEADERS: Authorization=Bearer%20${PHOENIX_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy
@@ -45,9 +47,14 @@ services:
     image: hop-web
     build:
       context: ../..
-      dockerfile: deploy/docker/web.Dockerfile
+      dockerfile: deploy/prod/web.Dockerfile
+    environment:
+      HOP_HOST: ${HOP_HOST}
+      PHOENIX_HOST: ${PHOENIX_HOST:?put PHOENIX_HOST in .env}
+    # The only ports on the internet. Caddy gets the certificates by itself.
     ports:
-      - ${HOP_BIND:-0.0.0.0}:${HOP_PORT:-8080}:80
+      - 80:80
+      - 443:443
     volumes:
       - caddy:/data
     healthcheck:
@@ -82,8 +89,19 @@ services:
   phoenix:
     image: arizephoenix/phoenix:version-22.0.1
     user: "65532:65532"
+    # No port of its own: it is reached only through Caddy, on its own host name.
     environment:
-      PHOENIX_ENABLE_AUTH: "false"
+      PHOENIX_ENABLE_AUTH: "true"
+      PHOENIX_SECRET: ${PHOENIX_SECRET:?run make-env.sh}
+      PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD: ${PHOENIX_ADMIN_PASSWORD:?run make-env.sh}
+      PHOENIX_USE_SECURE_COOKIES: "true"
+      # Refuses sign-in requests sent from another page, such as one on Hop's host.
+      PHOENIX_CSRF_TRUSTED_ORIGINS: https://${PHOENIX_HOST}
+      # Only Caddy and Hop's containers reach Phoenix, and Caddy sets X-Forwarded-For itself.
+      # So Phoenix's sign-in limit counts each visitor, not all of them as Caddy.
+      FORWARDED_ALLOW_IPS: "*"
+      # Phoenix can also sign other apps in (OAuth). Hop does not use it, so it is off.
+      PHOENIX_ENABLE_OAUTH2_AUTHORIZATION_SERVER: "false"
       PHOENIX_TELEMETRY_ENABLED: "false"
       PHOENIX_DISABLE_AGENT_ASSISTANT: "true"
       PHOENIX_ENABLE_MCP_SERVER: "false"
@@ -92,9 +110,6 @@ services:
       PHOENIX_ALLOW_EXTERNAL_RESOURCES: "false"
       # Read only when Phoenix makes its database, on the very first start.
       PHOENIX_DEFAULT_RETENTION_POLICY_DAYS: "30"
-    # Sign-in is off, so Phoenix stays on this computer.
-    ports:
-      - 127.0.0.1:${PHOENIX_PORT:-6006}:6006
     volumes:
       - phoenix:/home/nonroot
     healthcheck:

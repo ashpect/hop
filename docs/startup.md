@@ -98,7 +98,7 @@ It starts in a folder of its own because it reads a `.env` file from the folder 
 
 For the real model, put `ANTHROPIC_API_KEY=<your key>` in place of `HOP_FAKE_MODEL=...`.
 
-The server serves the app from `build/app`, the folder `app` next to it: `http://127.0.0.1:3931` opens it. `hop init` sends you to `<APP_BASE_URL>/device?code=...`, and `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the device sign in page opens on the server too. Another computer on the same network reaches the server at this computer's address, such as `http://192.168.1.10:3931`. For `hop init` there, start the server with `PUBLIC_BASE_URL` set to that address: without it, the sign in page is at `http://127.0.0.1:3931`, which on the other computer is not the server. `selfhost/up.sh` sets it for you (`docs/selfhost.md`).
+The server serves the app from `build/app`, the folder `app` next to it: `http://127.0.0.1:3931` opens it. `hop init` sends you to `<APP_BASE_URL>/device?code=...`, and `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the device sign in page opens on the server too. Another computer on the same network reaches the server at this computer's address, such as `http://192.168.1.10:3931`. For `hop init` there, start the server with `PUBLIC_BASE_URL` set to that address: without it, the sign in page is at `http://127.0.0.1:3931`, which on the other computer is not the server. `deploy/dev/up.sh` sets it for you (`docs/selfhost.md`).
 
 It prints, among other lines:
 
@@ -338,7 +338,7 @@ It needs the app built (step 1) and MySQL as `root` with no password. It builds 
 cd e2e && E2E_SELFHOST=1 go test -count=1 -v -run TestSelfHost -timeout 30m .
 ```
 
-It needs Docker running. It runs `selfhost/up.sh` and `selfhost/down.sh` for real, with the fake model, on `127.0.0.1:3957` (`HOP_PORT`), and removes everything it made at the end (`e2e/README.md`, `docs/selfhost.md`).
+It needs Docker running. It runs `deploy/dev/up.sh` and `deploy/dev/down.sh` for real, with the fake model, on `127.0.0.1:3957` (`HOP_PORT`), and removes everything it made at the end (`e2e/README.md`, `docs/selfhost.md`).
 
 ### What CI runs
 
