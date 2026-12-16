@@ -71,6 +71,8 @@ var (
 	sConnections = shape{"connections": list{sConnRow}}
 	sLocalStatus = shape{"server": "string", "username": "string", "device": shape{"id": "string", "ident": "string", "name": "string"},
 		"hop_folder": "string", "agents": list{shape{"id": "string", "name": "string", "found": "bool", "connected": "bool"}}}
+	sServerChange = shape{"state": "string", "server?": "string", "verify_url?": "string", "message?": "string",
+		"old_server?": "string", "device_id?": "string"}
 )
 
 // fits gives every way v does not fit want, at the path where.

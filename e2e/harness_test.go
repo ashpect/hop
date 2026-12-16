@@ -31,17 +31,20 @@ import (
 	"time"
 )
 
-// The ports of this run: E2E_PORT_BASE is the server's (3951), and the next
-// three are the doors of the MacBook, the Home server and the second MacBook;
+// The ports of this run: E2E_PORT_BASE is the server's (3951), the next
+// three are the doors of the MacBook, the Home server and the second MacBook,
+// then the Laptop's door and the second server, which the Laptop moves to;
 // E2E_DEV_PORT is the app's dev server (5201). E2E_DB_PREFIX starts the name
-// of the run's database (hopv1_e2e_). Two runs at once each set their own.
+// of the run's databases (hopv1_e2e_). Two runs at once each set their own.
 var (
-	serverPort = envPort("E2E_PORT_BASE", 3951)
-	doorMac    = serverPort + 1
-	doorHome   = serverPort + 2
-	doorMac2   = serverPort + 3
-	devPort    = envPort("E2E_DEV_PORT", 5201)
-	dbPrefix   = cmp.Or(os.Getenv("E2E_DB_PREFIX"), "hopv1_e2e_")
+	serverPort  = envPort("E2E_PORT_BASE", 3951)
+	doorMac     = serverPort + 1
+	doorHome    = serverPort + 2
+	doorMac2    = serverPort + 3
+	doorLaptop  = serverPort + 4
+	server2Port = serverPort + 5
+	devPort     = envPort("E2E_DEV_PORT", 5201)
+	dbPrefix    = cmp.Or(os.Getenv("E2E_DB_PREFIX"), "hopv1_e2e_")
 )
 
 const password = "test-password-1"
@@ -53,8 +56,8 @@ func envPort(name string, def int) int {
 		return def
 	}
 	n, err := strconv.Atoi(v)
-	if err != nil || n < 1024 || n > 65532 {
-		panic(name + " must be a port from 1024 to 65532, not " + v)
+	if err != nil || n < 1024 || n > 65530 {
+		panic(name + " must be a port from 1024 to 65530, not " + v)
 	}
 	return n
 }
@@ -84,7 +87,7 @@ type world struct {
 type proc struct {
 	cmd  *exec.Cmd
 	log  string
-	done chan error
+	done chan struct{} // closed when it has ended
 }
 
 func start(t *testing.T, dir, logPath string, env []string, bin string, args ...string) *proc {
@@ -98,12 +101,13 @@ func start(t *testing.T, dir, logPath string, env []string, bin string, args ...
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start %s: %v", bin, err)
 	}
-	p := &proc{cmd: cmd, log: logPath, done: make(chan error, 1)}
-	go func() { p.done <- cmd.Wait(); f.Close() }()
+	p := &proc{cmd: cmd, log: logPath, done: make(chan struct{})}
+	go func() { cmd.Wait(); f.Close(); close(p.done) }()
 	return p
 }
 
-// stop sends SIGTERM to the process, and SIGKILL after 10 seconds.
+// stop sends SIGTERM to the process, and SIGKILL after 10 seconds. A process
+// that has ended already is left as it is.
 func (p *proc) stop() {
 	if p == nil || p.cmd.Process == nil {
 		return
@@ -129,21 +133,8 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// E2E_DIR: where the run folder goes (homes, hop folders, logs); the system's temp folder by default.
-	parent := os.Getenv("E2E_DIR")
-	if parent != "" {
-		os.MkdirAll(parent, 0o700)
-	}
-	tmp, err := os.MkdirTemp(parent, "hop-e2e-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmp, _ = filepath.EvalSymlinks(tmp)
+	tmp := runFolder(t)
 	w := &world{t: t, top: t, root: root, tmp: tmp, url: fmt.Sprintf("http://127.0.0.1:%d", serverPort), p: map[string]*person{}}
-	t.Logf("run folder %s", tmp)
-	if os.Getenv("E2E_KEEP") == "" {
-		t.Cleanup(func() { os.RemoveAll(tmp) })
-	}
 
 	// The app the doors serve: the built app, or a stand-in page.
 	w.app = filepath.Join(root, "hop-frontend", "dist")
@@ -170,47 +161,101 @@ func newWorld(t *testing.T) *world {
 	w.agentPath = filepath.Join(tmp, "fake-agent.json")
 	writeJSON(t, w.agentPath, fakeAgentScript())
 
-	// The server, with a clean environment, from a folder with no .env.
-	dir := filepath.Join(tmp, "server")
+	w.server, _ = w.serve("server", serverPort, w.db)
+	if !strings.Contains(readFile(t, w.server.log), "fake_model="+fakeModel) {
+		t.Fatalf("the server did not log its fake model")
+	}
+
+	// The people, each through the sign up form's call. Maya owns everything;
+	// zed is no one's connection.
+	for _, p := range [][2]string{{"maya", "Maya Iyer"}, {"dev", "Dev Mehta"}, {"sana", "Sana Kapoor"},
+		{"aditya", "Aditya Rao"}, {"priya", "Priya Nair"}, {"ashish", "Ashish Gupta"}, {"zed", "Zed"}} {
+		w.signUp(p[0], p[1])
+	}
+	return w
+}
+
+// serve starts a hop server on port, with a clean environment, from a folder
+// with no .env, on database db, with the fake model and the built app. It
+// serves the app itself, so its device sign in page is its own. The server
+// stops at the end of the run.
+func (w *world) serve(name string, port int, db string) (*proc, string) {
+	t := w.t
+	t.Helper()
+	u := fmt.Sprintf("http://127.0.0.1:%d", port)
+	dir := filepath.Join(w.tmp, name)
 	os.MkdirAll(dir, 0o700)
-	env := []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + dir, fmt.Sprintf("PORT=%d", serverPort),
+	env := []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + dir, fmt.Sprintf("PORT=%d", port),
 		"JWT_SECRET=e2e-" + randomHex(16), "DB_HOST=127.0.0.1", "DB_PORT=3306", "DB_USER=root", "DB_PASSWORD=",
-		"DB_NAME=" + w.db, "HOP_FAKE_MODEL=" + fakeModel, "RULES_ENABLED=true", "LOG_LEVEL=info",
-		"APP_BASE_URL=" + w.url, "PUBLIC_BASE_URL=" + w.url}
-	w.server = start(t, dir, filepath.Join(tmp, "server.log"), env, filepath.Join(bin, "hop-server"))
-	t.Cleanup(w.server.stop)
-	eventually(t, 30*time.Second, "the server answers /health", func() bool {
-		r, err := http.Get(w.url + "/health")
+		"DB_NAME=" + db, "HOP_FAKE_MODEL=" + filepath.Join(w.tmp, "fake-model.json"), "RULES_ENABLED=true",
+		"LOG_LEVEL=info", "APP_DIR=" + w.app, "PUBLIC_BASE_URL=" + u}
+	p := start(t, dir, filepath.Join(w.tmp, name+".log"), env, filepath.Join(w.tmp, "bin", "hop-server"))
+	w.top.Cleanup(p.stop)
+	eventually(t, 30*time.Second, name+" answers /health", func() bool {
+		r, err := http.Get(u + "/health")
 		if err != nil {
 			return false
 		}
 		r.Body.Close()
 		return r.StatusCode == 200
 	})
-	if !strings.Contains(readFile(t, w.server.log), "fake_model="+fakeModel) {
-		t.Fatalf("the server did not log its fake model")
-	}
+	return p, u
+}
 
-	// The people. Maya owns everything; zed is no one's connection.
-	for _, p := range [][2]string{{"maya", "Maya Iyer"}, {"dev", "Dev Mehta"}, {"sana", "Sana Kapoor"},
-		{"aditya", "Aditya Rao"}, {"priya", "Priya Nair"}, {"ashish", "Ashish Gupta"}, {"zed", "Zed"}} {
-		r := w.call("", "POST", "/api/v1/register", map[string]string{"username": p[0], "name": p[1],
-			"email": p[0] + "@example.test", "password": password})
-		if r.status != 200 && r.status != 201 {
-			t.Fatalf("register %s: %d %s", p[0], r.status, r.text)
-		}
-		var me struct {
-			ID    string `json:"id"`
-			Token string `json:"token"`
-		}
-		w.call("", "POST", "/api/v1/login", map[string]string{"username": p[0], "password": password}).decode(t, &me)
-		var key struct {
-			Key string `json:"key"`
-		}
-		w.call(me.Token, "POST", "/api/v1/keys", map[string]string{"label": "Claude Code"}).decode(t, &key)
-		w.p[p[0]] = &person{username: p[0], name: p[1], id: me.ID, jwt: me.Token, key: key.Key}
+// signUp makes an account with the call of the app's sign up form, signs in,
+// and makes the person's API key for /mcp.
+func (w *world) signUp(username, name string) {
+	t := w.t
+	t.Helper()
+	r := w.call("", "POST", "/api/v1/register", map[string]string{"username": username, "name": name,
+		"email": username + "@example.test", "password": password})
+	if r.status != 200 && r.status != 201 {
+		t.Fatalf("register %s: %d %s", username, r.status, r.text)
 	}
-	return w
+	var me struct {
+		ID    string `json:"id"`
+		Token string `json:"token"`
+	}
+	w.call("", "POST", "/api/v1/login", map[string]string{"username": username, "password": password}).decode(t, &me)
+	var key struct {
+		Key string `json:"key"`
+	}
+	w.call(me.Token, "POST", "/api/v1/keys", map[string]string{"label": "Claude Code"}).decode(t, &key)
+	w.p[username] = &person{username: username, name: name, id: me.ID, jwt: me.Token, key: key.Key}
+}
+
+// connect is who asking to connect with owner, and owner accepting (decision 27).
+func (w *world) connect(who, owner string) {
+	t := w.t
+	t.Helper()
+	if r := w.as(who, "POST", "/api/v1/connections/request", map[string]string{"username": owner}); r.status != 200 {
+		t.Fatalf("ask to connect: %d %s", r.status, r.text)
+	}
+	var acc struct {
+		State string `json:"state"`
+	}
+	w.as(owner, "POST", "/api/v1/connections/accept", map[string]string{"username": who}).
+		shaped(t, shape{"username": "string", "name": "string", "state": "string"}).decode(t, &acc)
+	equal(t, "accepted", acc.State, "connected")
+}
+
+// runFolder is the run's folder for homes, hop folders and logs: under E2E_DIR,
+// or the system's temp folder. It is removed at the end, unless E2E_KEEP is set.
+func runFolder(t *testing.T) string {
+	parent := os.Getenv("E2E_DIR")
+	if parent != "" {
+		os.MkdirAll(parent, 0o700)
+	}
+	tmp, err := os.MkdirTemp(parent, "hop-e2e-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp, _ = filepath.EvalSymlinks(tmp)
+	t.Logf("run folder %s", tmp)
+	if os.Getenv("E2E_KEEP") == "" {
+		t.Cleanup(func() { os.RemoveAll(tmp) })
+	}
+	return tmp
 }
 
 func build(t *testing.T, dir, out, pkg string) {
@@ -596,6 +641,16 @@ type rule struct {
 	Typed    string   `json:"typed"`
 }
 
+// serverChange is a change of server, as the door's routes give it (docs/client.md).
+type serverChange struct {
+	State     string `json:"state"`
+	Server    string `json:"server"`
+	VerifyURL string `json:"verify_url"`
+	Message   string `json:"message"`
+	OldServer string `json:"old_server"`
+	DeviceID  string `json:"device_id"`
+}
+
 type card struct {
 	ID        string     `json:"id"`
 	Kind      string     `json:"kind"`
@@ -854,6 +909,7 @@ type hopClient struct {
 	proc                   *proc
 	key                    string // the door's key, from hop open's page
 	ident, deviceID, token string
+	signInPage             string // the address hop init printed to approve this device
 }
 
 func (c *hopClient) env() []string {
@@ -884,6 +940,9 @@ func (w *world) initClient(name, key string, port int) *hopClient {
 	code := ""
 	sc := bufio.NewScanner(out)
 	for sc.Scan() {
+		if m := regexp.MustCompile(`^To sign in, open (\S+)$`).FindStringSubmatch(sc.Text()); m != nil {
+			c.signInPage = m[1]
+		}
 		if m := regexp.MustCompile(`approve the code (HOP-[A-Z0-9]+)\.`).FindStringSubmatch(sc.Text()); m != nil {
 			code = m[1]
 			break
@@ -924,7 +983,7 @@ func (w *world) initClient(name, key string, port int) *hopClient {
 }
 
 // run starts hop run and waits until its door answers and the hop folder is
-// registered.
+// registered. --no-browser: the run never opens a page on this Mac.
 func (c *hopClient) run() {
 	t := c.w.t
 	t.Helper()
@@ -932,7 +991,7 @@ func (c *hopClient) run() {
 	if b, err := os.ReadFile(c.log); err == nil {
 		from = len(b)
 	}
-	c.proc = start(t, c.dir, c.log, c.env(), filepath.Join(c.w.tmp, "bin", "hop-client"), "run")
+	c.proc = start(t, c.dir, c.log, c.env(), filepath.Join(c.w.tmp, "bin", "hop-client"), "run", "--no-browser")
 	eventually(t, 30*time.Second, c.name+" registers its hop folder and opens its door", func() bool {
 		since := readFile(t, c.log)[from:]
 		return strings.Contains(since, "registered the hop folder") && strings.Contains(since, "hop is running")

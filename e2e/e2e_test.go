@@ -15,6 +15,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,6 +29,7 @@ import (
 const (
 	notesText  = "# Client notes\n\nClient A: launch planned for 14 March.\nClient B: waiting on the contract.\n"
 	resumeText = "%PDF-1.4 the resume of Maya Iyer, 2026\n"
+	travelText = "# Travel plan\n\nLisbon, 3 to 7 March.\n"
 )
 
 func TestE2E(t *testing.T) {
@@ -61,15 +63,7 @@ func TestE2E(t *testing.T) {
 			}
 			w.as(who, "POST", "/api/v1/getUserByUsername", map[string]string{"username": "maya"}).decode(t, &found)
 			equal(t, "found", found.Username, "maya")
-			if r := w.as(who, "POST", "/api/v1/connections/request", map[string]string{"username": "maya"}); r.status != 200 {
-				t.Fatalf("ask to connect: %d %s", r.status, r.text)
-			}
-			var acc struct {
-				State string `json:"state"`
-			}
-			w.as("maya", "POST", "/api/v1/connections/accept", map[string]string{"username": who}).
-				shaped(t, shape{"username": "string", "name": "string", "state": "string"}).decode(t, &acc)
-			equal(t, "accepted", acc.State, "connected")
+			w.connect(who, "maya")
 		}
 
 		// Maya's hop folders.
@@ -993,6 +987,132 @@ func TestE2E(t *testing.T) {
 			})
 		})
 	}
+
+	// Your own server: the server serves the app, a device signs in on the
+	// server's own page, and a device moves to another server (docs/selfhost.md).
+	index := readFile(t, filepath.Join(w.app, "index.html"))
+	step("TheServerServesTheApp_ItsOwnPathsStayItsOwn_selfhost", func(t *testing.T) {
+		contains(t, "the server's start", readFile(t, w.server.log), "msg=settings app="+w.app)
+		// Every account of this run was made with the sign up form's own call
+		// (POST /api/v1/register) on this address; the form is the app's page.
+		for _, p := range []string{"/", "/device?code=HOP-ABC234", "/people/dev", "/devices/add"} {
+			r := send(t, newRequest(t, "GET", w.url+p, nil))
+			equal(t, "the app at "+p, r.text, index)
+			equal(t, "a page the browser asks for again, at "+p, r.header.Get("Cache-Control"), "no-cache")
+			equal(t, "no framing, at "+p, r.header.Get("X-Frame-Options"), "DENY")
+		}
+		js := regexp.MustCompile(`src="(/assets/[^"]+\.js)"`).FindStringSubmatch(index)
+		if js == nil {
+			t.Fatal("no script in index.html")
+		}
+		equal(t, "the app's script", send(t, newRequest(t, "GET", w.url+js[1], nil)).text, readFile(t, filepath.Join(w.app, filepath.FromSlash(js[1]))))
+		// The server's own paths stay its own: an unknown one is its 404, never the app.
+		for _, p := range []string{"/api/v1/no-such-route", "/mcp/x", "/oauth/x"} {
+			refused(t, p, send(t, newRequest(t, "GET", w.url+p, nil)), 404, "404 page not found")
+		}
+	})
+
+	var laptop *hopClient // Maya's Laptop: travel-plan.md, later moved to the second server
+	step("HopInit_TheSignInPageIsTheServersOwn_D40_selfhost", func(t *testing.T) {
+		writeFile(t, filepath.Join(w.tmp, "laptop", "hop", "travel-plan.md"), travelText)
+		laptop = w.initClient("Laptop", "laptop", doorLaptop)
+		if !strings.HasPrefix(laptop.signInPage, w.url+"/device?code=HOP-") {
+			t.Fatalf("hop init sent Maya to %q, not to the server's own page", laptop.signInPage)
+		}
+		equal(t, "the sign in page is the app, from the server", send(t, newRequest(t, "GET", laptop.signInPage, nil)).text, index)
+		equal(t, "Laptop", laptop.ident, "hop@maya-laptop")
+		laptop.run()
+		w.top.Cleanup(laptop.stop)
+		eventually(t, 20*time.Second, "the Laptop's file is registered", func() bool {
+			r := w.resource("maya", "travel-plan.md")
+			return r != nil && r.Device.Name == "Laptop"
+		})
+	})
+
+	step("ChangeServer_ThroughTheDoor_ToASecondServer_D37_D38_D40_selfhost", func(t *testing.T) {
+		if laptop == nil {
+			t.Fatal("the Laptop did not join")
+		}
+		// A second real server on a database of its own, where Maya and Dev
+		// have accounts of their own and are connected.
+		db2 := dbPrefix + randomHex(4)
+		mysql(t, "CREATE DATABASE "+db2)
+		w.top.Cleanup(func() { mysql(w.top, "DROP DATABASE IF EXISTS "+db2) })
+		_, url2 := w.serve("server2", server2Port, db2)
+		w2 := &world{t: t, top: w.top, tmp: w.tmp, app: w.app, url: url2, p: map[string]*person{}}
+		w2.signUp("maya", "Maya Iyer")
+		w2.signUp("dev", "Dev Mehta")
+		w2.connect("dev", "maya")
+
+		// Change server on the Laptop's page, through its door.
+		var c serverChange
+		laptop.door("POST", "/local/v1/server/change", map[string]string{"server": url2}).shaped(t, sServerChange).decode(t, &c)
+		equal(t, "the change", c.State+" "+c.Server, "waiting "+url2)
+		if !strings.HasPrefix(c.VerifyURL, url2+"/device?code=HOP-") {
+			t.Fatalf("the sign in page %q is not the second server's own", c.VerifyURL)
+		}
+		equal(t, "the second server's sign in page is the app", send(t, newRequest(t, "GET", c.VerifyURL, nil)).text, index)
+		u, _ := url.Parse(c.VerifyURL)
+		if r := w2.as("maya", "POST", "/api/v1/device/approve", map[string]string{"user_code": u.Query().Get("code")}); r.status != 200 {
+			t.Fatalf("approve on the second server: %d %s", r.status, r.text)
+		}
+		eventually(t, 60*time.Second, "the change ends", func() bool {
+			laptop.door("GET", "/local/v1/server/change", nil).shaped(t, sServerChange).decode(t, &c)
+			return c.State != "waiting"
+		})
+		if c.State != "done" || c.OldServer != w.url || c.DeviceID == "" {
+			t.Fatalf("the change: %+v", c)
+		}
+
+		// config.json keeps the new server and the same hop folder, and the door is on it.
+		var cfg struct {
+			Server   string `json:"server"`
+			DeviceID string `json:"device_id"`
+			Folder   string `json:"folder"`
+		}
+		if err := json.Unmarshal([]byte(readFile(t, filepath.Join(laptop.home, "config.json"))), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "config.json", cfg.Server+" "+cfg.DeviceID+" "+cfg.Folder, url2+" "+c.DeviceID+" "+laptop.hop)
+		var status struct {
+			Server string `json:"server"`
+			Device struct {
+				ID    string `json:"id"`
+				Ident string `json:"ident"`
+			} `json:"device"`
+		}
+		laptop.door("GET", "/local/v1/status", nil).shaped(t, sLocalStatus).decode(t, &status)
+		equal(t, "the door's status", status.Server+" "+status.Device.ID+" "+status.Device.Ident, url2+" "+c.DeviceID+" hop@maya-laptop")
+
+		// The hop folder is registered there, every action off (decision 37).
+		eventually(t, 20*time.Second, "the Laptop's file on the second server", func() bool { return w2.resource("maya", "travel-plan.md") != nil })
+		r := w2.resource("maya", "travel-plan.md")
+		equal(t, "its device", r.Device.Name, "Laptop")
+		var names []string
+		for _, a := range r.Actions {
+			names = append(names, a.Name)
+			if a.On {
+				t.Fatalf("%s starts on at the second server", a.Name)
+			}
+		}
+		equal(t, "its actions", strings.Join(names, ","), "read,ask,write")
+
+		// A request on the second server runs on the Laptop (decision 38).
+		w2.switchAction("maya", "travel-plan.md", "read", true)
+		o := w2.request("dev", "maya", "travel-plan.md", "read", period("1h"))
+		told(t, o, "waiting", "Access request not approved yet.")
+		// Maya allows it in the app on the Laptop: the door passes it on to the second server.
+		if r := laptop.door("POST", "/api/v1/requests/decide", map[string]string{"request_id": o.ID, "answer": "allow"}); r.status != 200 {
+			t.Fatalf("allow through the door: %d %s", r.status, r.text)
+		}
+		eventually(t, 30*time.Second, "the read runs", func() bool { return w2.item(o.ID).State == "ran" })
+		got := w2.request("dev", "maya", "travel-plan.md", "read", period("1h"))
+		ranFile(t, got, "travel-plan.md")
+		equal(t, "the file", string(downloadBytes(t, got.Res.URL)), travelText)
+		equal(t, "runs on the Laptop", laptop.runs(o.ID), 1)
+		// The first server still lists the Laptop, as the app then says once.
+		w.deviceNamed(laptop.ident)
+	})
 
 	step("Boxes_AreRemovedAfterEachRun_03", func(t *testing.T) {
 		for _, c := range []*hopClient{w.mac, w.home, w.mac2} {
