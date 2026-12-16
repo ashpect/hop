@@ -140,6 +140,15 @@ describe("the paths of contract part 3", () => {
     await api.openFolder();
     expect(last()).toMatchObject({ url: "/local/v1/open-folder", method: "POST", body: undefined });
   });
+  it("starts, reads and stops a change of server at the door (4.9)", async () => {
+    answer(200, '{"state":"none"}');
+    await api.changeServer("http://192.168.1.20:3931");
+    expect(last()).toMatchObject({ url: "/local/v1/server/change", method: "POST", body: { server: "http://192.168.1.20:3931" } });
+    await api.serverChange();
+    expect(last()).toMatchObject({ url: "/local/v1/server/change", method: "GET" });
+    await api.stopServerChange();
+    expect(last()).toMatchObject({ url: "/local/v1/server/stop", method: "POST", body: undefined });
+  });
 });
 
 describe("errors", () => {

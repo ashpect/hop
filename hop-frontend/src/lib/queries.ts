@@ -21,6 +21,10 @@ export const useConversation = () => useQuery({ queryKey: ["conversation"], quer
 /** the client's local door; only asked when there is one */
 export const useLocal = (enabled: boolean) =>
   useQuery({ queryKey: ["local"], queryFn: api.localStatus, enabled, refetchInterval: false });
+/** a change of server, through the door; read every 2 seconds while it waits */
+export const useServerChange = (enabled: boolean) =>
+  useQuery({ queryKey: ["server-change"], queryFn: api.serverChange, enabled,
+    refetchInterval: (q) => (q.state.data?.state === "waiting" ? 2000 : false) });
 
 /** a change. A failure shows the server's own words. */
 export function useChange<V, T>(fn: (v: V) => Promise<T>, onDone?: (t: T, v: V) => void) {

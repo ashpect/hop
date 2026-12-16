@@ -3,15 +3,18 @@
 // each place can be reached. The list; a device's page with its agents, what
 // lives there, the "Answer requests" switch, Rename and Remove; and "Add a
 // device" in two steps: install hop there, sign in (decision 40). No device
-// waits to join: signing in sets it up.
-import { useState, type FormEvent } from "react";
+// waits to join: signing in sets it up. "Server" says which server the app is
+// on, and through the client the device the app runs on can change it.
+import { useEffect, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import type { Device, Resource } from "../api/types";
+import type { Device, Resource, ServerChange } from "../api/types";
 import { toast } from "../components/Toast";
 import { hasDoor, useMode } from "../lib/mode";
 import { isOn } from "../lib/resources";
-import { useChange, useDevices, useLocal, useMe, useResources } from "../lib/queries";
+import { caution } from "../lib/server";
+import { useChange, useDevices, useLocal, useMe, useResources, useServerChange } from "../lib/queries";
 import { ago } from "../lib/time";
 import { useNow } from "../lib/useTick";
 import { deviceState, firstOf, reachable, upperFirst } from "../lib/words";
@@ -102,6 +105,68 @@ function LivesHere({ list }: { list: Resource[] }) {
   );
 }
 
+/** Server, through the client on the device the app runs on: the server this
+    device is on, and Change server. The door starts the sign in of hop init at
+    the other server and opens its page; the app waits for the owner's yes there. */
+function ServerPart({ server, change }: { server: string; change?: ServerChange }) {
+  const qc = useQueryClient();
+  const [typed, setTyped] = useState<string | null>(null);
+  const [left, setLeft] = useState("");
+  const answered = (c: ServerChange) => {
+    qc.setQueryData(["server-change"], c);
+    setTyped(null);
+  };
+  const start = useChange((address: string) => api.changeServer(address), answered);
+  const stop = useChange((_: void) => api.stopServerChange(), answered);
+  const c: ServerChange = change ?? { state: "none" };
+  // After the change, on this device's page at the new server: said once, then forgotten.
+  const moved = c.state === "done" && c.server === server ? c.old_server ?? "" : "";
+  const forget = stop.mutate;
+  useEffect(() => {
+    if (!moved) return;
+    setLeft(moved);
+    forget();
+  }, [moved, forget]);
+  const note = left || moved;
+  const address = typed ?? (c.state === "failed" ? c.server ?? "" : null);
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    if (address?.trim()) start.mutate(address.trim());
+  };
+
+  return (
+    <section aria-label="Server" className="dbox">
+      <h2 className="label">Server</h2>
+      <p className="dserver">This device is on <strong>{server}</strong>.</p>
+      {note && <p className="note">This device is still listed on {note}. Remove it there if you no longer use that server.</p>}
+      {c.state === "waiting" ? (
+        <>
+          <p className="dserver">Waiting for you to approve this device on <strong>{c.server}</strong>.</p>
+          <div className="dacts">
+            {c.verify_url && <a className="link small" href={c.verify_url} target="_blank" rel="noreferrer">Open the sign in page</a>}
+            <LinkButton className="small" disabled={stop.isPending} onClick={() => stop.mutate()}>Stop waiting</LinkButton>
+          </div>
+        </>
+      ) : address !== null ? (
+        <>
+          {c.state === "failed" && <div className="say-amber" role="status">{c.message}</div>}
+          <form className="rename" onSubmit={send}>
+            <input className="input" aria-label="Address of the other server" placeholder="http://192.168.1.20:3931" autoFocus={typed !== null}
+              autoComplete="off" spellCheck={false} value={address} onChange={(e) => setTyped(e.target.value)} />
+            <MainButton type="submit" disabled={start.isPending || !address.trim()}>{start.isPending ? "…" : "Sign in there"}</MainButton>
+            <LinkButton className="small" onClick={() => (c.state === "failed" ? stop.mutate() : setTyped(null))}>Keep this server</LinkButton>
+          </form>
+          {caution(address) && <p className="note">{caution(address)}</p>}
+        </>
+      ) : (
+        <div className="dacts">
+          <SecondButton className="small-btn" onClick={() => setTyped("")}>Change server</SecondButton>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function DevicePage() {
   const { id = "" } = useParams();
   const now = useNow();
@@ -110,6 +175,13 @@ export function DevicePage() {
   const devQ = useDevices();
   const resources = useResources().data?.resources ?? [];
   const local = useLocal(hasDoor(mode)).data;
+  const change = useServerChange(hasDoor(mode)).data;
+  // The change went through after this page was loaded: load the app again,
+  // on this device's page at the new server.
+  useEffect(() => {
+    if (change?.state === "done" && mode.kind === "client" && change.server !== mode.status.server)
+      window.location.assign(`/devices/${change.device_id}`);
+  }, [change, mode]);
   const [naming, setNaming] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const flip = useChange((on: boolean) => api.switchDevice(id, on));
@@ -226,6 +298,14 @@ export function DevicePage() {
             <p className="note">Removing takes its resources off your list, and the ones its agents serve. Nothing on the device is deleted.</p>
             <p className="note mono">{d.ident}</p>
           </section>
+
+          {here && <ServerPart server={local!.server} change={change} />}
+          {mode.kind === "standalone" && (
+            <section aria-label="Server" className="dbox">
+              <h2 className="label">Server</h2>
+              <p className="dserver">You are on <strong>{window.location.origin}</strong>.</p>
+            </section>
+          )}
         </div>
       </div>
     </main>
