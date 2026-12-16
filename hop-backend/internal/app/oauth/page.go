@@ -79,6 +79,7 @@ var consentTmpl = template.Must(template.New("consent").Parse(`<!doctype html>
 // renderConsent writes the login+consent page with status.
 func renderConsent(w http.ResponseWriter, status int, data consentData) {
 	data.RenewDays = int(refreshTTL.Hours() / 24)
+	noFraming(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_ = consentTmpl.Execute(w, data)
@@ -88,9 +89,18 @@ func renderConsent(w http.ResponseWriter, status int, data consentData) {
 // redirected back (bad client_id / redirect_uri — redirecting would be an
 // open-redirect risk).
 func renderError(w http.ResponseWriter, status int, msg string) {
+	noFraming(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_ = errorTmpl.Execute(w, msg)
+}
+
+// noFraming keeps the page out of another site's frame: it takes a password
+// and approves with a click. A server with no front door before it (a server
+// of your own, docs/selfhost.md) has nothing else that says so.
+func noFraming(w http.ResponseWriter) {
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 }
 
 var errorTmpl = template.Must(template.New("err").Parse(`<!doctype html>

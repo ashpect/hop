@@ -128,6 +128,7 @@ func TestOAuthSendsSignInsOnlyToKnownPlaces(t *testing.T) {
 				t.Errorf("consent page for %s: %d, no %q", redirect, page.status, want)
 			}
 		}
+		noFrame(t, "the consent page", page)
 	}
 
 	// A client stored before the check is refused at the consent page too.
@@ -139,6 +140,16 @@ func TestOAuthSendsSignInsOnlyToKnownPlaces(t *testing.T) {
 	page := authorizePage(old, "https://evil.example/cb")
 	if page.status != http.StatusBadRequest || page.header.Get("Location") != "" {
 		t.Errorf("an old client with a stranger's redirect: %d, Location %q; want the 400 page", page.status, page.header.Get("Location"))
+	}
+	noFrame(t, "the consent page's error", page)
+}
+
+// noFrame checks a page that takes a password never opens inside another
+// site's frame: a server of your own has no front door that says so for it.
+func noFrame(t *testing.T, what string, r reply) {
+	t.Helper()
+	if r.header.Get("X-Frame-Options") != "DENY" || r.header.Get("Content-Security-Policy") != "frame-ancestors 'none'" {
+		t.Errorf("%s can open inside another site's frame: %v", what, r.header)
 	}
 }
 
