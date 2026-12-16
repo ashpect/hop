@@ -81,7 +81,7 @@ mysql -uroot -e "DROP DATABASE IF EXISTS hop_test; CREATE DATABASE hop_test"
   go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./internal/app/repository -count=1)
 (cd hop-client && export GOFLAGS=-mod=readonly && go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./... -count=1)
 (cd hop-frontend && npm run build && npx vitest run && npm run lint)
-(cd e2e && E2E=1 go test -count=1 -v -timeout 40m .)     # about 6 minutes, ports 3951 to 3954
+(cd e2e && E2E=1 go test -count=1 -v -timeout 40m .)     # about 6 minutes, ports 3951 to 3956
 ```
 
 Build tags that CI never runs: `live` and `phoenix` in `hop-backend/internal/app/rules` (the real model, paid; Phoenix in Docker), and `claude` in `hop-client/internal/agent` (the real Claude Code CLI). Each file says at its top how to run it.
