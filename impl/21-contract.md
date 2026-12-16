@@ -2192,7 +2192,8 @@ The server's settings:
 | `HOP_FAKE_MODEL` | unset | Part 8 |
 | `ASK_BUDGET_PER_WEEK` | 10 | Part 2 |
 | `PUBLIC_BASE_URL` | `http://127.0.0.1:<PORT>` | OAuth, and the asker's download links |
-| `APP_BASE_URL` | `PUBLIC_BASE_URL` | Only for the device sign-in's `verify_url` (`<APP_BASE_URL>/device?code=...`). Locally `http://127.0.0.1:5191` |
+| `APP_BASE_URL` | `PUBLIC_BASE_URL` | Only for the device sign-in's `verify_url` (`<APP_BASE_URL>/device?code=...`). Unset when the server serves the app: the page is then on the server itself. `http://127.0.0.1:5191` for the dev server's |
+| `APP_DIR` | the folder `app` next to the binary, when it holds `index.html` | The built app, served on every `GET` outside the server's own paths, with `index.html` for a path that is no file (`docs/contract.md`, "`GET /`, the app"). Set with no `index.html`: the server does not start. No app: as before |
 | `RULES_ENABLED`, `DEV_TRUST_HEADER`, `LOG_LEVEL`, `DB_*`, `OAUTH_*`, `CLERK_*`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | as today | |
 | `ALLOW_PRIVATE_ENDPOINTS`, `ENCRYPTION_KEY` | removed | |
 

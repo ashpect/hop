@@ -18,7 +18,7 @@ MAYA=$(curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 | The owner: the app on its own, or a script | `Authorization: Bearer <JWT>` from `/api/v1/login` | The owner's routes |
 | The owner's device: a client, and the app through its door | `Authorization: Bearer hopd_<64 hex>`, the device credential from `POST /api/v1/devices` | The owner's routes, as the device's owner, except `POST /api/v1/devices`. And the client's routes `/api/v1/client/*`, which take nothing else |
 | An asker's agent | `Authorization: Bearer hop_...` (an API key) or an OAuth access token | `/mcp` |
-| Anyone | none | `/`, `/health`, register, login, the Google sign in, `device/start`, `device/poll`, the OAuth routes, and a download link (the token in the address is the credential) |
+| Anyone | none | `/` and the app, `/health`, register, login, the Google sign in, `device/start`, `device/poll`, the OAuth routes, and a download link (the token in the address is the credential) |
 
 ### What every route shares
 
@@ -27,15 +27,22 @@ MAYA=$(curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 - A JWT lasts `JWT_EXPIRATION` hours (default 2). There is no refresh: sign in again.
 - Errors are plain text ending in a newline. The Google sign in routes and `/oauth/register` and `/oauth/token` answer errors as JSON.
 - A wrong method: 405 `Method not allowed`. On an owner route the credential is checked first.
-- CORS: the owner's routes, register, login, the Google sign in, the device sign in, `/health` and the OAuth metadata, register and token routes send `Access-Control-Allow-Origin: *` and answer `OPTIONS` with 200. `/`, `/mcp`, `/oauth/authorize`, the download and the client's routes have none.
+- CORS: the owner's routes, register, login, the Google sign in, the device sign in, `/health` and the OAuth metadata, register and token routes send `Access-Control-Allow-Origin: *` and answer `OPTIONS` with 200. `/` and the app, `/mcp`, `/oauth/authorize`, the download and the client's routes have none.
 - The server reads at most 1 MB of a body, except `PUT /api/v1/client/resources` (4 MB) and `POST /api/v1/client/results/{id}` (70 MB).
 - Times are UTC, in RFC 3339.
 
-## `GET /` and `GET /health`
+## `GET /`, the app, and `GET /health`
+
+The server serves the built app from `APP_DIR`, by default the folder `app` next to its binary (`docs/startup.md`). Every `GET` outside the server's own paths then answers from the app: a file of the build as it is, and any other path with the app's page, `index.html`, sent with `Cache-Control: no-cache`. So the app's own pages, such as `/signin` and `/device?code=...`, open on the server's address. The app's answers carry `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. The server's own paths are `/api/`, `/mcp`, `/oauth/`, `/.well-known/`, `/health` and `/connect/`: an unknown one is a 404, never the page. Other methods answer as before. With no app, `GET /` answers `Hello, World!` and every other unknown path 404.
 
 ```bash
-curl -s $HOP/; echo
-# Hello, World!
+curl -s $HOP/ | head -2
+# <!doctype html>
+# <html lang="en">
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' "$HOP/device?code=HOP-XXXXXX"
+# 200 text/html; charset=utf-8
+curl -s $HOP/api/v1/unknown
+# 404 page not found      (404)
 curl -s $HOP/health; echo
 # OK
 ```
@@ -162,11 +169,11 @@ A device joins when its owner signs in on it (decision 40). `hop init` does thes
 curl -s -X POST $HOP/api/v1/device/start -H "Content-Type: application/json" \
   -d '{"hostname": "studio.local"}' | tee $OUT
 # {"user_code":"HOP-XXXXXX","device_secret":"<secret>",
-#  "verify_url":"http://127.0.0.1:5191/device?code=HOP-XXXXXX","expires_in":600,"interval":5}
+#  "verify_url":"http://127.0.0.1:3931/device?code=HOP-XXXXXX","expires_in":600,"interval":5}
 CODE=$(jq -r .user_code $OUT); DSECRET=$(jq -r .device_secret $OUT)
 ```
 
-`verify_url` is the app's page `<APP_BASE_URL>/device?code=...`. The code lasts 10 minutes.
+`verify_url` is the app's page `<APP_BASE_URL>/device?code=...`. `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the page opens on the server itself, which serves the app. The code lasts 10 minutes.
 
 ### `GET /api/v1/device/info`, `POST /api/v1/device/approve`, `POST /api/v1/device/deny` (the owner)
 
