@@ -36,7 +36,7 @@ Found by the reviews of the build, all rated low. The ids are entries of `design
 18. Moving Hop.app while it runs breaks its pages until it is quit and opened again.
 19. An account made with Google cannot sign in to Hop.app. Google sign in is off on the live site.
 20. The hop folder moves only on the same disk: Change in Settings refuses another one.
-21. A server from before this change, the live site among them, has no sign out for a device: Hop.app says so there, and the Mac stays signed in until that server is updated (the live site: `deploy/prod/ship.sh`).
+21. A server from before 2026-12-17 has no sign out for a device: Hop.app says so there, and the Mac stays signed in until that server is updated. The live site is updated.
 22. One Mac remembers one account. When B signs in after A signed out, A gets a new device the next time A signs in on that Mac, and A's old one stays listed until it is removed.
 
 ## Not tried yet
