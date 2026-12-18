@@ -17,7 +17,7 @@ The product is "Version 1". The design of record is in `design/`: seven notes, a
 
 Where these notes disagree with the code or with any other doc, the notes win. Ashish edits them himself, so re-read a note before changing it. Do not edit `00-overview.md` without asking first, and show the exact lines before and after for any change to a note. A change a build needs goes into `design/proposed-note-edits.md` for him to answer, not into the note.
 
-How it works today is in `docs/`; `docs/internals.md` is the exact fit between the parts, with every shape and sentence. Where `docs/` and the notes disagree, the notes win. What is open is in `TODO.md`. The plans and the report of the build (the old folder `impl/`) are in git history.
+How it works today is in `docs/`; `docs/internals.md` is the exact fit between the parts, with every shape and sentence. Where `docs/` and the notes disagree, the notes win. What is open is in `TODO.md`. Some of the build's plans (the old folder `impl/`) are in git history.
 
 ## What this is
 

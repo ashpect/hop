@@ -361,7 +361,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 **GC1. The Claude Code run in a box is proven on the real model, for an ask and for a write.** Changes nothing.
 - Note: `03-client-execution.md` line 137, "Boxed".
 - As it is: "This is the design. It is not tested with Claude Code yet."
-- The build: the connector starts `claude -p` in the box, wrapped in `/usr/bin/sandbox-exec`. On 2026-12-16, after Ashish signed Claude Code in again, a real ask and a real write each ran to the end inside the sandbox, through the whole system (`impl/22-build-report.md` in git history, "The real ask and the real write").
+- The build: the connector starts `claude -p` in the box, wrapped in `/usr/bin/sandbox-exec`. On 2026-12-16, after Ashish signed Claude Code in again, a real ask and a real write each ran to the end inside the sandbox, through the whole system (the build report of that day, no longer in the repo).
 - Proposed: "This is the design. An ask and a write are tested with Claude Code on macOS."
 
 **GC2. A run's process can reach the network on port 443.** Changes the code if you say no.
@@ -481,7 +481,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 
 **GR8. Connect failed when Claude Code already had an MCP server named hop, and Disconnect removed any.** Fixed on 2026-12-16.
 - Note: `05-onboarding.md` line 33 ("One click each. Nothing to copy, nothing to install.") and line 97 ("Disconnects an agent").
-- The build: a server named `hop` that the client did not add is the owner's and is left alone. Connect then adds its entry as `hop-2` (up to `hop-5`) and keeps that name. Disconnect removes only that entry, and nothing when no name was kept. Tried once with Ashish's real Claude Code, which has `hop` and `hop-b` for the live site: both were still there afterwards (`impl/22-build-report.md` in git history, "On the real thing").
+- The build: a server named `hop` that the client did not add is the owner's and is left alone. Connect then adds its entry as `hop-2` (up to `hop-5`) and keeps that name. Disconnect removes only that entry, and nothing when no name was kept. Tried once with Ashish's real Claude Code, which has `hop` and `hop-b` for the live site: both were still there afterwards (the build report of that day, no longer in the repo).
 - Proposed: no change to the note. One thing to decide later: when the live site moves to Version 1, the old `hop` entry points at the same address, so Connect will add `hop-2` beside it. Replacing an entry that points at the same server would be tidier, and needs your yes because it removes an entry you made.
 
 **GR9. Two devices with the same name cannot be told apart.** Changes the code.

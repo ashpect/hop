@@ -10,7 +10,7 @@ import (
 )
 
 // The answer query of 11-data.md on the twelve cases its trial ran
-// (sql-checks/one-row-answer.sh of impl/trials, in git history) and on the overlap example of
+// (sql-checks/one-row-answer.sh of the build's trials, no longer in the repo) and on the overlap example of
 // 01-policy-addition.md in both orders, each asked for read and for write:
 // the newest active rule that covers now answers, a deny on read also answers
 // write, and an allow never covers the other permission. AnswerAt, the same

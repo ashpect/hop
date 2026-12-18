@@ -17,16 +17,13 @@ For anyone who wants to use hop. Hop is one Mac app: it holds the client and the
 | What | Why |
 |---|---|
 | A Mac, macOS 14 or newer | On another computer you can still use the website to allow, deny and write rules |
-| Access to this repo | It is private: ask its owner to add your GitHub account |
-| Apple's command line tools (`xcode-select --install`), GitHub's `gh`, Go 1.25 or newer, and Node 22.12 or newer with npm | To get the code and build the app. With [Homebrew](https://brew.sh): `brew install gh go node` |
+| Apple's command line tools (`xcode-select --install`), Go 1.25 or newer, and Node 22.12 or newer with npm | To get the code and build the app. With [Homebrew](https://brew.sh): `brew install go node` |
 | [Claude Code](https://claude.com/claude-code), signed in | It sends your requests, and answers the ask and write requests of other people. Without it you can still share files to read |
 
 ### 1. Build the app
 
-Sign in to GitHub once with `gh auth login`. Then:
-
 ```bash
-gh repo clone ashpect/hop
+git clone https://github.com/ashpect/hop.git
 cd hop
 hop-mac/build.sh
 open build/Hop.dmg
@@ -155,3 +152,7 @@ The server's test database must exist and be fresh. `docs/startup.md`, "Tests", 
 ## The live site
 
 `https://hop.ashpect.me` runs Version 1 since 2026-12-16, from `deploy/prod/` (`deploy/prod/README.md`). To try hop on your own Wi-Fi instead: `deploy/dev/up.sh` (`docs/selfhost.md`).
+
+## Licence
+
+MIT: use it, change it and build on it. See `LICENSE`.

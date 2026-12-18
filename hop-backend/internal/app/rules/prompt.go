@@ -14,7 +14,7 @@ import (
 // time goes in the owner's message.
 
 // promptText is the prompt of 12-rule-flow.md (flow-spike/claude.go of
-// impl/trials, in git history, with its three changes), made over for
+// the build's trials, no longer in the repo, with its three changes), made over for
 // Version 1: the owner's own resources and actions in place of the built-in
 // five, least access as 01-policy-addition.md now says, and remove_rule
 // with fetch_rule. The intents are spelled as in Intents.

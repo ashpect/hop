@@ -114,7 +114,7 @@ func phoenixSessionOf(t *testing.T, id string, n int) phoenixSession {
 }
 
 // phoenixTrace is one trace's spans in start order, drawn as a tree and
-// logged as verify.py of the Phoenix trial showed them (impl/trials, in git history).
+// logged as verify.py of the Phoenix trial showed them (the build's trials, no longer in the repo).
 func phoenixTrace(t *testing.T, traceID string) ([]phoenixSpan, string) {
 	t.Helper()
 	var got struct{ Data []phoenixSpan }
