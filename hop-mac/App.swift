@@ -3,6 +3,9 @@ import ServiceManagement
 import WebKit
 
 let paper = NSColor(srgbRed: 0xFB / 255, green: 0xF7 / 255, blue: 0xEF / 255, alpha: 1)
+let ink = NSColor(srgbRed: 0x27 / 255, green: 0x21 / 255, blue: 0x1A / 255, alpha: 1)
+// The title bar follows the Mac: ink in dark mode, paper in light. Never white.
+let bar = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? ink : paper }
 
 // The window with the rooms, the menu bar item with its popover, and the child behind both.
 @MainActor
@@ -21,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var popover = NSPopover()
     var status: NSStatusItem!
     var failure: NSView?
+    let page = NSView()  // under the title bar: paper and light whatever the Mac's mode, as the app's pages are
 
     init(binary: URL, logURL: URL) {
         child = Child(binary: binary, logURL: logURL)
@@ -104,8 +108,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Hop"
         window.minSize = NSSize(width: 900, height: 600)
-        window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = paper
+        window.titlebarAppearsTransparent = true  // so the bar is the window's own colour
+        window.backgroundColor = bar
+        page.wantsLayer = true
+        page.layer?.backgroundColor = paper.cgColor
+        page.appearance = NSAppearance(named: .aqua)
+        window.contentView = page
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
@@ -119,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         web.isHidden = true  // until the first page is drawn, the paper shows, not white
         web.navigationDelegate = self
         web.uiDelegate = self
-        window.contentView = web
+        show(web)
 
         menuWeb = WKWebView(frame: NSRect(x: 0, y: 0, width: 460, height: 120), configuration: config)
         menuWeb.underPageBackgroundColor = paper
@@ -141,6 +149,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return config
     }
 
+    func show(_ view: NSView) {
+        page.subviews.forEach { $0.removeFromSuperview() }
+        view.translatesAutoresizingMaskIntoConstraints = false
+        page.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: page.leadingAnchor), view.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+            view.topAnchor.constraint(equalTo: page.topAnchor), view.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+        ])
+    }
+
     @objc func showWindow(_ sender: Any?) {
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
@@ -151,14 +169,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             "Hop could not start.\nIt tried five times. What went wrong is in the log:\n\(logURL.path)")
         text.alignment = .center
         text.isSelectable = true
-        text.textColor = NSColor(srgbRed: 0x27 / 255, green: 0x21 / 255, blue: 0x1A / 255, alpha: 1)
+        text.textColor = ink
         let button = NSButton(title: "Try again", target: self, action: #selector(tryAgain))
         let stack = NSStackView(views: [text, button])
         stack.orientation = .vertical
         stack.spacing = 16
         stack.edgeInsets = NSEdgeInsets(top: 40, left: 40, bottom: 40, right: 40)
         failure = stack
-        window.contentView = stack
+        show(stack)
         showCount(0)
         showWindow(nil)
     }
@@ -166,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func hideFailure() {
         guard failure != nil else { return }
         failure = nil
-        window.contentView = web
+        show(web)
     }
 
     @objc func tryAgain() {
