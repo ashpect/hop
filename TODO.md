@@ -1,16 +1,14 @@
 # What is open
 
-The one list of what is left. Last change: 2026-12-17. Points about the live server's safety are in `private/live-server.md`, not in git.
+The one list of what is left. Last change: 2026-12-19. Points about the live server's safety are in `private/live-server.md`, not in git.
 
 ## Needs Ashish
 
 | # | What | Why |
 |---|---|---|
-| 1 | Set a monthly spend limit on the Anthropic key, in the Anthropic Console | Anyone can sign up on the live site, and every account uses that key |
-| 2 | Make the repo public: on GitHub, Settings, "Change repository visibility" | The licence is MIT now, and the README's clone line works only once it is public |
-| 3 | Answer `design/proposed-note-edits.md`: 101 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
-| 4 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
-| 5 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
+| 1 | Answer `design/proposed-note-edits.md`: 101 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
+| 2 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
+| 3 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
 
 ## Known small problems in the code
 
