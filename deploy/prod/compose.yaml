@@ -26,6 +26,9 @@ services:
       DB_NAME: hop
       JWT_SECRET: ${JWT_SECRET:?run make-env.sh}
       OAUTH_SIGNING_KEY: ${OAUTH_SIGNING_KEY:?run make-env.sh}
+      # Google sign in: on only when both are set (README).
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       # Caddy is the only way in, and writes the caller's address last in
       # X-Forwarded-For. So the count of wrong passwords counts each caller.
       TRUST_X_FORWARDED_FOR: "true"

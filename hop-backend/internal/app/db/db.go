@@ -582,7 +582,7 @@ func ensureColumn(conn *sql.DB, table, column, definition string) error {
 // has no CREATE INDEX IF NOT EXISTS, so existence is checked via
 // information_schema.STATISTICS first; the check + ALTER run on every boot and
 // are idempotent. definition is the full index clause the ALTER appends, e.g.
-// "UNIQUE KEY uniq_users_google_sub (google_sub)" — indexName must be
+// "UNIQUE KEY uniq_users_google_sub (google_sub)", and indexName must be
 // the name inside it (that's what the guard looks for).
 func ensureIndex(conn *sql.DB, table, indexName, definition string) error {
 	var n int

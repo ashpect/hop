@@ -30,6 +30,14 @@ This makes `deploy/prod/.env` from `sample.env`, with new random secrets. It pri
 - `HOP_HOST`: Hop's host name, like `hop.example.com`.
 - `PHOENIX_HOST`: Phoenix's host name, like `phoenix.example.com`.
 
+For "Continue with Google" on the sign in page, make a Google client. This is optional: without it, people sign in with a password.
+
+1. In the Google Cloud console, open "Google Auth platform", then "Clients", and press "Create client".
+2. Choose "Web application". Under "Authorized redirect URIs" add `https://<HOP_HOST>/api/v1/auth/google/callback`.
+3. Put the client's id in `.env` as `GOOGLE_CLIENT_ID` and its secret as `GOOGLE_CLIENT_SECRET`, then run `deploy/prod/up.sh`.
+
+The server logs `google_sign_in=true` at start once both are there.
+
 `sample.env` explains every setting in one line. `.env` holds every secret: never commit it, and keep a copy in a safe place. Do not change a secret once Hop has data, because the data needs the old one. A setting with the same name in your shell wins over `.env`.
 
 The server gets only the settings that `compose.yaml` passes to it, and its image holds no `.env`. A line in `.env` for a server setting that `compose.yaml` does not pass, such as `OAUTH_REDIRECT_HOSTS`, `LOG_LEVEL` or `RULES_ENABLED`, does nothing until you add it under `server: environment:` there.
