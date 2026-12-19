@@ -213,3 +213,12 @@ jobs:
           lipo -archs build/Hop.app/Contents/MacOS/Hop
           lipo -archs build/Hop.app/Contents/Resources/hop
           build/Hop.app/Contents/MacOS/Hop --check hop-mac/check-child.sh
+
+      # install.sh on a clean Mac, with the newest release: into a folder of
+      # its own, and with a stand-in for "open" so that no window opens.
+      - name: the install line
+        run: |
+          mkdir "$RUNNER_TEMP/apps" "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/open" && chmod +x "$RUNNER_TEMP/bin/open"
+          PATH="$RUNNER_TEMP/bin:$PATH" HOP_INSTALL_DIR="$RUNNER_TEMP/apps" sh install.sh
+          "$RUNNER_TEMP/apps/Hop.app/Contents/MacOS/Hop" --check

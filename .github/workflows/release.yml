@@ -1,7 +1,8 @@
 name: release
 
-# Builds Hop.dmg from a tagged commit and attaches it to a GitHub release of
-# that tag. The README's download link points at the newest release.
+# Builds Hop.dmg from a tagged commit and attaches it, with install.sh, to a
+# GitHub release of that tag. The README's install line and download link
+# point at the newest release.
 # How to make one: hop-mac/README.md, "Release".
 on:
   push:
@@ -57,6 +58,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/Hop.dmg --verify-tag \
+          gh release create "$GITHUB_REF_NAME" build/Hop.dmg install.sh --verify-tag \
             --title "Hop ${GITHUB_REF_NAME#v}" \
-            --notes 'Download `Hop.dmg`, open it, and drag Hop to Applications. macOS will not open Hop the first time, because Hop is not signed with an Apple Developer ID yet. Click "Done", not "Move to Trash". Then, within the hour, open System Settings, Privacy & Security, scroll down to Security, and click "Open Anyway". Confirm it, and type your Mac password if it asks. The README has the rest.'
+            --notes 'To install or update, in Terminal: `curl -fsSL https://github.com/ashpect/hop/releases/latest/download/install.sh | sh`. Or download `Hop.dmg`, open it, and drag Hop to Applications: macOS then will not open Hop the first time, because Hop is not signed with an Apple Developer ID yet. Click "Done", not "Move to Trash". Then, within the hour, open System Settings, Privacy & Security, scroll down to Security, and click "Open Anyway". Confirm it, and type your Mac password if it asks. The README has the rest.'

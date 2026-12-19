@@ -103,7 +103,9 @@ From any other place it cannot be switched on.
 ## Release
 
 A release is a tag. GitHub builds `Hop.dmg` from the tagged commit (`.github/workflows/release.yml`)
-and attaches it to a release of that tag. The README's download link points at the newest release.
+and attaches it, with `install.sh` as it is in that commit, to a release of that tag. The README's
+install line and its download link point at the newest release, so a change to either reaches
+people only with a release.
 The tag must be on `main` and must be the version the build gives that commit. The build refuses
 any other tag:
 
@@ -120,3 +122,7 @@ opens. On a Mac that downloaded it, macOS refuses the first open; the owner clic
 allows it within the hour in System Settings, Privacy & Security, "Open Anyway" (macOS 15 and later
 ask for the password). Every new download needs that again, and with no stable identity macOS may
 ask again for the Desktop. A Developer ID and notarization would remove all of it.
+
+`install.sh` at the repo root avoids the refusal: it downloads the disk image with `curl`, which does
+not mark a file as downloaded, so Gatekeeper does not ask about the app it copies to Applications
+(macOS still scans it for known malware).
