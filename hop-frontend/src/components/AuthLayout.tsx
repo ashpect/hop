@@ -1,5 +1,5 @@
-// AuthLayout: the signed-out frame, the logo and one card on the paper. The
-// Google waiting rooms and /claim-username share it. StepCard is the card of
+// AuthLayout: the signed-out frame, the logo and one card on the paper, for
+// the waiting rooms and a page that cannot be shown. StepCard is the card of
 // sign in and of setting up the Hop app (design: Main, OnbFolder, OnbAgent,
 // OnbReady): "Step n of 4" in the Hop app, the title and its one line.
 import type { ReactNode } from "react";
@@ -18,7 +18,7 @@ export function AuthLayout({ children, width = 480 }: { children: ReactNode; wid
   );
 }
 
-export function StepCard({ step, title, line, children }: { step?: number; title: string; line: string; children: ReactNode }) {
+export function StepCard({ step, title, line, children }: { step?: number; title: string; line: ReactNode; children: ReactNode }) {
   return (
     <div className="auth">
       <header className="menu" style={{ borderBottom: 0 }}>
@@ -38,8 +38,8 @@ export function StepCard({ step, title, line, children }: { step?: number; title
   );
 }
 
-// AuthWaiting: the pause between "Continue with Google" and landing back
-// home. Also the Suspense fallback while the Clerk chunk arrives.
+// AuthWaiting: a pause with nothing to do, such as hop finishing a Google
+// sign in, or another hop running on this Mac.
 export function AuthWaiting({ title = "One moment.", line, children }: { title?: string; line?: string; children?: ReactNode }) {
   return (
     <AuthLayout width={420}>

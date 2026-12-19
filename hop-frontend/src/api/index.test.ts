@@ -1,6 +1,7 @@
 // The real API layer calls the paths, methods and bodies of contract part 3
 // on the page's own origin, and reads errors as the server's plain text.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearSession, setSession } from "../lib/auth";
 import { api, query } from "./index";
 
 type Call = { url: string; method: string; body: unknown; auth: string | null; door: string | null };
@@ -161,6 +162,43 @@ describe("the paths of contract part 3", () => {
     expect(last()).toMatchObject({ url: "/local/v1/server/change", method: "GET" });
     await api.stopServerChange();
     expect(last()).toMatchObject({ url: "/local/v1/server/stop", method: "POST", body: undefined });
+  });
+});
+
+describe("Google sign in", () => {
+  it("asks a server with a plain fetch: never the door's key, never a session (3.2)", async () => {
+    const store: Record<string, string> = { hop_door: "0a8b6c4d" };
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => void (store[k] = v), removeItem: (k: string) => void delete store[k],
+    });
+    setSession({ id: "u-maya", username: "maya", name: "Maya Iyer", email: "maya@example.com", token: "jwt-maya" });
+    answer(200, '{"on":true}');
+    await api.me(); // every other call sends both
+    expect(last()).toMatchObject({ door: "0a8b6c4d", auth: "Bearer jwt-maya" });
+    expect(await api.googleOn("https://hop.example")).toEqual({ on: true });
+    expect(last()).toMatchObject({ url: "https://hop.example/api/v1/auth/google", method: "GET", door: null, auth: null });
+    expect(await api.googleOn()).toEqual({ on: true });
+    expect(last()).toMatchObject({ url: "/api/v1/auth/google", door: null, auth: null });
+    clearSession();
+  });
+  it("takes anything but a 200 that says on as off", async () => {
+    for (const [status, body] of [[200, '{"on":false}'], [200, '{"on":"true"}'], [200, "<!doctype html>"], [404, "404 page not found"], [500, ""]] as const) {
+      answer(status, body);
+      expect(await api.googleOn("https://hop.example")).toEqual({ on: false });
+    }
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    expect(await api.googleOn("https://hop.example")).toEqual({ on: false });
+  });
+  it("swaps the hand-over, and starts and stops the Hop app's browser sign in at the door", async () => {
+    answer();
+    await api.googleSwap({ handover: "abc", password: "x" });
+    expect(last()).toMatchObject({ url: "/api/v1/auth/google/swap", method: "POST", body: { handover: "abc", password: "x" } });
+    await api.setUpBrowser("https://hop.ashpect.me");
+    expect(last()).toMatchObject({ url: "/local/v1/setup/browser", method: "POST", body: { server: "https://hop.ashpect.me" } });
+    await api.stopSetUpBrowser();
+    expect(last()).toMatchObject({ url: "/local/v1/setup/browser/stop", method: "POST", body: undefined });
   });
 });
 

@@ -1,16 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import { FIXTURES } from "./api";
 import { AppRoutes } from "./router";
 import { ModeContext, detectMode, inApp, type Mode } from "./lib/mode";
-import { clerkEnabled } from "./lib/sso";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "./components/Toast";
-
-// Lazy on purpose: with no VITE_CLERK_PUBLISHABLE_KEY this import is never
-// evaluated, so the Clerk SDK never enters the bundle the browser runs.
-const ClerkRoot = lazy(() => import("./auth/ClerkRoot"));
 
 export default function App() {
   const [mode, setMode] = useState<Mode | null>(null);
@@ -36,18 +31,11 @@ export default function App() {
       </main>
     );
 
-  const routes = <AppRoutes />;
   return (
     <ModeContext.Provider value={mode}>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          {clerkEnabled && mode.kind === "standalone" ? (
-            <Suspense fallback={null}>
-              <ClerkRoot>{routes}</ClerkRoot>
-            </Suspense>
-          ) : (
-            routes
-          )}
+          <AppRoutes />
         </BrowserRouter>
         <Toaster />
       </QueryClientProvider>

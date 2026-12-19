@@ -5,9 +5,9 @@
 import { call } from "./http";
 import { makeWorld } from "./fixtures";
 import type {
-  ActivityResponse, ClerkAuthResponse, ClerkCompleteRequest, ClerkExchangeRequest, ConnectionsResponse,
+  ActivityResponse, ConnectionsResponse,
   ConversationResponse, DecideResponse, Device, DeviceDecideResponse, DeviceInfoResponse, DevicesResponse,
-  GrantsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, RegisterRequest, RegisterResponse,
+  GoogleOn, GoogleSwapRequest, GoogleSwapResponse, GrantsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, RegisterRequest, RegisterResponse,
   Resource, ResourcesResponse, RevokeEverythingResponse, RevokeRuleResponse, Rule, RulesResponse, ServerChange, SetupRequest, SetupStatus,
   WaitingResponse,
 } from "./types";
@@ -88,6 +88,10 @@ const real = {
       makes the hop folder (step 2); /welcome ends with welcomeDone */
   setUp: (body: SetupRequest) => post<LocalStatus | SetupStatus>("/local/v1/setup", body),
   setUpFolder: () => post<LocalStatus>("/local/v1/setup/folder"),
+  /** step 1 by way of the browser: the door starts the sign in of hop init at
+      server and opens its page; the setup status then has browser */
+  setUpBrowser: (server: string) => post<LocalStatus | SetupStatus>("/local/v1/setup/browser", { server }),
+  stopSetUpBrowser: () => post<LocalStatus | SetupStatus>("/local/v1/setup/browser/stop"),
   welcomeDone: () => post<LocalStatus>("/local/v1/welcome/done"),
   /** the Hop app only: this Mac signs out, and keeps its folder and its device */
   signOutMac: () => post<{ status: "signed out" }>("/local/v1/signout"),
@@ -97,8 +101,18 @@ const real = {
   /* signing in when the app runs on its own (3.1) */
   login: (body: LoginRequest) => post<LoginResponse>(`${V1}/login`, body),
   register: (body: RegisterRequest) => post<RegisterResponse>(`${V1}/register`, body),
-  clerkExchange: (body: ClerkExchangeRequest) => post<ClerkAuthResponse>(`${V1}/auth/clerk`, body),
-  clerkComplete: (body: ClerkCompleteRequest) => post<LoginResponse>(`${V1}/auth/clerk/complete`, body),
+  /** whether server ("" for this page's own) signs in with Google. A plain
+      fetch on purpose: the door's key and a session never go to a server this
+      way. Anything but a 200 that says on is off. */
+  googleOn: async (server = ""): Promise<GoogleOn> => {
+    try {
+      const res = await fetch(`${server}${V1}/auth/google`, { headers: { Accept: "application/json" } });
+      return { on: res.status === 200 && (await res.json())?.on === true };
+    } catch {
+      return { on: false };
+    }
+  },
+  googleSwap: (body: GoogleSwapRequest) => post<GoogleSwapResponse>(`${V1}/auth/google/swap`, body),
   deviceInfo: (code: string) => get<DeviceInfoResponse>(`${V1}/device/info?code=${encodeURIComponent(code)}`),
   approveDevice: (user_code: string) => post<DeviceDecideResponse>(`${V1}/device/approve`, { user_code }),
   denyDevice: (user_code: string) => post<DeviceDecideResponse>(`${V1}/device/deny`, { user_code }),

@@ -9,8 +9,8 @@ import type { ActivityQuery, GrantsQuery } from "../api";
 import { errorText } from "../api/http";
 import type { LoginItem } from "../api/types";
 import { toast } from "../components/Toast";
+import { signOut } from "./auth";
 import { askShell, hasDoor, hasShell, useMode } from "./mode";
-import { signOutEverywhere } from "./sso";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, refetchInterval: false, staleTime: Infinity });
 export const useWaiting = (enabled = true) => useQuery({ queryKey: ["requests"], queryFn: api.waiting, enabled });
@@ -53,7 +53,7 @@ export function useSignOut(): { ask: boolean; busy: boolean; go: () => void } | 
   const localApp = useLocal(hasDoor(mode)).data?.app; // the sample world's door says it is the Hop app here
   const app = (mode.kind === "client" && !!mode.status.app) || !!localApp;
   const mac = useChange((_: void) => api.signOutMac(), () => window.location.assign("/"));
-  if (mode.kind === "standalone") return { ask: false, busy: false, go: () => void signOutEverywhere().then(() => navigate("/signin")) };
+  if (mode.kind === "standalone") return { ask: false, busy: false, go: () => { signOut(); navigate("/signin"); } };
   return app ? { ask: true, busy: mac.isPending, go: () => mac.mutate() } : null;
 }
 

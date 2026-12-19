@@ -54,17 +54,7 @@ export async function call<T>(method: "GET" | "POST" | "PUT", path: string, body
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-/** The server's words for a failed call. Most errors are plain text; the
-    Google sign-in exchange answers {"error": "..."}. */
+/** The server's words for a failed call: plain text. */
 export function errorText(e: unknown): string {
-  const raw = (e instanceof Error ? e.message : String(e)).trim();
-  if (raw.startsWith("{")) {
-    try {
-      const parsed = JSON.parse(raw) as { error?: unknown };
-      if (typeof parsed.error === "string" && parsed.error.trim()) return parsed.error.trim();
-    } catch {
-      // not JSON after all
-    }
-  }
-  return raw;
+  return (e instanceof Error ? e.message : String(e)).trim();
 }

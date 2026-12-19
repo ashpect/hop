@@ -1,32 +1,42 @@
 // Setting up the Hop app, steps 1 to 4 (design: Main, OnbFolder, OnbAgent,
 // OnbReady), and sign in on its own: the same card, which in setup has its
-// step, no Google button, and Another server.
+// step and Another server. "Continue with Google" shows only when the server
+// says Google sign in is on. ("hop ." is the logo's own dot: the words keep a
+// space where a tag was.)
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LocalStatus, SetupStatus } from "../api/types";
+import type { LocalStatus, ServerChange, SetupStatus } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { renderPage } from "../lib/testPage";
 import { SignIn } from "./SignIn";
+import { GooglePassword, GoogleUsername } from "./GoogleSteps";
 import { AgentStep, ReadyStep, Welcome } from "./Welcome";
 
-// Google sign in on, to see that setup leaves it out. ("hop ." is the logo's
-// own dot: the words keep a space where a tag was.)
-vi.mock("../lib/sso", async (orig) => ({ ...(await orig<typeof import("../lib/sso")>()), clerkEnabled: true }));
-
+const SERVER = "https://hop.ashpect.me";
 const setup = (o: Partial<SetupStatus> = {}): Mode => ({
-  kind: "setup", status: { app: true, setup: true, server: "https://hop.ashpect.me", username: "", message: "", ...o },
+  kind: "setup", status: { app: true, setup: true, server: SERVER, username: "", message: "", ...o },
 });
 const local = (o: Partial<LocalStatus> = {}): LocalStatus => ({
   server: "https://hop.ashpect.me", username: "maya", device: { id: "d1", ident: "hop@maya-macbook", name: "MacBook" },
   hop_folder: "/Users/maya/Desktop/hop-shared", agents: [{ id: "claude-code", name: "Claude Code", found: true, connected: false }], app: true, welcome: true, ...o,
 });
 const client = (l = local()): Mode => ({ kind: "client", status: l });
+// what the server said about Google sign in, for the card's server ("" on its own)
+const google = (server: string, on: boolean): [unknown[], unknown] => [["google", server], { on }];
 
 describe("step 1, sign in", () => {
-  it("says that signing in sets this Mac up, with no Google button and another server a click away", () => {
+  it("says that signing in sets this Mac up, with another server a click away", () => {
     const { words, html } = renderPage(<SignIn />, setup());
     expect(words).toBe("hop . Step 1 of 4 Welcome to hop. Sign in to set hop up on this Mac. Username Password Sign in Make an account Another server");
     expect(html).not.toContain('class="or"');
     expect(html).not.toContain("hop folder");
+    expect(renderPage(<SignIn />, setup(), [google(SERVER, false)]).words).not.toContain("Google");
+  });
+  it("has Continue with Google above the form when the card's server says it is on", () => {
+    const { words, html } = renderPage(<SignIn />, setup(), [google(SERVER, true)]);
+    expect(words).toBe("hop . Step 1 of 4 Welcome to hop. Sign in to set hop up on this Mac. Continue with Google or Username Password Sign in Make an account Another server");
+    expect(html).toContain('class="or"');
+    // another server's answer is not this one's
+    expect(renderPage(<SignIn />, setup(), [google("https://other.example", true)]).words).not.toContain("Google");
   });
   it("welcomes back someone who comes back, with no steps, the account of before in the username, and why it asks again", () => {
     const said = "This device was removed, or its sign in ended. Sign in again.";
@@ -34,6 +44,64 @@ describe("step 1, sign in", () => {
     expect(html).toContain('value="maya"');
     expect(words).toBe(`hop . Welcome back. Sign in to use hop on this Mac. ${said} Username Password Sign in Make an account Another server`);
     expect(renderPage(<SignIn />, setup()).html).not.toContain("say-amber");
+  });
+});
+
+describe("step 1, Google in the browser", () => {
+  const waiting: ServerChange = { state: "waiting", server: SERVER, verify_url: `${SERVER}/device?code=HOP-7F3KQZ&with=google`, user_code: "HOP-7F3KQZ" };
+  it("says to finish in the browser, with the code to approve, the sign in page and Stop waiting", () => {
+    const { words, html } = renderPage(<SignIn />, setup({ browser: waiting }), [google(SERVER, true)]);
+    expect(words).toBe(`hop . Step 1 of 4 Finish in your browser. Sign in to ${SERVER} in the browser that opened. Approve only the code HOP-7F3KQZ . Open the sign in page Stop waiting`);
+    expect(html).toContain('<span class="mono">HOP-7F3KQZ</span>');
+    expect(html).toContain(`href="${SERVER}/device?code=HOP-7F3KQZ&amp;with=google" target="_blank" rel="noreferrer"`);
+    expect(renderPage(<SignIn />, setup({ username: "maya", browser: waiting })).words).not.toContain("Step");
+  });
+  it("shows the card again with why it failed, where the door's reason goes", () => {
+    const message = "Nobody approved this Mac in time. Try again.";
+    const { words, html } = renderPage(<SignIn />, setup({ browser: { state: "failed", server: SERVER, message } }), [google(SERVER, true)]);
+    expect(words).toBe(`hop . Step 1 of 4 Welcome to hop. Sign in to set hop up on this Mac. ${message} Continue with Google or Username Password Sign in Make an account Another server`);
+    expect(html).toContain(`<div class="say-amber" role="status">${message}</div>`);
+  });
+});
+
+describe("after Google, on its own", () => {
+  const send = async () => {};
+  it("a new person picks a username, filled in with the suggestion", () => {
+    const { words, html } = renderPage(<GoogleUsername email="maya@gmail.com" suggestion="maya" send={send} back={() => {}} />, { kind: "standalone" });
+    expect(words).toBe("hop . Pick your username. Google told hop who you are: maya@gmail.com. Your username is how other people find you on hop. " +
+      "Username 3 to 32 characters, starting with a letter. Lowercase letters, numbers, hyphen and underscore. Make my account Back to sign in");
+    expect(html).toContain('id="gs-user"');
+    expect(html).toContain('value="maya"');
+    expect(html).not.toContain("Step");
+    // with no suggestion, nothing to make yet
+    expect(renderPage(<GoogleUsername email="1234@x.org" suggestion="" send={send} back={() => {}} />, { kind: "standalone" }).html)
+      .toMatch(/<button type="submit" class="btn btn-main " disabled="">Make my account/);
+  });
+  it("the email of an account made with a password asks for its password once", () => {
+    const { words, html } = renderPage(<GooglePassword email="maya@gmail.com" username="maya" send={send} back={() => {}} />, { kind: "standalone" });
+    expect(words).toBe("hop . You have an account. maya@gmail.com is the email of the hop account maya. Type its password once. " +
+      "After that, Continue with Google signs you in to it. Password Sign in Back to sign in");
+    // the username, hidden, for a password manager; then the password
+    expect(html).toContain('<input type="text" autoComplete="username" readOnly="" hidden="" value="maya"/>');
+    expect(html).toContain('<input id="gs-pass" class="input" type="password" autoComplete="current-password"');
+  });
+});
+
+describe("sign in on its own", () => {
+  it("has Google first when the server says it is on, with no steps", () => {
+    const { words, html } = renderPage(<SignIn />, { kind: "standalone" }, [google("", true)]);
+    expect(words).toContain("Welcome back. Sign in to answer what waits on you.");
+    expect(words).toContain("Continue with Google or Username Password Sign in New here? Make an account");
+    expect(html).toContain('class="or"');
+    expect(words).not.toContain("Step");
+    expect(words).not.toContain("Another server");
+  });
+  it("is today's card when Google is off", () => {
+    for (const data of [[google("", false)], []]) {
+      const { words, html } = renderPage(<SignIn />, { kind: "standalone" }, data);
+      expect(words).toBe("hop . Welcome back. Sign in to answer what waits on you. Username Password Sign in New here? Make an account");
+      expect(html).not.toContain('class="or"');
+    }
   });
 });
 
@@ -47,17 +115,6 @@ describe("step 2, the hop folder", () => {
     const { words } = renderPage(<SignIn />, setup({ step: "folder", hop_folder: "", message: said }));
     expect(words).toContain(said);
     expect(words).not.toContain("~/");
-  });
-});
-
-describe("sign in on its own", () => {
-  it("keeps its own words and Google, with no steps", () => {
-    const { words, html } = renderPage(<SignIn />, { kind: "standalone" });
-    expect(words).toContain("Welcome back. Sign in to answer what waits on you.");
-    expect(words).toContain("Sign in New here? Make an account");
-    expect(html).toContain('class="or"');
-    expect(words).not.toContain("Step");
-    expect(words).not.toContain("Another server");
   });
 });
 
