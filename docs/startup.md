@@ -285,7 +285,7 @@ Constants in the code, not settings.
 | A run has 2 minutes on the client; the server fails it 150 seconds after handing it out | client, server |
 | A device runs 4 requests at a time; the rest wait on the server | client |
 | A read hands back at most 50 MB; a box copy is at most 500 MB | client |
-| A download link works 1 hour from when the asker is told; the bytes are kept at most 24 hours | server |
+| A download link works 1 hour from when the asker is told; the bytes are kept until then, or 24 hours after the read when the asker is not told by then | server |
 | 300 requests from one asker in 24 hours | server |
 | 200 rule messages from one owner in 24 hours | server |
 | 10 wrong passwords for one account from one address in 15 minutes, or 100 from any | server |

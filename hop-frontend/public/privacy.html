@@ -31,24 +31,24 @@
       <p class="meta">This version: 2026-12-20</p>
 
       <h2>Who runs it, and what this page covers</h2>
-      <p>hop.ashpect.me is run by one person, Ashish (ashpect on GitHub), not by a company. This page covers that site, and the Hop app on your Mac when it uses that server. A hop server that someone else runs keeps its own data, and this page does not cover it.</p>
+      <p>hop.ashpect.me is run by one person, Ashish (ashpect on GitHub). This page covers that site, and the Hop app on your Mac when it uses that server. A hop server that someone else runs keeps its own data, and this page does not cover it.</p>
 
       <h2>What hop keeps about you</h2>
       <ul>
-        <li><b>Your account:</b> your username, name and email. A password only as a hash, never the password itself. With Continue with Google, only Google's id for your account, your name and your email: hop never sees your Google password and takes nothing else from Google.</li>
+        <li><b>Your account:</b> your username, name and email. A password only as a hash, never the password itself. With Continue with Google, only Google's id for your account, your name and your email: hop never sees your Google password and keeps nothing else from your Google account.</li>
         <li><b>Your connections,</b> and who asked whom.</li>
-        <li><b>Your devices:</b> each one's name, when it last called the server, and the agents connected on it.</li>
+        <li><b>Your devices:</b> each one's name (at first your Mac's own name), when it last called the server, and which agents it has, such as Claude Code. When a Mac signs in through the browser, its network name is kept too.</li>
         <li><b>What you share:</b> the names of the files and folders at the top of your hop folder, a size line such as "File · 14 KB", and which actions are on. Never where they live.</li>
         <li><b>Your rules,</b> with the sentence you typed, and your rule conversations.</li>
-        <li><b>Requests:</b> who sent which request to whom and when, its question, instruction or inputs, and what happened. The answer to an ask is kept. Of a write, only the new version's name. The copy of a file from a read waits on the server at most 24 hours, and is deleted 1 hour after the asker gets its download link.</li>
-        <li><b>Your agents' keys and sign ins,</b> only as a hash.</li>
+        <li><b>Requests:</b> who sent which request to whom and when, its question, instruction or inputs, and what happened. The answer to an ask is kept. Of a write, only the new version's name. The copy of a file from a read is deleted 1 hour after the asker gets its download link, or 24 hours after the read if they never get one.</li>
+        <li><b>The keys of your devices and agents,</b> only as hashes, never the keys themselves. An agent's key also keeps its name and its first few characters, so you can tell keys apart.</li>
       </ul>
-      <p>The server's working log names accounts, but holds no questions, answers, passwords or keys. Old lines drop off as it fills. Your sign in on the website is kept in your own browser.</p>
+      <p>The server's working log names accounts and devices, but holds no questions, passwords or keys. Old lines drop off as it fills. To count wrong passwords, the server holds the internet address a sign in comes from, in its memory only, not in the database or the log. Your sign in on the website is kept in your own browser.</p>
       <p><b>The files in your hop folder are not kept on the server.</b> They stay on your Mac until a request for one is let through, by you or by a rule you made. Then only what that action gives goes to the server: a copy for a read, an answer for an ask. A write saves the new version on your Mac, next to the original.</p>
 
       <h2>What leaves hop</h2>
       <ul>
-        <li><b>Text to Anthropic,</b> the company that makes Claude, through its API. A question or instruction that one person sends to another goes alone, with no names, for a Claude model to check for an attempt to trick the agent. And when you write a rule, what you type goes to a Claude model, with what it looks up for you: the names of your connections, of what you share and its actions, and your rules.</li>
+        <li><b>Text to Anthropic,</b> the company that makes Claude, through its API. A question or instruction that one person sends to another goes alone, with no names, for a Claude model to check for an attempt to trick the agent. And when you write a rule, what you type goes to a Claude model, with your current time and what it looks up for you: the names of your connections, of what you share and its actions, and your rules.</li>
         <li><b>Ask and write run on the owner's Mac,</b> with the owner's own Claude Code, which sends what it reads to its model as in any other use.</li>
         <li><b>Fonts.</b> The website and the Hop app's window load their fonts from Google Fonts, so Google can see your internet address. This page does not.</li>
         <li><b>Continue with Google</b> takes you to Google to sign in, so Google knows you use hop.</li>
@@ -59,12 +59,12 @@
       <ul>
         <li><b>Anyone with a hop account</b> who types your username sees your name, and can ask to connect. Never your email.</li>
         <li><b>Your connections</b> see what you share that has an action on, and only those actions. Never which device holds it, where it lives, or anything switched off. They get what is let through.</li>
-        <li><b>You</b> see each request sent to you, with its question or instruction.</li>
-        <li><b>The person who runs the server</b> can see everything stored on it. Passwords and keys are only hashes there.</li>
+        <li><b>The person you send a request to</b> gets it, with its question or instruction and the name of your agent that sent it, such as "Claude Code on Maya's MacBook".</li>
+        <li><b>The person who runs the server</b> can see everything stored on it, but no password or whole key.</li>
       </ul>
 
       <h2>What hop does not do</h2>
-      <p>No ads. No selling of your data. No tracking or analytics scripts. hop sets one cookie only, for at most 10 minutes, during a Google sign in.</p>
+      <p>No ads. No selling of your data. No tracking or analytics scripts. hop sets one cookie, only during a Google sign in, and it ends within minutes.</p>
 
       <h2>How long, and how to leave</h2>
       <p>Except as said above, what hop keeps stays until your account is deleted. There is no end date today.</p>
