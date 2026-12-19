@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -65,6 +66,10 @@ func (g *standIn) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the stand-in Google refuses this authorize address", http.StatusBadRequest)
 			return
 		}
+		if q.Get("email") == "" && q.Get("deny") == "" { // a person at a real browser (E2E_HOLD) says who they are
+			io.WriteString(w, standInPage(q))
+			return
+		}
 		back := url.Values{"state": {q.Get("state")}}
 		if q.Get("deny") != "" { // the person cancels at Google
 			back.Set("error", "access_denied")
@@ -103,6 +108,26 @@ func (g *standIn) serve(w http.ResponseWriter, r *http.Request) {
 
 // idToken is an ID token as Google's token address gives it. Its signature
 // is made with a key of the stand-in's own: the server does not check it.
+// standInPage is the stand-in's "choose an account" page: the authorize
+// address again, with the person the form names.
+func standInPage(q url.Values) string {
+	var hidden strings.Builder
+	for k, vs := range q {
+		for _, v := range vs {
+			hidden.WriteString(`<input type="hidden" name="` + html.EscapeString(k) + `" value="` + html.EscapeString(v) + `">`)
+		}
+	}
+	return `<!doctype html><meta charset="utf-8"><title>Stand-in Google</title>
+<body style="font: 16px system-ui; max-width: 26em; margin: 4em auto">
+<h1 style="font-size: 20px">Stand-in Google (tests only)</h1>
+<form method="get" action="/authorize">` + hidden.String() + `
+<p><label>Email <input name="email" value="zoe@example.test" size="28"></label></p>
+<p><label>Name <input name="name" value="Zoe Hart" size="28"></label></p>
+<p><label>Email verified <select name="verified"><option>true</option><option>false</option></select></label></p>
+<p><button>Continue</button> <button name="deny" value="1">Cancel</button></p>
+</form></body>`
+}
+
 func idToken(claims map[string]any) string {
 	part := func(v any) string { b, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(b) }
 	signed := part(map[string]string{"alg": "HS256", "typ": "JWT"}) + "." + part(claims)
