@@ -4,6 +4,7 @@ import { useSession } from "./lib/auth";
 import { useMode } from "./lib/mode";
 import { clearNext, rememberNext, setSignedOut } from "./lib/next";
 import { SignIn } from "./pages/SignIn";
+import { Landing } from "./pages/Landing";
 import { Busy } from "./pages/Busy";
 import { MenuBar } from "./pages/MenuBar";
 import { Shell } from "./ui/Shell";
@@ -26,6 +27,7 @@ const Device = lazy(() => import("./pages/Device").then((m) => ({ default: m.Dev
 
 /** the rooms need an owner: through the client there is one; on its own the
     app signs in first, and so does the Hop app before this Mac is set up.
+    On its own, signed out, "/" is the landing page instead.
     /welcome has no rooms menu; every other page is in the Shell. */
 function Protected() {
   const mode = useMode();
@@ -42,6 +44,7 @@ function Protected() {
   }, [session]);
 
   if (out) {
+    if (mode.kind === "standalone" && location.pathname === "/") return <Landing />;
     // Park where they were going (a /device?code=... address) for after sign in.
     rememberNext(location.pathname + location.search);
     return <Navigate to="/signin" replace />;

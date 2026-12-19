@@ -40,7 +40,7 @@ const getSnapshot = () => items;
 export function Toaster() {
   const list = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   return (
-    <div className="toasts">
+    <div className="toasts" aria-live="polite">
       {list.map((t) => (
         <div key={t.id} className={"toast " + t.kind}>
           {t.msg}

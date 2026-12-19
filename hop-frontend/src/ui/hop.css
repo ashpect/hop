@@ -730,3 +730,33 @@ html.popover .toast { margin: 8px; }
 .clock.forever { background: var(--accent); }
 .dot.pulse { animation: hopPulse 2.2s ease-in-out infinite; }
 @keyframes hopPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(169, 118, 28, 0.35); } 50% { box-shadow: 0 0 0 7px rgba(169, 118, 28, 0); } }
+
+/* ---- the landing page: "/" on the website, signed out ---- */
+.land { min-height: 100vh; display: flex; flex-direction: column; }
+.land > main { flex: 1 0 auto; width: 100%; }
+.land-say { flex: 2 1 420px; gap: 24px; }
+.land-h { max-width: 720px; line-height: 1.15; }
+.land-points { list-style: none; margin: 0; padding: 0; max-width: 620px; }
+.land-points li { padding: 12px 0; color: var(--body); }
+.land-points li + li { border-top: 1px solid var(--rule); }
+.land-points strong { font-weight: 600; color: var(--ink); }
+.land-get { flex: 1 1 400px; gap: 16px; padding: 24px 26px 22px; }
+.land-get p { margin: 0; }
+.land-dl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.land-dl span { font-size: 13.5px; color: var(--meta); }
+.land-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: var(--body); }
+.land-steps li { display: flex; align-items: flex-start; gap: 12px; }
+.land-steps li > span:last-child { min-width: 0; padding-top: 3px; }
+.land-or { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.land-or > p:first-child { font-size: 14px; }
+.land-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.land-cmd .cmd { flex: 1 1 240px; min-width: 0; }
+.land-get > .note { padding-top: 14px; border-top: 1px solid var(--rule); }
+.land-get .note { color: var(--meta); }
+.land-get .note a { font-weight: 600; color: var(--accent-deep); }
+.land-foot { display: flex; flex-wrap: wrap; gap: 0 24px; padding: 6px 44px; border-top: 1px solid var(--edge); }
+.land-foot a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 600; color: var(--meta); }
+.land-foot a:hover { color: var(--accent-deep); }
+@media (max-width: 760px) {
+  .land-foot { padding: 6px 20px; }
+}
