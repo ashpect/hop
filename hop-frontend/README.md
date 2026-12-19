@@ -18,7 +18,8 @@ On start the app asks `GET /local/v1/status` on its own origin (contract 4.9):
 a 200 with the door's JSON means it runs through the client; a 401 means it
 was opened from the door without `hop open`, and the app says only that;
 anything else means it runs on its own. Then it asks `GET /api/v1/me` who the
-owner is, and shows sign in only when that fails.
+owner is, and shows sign in only when that fails; signed out, `/` is the
+landing page, with the download of the Mac app and a link to sign in.
 
 In the Hop app the door also answers before this Mac is set up. Setting up is
 four steps: sign in (`/signin`, step 1), the hop folder (`/signin` again while
@@ -78,13 +79,13 @@ npm run lint       # oxlint
 | `src/lib/testPage.tsx` | For the tests: a page rendered to markup in a mode, with its reads answered |
 | `src/ui/` | The design system of `hop-design.md` sections 4 and 5, and `hop.css` |
 | `src/rooms/` | Home, Requests, Resources, People, Rules, Activity, Devices, their pages, Settings and the learn pages |
-| `src/pages/` | Sign in (and steps 1 and 2 of the Hop app), the steps after Google, `/welcome` (steps 3 and 4), and `/device` (approving `hop init`) |
+| `src/pages/` | The landing page, sign in (and steps 1 and 2 of the Hop app), the steps after Google, `/welcome` (steps 3 and 4), and `/device` (approving `hop init`) |
 
 ## Pages
 
 | Path | Page |
 |---|---|
-| `/` | Home; the first Home while nothing waits, nothing is open, nothing happened lately, and nobody is connected or nothing is on |
+| `/` | Home; the first Home while nothing waits, nothing is open, nothing happened lately, and nobody is connected or nothing is on. On its own and signed out, the landing page: what hop is, and the newest `Hop.dmg` with how to install it |
 | `/welcome` | Setting up the Hop app, steps 3 and 4: connect your agent, then "You're set." Only with a door, and with no rooms menu |
 | `/requests` | Requests |
 | `/resources`, `/resources/:id` | Resources, and a resource's page. `?add=custom` opens "Add a custom resource" (not in this version yet) |

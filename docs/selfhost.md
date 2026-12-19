@@ -59,8 +59,8 @@ A computer that only allows and denies needs no client: the app at the server's 
 
 ## How a person signs up and connects
 
-1. Open the server's address in a browser and choose "Make an account": a username, a name, an email and a password.
-2. On each Mac that shares: `build/hop init --server <the address>`, then `build/hop run` and `build/hop open`.
+1. Open the server's address in a browser, click "Sign in", and choose "Make an account": a username, a name, an email and a password.
+2. On each Mac that shares: `build/hop init --server <the address>`, then `build/hop run` and `build/hop open`. Or the Hop app, from "Download for Mac" on the server's front page: it offers hop's public server, so in its first card click "Another server" and type this address.
 3. In the app: Connect Claude Code on the device's page, so it can send requests and answer them. Put a file or a folder in the hop folder (`~/Desktop/hop-shared`); every action starts off.
 4. In People, "Connect a person" with their username. The other person accepts.
 

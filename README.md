@@ -125,7 +125,7 @@ For working on hop: the server, a client and the app, all local. To only use hop
    ```
 
 2. Write the two scripts (`docs/startup.md`, step 3), then start the server in a terminal of its own (step 4). It serves the app from `build/app`.
-3. Open `http://127.0.0.1:3931` and make an account.
+3. Open `http://127.0.0.1:3931/signin` and make an account.
 4. Set this Mac up as a device, and approve it in the browser:
 
    ```bash

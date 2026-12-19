@@ -122,7 +122,7 @@ For `hop init` to send you to the dev server's device page instead, start the se
 
 ## 6. Make an account
 
-Open `http://127.0.0.1:3931`, choose "Make an account", and fill it in. The form calls `POST /api/v1/register`, then signs you in. Or with curl:
+Open `http://127.0.0.1:3931/signin`, choose "Make an account", and fill it in. The form calls `POST /api/v1/register`, then signs you in. Or with curl:
 
 ```bash
 curl -s -X POST http://127.0.0.1:3931/api/v1/register -H "Content-Type: application/json" \

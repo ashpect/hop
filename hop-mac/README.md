@@ -104,7 +104,7 @@ From any other place it cannot be switched on.
 
 A release is a tag. GitHub builds `Hop.dmg` from the tagged commit (`.github/workflows/release.yml`)
 and attaches it, with `install.sh` as it is in that commit, to a release of that tag. The README's
-install line and its download link point at the newest release, so a change to either reaches
+install line and its download link, and the website's front page (`hop-frontend/src/pages/Landing.tsx`), point at the newest release, so a change to either reaches
 people only with a release.
 The tag must be on `main` and must be the version the build gives that commit. The build refuses
 any other tag:

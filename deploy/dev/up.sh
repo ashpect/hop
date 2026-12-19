@@ -134,7 +134,7 @@ cat <<EOF
 
 hop is running at $address
 
-1. Make your account: open $address in a browser on $where, and choose "Make an account".
+1. Make your account: open $address in a browser on $where, click "Sign in", and choose "Make an account".
 2. Set up each Mac that shares as a device. With the client built from the hop repo there
    (docs/selfhost.md), run in that repo:
      build/hop init --server $address
