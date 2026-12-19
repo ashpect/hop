@@ -10,7 +10,7 @@ The one list of what is left. Last change: 2026-12-20. Points about the live ser
 | 2 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
 | 3 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
 | 4 | Google sign in: try it with your own account on the live site | It is on since 2026-12-20. Linking your account asks for its hop password once, so nobody else can do this try |
-| 5 | Google sign in for everyone: a privacy page for hop, then its address and the homepage on the Branding page of the Google client, then "Publish app" under Audience | Google publishes an app only with both addresses. Until then only the test users listed there can sign in with Google |
+| 5 | Google sign in for everyone: read the privacy page (`hop-frontend/public/privacy.html`, built), update the live site so `https://hop.ashpect.me/privacy.html` answers, then put that address and the homepage on the Branding page of the Google client, then "Publish app" under Audience | Google publishes an app only with both addresses. Until then only the test users listed there can sign in with Google. The page says that an account is deleted by you, by hand, on request through a GitHub issue |
 | 6 | Take any `CLERK_*` line out of `hop-backend/.env`, and `VITE_CLERK_PUBLISHABLE_KEY` out of `hop-frontend/.env`, by hand, if they hold one | Nothing reads them any more. They are not in git, and nobody else opens them |
 
 ## Known small problems in the code

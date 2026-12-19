@@ -35,6 +35,8 @@ MAYA=$(curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 
 The server serves the built app from `APP_DIR`, by default the folder `app` next to its binary (`docs/startup.md`). Every `GET` outside the server's own paths then answers from the app: a file of the build as it is, and any other path with the app's page, `index.html`, sent with `Cache-Control: no-cache`. So the app's own pages, such as `/signin` and `/device?code=...`, open on the server's address. The app's answers carry `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. The server's own paths are `/api/`, `/mcp`, `/oauth/`, `/.well-known/`, `/health` and `/connect/`: an unknown one is a 404, never the page. Other methods answer as before. With no app, `GET /` answers `Hello, World!` and every other unknown path 404.
 
+The privacy page is one such file of the build: `GET /privacy.html`, from `hop-frontend/public/privacy.html`, a static page with no script that loads nothing from another site. Caddy (`deploy/prod`) and the client's door serve the same file. The sign in card links to it.
+
 ```bash
 curl -s $HOP/ | head -2
 # <!doctype html>
