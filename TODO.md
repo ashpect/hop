@@ -1,6 +1,6 @@
 # What is open
 
-The one list of what is left. Last change: 2026-12-20. Points about the live server's safety are in `private/live-server.md`, not in git.
+The one list of what is left. Last change: 2026-12-19. Points about the live server's safety are in `private/live-server.md`, not in git.
 
 ## Needs Ashish
 
@@ -9,7 +9,7 @@ The one list of what is left. Last change: 2026-12-20. Points about the live ser
 | 1 | Answer `design/proposed-note-edits.md`: 107 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
 | 2 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
 | 3 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
-| 4 | Google sign in: try it with your own account on the live site | It is on since 2026-12-20. Linking your account asks for its hop password once, so nobody else can do this try |
+| 4 | Google sign in: try it with your own account on the live site | It is on since 2026-12-19. Linking your account asks for its hop password once, so nobody else can do this try |
 | 5 | Read the privacy page, `https://hop.ashpect.me/privacy.html` (`hop-frontend/public/privacy.html`): it speaks in your name | Google sign in is open to everyone since 2026-12-19: the Google app is "In production", and Google's page links this one. Yours to confirm: an account is deleted by you, by hand, on request through a GitHub issue (issues are public, the page offers no private contact); no ads and nothing sold; the page says nothing about backups or where the server stands |
 | 6 | Take any `CLERK_*` line out of `hop-backend/.env`, and `VITE_CLERK_PUBLISHABLE_KEY` out of `hop-frontend/.env`, by hand, if they hold one | Nothing reads them any more. They are not in git, and nobody else opens them |
 | 7 | Optional: "Verify branding" on the Branding page of the Google client | Until then Google's page says "continue to ashpect.me", not "hop". Google asks for proof that the domain is yours (a DNS record, through Google Search Console) and a home page that says what hop is without a sign in. Sign in works without it |
