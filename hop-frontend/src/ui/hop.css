@@ -575,6 +575,7 @@ button.row-name { padding: 0; border: 0; background: none; cursor: pointer; }
 .step-top { display: flex; flex-direction: column; gap: 6px; }
 .step-top .label { padding-bottom: 6px; }
 .step-top .h1 { font-size: 32px; }
+.step-top .mono { font-family: var(--mono); letter-spacing: 0.06em; color: var(--ink); white-space: nowrap; }
 .step-form { display: flex; flex-direction: column; gap: 22px; }
 .step-fields { display: flex; flex-direction: column; gap: 14px; }
 .step-fields .field-label { margin: 0 0 6px; font-size: 13.5px; }

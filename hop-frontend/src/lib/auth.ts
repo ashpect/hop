@@ -2,6 +2,7 @@
 // subscription so React components re-render on login/logout (via useSyncStore).
 import { useSyncExternalStore } from "react";
 import type { LoginResponse } from "../api/types";
+import { clearNext, setSignedOut } from "./next";
 import { queryClient } from "./queryClient";
 
 export interface Session {
@@ -62,6 +63,14 @@ export function clearSession(): void {
   // in this tab must not see this one's requests, grants or rules.
   queryClient.clear();
   emit();
+}
+
+/** Sign out, when the app runs on its own. Signing out on purpose is not an
+    interrupted errand: the next sign in lands home (lib/next.ts). */
+export function signOut(): void {
+  clearSession();
+  clearNext();
+  setSignedOut(true);
 }
 
 function subscribe(fn: () => void): () => void {

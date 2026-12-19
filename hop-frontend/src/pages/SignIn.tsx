@@ -1,40 +1,127 @@
 // Sign in. On its own (05-onboarding.md step 2) the card signs in, or makes
-// an account (register, then sign in); with a Clerk key there is a third
-// door, Continue with Google, lazily imported so with no key nothing of Clerk
-// loads. Through the client the owner is already signed in, so this page
-// sends them home. In the Hop app before this Mac is set up (mode setup) it
-// is step 1 of 4: signing in through the door registers this Mac; then step 2,
-// the hop folder (design: Main, OnbFolder). Steps 3 and 4 are /welcome.
-import { lazy, Suspense, useState } from "react";
+// an account (register, then sign in). When the server says Google sign in is
+// on, "Continue with Google" comes first; the server runs Google and comes
+// back here, and the steps after it are states of this page (lib/google.ts,
+// GoogleSteps.tsx). Through the client the owner is already signed in, so
+// this page sends them home. In the Hop app before this Mac is set up (mode
+// setup) it is step 1 of 4: signing in through the door registers this Mac,
+// or Google in the browser signs in for it, since Google refuses an app's own
+// window; then step 2, the hop folder (design: Main, OnbFolder). Steps 3 and
+// 4 are /welcome.
+import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Navigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { errorText } from "../api/http";
-import type { SetupStatus } from "../api/types";
+import type { LocalStatus, SetupStatus } from "../api/types";
 import { setSession, useSession } from "../lib/auth";
+import { GOOGLE_START, startByItself, swapHandover, takeFragment, wholeServer, type GoogleStep } from "../lib/google";
 import { caution } from "../lib/server";
 import { useMode } from "../lib/mode";
 import { peekNext } from "../lib/next";
-import { clerkEnabled, useClerkState } from "../lib/sso";
-import { StepCard } from "../components/AuthLayout";
-import { FolderLine, LinkButton, MainButton } from "../ui/parts";
+import { AuthWaiting, StepCard } from "../components/AuthLayout";
+import { FolderLine, LinkButton, MainButton, SecondButton } from "../ui/parts";
+import { GoogleMark } from "../ui/marks";
+import { BrowserWait, GooglePassword, GoogleUsername } from "./GoogleSteps";
 
-const GoogleButton = lazy(() => import("../auth/GoogleButton"));
+// Back from Google: the hand-over, in memory only, and where the swap is.
+type Google = { h: string } & ({ step: "swapping" } | GoogleStep);
 
 export function SignIn() {
   const mode = useMode();
   const session = useSession();
-  const clerk = useClerkState();
   const [isNew, setNew] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const setup = mode.kind === "setup" ? mode.status : null;
+  const alone = mode.kind === "standalone" && !session;
   const [f, setF] = useState({ username: setup?.username ?? "", name: "", email: "", password: "" });
   const [server, setServer] = useState(setup?.server ?? "");
   const [other, setOther] = useState(false);
+  const [browser, setBrowser] = useState(setup?.browser);
+  const [g, setG] = useState<Google | null>(null);
+  const [going, setGoing] = useState(false);
+
+  // Is Google on: this page's own server, or in the Hop app the card's
+  // server, asked again after a pause in typing. Never polled.
+  const typed = setup ? wholeServer(server) : "";
+  const [asked, setAsked] = useState(typed);
+  useEffect(() => {
+    const t = setTimeout(() => setAsked(typed), 600);
+    return () => clearTimeout(t);
+  }, [typed]);
+  const googleQ = useQuery({
+    queryKey: ["google", asked], queryFn: () => api.googleOn(asked), enabled: alone || !!(setup && asked),
+    refetchInterval: false, refetchOnWindowFocus: false, staleTime: Infinity,
+  });
+  const on = googleQ.data?.on === true && asked === typed;
+
+  // Every answer of the swap, from any step: a session goes on to the kept
+  // page (the redirect below), a step shows, or the card again in red.
+  async function swap(h: string, more: { username?: string; password?: string } = {}, first = false) {
+    const a = await swapHandover(h, more, first);
+    if ("session" in a) setSession(a.session);
+    else if ("step" in a) setG({ h, ...a.step });
+    else {
+      setG(null);
+      setErr(a.card);
+    }
+  }
+
+  // Back from Google, on its own: the address after "#" is read once.
+  useEffect(() => {
+    if (!alone) return;
+    const { handover, say } = takeFragment();
+    if (say) setErr(say);
+    if (handover) {
+      setG({ h: handover, step: "swapping" });
+      void swap(handover, {}, true);
+    }
+  }, [alone]);
+  // The Hop app's browser way goes on to Google by itself.
+  useEffect(() => {
+    if (alone && startByItself(on)) setGoing(true);
+  }, [alone, on]);
+  // Back from Google with the browser's Back, the page can come back as it was left.
+  useEffect(() => {
+    const shown = (e: PageTransitionEvent) => e.persisted && setGoing(false);
+    window.addEventListener("pageshow", shown);
+    return () => window.removeEventListener("pageshow", shown);
+  }, []);
 
   if (!setup && (mode.kind !== "standalone" || session)) return <Navigate to={peekNext()} replace />;
   if (setup?.step === "folder") return <FolderStep s={setup} />;
+
+  // A status of the door: still step 1, with or without a browser sign in;
+  // anything else (step 2, or hop running) loads the app again.
+  const took = (s: LocalStatus | SetupStatus) => {
+    if ("setup" in s && s.setup && s.step !== "folder") setBrowser(s.browser);
+    else window.location.assign("/");
+  };
+  if (setup && browser?.state === "waiting") return <BrowserWait b={browser} step={setup.username ? undefined : 1} took={took} />;
+
+  const toCard = () => {
+    setG(null);
+    setErr("");
+  };
+  if (g?.step === "swapping") return <AuthWaiting title="Almost in." line="hop is finishing your Google sign in." />;
+  if (g?.step === "username") return <GoogleUsername email={g.email} suggestion={g.suggestion} send={(more) => swap(g.h, more)} back={toCard} />;
+  if (g?.step === "password") return <GooglePassword email={g.email} username={g.username} send={(more) => swap(g.h, more)} back={toCard} />;
+
+  // On its own the browser goes to the server's start, which goes on to
+  // Google; in the Hop app the door opens the browser at the server.
+  async function google() {
+    setGoing(true);
+    setErr("");
+    if (!setup) return window.location.assign(GOOGLE_START);
+    try {
+      took(await api.setUpBrowser(server.trim()));
+    } catch (e) {
+      setErr(errorText(e)); // the door's refusals: the address, or a sign in waits already
+    }
+    setGoing(false);
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -61,6 +148,8 @@ export function SignIn() {
 
   // someone who comes back to the Hop app: no steps to count
   const back = !!setup?.username && !isNew;
+  // why the Hop app asks: a browser sign in that failed, or the door's reason
+  const said = (browser?.state === "failed" && browser.message) || setup?.message;
   const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
   const field = (id: string, label: string, k: keyof typeof f, more: object) => (
     <div>
@@ -76,20 +165,14 @@ export function SignIn() {
       line={isNew ? `Your username is how other people find you${setup ? "" : " on hop"}.`
         : back ? "Sign in to use hop on this Mac." : setup ? "Sign in to set hop up on this Mac." : "Sign in to answer what waits on you."}
     >
-      {setup?.message && <div className="say-amber" role="status">{setup.message}</div>}
+      {said && <div className="say-amber" role="status">{said}</div>}
 
-      {clerkEnabled && !setup && (
+      {on && (
         <div>
-          {clerk.status === "error" && (
-            <div className="say-amber" role="status" style={{ marginBottom: 14 }}>
-              {clerk.notConfigured
-                ? "Google sign-in is not on for this server. Use your username and password below."
-                : clerk.message || "Google sign-in did not finish. Use your username and password below."}
-            </div>
-          )}
-          <Suspense fallback={<div style={{ height: 68 }} />}>
-            <GoogleButton busy={clerk.status === "exchanging"} />
-          </Suspense>
+          <SecondButton onClick={() => void google()} disabled={going} className="wide-btn" style={{ marginTop: 0 }}>
+            <GoogleMark />
+            {going ? "Taking you to Google…" : "Continue with Google"}
+          </SecondButton>
           <div className="or"><span />or<span /></div>
         </div>
       )}

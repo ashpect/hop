@@ -3,15 +3,15 @@
 The owner's app: the UI for the client (`00-overview.md`, "Who does what").
 It is built to the canvas in `../design/app-canvas/` and the rules in
 `../hop-design.md`, and it speaks the owner's API of `../docs/internals.md`
-part 3. Stack: Vite, React 19, TypeScript, TanStack Query, react-router, and
-`@clerk/clerk-react` for the optional Google sign-in. No UI kit.
+part 3. Stack: Vite, React 19, TypeScript, TanStack Query and react-router.
+No UI kit.
 
 ## Three ways to open it
 
 | Way | How | Signing in |
 |---|---|---|
 | Through the client | `hop run` serves the built app on `127.0.0.1:3941`, and `hop open` opens it | None: the client's local door adds the device's credential |
-| On its own | `npm run dev` (or any host that passes `/api` to the server) | The password form, and Google when a Clerk key is set |
+| On its own | `npm run dev` (or any host that passes `/api` to the server) | The password form, and "Continue with Google" when the server says Google sign in is on |
 | Fixtures | `VITE_FIXTURES=1 npm run dev` | None: the sample world of `hop-design.md` section 9, in memory |
 
 On start the app asks `GET /local/v1/status` on its own origin (contract 4.9):
@@ -46,7 +46,6 @@ Read when Vite starts, from the shell or `.env` (see `.env.example`).
 | `VITE_API_BASE` | `http://127.0.0.1:3931` | Where the dev server passes `/api` on to: the hop server |
 | `VITE_PORT` | `5191` | The dev server's port. If it is taken, Vite stops |
 | `VITE_FIXTURES` | unset | `1`: the app answers from the sample world, with no server |
-| `VITE_CLERK_PUBLISHABLE_KEY` | unset | Turns on "Continue with Google". Unset: no Clerk code loads |
 
 ## Scripts
 
@@ -74,11 +73,12 @@ npm run lint       # oxlint
 | `src/lib/rules.ts` | Rules: what a rule did and has left, what ends soon, what goes in the chat box |
 | `src/lib/queries.ts` | Each room's reads (they poll every 5 seconds) and changes |
 | `src/lib/mode.ts` | Through the client, on its own, or fixtures |
+| `src/lib/google.ts` | Google sign in: the start address, the address the server comes back to, the Hop app's browser way |
 | `src/lib/server.ts` | Change server: the caution for a plain http address beyond a home network; paths as `~/...` |
 | `src/lib/testPage.tsx` | For the tests: a page rendered to markup in a mode, with its reads answered |
 | `src/ui/` | The design system of `hop-design.md` sections 4 and 5, and `hop.css` |
 | `src/rooms/` | Home, Requests, Resources, People, Rules, Activity, Devices, their pages, Settings and the learn pages |
-| `src/pages/` | Sign in (and steps 1 and 2 of the Hop app), `/welcome` (steps 3 and 4), the Google steps, and `/device` (approving `hop init`) |
+| `src/pages/` | Sign in (and steps 1 and 2 of the Hop app), the steps after Google, `/welcome` (steps 3 and 4), and `/device` (approving `hop init`) |
 
 ## Pages
 
@@ -96,6 +96,24 @@ npm run lint       # oxlint
 | `/learn/sharing`, `/learn/hop`, `/learn/custom` | How hop works, in pictures of the app's own parts |
 | `/device?code=HOP-XXXXXX` | Approving a device's sign-in (`hop init`) |
 | `/signin` | Sign in, when the app runs on its own; in the Hop app, steps 1 and 2 of setting up |
+
+## Google sign in
+
+The hop server runs Google sign in itself; the app has no setting for it and
+loads nothing from Google. The card asks `GET /api/v1/auth/google` (in the Hop
+app, at the card's server) and shows "Continue with Google" only when the
+answer is `{"on":true}`. On its own the button goes to
+`/api/v1/auth/google/start`; the server comes back to `/signin#google=<hand-over>`,
+and the page takes the hand-over out of the address and posts it to
+`POST /api/v1/auth/google/swap`. The answer is a session, or a step of
+`/signin`: "Pick your username." for a new person, "You have an account." to
+link the account that has the email, with its password once. A Google error
+comes back as `#google_error=again` or `=unverified`, which the page turns
+into its own sentence. In the Hop app, Google cannot be used in the app's own
+window: the button asks the door (`POST /local/v1/setup/browser`), which opens
+the browser at the server's `/device?code=...&with=google`; that page goes on
+to Google by itself, and the card reads "Finish in your browser." with the
+code to approve until the browser approves this Mac.
 
 "Set a rule" and Edit on a saved rule go to `/rules` with router state
 `{ say: "<sentence>" }`: the sentence goes into the chat box and nothing is

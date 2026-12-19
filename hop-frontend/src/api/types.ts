@@ -174,7 +174,9 @@ export interface LocalStatus {
 // The Hop app's door before this Mac is set up: step 1, sign in, or with step
 // "folder" step 2, signed in with no hop folder yet. hop_folder is the folder
 // "Use this folder" makes, and message says why none can be taken ("" when it can).
-export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string }
+// browser: the Hop app's sign in in the browser, "waiting" (verify_url,
+// user_code) or "failed" (message); only while one waits or after one failed.
+export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string; browser?: ServerChange }
 // POST /local/v1/setup: sign in, or with new make the account first.
 export interface SetupRequest { server: string; username: string; password: string; new?: boolean; name?: string; email?: string }
 // Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).
@@ -185,6 +187,7 @@ export interface ServerChange {
   message?: string;    // failed: what went wrong, in plain words
   old_server?: string; // done: the server it left, which still lists the device
   device_id?: string;  // done: this device's id on the new server
+  user_code?: string;  // waiting, in the Hop app's browser sign in only: the code to approve
 }
 
 // The Hop app's shell answers these (window.webkit.messageHandlers.hopAsk).
@@ -209,12 +212,15 @@ export interface RegisterResponse { id: string; username: string; name: string; 
 export interface LoginRequest { username: string; password: string }
 export interface LoginResponse { id: string; username: string; name: string; email: string; token: string }
 
-// Google sign-in: a Clerk session token in, a hop session (or "pick a
-// username first") out.
-export interface ClerkExchangeRequest { clerk_token: string }
-export interface NeedsUsernameResponse { needs_username: true; signup_token: string }
-export type ClerkAuthResponse = (LoginResponse & { needs_username?: false }) | NeedsUsernameResponse;
-export interface ClerkCompleteRequest { signup_token: string; username: string; name?: string }
+// Google sign in, run by the server. GET /api/v1/auth/google says whether it
+// is on; POST /api/v1/auth/google/swap trades the hand-over of the address for
+// a session, or asks for a username (a new account) or a password (to link).
+export interface GoogleOn { on: boolean }
+export interface GoogleSwapRequest { handover: string; username?: string; password?: string }
+export type GoogleSwapResponse =
+  | LoginResponse
+  | { step: "username"; email: string; suggestion: string }
+  | { step: "password"; email: string; username: string };
 
 // The browser half of a device's sign-in (hop init).
 export interface DeviceInfoResponse { hostname: string; expires_at: string }
