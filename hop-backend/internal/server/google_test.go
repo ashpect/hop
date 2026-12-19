@@ -6,12 +6,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"html"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -813,6 +815,67 @@ func TestGoogleCannotTakeAnAccountByEmailAlone(t *testing.T) {
 	var n int
 	if e.conn.QueryRow(`SELECT COUNT(*) FROM users WHERE google_sub = ?`, p3.Get("sub")).Scan(&n); n != 0 {
 		t.Errorf("%d accounts with the second Google account", n)
+	}
+
+	// An account with no password and no Google account: one the old sign in
+	// with Clerk made. Only the missing password refuses it.
+	c := e.register()
+	if _, err := e.conn.Exec(`UPDATE users SET password = '' WHERE id = ?`, c.id); err != nil {
+		t.Fatal(err)
+	}
+	p4 := e.person()
+	p4.Set("email", c.username+"@example.test")
+	b4 := e.browser()
+	h4 := b4.handover(p4)
+	refused(t, "no password and no Google account, none given", b4.swap(map[string]string{"handover": h4}), http.StatusConflict, google.CannotLink)
+	refused(t, "no password and no Google account, one given", b4.swap(map[string]string{"handover": h4, "password": gatePassword}), http.StatusConflict, google.CannotLink)
+	if e.conn.QueryRow(`SELECT COUNT(*) FROM users WHERE id = ? AND google_sub IS NOT NULL`, c.id).Scan(&n); n != 0 {
+		t.Error("the account with no password was linked")
+	}
+}
+
+// Two swaps of one hand-over at once, each with its own username, as a double
+// click or two tabs send them: one account is made, one swap gets its
+// session, and the other is told the sign in has ended (2.8, the 410 of a
+// race). MySQL names the email's key first, so the key alone cannot tell.
+func TestGoogleSignUpTwiceAtOnceMakesOneAccount(t *testing.T) {
+	e := newGoogleEnv(t, nil)
+	for round := 1; round <= 5; round++ {
+		p := e.person()
+		b := e.browser()
+		h := b.handover(p)
+		name := strings.TrimSuffix(p.Get("email"), "@example.test")
+		var wg sync.WaitGroup
+		got := make([]string, 2)
+		for i, username := range []string{name + "a", name + "b"} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				body, _ := json.Marshal(map[string]string{"handover": h, "username": username})
+				req, _ := http.NewRequest(http.MethodPost, e.url+"/api/v1/auth/google/swap", bytes.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Cookie", b.cookie)
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					got[i] = err.Error()
+					return
+				}
+				text, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				got[i] = strconv.Itoa(resp.StatusCode) + " " + strings.TrimSpace(string(text))
+				if resp.StatusCode == http.StatusOK && strings.Contains(got[i], `"token"`) {
+					got[i] = "200 a session" // its token stays out of the test's output
+				}
+			}()
+		}
+		wg.Wait()
+		slices.Sort(got)
+		if got[0] != "200 a session" || got[1] != "410 "+google.Ended {
+			t.Errorf("round %d: %q, want one session and one 410 %q", round, got, google.Ended)
+		}
+		if n := e.accounts(p); n != 1 {
+			t.Errorf("round %d: %d accounts, want 1", round, n)
+		}
 	}
 }
 

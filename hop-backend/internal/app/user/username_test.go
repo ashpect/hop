@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
+
 	"github.com/conscience-ai/netlayer/internal/app/auth"
 	"github.com/conscience-ai/netlayer/internal/app/db"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
@@ -264,6 +266,34 @@ func TestBcryptNeverMatchesAnEmptyHash(t *testing.T) {
 	for _, pw := range []string{"", " ", "hunter2", "$2a$10$"} {
 		if err := auth.CheckPassword("", pw); err == nil {
 			t.Errorf("bcrypt matched password %q against an empty hash", pw)
+		}
+	}
+}
+
+// raceRepo is the database in a race of two sign ups: another account with
+// the same email lands just before this one, and MySQL's 1062 names the email
+// key, the first unique key it checks. otherSub is that account's Google
+// account: the same one when the race is two swaps of one Google sign in.
+type raceRepo struct {
+	*stubUserRepo
+	otherSub string
+}
+
+func (r raceRepo) AddUser(u *db.User) (*db.User, error) {
+	other := *u
+	other.Username, other.GoogleSub = "the-other", r.otherSub
+	r.added = append(r.added, &other)
+	return nil, &mysql.MySQLError{Number: 1062, Message: "Duplicate entry '" + u.Email + "' for key 'users.email'"}
+}
+
+// The swap that loses a race with the same Google account has ended (410),
+// whatever key MySQL names; another account that took the email meanwhile is
+// still "This email is already registered".
+func TestAGoogleSignUpThatLosesARaceHasEnded(t *testing.T) {
+	for otherSub, want := range map[string]error{"sub-1": ErrGoogleAccountExists, "sub-2": ErrEmailTaken, "": ErrEmailTaken} {
+		svc := NewUserService(raceRepo{&stubUserRepo{existing: map[string]bool{}}, otherSub}, "s3cret", time.Hour)
+		if _, err := svc.CreateGoogleUser("sub-1", "gina@example.test", "gina", "Gina Rao"); !errors.Is(err, want) {
+			t.Errorf("the other account's Google account %q: %v, want %v", otherSub, err, want)
 		}
 	}
 }

@@ -136,7 +136,7 @@ The swap takes `{"handover": "<H>"}`, plus `"username"` on the username step or 
 | 401 | `Invalid password` | The password step, counted as at login |
 | 409 | `The hop account with this email cannot be linked to this Google account.` | The account with the email has a Google account already, or no password |
 | 409 | `This username is already taken`, `This email is already registered` | The username step |
-| 410 | `That Google sign in has ended. Start again with Google.` | No cookie, another browser's cookie, two cookies of the name, a hand-over that does not match, or one that gave a session already |
+| 410 | `That Google sign in has ended. Start again with Google.` | No cookie, another browser's cookie, two cookies of the name, a hand-over that does not match, or one that gave a session already; also the username step of the same hand-over sent twice at once, to the one that did not make the account |
 | 429 | `Too many wrong passwords. Try again in 15 minutes.` | The password step |
 
 A hand-over gives one session: the server keeps the spent ones in memory until the cookie would end, so a restart forgets them. An account made with Google has no password: `/api/v1/login` and the OAuth page answer it `This account signs in with Google.` (403). Its email is Google's, and its name Google's, tidied by the name rule.

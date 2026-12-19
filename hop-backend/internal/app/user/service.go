@@ -210,11 +210,16 @@ func (s *UserService) CreateGoogleUser(sub, email, rawUsername, name string) (*S
 		CreatedAt: time.Now().UTC(),
 	})
 	if err != nil {
-		// Two at once both pass the checks above; the unique keys decide. The
-		// 1062 message ends with the key's name, which is what is read: the
-		// value before it is the person's own text.
+		// Two at once both pass the checks above; the unique keys decide. Two
+		// swaps of one Google sign in clash on the email's key first, so the
+		// Google account is looked up again. Else the 1062 message ends with
+		// the key's name, which is what is read: the value before it is the
+		// person's own text.
 		var mysqlErr *mysql.MySQLError
 		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			if _, err := s.userRepo.GetUserByGoogleSub(sub); err == nil {
+				return nil, ErrGoogleAccountExists
+			}
 			switch {
 			case strings.HasSuffix(mysqlErr.Message, "google_sub'"):
 				return nil, ErrGoogleAccountExists
