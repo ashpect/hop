@@ -10,6 +10,7 @@ import { renderPage } from "../lib/testPage";
 import { SignIn } from "./SignIn";
 import { GooglePassword, GoogleUsername } from "./GoogleSteps";
 import { AgentStep, ReadyStep, Welcome } from "./Welcome";
+import privacy from "../../public/privacy.html?raw";
 
 const SERVER = "https://hop.ashpect.me";
 const setup = (o: Partial<SetupStatus> = {}): Mode => ({
@@ -26,14 +27,14 @@ const google = (server: string, on: boolean): [unknown[], unknown] => [["google"
 describe("step 1, sign in", () => {
   it("says that signing in sets this Mac up, with another server a click away", () => {
     const { words, html } = renderPage(<SignIn />, setup());
-    expect(words).toBe("hop . Step 1 of 4 Welcome to hop. Sign in to set hop up on this Mac. Username Password Sign in Make an account Another server");
+    expect(words).toBe("hop . Step 1 of 4 Welcome to hop. Sign in to set hop up on this Mac. Username Password Sign in Make an account Another server Privacy");
     expect(html).not.toContain('class="or"');
     expect(html).not.toContain("hop folder");
     expect(renderPage(<SignIn />, setup(), [google(SERVER, false)]).words).not.toContain("Google");
   });
   it("has Continue with Google above the form when the card's server says it is on", () => {
     const { words, html } = renderPage(<SignIn />, setup(), [google(SERVER, true)]);
-    expect(words).toBe("hop . Step 1 of 4 Welcome to hop. Sign in to set hop up on this Mac. Continue with Google or Username Password Sign in Make an account Another server");
+    expect(words).toBe("hop . Step 1 of 4 Welcome to hop. Sign in to set hop up on this Mac. Continue with Google or Username Password Sign in Make an account Another server Privacy");
     expect(html).toContain('class="or"');
     // another server's answer is not this one's
     expect(renderPage(<SignIn />, setup(), [google("https://other.example", true)]).words).not.toContain("Google");
@@ -42,7 +43,7 @@ describe("step 1, sign in", () => {
     const said = "This device was removed, or its sign in ended. Sign in again.";
     const { words, html } = renderPage(<SignIn />, setup({ username: "maya", message: said }));
     expect(html).toContain('value="maya"');
-    expect(words).toBe(`hop . Welcome back. Sign in to use hop on this Mac. ${said} Username Password Sign in Make an account Another server`);
+    expect(words).toBe(`hop . Welcome back. Sign in to use hop on this Mac. ${said} Username Password Sign in Make an account Another server Privacy`);
     expect(renderPage(<SignIn />, setup()).html).not.toContain("say-amber");
   });
 });
@@ -59,7 +60,7 @@ describe("step 1, Google in the browser", () => {
   it("shows the card again with why it failed, where the door's reason goes", () => {
     const message = "Nobody approved this Mac in time. Try again.";
     const { words, html } = renderPage(<SignIn />, setup({ browser: { state: "failed", server: SERVER, message } }), [google(SERVER, true)]);
-    expect(words).toBe(`hop . Step 1 of 4 Welcome to hop. Sign in to set hop up on this Mac. ${message} Continue with Google or Username Password Sign in Make an account Another server`);
+    expect(words).toBe(`hop . Step 1 of 4 Welcome to hop. Sign in to set hop up on this Mac. ${message} Continue with Google or Username Password Sign in Make an account Another server Privacy`);
     expect(html).toContain(`<div class="say-amber" role="status">${message}</div>`);
   });
 });
@@ -99,9 +100,17 @@ describe("sign in on its own", () => {
   it("is today's card when Google is off", () => {
     for (const data of [[google("", false)], []]) {
       const { words, html } = renderPage(<SignIn />, { kind: "standalone" }, data);
-      expect(words).toBe("hop . Welcome back. Sign in to answer what waits on you. Username Password Sign in New here? Make an account");
+      expect(words).toBe("hop . Welcome back. Sign in to answer what waits on you. Username Password Sign in New here? Make an account Privacy");
       expect(html).not.toContain('class="or"');
     }
+  });
+  it("links the privacy page in a tab of its own; the page runs no script and loads nothing from another site", () => {
+    const link = '<a class="step-foot" href="/privacy.html" target="_blank" rel="noreferrer">Privacy</a>';
+    expect(renderPage(<SignIn />, { kind: "standalone" }).html).toContain(link);
+    expect(renderPage(<SignIn />, setup()).html).toContain(link);
+    expect(privacy).toContain("<h1>Privacy</h1>");
+    expect(privacy).not.toMatch(/<script|@import|url\(|\u2014/i);
+    for (const a of privacy.match(/https?:\/\/[^"'\s<]+/g) ?? []) expect(a).toMatch(/^https:\/\/github\.com\/ashpect\/hop\//);
   });
 });
 

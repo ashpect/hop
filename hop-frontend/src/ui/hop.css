@@ -587,6 +587,8 @@ button.row-name { padding: 0; border: 0; background: none; cursor: pointer; }
 .step-acts .link { padding: 0 10px; }
 .step-alt { display: inline-flex; align-items: center; margin-left: 10px; font-size: 14px; color: var(--meta); }
 .step-acts .step-alt .link { padding: 0 6px; }
+.step-foot { align-self: flex-start; display: inline-flex; align-items: center; min-height: 36px; margin: -10px 0 -8px; font-size: 13px; font-weight: 600; color: var(--meta); }
+.step-foot:hover { color: var(--accent-deep); }
 .btn-quiet.big { padding: 0; font-size: 14.5px; }
 .folder { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
 .folder.boxed { padding: 14px 16px; border: 1px solid var(--edge); border-radius: 14px; }
