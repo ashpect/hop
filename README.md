@@ -35,7 +35,7 @@ To build it yourself instead: [hop-mac/README.md](hop-mac/README.md).
 
 ### 2. Set it up, in four steps
 
-1. **Welcome to hop.** Sign in, or choose "Make an account". The people you share with need an account on the same server. For a server of your own (`docs/selfhost.md`), click "Another server" and type its address.
+1. **Welcome to hop.** Sign in, or choose "Make an account". Or click "Continue with Google", when the server has it: Google finishes in your browser, where you approve the code Hop shows, and Hop goes on by itself. The people you share with need an account on the same server. For a server of your own (`docs/selfhost.md`), click "Another server" and type its address.
 2. **Your hop folder.** Hop makes a folder of its own on your Desktop, `~/Desktop/hop-shared` (`hop-shared-2` and on when that one holds things already). Click "Use this folder". macOS may ask whether Hop may use your Desktop: allow it.
 3. **Connect your agent.** Next to Claude Code, click "Connect". This shares nothing. The other agents come later. "Not now" leaves it for the device's page in Devices. Then start a new Claude Code session: one that was already open does not see hop.
 4. **You're set.** Check that "Open Hop when you log in" is on, so your things can be reached, and click "Open hop".

@@ -46,9 +46,13 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A05-6 | The hop folder's place | no (A02-9) |
 | A05-7 to A05-9 | Hop.app: its folder, opening at login, one person at a time | no |
 | A05-10 to A05-13 | Onboarding in four steps, moving the hop folder, signing out, the learn pages | no |
-| G1 to G5, G-S1, G-S3, G-S4, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
+| A05-14 | Sign in with Google, run by the hop server | yes |
+| A05-15 | One account for one email: the password once to link | yes |
+| A05-16 | An account made with Google has no password | yes |
+| A05-17 | Hop.app signs in with Google in the browser | yes |
+| G1 to G5, G-S1, G-S3 to G-S5, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
 | GR1 to GR14 | Gaps from the reviews, not fixed | see each |
-| P1 to P9, P-S1 to P-S5, PC1, PC2, PA1 to PA10, PJ1, PF1, PF2 | Proposed lines from the builders | see each |
+| P1 to P9, P-S1 to P-S5, PC1, PC2, PA1 to PA11, PJ1, PF1, PF2 | Proposed lines from the builders | see each |
 | PR1 to PR3 | Proposed lines from the reviews | see each |
 
 ## 1. Assumptions
@@ -290,6 +294,30 @@ The build followed the proposed answer of most open points. Where it did not, or
 - Proposed: nothing in the notes.
 - Why: your words: "this could be very important part while onboarding".
 
+**A05-14. Sign in with Google.** Changes the code.
+- Note: `05-onboarding.md` line 19, step 2, and line 118, open point 5.
+- As it is: "2. Sign in | Signs in, and picks a username the first time" and "Proposed: left to the build, with one rule: a new device never needs a code typed in."
+- The build: the sign in card has "Continue with Google" above the username and password when the server has `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The hop server talks to Google itself, with no outside sign-in service. A first Google sign in picks a username, filled in from the email. Google must say the email is verified.
+- Proposed, step 2: "Signs in with a username and password, or with Google. A first sign in with Google picks a username."
+- Why: your words of 2026-12-19: "instead of password, people could just say Google sign in" and "I just want to use our own hop".
+
+**A05-15. One account for one email.** Changes the code.
+- Note: no note says that an account has an email.
+- The build: Google finds the account that has its email, in any case. The first time, hop asks for that account's password once, and from then on Google signs in to it. hop never checked the email typed at sign up, so the email alone does not open an account. When the account with that email is linked to another Google account already, Google is refused: "The hop account with this email cannot be linked to this Google account."
+- Proposed: a new line under step 2 of `05-onboarding.md`: "Google finds the account that has its email. The first time, you type that account's password once."
+- Why: your words: "Say I signed up with an email and password, but I then ... use the same email to sign in. That should work."
+
+**A05-16. An account made with Google has no password.** Changes the code.
+- The build: it signs in only with Google. A password typed for it gets "This account signs in with Google.", on the sign in page, in Hop.app's first step, and on the page that connects claude.ai or ChatGPT. A password cannot be added later, and Google cannot be taken off an account.
+- Proposed: nothing in the notes.
+- Why: your words: "if someone has signed up from Google and they're trying to log in through password with the same email, that won't work because obviously they don't have a password."
+
+**A05-17. Hop.app signs in with Google in the browser.** Changes the code.
+- Note: `00-overview.md` line 112, decision 40, and `05-onboarding.md` line 64.
+- The build: Google refuses to sign in inside an app's own window. In Hop.app's first step, "Continue with Google" opens your browser, which goes straight on to Google. You sign in there, check that the code on the page is the one Hop.app shows, click "Approve this device", and Hop.app goes on to its second step by itself. It is the sign in of `hop init` (A05-5). Nothing is typed.
+- Proposed: nothing. Decision 40 holds: the owner signs in, by way of the browser.
+- Why: Google's rule for apps that show web pages in their own window.
+
 ## 2. Gaps: where the build does less than a note says
 
 ### From the contract (`docs/internals.md`)
@@ -428,6 +456,15 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: a rule answers the waiting requests when it is accepted, if it covers that moment. A rule accepted to start later ("from 3 PM to 5 PM") does not settle the requests that still wait when it starts: they stay in Requests, and the asker's agent, sending the same request again, is still told "Access request not approved yet." When the owner clicks Allow on one while a deny rule answers, the rule answers it: no grant is made, nothing runs, and the log says "Your rule denied Dev Mehta read on project-atlas". The app shows no message for that case; the line appears in "Answered today". Deny refuses it as the owner's Deny.
 - Proposed: say whether a sweep should settle waiting requests when a rule starts.
 - Why: the review found that Allow during such a deny ran the request on a grant that ended at once (RSA-3); the fix keeps to what Allow touches.
+
+### From the Google sign in build
+
+**G-S5. An account made with Google cannot connect claude.ai or ChatGPT through hop's own page.**
+- Note: none; `docs/contract.md`, the OAuth part.
+- As it is: the page that connects claude.ai or ChatGPT (`/oauth/authorize`) takes a username and a password.
+- The build: an account made with Google is told there "This account signs in with Google." It can still connect Claude Code with Hop.app.
+- Proposed: keep it so, or add "Continue with Google" to that page later.
+- Why: this build was for the app and Hop.app.
 
 ### From the reviews, not fixed
 
@@ -689,6 +726,12 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: Edit beside a rule on a person's page puts "Change this rule: <its sentence>" into the chat box, and the app sends that rule's id with the message. The conversation runs as always, and an answer may change any part of the rule (decision 26). The card that follows says first "This replaces your rule: <the old rule's sentence>", then "Dev's grant on project-atlas ends with it." when that rule made a live grant. On Accept the new rule is saved and the old one is revoked, with the grants it made, in the same step. A remove card, Start over, or a rule that stopped answering meanwhile replaces nothing. Never tried against the real model (G-S4).
 - Proposed, added to `01-policy-addition.md` after "The card's wording" (line 104): "Edit beside a saved rule starts a conversation about changing it. The card then says first "This replaces your rule: <its sentence>", and "Dev's grant on project-atlas ends with it." when the rule made a live grant. On Accept the new rule is saved and the old one is revoked in one step (decision 17). Its grants end with it, as on any revoke (decision 14)."
 - Why: the review found that Edit only added a rule beside the old one, which went on answering after the edited rule ended, and nothing on the card said so (finding F2).
+
+**PA11. The sign in card with Google.**
+- Note: `hop-design.md` line 568, 6.8 Onboarding.
+- As it is: "1. "Welcome to hop.": sign in, or make an account. "Another server" is a quiet link."
+- Proposed: "1. "Welcome to hop.": "Continue with Google" when the server has it, then "or", then sign in or make an account. "Another server" is a quiet link. In Hop.app, Google finishes in the browser, and the card reads "Finish in your browser.", with the code to approve, until the browser approves this Mac. A first Google sign in picks a username ("Pick your username."). Google with the email of an account made with a password asks for that password once ("You have an account.")."
+- Why: the design has no Google button. The build puts it where the old one was, as a second button above the form.
 
 ### From the join (`build/join`)
 

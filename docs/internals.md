@@ -32,7 +32,7 @@ As built: when the three parts were joined (branch `build/join`), the difference
 | `internal/app/apikey` | KEEP: keys for `/mcp`. The client makes one with its device credential to connect Claude Code |
 | `internal/app/auth` | CHANGE: `Identity` gains `DeviceID string`, set when the caller used a device credential |
 | `internal/app/callback` | REMOVE: answers of async agent receivers |
-| `internal/app/clerkauth` | KEEP: Google sign-in, as today |
+| `internal/app/google` | NEW: Google sign in, run by the server itself with the standard library and golang-jwt (3.1, `docs/contract.md`). It replaced `clerkauth`, which is gone with every `CLERK_*` setting |
 | `internal/app/config` | CHANGE: settings in part 10 (drop `ALLOW_PRIVATE_ENDPOINTS` and `ENCRYPTION_KEY`; `ANTHROPIC_MODEL` becomes the screen's model; add `HOP_FAKE_MODEL`, `ASK_BUDGET_PER_WEEK`, `APP_BASE_URL`; `ANTHROPIC_API_KEY` is not required while `HOP_FAKE_MODEL` is set) |
 | `internal/app/connection` | CHANGE: remove clears the new tables (part 2); new route revoke-everything; the list gains `last_asked_at` |
 | `internal/app/crypto` | REMOVE: it only sealed daemon secrets |
@@ -80,7 +80,7 @@ New packages, names suggested (the server builder may name them otherwise):
 
 | Table | What happens |
 |---|---|
-| `users` | KEEP, unchanged |
+| `users` | KEEP, with `google_sub` added for Google sign in. `clerk_user_id`, of the old Google sign in, leaves the `CREATE TABLE`; a database that has it keeps it, unused |
 | `connections` | KEEP, unchanged |
 | `resource_types` | REMOVE |
 | `resource_permissions` | REMOVE |
@@ -114,7 +114,7 @@ New packages, names suggested (the server builder may name them otherwise):
 
 ### The tables
 
-`users`, `connections`, `rule_conversations`, `rule_messages`, `device_codes` and the three `oauth_` tables keep the exact `CREATE TABLE` they have in `db.go` today. `api_keys` keeps it with one column and its index added, through `ensureColumn` and `ensureIndex` on a database made before: `device_id CHAR(36) NULL`, the device whose credential made the key, NULL for a key made with a web session. The others:
+`users`, `connections`, `rule_conversations`, `rule_messages`, `device_codes` and the three `oauth_` tables keep the exact `CREATE TABLE` they have in `db.go` today. `users` has `google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL` with `UNIQUE KEY uniq_users_google_sub`, the Google account (`sub`) linked to it, NULL when none, added through `ensureColumn` and `ensureIndex` on a database made before (`docs/db.md`). `api_keys` keeps it with one column and its index added, through `ensureColumn` and `ensureIndex` on a database made before: `device_id CHAR(36) NULL`, the device whose credential made the key, NULL for a key made with a web session. The others:
 
 ```sql
 -- One device of an owner: one install of a client.
@@ -411,7 +411,7 @@ These keep their path, body, reply and errors exactly as `docs/contract.md` desc
 |---|---|---|
 | `GET /health` | anyone | |
 | `POST /api/v1/register`, `POST /api/v1/login` | anyone | A new account no longer gets built-in resources |
-| `POST /api/v1/auth/clerk`, `POST /api/v1/auth/clerk/complete` | anyone | |
+| `GET /api/v1/auth/google`, `/start`, `/callback`, `POST /api/v1/auth/google/swap` | anyone | Google sign in (`docs/contract.md`). Only the first has CORS: the Hop app's page asks it from the door's address |
 | `GET /api/v1/me`, `PUT /api/v1/me` | owner | Home greets by `name` |
 | `POST /api/v1/getUserByUsername` | owner | "Connect a person" |
 | `POST /api/v1/connections/request`, `/accept`, `/decline` | owner | 05 open point 4: Accept and Decline in People |
@@ -697,9 +697,9 @@ Anyone with the token: it is the credential, made when the asker's agent is told
 | Settings | `GET /api/v1/me`, `GET /api/v1/resources` (how many of this device's files and folders are in the hop folder, and on); with a door `GET /local/v1/status` and `GET /local/v1/server/change`; in the Hop app's window the shell's `{ask: "login"}` (4.11) | with a door `POST /local/v1/open-folder`, `POST /local/v1/server/change` and `/stop`; in the Hop app's window the shell's `{ask: "folder"}`, then `POST /local/v1/folder/move`, and `{login}`; Sign out as in the icon's menu |
 | The icon's menu (every page with the rooms menu) | `GET /api/v1/me`; with a door `GET /local/v1/status` | with a door `POST /local/v1/open-folder`. Sign out: in the Hop app it asks first, then `POST /local/v1/signout` and the app loads `/`; on its own the session ends at once; with `hop run` there is none |
 | The learn pages | `GET /api/v1/me`; with a door `GET /local/v1/status` (the hop folder's name) | nothing: the switches flip on the page only |
-| Setting up the Hop app, steps 1 and 2 (`/signin` in mode setup) | `GET /local/v1/status` | `POST /local/v1/setup`, then `POST /local/v1/setup/folder` |
+| Setting up the Hop app, steps 1 and 2 (`/signin` in mode setup) | `GET /local/v1/status`; `GET <server>/api/v1/auth/google` on the card's server itself, with only `Accept` (4.11) | `POST /local/v1/setup`, or `POST /local/v1/setup/browser` and `/stop`; then `POST /local/v1/setup/folder` |
 | `/welcome`, steps 3 and 4 | `GET /local/v1/status`; in the Hop app's window the shell's `{ask: "login"}` | the local agent routes, the shell's `{login}`, `POST /local/v1/welcome/done` |
-| Sign in and the device page (the app on its own) | | login, register, Google sign-in, device/info, approve, deny |
+| Sign in and the device page (the app on its own) | `GET /api/v1/auth/google` | login, register, the Google swap (the browser itself goes to `/api/v1/auth/google/start`), device/info, approve, deny |
 
 "Set a rule" and "Edit" on a saved rule only fill the chat box (01; 04 open point 5). The app's text: from a request, `Let <name or username> <act_phrase> <resource> ` (with a space at the end, for the time). From a person's page, `Let <name or username> `. From an exchange, that request's own sentence. From a saved rule, `Change this rule: <the rule's sentence as shown>` (the moments in the viewer's own words). Nothing is sent until the owner sends it. The app passes the text to `/rules` in its router state `{ say }`; Edit on a saved rule also passes the rule's id, `{ say, replaces }`, and the Rules room sends `replaces` with that message, so the card that follows replaces the rule (3.10).
 
@@ -924,7 +924,7 @@ Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent
 | `HOP_SANDBOX` | | on; `off` runs Claude Code with its own limits only, without the `sandbox-exec` wrap |
 | `HOP_FAKE_AGENT` | | off (part 8.2) |
 
-`hop app` (4.11) takes a free port unless `--door` names one, and does not read `HOP_DOOR_ADDR`. The server's address comes from `hop init --server`, from `hop app`'s sign in, or later from Change server (4.9), and is kept in `config.json`. `--no-browser` on `hop init` prints the sign in address and does not open it; on `hop run` the door opens nothing on the Mac. Every test sets the home and the folder to a scratch place, and calls the binary by its full path. `hop open` finds the door through `--door` or `HOP_DOOR_ADDR`, so a client run on another port is opened with the same setting.
+`hop app` (4.11) takes a free port unless `--door` names one, and does not read `HOP_DOOR_ADDR`; `hop app --no-browser` opens nothing on the Mac, as `hop run`'s (the end to end run passes it, Hop.app never does). The server's address comes from `hop init --server`, from `hop app`'s sign in, or later from Change server (4.9), and is kept in `config.json`. `--no-browser` on `hop init` prints the sign in address and does not open it; on `hop run` the door opens nothing on the Mac. Every test sets the home and the folder to a scratch place, and calls the binary by its full path. `hop open` finds the door through `--door` or `HOP_DOOR_ADDR`, so a client run on another port is opened with the same setting.
 
 ### 4.11 `hop app`: the client inside Hop.app
 
@@ -952,18 +952,31 @@ The door's states: `busy`; `setup`, nobody signed in (step 1 of setting up); `fo
 { "app": true, "setup": true, "step": "folder", "server": "https://hop.ashpect.me", "username": "maya", "hop_folder": "/Users/maya/Desktop/hop-shared", "message": "" }
 ```
 
+In `setup` only, while a sign in in the browser waits or after one failed, the status also has `browser`, the shape of Change server's (4.9) with `user_code`:
+
+```json
+"browser": { "state": "waiting", "server": "https://hop.ashpect.me", "verify_url": "https://hop.ashpect.me/device?code=HOP-7F3KQZ&with=google", "user_code": "HOP-7F3KQZ" }
+"browser": { "state": "failed", "server": "https://hop.ashpect.me", "message": "Nobody approved this Mac in time. Try again." }
+```
+
 In `setup`, `server` and `username` are the ones `config.json` kept (`https://hop.ashpect.me` and `""` when none), and the status never looks at the Desktop, so macOS asks for it only at step 2. `message` is `This device was removed, or its sign in ended. Sign in again.` after a removal, else `""`. In `folder`, `hop_folder` is the folder step 2 makes: the one `HOP_FOLDER` or `--folder` gives when it holds nothing shareable, else the first of `~/Desktop/hop-shared` and `hop-shared-2` to `-9` that is missing or holds nothing shareable. `message` says why none can be taken, else `""`: `Every place hop looks for its folder holds things already: hop-shared and hop-shared-2 to hop-shared-9 on the Desktop. Empty one of them.` (then `hop_folder` is `""`), `hop init`'s sentence for a given folder that holds things, or `macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.`
 
-In `setup`, `folder` and `busy` every other `/api/` and `/local/` route is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`), but for `POST /local/v1/setup`, and `POST /local/v1/setup/folder` in `folder`.
+In `setup`, `folder` and `busy` every other `/api/` and `/local/` route is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`), but for `POST /local/v1/setup`, `POST /local/v1/setup/browser` and `/stop` in `setup`, and `POST /local/v1/setup/folder` in `folder`.
 
 | Route | Body | Reply |
 |---|---|---|
 | `POST /local/v1/setup` | `{"server", "username", "password"}`, plus `"new": true, "name", "email"` to make the account first | 200, the status of the state it is in now: `folder`, or running. The door calls 3.1's `POST /api/v1/register` (with `new`) and `POST /api/v1/login`, then 4.1 step 4 with the computer's name, and writes `config.json`. It makes no folder. The same account on the same server (the username in any case, and not `new`) sends the `device_id` it kept, so it gets its device back, and its kept hop folder, unless `HOP_FOLDER` or `--folder` names another: then it runs at once, with no step 2, and a hop folder that is missing is not made (the watcher says so). When Claude Code was connected as the owner signed out (`"agent": true`), it is connected again. Any other account gets a new device and the folder step, and the Claude Code entry of before is taken out. A server's refusal: its own status and line. Else 502 `hop cannot reach <server>.` or `<server> did not answer as a hop server.` 400 `Invalid JSON payload`, 400 the address sentence of Change server, 409 `hop is set up on this Mac already.` when not in `setup`, 500 `This Mac could not keep its sign in.` |
+| `POST /local/v1/setup/browser` | `{"server"}`, 4096 bytes at most | Step 1 in the browser, for Google sign in, which Google does not allow in an app's own window. 200, the status of step 1 with `browser`. The door starts 4.1's sign in at that server (15 seconds at most), keeps `verify_url` with `&with=google` added and `user_code`, opens that page in the browser (not with `--no-browser`), and polls in the background. The app's sign in page there goes straight on to Google, and the device page shows the code to approve. Once approved, the door does what `POST /local/v1/setup` does after its login, with the username the server gave (the same account on the same server gets its device, folder and Claude Code back), unless a sign in with a password came first. A start that cannot reach the server is `browser` failed, still 200. 400 `Invalid JSON payload`, 400 the address sentence, 409 `A sign in is waiting in the browser already. Stop it first.`, 409 `hop is set up on this Mac already.` when hop runs. A sign in with a password that succeeds, and a sign out, stop one that waits |
+| `POST /local/v1/setup/browser/stop` | none | "Stop waiting": stops a sign in that waits, or forgets one that failed; one the owner has approved already goes on. 200, the status of step 1 |
 | `POST /local/v1/setup/folder` | none | Only in `folder`. "Use this folder": it makes the `hop_folder` of the status, keeps it in `config.json` with `"welcome": true`, and hop runs. 200, the running status. 409 with the status's `message` when no folder can be taken, 409 the macOS sentence when macOS keeps hop out, 409 `The hop folder could not be made at <path>.`, 500 `This Mac could not keep its hop folder.` |
 | `POST /local/v1/welcome/done` | none | "Open hop" at step 4: `welcome` leaves `config.json`. 200, the running status. 500 `This Mac could not keep it.` |
 | `POST /local/v1/signout` | none | Only `hop app` (404 on the door of `hop run`). 200 `{"status": "signed out"}`. In this order: the server's sign out (4.1; a 401 counts as done); a change of server that waits stops; `config.json` keeps everything but the credential, with `"agent": true` when Claude Code was connected; the Claude Code entry this client added is taken out (its key ended at the server); the work stops at once. Then the state is `setup` with no message, and the shell gets `setup`; a sign in that comes before the work has stopped is kept, and hop app goes on in its state. A second sign out that waited for the first changes nothing and answers the same 200. The hop folder is not touched. When it fails nothing changes: 502 `hop cannot reach <server>. You are still signed in.`, 502 `<server> could not sign this Mac out. You are still signed in.`, and for a server from before the route (404) 502 `This hop server is older than this app and cannot sign a Mac out. Update the server first.` |
 
 A device removed while `hop app` runs sends it back to `setup` with the removal's message, and `config.json` kept; signing in as the same account on the same server then adds a new device and keeps the hop folder.
+
+`browser.message` when it failed: `The sign in was denied in the browser.`, `Nobody approved this Mac in time. Try again.`, `<server> answered: <its line, without its last ".">.`, `hop cannot reach <server>.`, `<server> did not answer as a hop server.`, `This Mac could not keep its sign in.`
+
+The card of step 1 asks the card's server itself whether Google is on (`GET <server>/api/v1/auth/google`, only for a whole `http` or `https` address, again 600 ms after typing stops, never polled), with a plain `fetch` that sends only `Accept`: the door's key and a session never leave the Mac this way. The door refuses `/api/` in `setup`, which is why the page asks the server. Anything but a 200 with `"on": true` is off.
 
 In the app's pages: `window.webkit.messageHandlers.hop.postMessage({open: "/requests"})` asks the shell to show the window at that path, and `postMessage({height: N})` tells it the height of the `/menu` page in CSS pixels; both only when that handler exists. A second handler, `window.webkit.messageHandlers.hopAsk.postMessage(m)`, answers with a promise: `{ask: "login"}` gives `{on, can, version}` (Open at Login is on; it can be, as Hop is in an Applications folder; the app's version), `{login: true}` or `{login: false}` switches it and gives the same, `{ask: "folder"}` shows the system's folder picker and gives `{path}`, `null` when cancelled; anything else is refused (`hop-mac/README.md`). Both handlers hear only the door's own pages, in their main frame. The shell reloads the window at `/` and the popover at `/menu` on every `state` event. On a `waiting` event it fires `hop:waiting` on the window of both pages, which then read everything again: a page that does not show does not poll.
 
@@ -1525,7 +1538,9 @@ export interface LocalStatus {
 // The Hop app's door before this Mac is set up: step 1, sign in, or with step
 // "folder" step 2, signed in with no hop folder yet. hop_folder is the folder
 // "Use this folder" makes, and message says why none can be taken ("" when it can).
-export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string }
+// browser: the Hop app's sign in in the browser, "waiting" (verify_url,
+// user_code) or "failed" (message); only while one waits or after one failed.
+export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string; browser?: ServerChange }
 // POST /local/v1/setup: sign in, or with new make the account first.
 export interface SetupRequest { server: string; username: string; password: string; new?: boolean; name?: string; email?: string }
 // Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).
@@ -1536,6 +1551,7 @@ export interface ServerChange {
   message?: string;    // failed: what went wrong, in plain words
   old_server?: string; // done: the server it left, which still lists the device
   device_id?: string;  // done: this device's id on the new server
+  user_code?: string;  // waiting, in the Hop app's browser sign in only: the code to approve
 }
 
 // The Hop app's shell answers these (window.webkit.messageHandlers.hopAsk).
@@ -1543,6 +1559,17 @@ export type ShellAsk = { ask: "login" } | { login: boolean } | { ask: "folder" }
 // Open Hop when you log in: can is false when Hop is not in an Applications folder.
 export interface LoginItem { on: boolean; can: boolean; version: string }
 export interface FolderPick { path: string | null }
+
+// Sign in (the app on its own). LoginRequest and LoginResponse are /api/v1/login's.
+// Google sign in, run by the server. GET /api/v1/auth/google says whether it
+// is on; POST /api/v1/auth/google/swap trades the hand-over of the address for
+// a session, or asks for a username (a new account) or a password (to link).
+export interface GoogleOn { on: boolean }
+export interface GoogleSwapRequest { handover: string; username?: string; password?: string }
+export type GoogleSwapResponse =
+  | LoginResponse
+  | { step: "username"; email: string; suggestion: string }
+  | { step: "password"; email: string; username: string };
 ```
 
 ### 6.3 The preset and the rule tools (server, and the fake model's scripts)
@@ -2120,6 +2147,34 @@ The block above is `hop-backend/internal/app/words/words.go` as built, word for 
 
 ---
 
+### Google sign in
+
+Its sentences are not in `words`, since only sign in shows them. The server's (`internal/app/google`, and `internal/app/auth` for the one login shares):
+
+| Sentence | Status, where |
+|---|---|
+| `Google sign in is off on this server.` | 404, start, callback and swap with Google off |
+| `That Google sign in has ended. Start again with Google.` | 410, the swap |
+| `The hop account with this email cannot be linked to this Google account.` | 409, the swap |
+| `This account signs in with Google.` | 403, `/api/v1/login` and the OAuth page, for an account made with Google |
+| `Invalid password`, `Too many wrong passwords. Try again in 15 minutes.`, `This username is already taken`, `This email is already registered`, `Invalid JSON payload`, the username rule | the swap, as at login and register |
+
+The app's own (`src/lib/google.ts`, `src/pages/SignIn.tsx`, `src/pages/GoogleSteps.tsx`), never text from the address:
+
+| Where | Words |
+|---|---|
+| The card, when the server has Google | `Continue with Google`, then `or`, above the form; once clicked `Taking you to Google…` |
+| Back with `#google_error=again` | `Google sign in did not finish. Try again.` (red) |
+| Back with `#google_error=unverified` | `Google says the email of this Google account is not verified, so hop cannot use it.` (red) |
+| Back with `#google=<H>`, while the swap runs | `Almost in.` and `hop is finishing your Google sign in.` |
+| The username step | `Pick your username.`, `Google told hop who you are: {email}. Your username is how other people find you on hop.`, the field `Username` filled with the suggestion, `3 to 32 characters, starting with a letter. Lowercase letters, numbers, hyphen and underscore.`, `Make my account`, `Back to sign in` |
+| The password step | `You have an account.`, `{email} is the email of the hop account {username}. Type its password once. After that, Continue with Google signs you in to it.`, the field `Password`, `Sign in`, `Back to sign in` |
+| The Hop app, while the browser signs in | `Finish in your browser.`, `Sign in to {server} in the browser that opened. Approve only the code {user_code}.`, `Open the sign in page`, `Stop waiting`; a failed one shows `browser.message` (4.11) in amber on the card |
+
+The swap's answers from any step: a session goes on to the page the route guard kept (a `/device?code=` address), else home; a 410, or any refusal of the first post, shows the card with the server's line in red; any other refusal stays in its step, in red.
+
+---
+
 ## 8. A fake model for tests
 
 ### 8.1 The server: `HOP_FAKE_MODEL`
@@ -2185,6 +2240,7 @@ The end to end script also needs the client's fake agent. `HOP_FAKE_AGENT=/abs/p
 - The server's MySQL tests skip without `TEST_DSN`, as today, and each builder runs them on its own database (part 10). Times that tests need in the past are written straight into rows; nothing waits hours. The server's tests pin the session to UTC themselves when `TEST_DSN` has no `time_zone`.
 - The live test of the rule conversation (`go test -tags live ./internal/app/rules`) needs `LIVE_DSN`, a scratch database of its own, and takes the key from `hop-backend/.env` through `config.LoadConfig`, or from the file `LIVE_ENV_FILE` names. Its conversations are on the owner's own resources (two files, a folder and a custom Calendar).
 - The client's real box test (`go test -tags claude`) never runs in the gate: `TestClaudeCLIWithAFakeModel` runs the real CLI against a local fake model; `TestClaudeRealModel` (`HOP_REAL_MODEL=1`) runs it against the real model with the owner's own Claude Code sign in.
+- Google sign in: `internal/server/google_test.go` runs the whole server against a stand-in Google built into the test (`HOP_FAKE_GOOGLE`); CI requires every `TestGoogle...` there to pass, as it does the `TestD` and `TestEx` tests. The end to end run starts its own stand-in Google, and walks a new person, a link by password, an email Google has not verified, and the Hop app's sign in in the browser.
 - The end to end script compresses time: spans are 1 or 2 minutes, a rule ends 1 or 2 minutes ahead, and the script waits past them.
 - The app: `npm run build` (the type check), and tests of the pieces with logic: rendering a `Sentence` with its marks, the token renderer, the apostrophe, time left and the pie, the On, Off and All filter, search, client mode or sign in.
 
@@ -2286,7 +2342,10 @@ The server's settings:
 | `PUBLIC_BASE_URL` | `http://127.0.0.1:<PORT>` | OAuth, and the asker's download links |
 | `APP_BASE_URL` | `PUBLIC_BASE_URL` | Only for the device sign-in's `verify_url` (`<APP_BASE_URL>/device?code=...`). Unset when the server serves the app: the page is then on the server itself. `http://127.0.0.1:5191` for the dev server's |
 | `APP_DIR` | the folder `app` next to the binary, when it holds `index.html` | The built app, served on every `GET` outside the server's own paths, with `index.html` for a path that is no file (`docs/contract.md`, "`GET /`, the app"). Set with no `index.html`: the server does not start. No app: as before |
-| `RULES_ENABLED`, `DEV_TRUST_HEADER`, `LOG_LEVEL`, `DB_*`, `OAUTH_*`, `CLERK_*`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | as today | |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Google sign in, on only when both are set (one alone: off, and a warning at start). The client is made at Google with the redirect address `PUBLIC_BASE_URL` + `/api/v1/auth/google/callback` |
+| `HOP_FAKE_GOOGLE` | unset | Tests and the end to end run only: a stand-in Google on this computer (`http://127.0.0.1:<port>`, `[::1]` or `localhost`, no path); anything else stops the start. It does not turn Google on |
+| `RULES_ENABLED`, `DEV_TRUST_HEADER`, `LOG_LEVEL`, `DB_*`, `OAUTH_*`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | as today | |
+| `CLERK_*` | removed | The old Google sign in through Clerk |
 | `ALLOW_PRIVATE_ENDPOINTS`, `ENCRYPTION_KEY` | removed | |
 
 A test server is started with a clean environment (`env -i` and only these settings), so `ANTHROPIC_BASE_URL` and `HOP_API_KEY` from a builder's shell never reach it, and it is stopped by its process id.

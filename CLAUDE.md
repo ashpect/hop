@@ -35,7 +35,7 @@ Every access check and decision is the server's. The client checks a run against
 
 | Path | What |
 |---|---|
-| `hop-backend/` | The server, Go: accounts, connections, devices, resources, requests, grants, rules and the rule conversation, the free-text screen, `/mcp`, OAuth. Go commands for it run from here |
+| `hop-backend/` | The server, Go: accounts, Google sign in, connections, devices, resources, requests, grants, rules and the rule conversation, the free-text screen, `/mcp`, OAuth. Go commands for it run from here |
 | `hop-mac/` | The Mac app, `Hop.app`: a small Swift shell (the window, the menu bar item) with the client and the app's pages inside it. It starts `hop app` and shows its door. `build.sh` makes `build/Hop.app` and `build/Hop.dmg`. `hop-mac/README.md` |
 | `hop-client/` | The client, Go with the standard library only: one binary, `hop` (`hop app` inside the Mac app; `hop init`, `hop run`, `hop open` in a terminal), the box, the Claude Code connector, the local door that serves the app |
 | `hop-frontend/` | The app: React, Vite, TypeScript. Through the client's door, on its own with a sign in, or with the sample world (`VITE_FIXTURES=1`) |
@@ -102,6 +102,7 @@ The schema is made at start by `db.InitDB`, which never drops anything, and whic
 - **MySQL:** new columns on an existing table go through `db.ensureColumn`, new indexes through `db.ensureIndex`.
 - **Auth:** the owner's routes take a web session JWT or a device credential (`hopd_...`), and read the caller from `auth.IdentityFromContext`, never from the body or query. The client's routes `/api/v1/client/*` take a device credential only. `/mcp` takes an API key (`hop_...`) or an OAuth access token; `X-Hop-Sender` works only with `DEV_TRUST_HEADER=true`.
 - **LLM calls:** only `internal/app/llm/` imports a vendor SDK. `HOP_FAKE_MODEL` replaces the model in tests and the end to end run.
+- **Google sign in:** only `internal/app/google/` talks to Google, with the standard library and golang-jwt. `HOP_FAKE_GOOGLE` points it at a stand-in on this computer in tests and the end to end run.
 - **Words:** plain words in every user-facing string, the words of the notes ("connection", "request", never "friend" or "ask" for a request), and no em dashes.
 - **Tests:** a server test that proves decision nn is `TestD<nn>_...`; one that proves row nn of the examples of `04-grants.md` is `TestEx<nn>_...`. CI reads that list from the source and fails if one did not pass.
 

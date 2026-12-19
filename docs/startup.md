@@ -103,7 +103,7 @@ The server serves the app from `build/app`, the folder `app` next to it: `http:/
 It prints, among other lines:
 
 ```text
-level=INFO msg=settings rules_enabled=true ask_budget_per_week=10
+level=INFO msg=settings rules_enabled=true ask_budget_per_week=10 google_sign_in=false
 level=INFO msg=settings fake_model=/tmp/hop-try/fake-model.json
 level=INFO msg=settings app=<repo>/build/app
 level=INFO msg=listening addr=:3931
@@ -185,6 +185,24 @@ What you see: Home greets Maya. While nobody is connected or nothing is on, and 
 
 `docs/contract.md` goes on from here: a second person, Dev, connects with Maya, and his agent sends requests over `/mcp`.
 
+## 11. Google sign in, with a Google client of your own
+
+Only with a Google account of yours; nothing here is needed for the rest. In the Google Cloud console, Google Auth platform, Clients, make a client of the type "Web application" with the authorized redirect address `http://127.0.0.1:3931/api/v1/auth/google/callback`. Stop the server of step 4 and start it again with the client's two values on the command line (never in a file in the repo):
+
+```bash
+# In the server's terminal, in /tmp/hop-try/server:
+PORT=3931 DB_NAME=hop_local JWT_SECRET=local-only-change-me \
+  HOP_FAKE_MODEL=/tmp/hop-try/fake-model.json \
+  GOOGLE_CLIENT_ID=<the client id> GOOGLE_CLIENT_SECRET=<the client secret> \
+  "$REPO/build/hop-server"
+```
+
+It now logs `google_sign_in=true`. Open `http://127.0.0.1:3931/signin` in a browser that is not signed in to hop (a private window), with `127.0.0.1`, not `localhost`: Google comes back only to the address it was given. "Continue with Google" is above the form.
+
+- With the email of Maya's account (`maya@example.com` here, so only if that is your Google account's email; else make an account with your own email first): Google asks once for her password ("You have an account."), and from then on signs in to `maya` at once.
+- With an email no account has: "Pick your username.", filled in from the email. The account made has no password: `/api/v1/login` answers it `This account signs in with Google.`
+- `hop init` on a second client: its page `/device?code=...` asks to sign in first, and "Continue with Google" there comes back to it. In Hop.app, "Continue with Google" in step 1 opens the browser at that page with `&with=google`, which goes straight on to Google; approve the code Hop.app shows, and Hop.app goes on to step 2 by itself.
+
 ## The app with the sample world, no server
 
 Stop the dev server of step 5 first: this one takes the same port.
@@ -220,12 +238,13 @@ The server reads the environment, and a `.env` in the folder it starts in. The e
 | `TRUST_X_FORWARDED_FOR` | `false` | `true` only when a front door, such as Caddy, is the only way to the server and writes the caller's address last in `X-Forwarded-For`: the count of wrong passwords by address then takes that address. Unset, the server drops the header, which any caller could write, and counts by the address the call comes from |
 | `OAUTH_SIGNING_KEY` | derived from `JWT_SECRET` | Signs OAuth access tokens for `/mcp` |
 | `OAUTH_REDIRECT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | Where an OAuth sign in may go back to, over https. `localhost`, `127.0.0.1` and `[::1]` are always allowed |
-| `CLERK_ISSUER`, `CLERK_JWKS_URL`, `CLERK_AUTHORIZED_PARTIES` | empty | "Sign in with Google" through Clerk. With no issuer it is off, and `/api/v1/auth/clerk*` answer 501 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | "Continue with Google", run by this server with no outside sign-in service. On only when both are set; one alone is off, with a warning at start. Never logged. Google sends the browser back to `PUBLIC_BASE_URL` + `/api/v1/auth/google/callback`, which must be https, or http on `127.0.0.1` or `localhost`, so a server on a Wi-Fi address has no Google. The app must be on the server's own address (`APP_BASE_URL` unset), since the sign in's cookie belongs to the server's host |
+| `HOP_FAKE_GOOGLE` | none | Tests only: the address of a stand-in Google on this computer, such as `http://127.0.0.1:4100` (`127.0.0.1`, `[::1]` or `localhost`, a port, nothing after it). Anything else stops the start. It does not turn Google on: the two settings above are still needed |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | empty | Phoenix's `/v1/traces` address, for traces of the rule conversation. Empty: no traces |
 
 `hop-backend/sample.env` lists them with comments.
 
-At every start the server logs `msg=settings rules_enabled=<true|false> ask_budget_per_week=<n>`, `msg=settings fake_model=<path>` when the fake model is on, and `msg=settings app=<folder>`, or `app="not served: ..."` with no app, whatever `LOG_LEVEL` says.
+At every start the server logs `msg=settings rules_enabled=<true|false> ask_budget_per_week=<n> google_sign_in=<true|false>`, a warning when only one of the two `GOOGLE_*` is set, `msg="Google sign in goes to a stand-in Google, for tests only" fake_google=<address>` with `HOP_FAKE_GOOGLE`, `msg=settings fake_model=<path>` when the fake model is on, and `msg=settings app=<folder>`, or `app="not served: ..."` with no app, whatever `LOG_LEVEL` says.
 
 ## The client's settings
 
@@ -251,7 +270,8 @@ Read when the dev server starts, from the shell or `hop-frontend/.env`.
 | `VITE_API_BASE` | `http://127.0.0.1:3931` | Where the dev server passes `/api` on to |
 | `VITE_PORT` | `5191` | The dev server's port. Taken: it stops |
 | `VITE_FIXTURES` | unset | `1`: the sample world, no server |
-| `VITE_CLERK_PUBLISHABLE_KEY` | unset | Shows "Continue with Google" |
+
+The app has no setting for Google sign in: it asks its server (`GET /api/v1/auth/google`) and shows "Continue with Google" when the server says it is on. Google comes back to the server's own address, so try it on the server's page (step 11), not on the dev server's.
 
 ## Fixed limits
 
@@ -288,7 +308,7 @@ TEST_DSN='root@tcp(127.0.0.1:3306)/hop_test?parseTime=false&time_zone=%27%2B00%3
 TEST_DSN='root@tcp(127.0.0.1:3306)/hop_test?parseTime=false&time_zone=%27%2B00%3A00%27' go test -race ./internal/app/repository -count=1
 ```
 
-`gofmt -l .` prints nothing when all is well. `go test` takes about two and a half minutes, most of it in `internal/server`. The tests named `TestD<nn>_...` prove decision nn of `00-overview.md`, and `TestEx<nn>_...` row nn of the examples table of `04-grants.md`.
+`gofmt -l .` prints nothing when all is well. `go test` takes about two and a half minutes, most of it in `internal/server`. The tests named `TestD<nn>_...` prove decision nn of `00-overview.md`, and `TestEx<nn>_...` row nn of the examples table of `04-grants.md`. The `TestGoogle...` tests of `internal/server` run the whole server against a stand-in Google inside the test (`HOP_FAKE_GOOGLE`), one for each security rule of Google sign in; Google itself is never called.
 
 Two build tags hold tests that `go test ./...` and CI never run. Each file says at its top how to run it.
 
@@ -330,7 +350,7 @@ cd hop-frontend && npm run build && npx vitest run && npm run lint
 cd e2e && E2E=1 go test -count=1 -v -timeout 40m .
 ```
 
-It needs the app built (step 1) and MySQL as `root` with no password. It builds the server and the client itself, makes a database `hopv1_e2e_<random>` and drops it, and uses the ports 3951 to 3957. It takes about 6 minutes, most of it waiting for one minute grants and rules to end. It runs the servers with the fake model and the built app, and the clients with the fake agent. `e2e/README.md` has its settings: `E2E_PORT_BASE`, `E2E_DEV_PORT`, `E2E_DB_PREFIX`, `E2E_DIR`, `E2E_KEEP`, `E2E_HOLD`, and `E2E_DEV_SERVER=1`, which also walks the app through its dev server.
+It needs the app built (step 1) and MySQL as `root` with no password. It builds the server and the client itself, makes a database `hopv1_e2e_<random>` and drops it, and uses the ports 3951 to 3957. It takes about 6 minutes, most of it waiting for one minute grants and rules to end. It runs the servers with the fake model, a stand-in Google on a random port (`HOP_FAKE_GOOGLE`) and the built app, and the clients with the fake agent. `e2e/README.md` has its settings: `E2E_PORT_BASE`, `E2E_DEV_PORT`, `E2E_DB_PREFIX`, `E2E_DIR`, `E2E_KEEP`, `E2E_HOLD`, and `E2E_DEV_SERVER=1`, which also walks the app through its dev server.
 
 ### A server of your own, in Docker
 
@@ -342,7 +362,7 @@ It needs Docker running. It runs `deploy/dev/up.sh` and `deploy/dev/down.sh` for
 
 ### What CI runs
 
-`.github/workflows/ci.yml`, on every push to `main` and every pull request: the server's gate on Linux with a MySQL service (it fails on any skipped test and checks that every `TestD..` and `TestEx..` test passed), the client's gate on macOS, and the app's build, tests and lint. The end to end run and the run in Docker are not in CI.
+`.github/workflows/ci.yml`, on every push to `main` and every pull request: the server's gate on Linux with a MySQL service (it fails on any skipped test and checks that every `TestD..`, `TestEx..` and `TestGoogle..` test of `internal/server` passed), the client's gate on macOS, and the app's build, tests and lint. The end to end run and the run in Docker are not in CI.
 
 ## Reset
 

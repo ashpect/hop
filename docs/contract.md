@@ -25,9 +25,9 @@ MAYA=$(curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 - The caller comes from the credential, never from the body or the query.
 - No credential: 401 `missing or malformed Authorization: Bearer <token>`. A bad or expired JWT: 401 `invalid or expired token`. A device credential that is unknown or removed: 401 `unknown or removed device`. A JWT on a client route: 403 `this route is for a device`.
 - A JWT lasts `JWT_EXPIRATION` hours (default 2). There is no refresh: sign in again.
-- Errors are plain text ending in a newline. The Google sign in routes and `/oauth/register` and `/oauth/token` answer errors as JSON.
+- Errors are plain text ending in a newline. Only `/oauth/register` and `/oauth/token` answer errors as JSON.
 - A wrong method: 405 `Method not allowed`. On an owner route the credential is checked first.
-- CORS: the owner's routes, register, login, the Google sign in, the device sign in, `/health` and the OAuth metadata, register and token routes send `Access-Control-Allow-Origin: *` and answer `OPTIONS` with 200. `/` and the app, `/mcp`, `/oauth/authorize`, the download and the client's routes have none.
+- CORS: the owner's routes, register, login, `GET /api/v1/auth/google` (not the other three Google routes, which only the server's own page calls), the device sign in, `/health` and the OAuth metadata, register and token routes send `Access-Control-Allow-Origin: *` and answer `OPTIONS` with 200. `/` and the app, `/mcp`, `/oauth/authorize`, the download and the client's routes have none.
 - The server reads at most 1 MB of a body, except `PUT /api/v1/client/resources` (4 MB) and `POST /api/v1/client/results/{id}` (70 MB).
 - Times are UTC, in RFC 3339.
 
@@ -83,7 +83,7 @@ curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 # Invalid password      (401)
 ```
 
-Other errors: 404 `User not found`, 429 `Too many wrong passwords. Try again in 15 minutes.` (10 wrong from one address, or 100 from any, in 15 minutes; the address is the one the call comes from, or behind a front door with `TRUST_X_FORWARDED_FOR=true`, the last one in `X-Forwarded-For`).
+Other errors: 404 `User not found`, 429 `Too many wrong passwords. Try again in 15 minutes.` (10 wrong from one address, or 100 from any, in 15 minutes; the address is the one the call comes from, or behind a front door with `TRUST_X_FORWARDED_FOR=true`, the last one in `X-Forwarded-For`), 403 `This account signs in with Google.` for an account made with Google, which has no password (no try is counted).
 
 ### `GET` and `PUT /api/v1/me`
 
@@ -97,16 +97,51 @@ curl -s -X PUT $HOP/api/v1/me -H "Authorization: Bearer $MAYA" -H "Content-Type:
 
 `PUT` takes `name` and `timezone`, each optional. Errors: 400 `unknown timezone (want an IANA name like Asia/Kolkata)`, 400 the name rule. The timezone is only shown back: every time hop stores is UTC.
 
-### Sign in with Google: `POST /api/v1/auth/clerk` and `/api/v1/auth/clerk/complete`
+### Sign in with Google: `/api/v1/auth/google`
 
-With `CLERK_ISSUER` set, the app sends Clerk's session token and gets hop's own session, the same shape as login. The first time, the reply is `{"needs_username": true, "signup_token": "<ticket>"}`, and `.../complete` with `{"signup_token", "username", "name"}` makes the account. With no `CLERK_ISSUER` both answer 501:
+The server runs Google's sign in itself (OpenID Connect, the code flow with PKCE), with no outside sign-in service. It is on only when the server has both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (`docs/startup.md`). The app and the server must be on one address, since the cookie below belongs to the server's host.
+
+| Route | CORS | When Google is off |
+|---|---|---|
+| `GET /api/v1/auth/google` | yes | 200 `{"on":false}` |
+| `GET /api/v1/auth/google/start` | no | 404 `Google sign in is off on this server.` |
+| `GET /api/v1/auth/google/callback` | no | the same 404 |
+| `POST /api/v1/auth/google/swap` | no | the same 404 |
+
+The server of this story has no Google:
 
 ```bash
-curl -s -X POST $HOP/api/v1/auth/clerk -H "Content-Type: application/json" -d '{"clerk_token": "x"}'
-# {"error":"clerk auth not configured"}      (501)
-curl -s -X POST $HOP/api/v1/auth/clerk/complete -H "Content-Type: application/json" -d '{"signup_token": "x"}'
-# {"error":"clerk auth not configured"}      (501)
+curl -s $HOP/api/v1/auth/google
+# {"on":false}
+curl -s $HOP/api/v1/auth/google/start
+# Google sign in is off on this server.      (404)
 ```
+
+With Google on, `GET /api/v1/auth/google` answers `{"on":true}`, and a sign in goes like this in the browser:
+
+1. "Continue with Google" goes to `GET /api/v1/auth/google/start`. It ignores its query and headers, keeps a state, a nonce and a PKCE verifier in a cookie, and answers 302, `Cache-Control: no-store`, to Google's authorize address with `client_id`, `redirect_uri` (`PUBLIC_BASE_URL` + `/api/v1/auth/google/callback`), `response_type=code`, `scope=openid email profile`, `state`, `nonce`, `code_challenge` and `code_challenge_method=S256`.
+2. Google sends the browser back to `GET /api/v1/auth/google/callback?code=...&state=...`. The server checks the state against the cookie, swaps the code for an ID token at Google's token address (at most 30 tries per address in 15 minutes; a sign in that gets through gives its try back), and checks the token: `iss` is Google, `aud` holds the client id, `exp` has not passed, `nonce` is the cookie's, `sub` is 1 to 255 characters of printable ASCII. Its signature is not checked: it came straight from Google over https, for the client secret. Then it answers 302 to one of three places on its own address, always `/signin`: `/signin#google=<hand-over>` (a random value, 43 characters), `/signin#google_error=unverified` (no email, or `email_verified` is not the JSON value `true`), or `/signin#google_error=again` (anything else: no cookie, another state, Google's own error such as the person cancelling, a refused code, a token that fails a check).
+3. The sign in page posts the hand-over to `POST /api/v1/auth/google/swap`, with the cookie.
+
+The cookie is an HS256 JWT signed with `JWT_SECRET` with a `purpose` claim (`google-start`, then `google-done`), so it is never a session. It is `__Host-hop_google` on an https `PUBLIC_BASE_URL` (`Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax`, `Max-Age=600`, no `Domain`), and `hop_google` on http, the same but not `Secure`. A request that carries two cookies of the name has none. A failed callback and a swap that answers a session clear it.
+
+The swap takes `{"handover": "<H>"}`, plus `"username"` on the username step or `"password"` on the password step (16 KB at most), and decides each call from the start:
+
+| Status | Body | When |
+|---|---|---|
+| 200 | the session, as `/api/v1/login`: `{"id","username","name","email","token"}` | An account has this Google account; or the password step's password was right, and the two are linked from now on; or the username step made the account |
+| 200 | `{"step":"password","email":"<Google's email>","username":"<that account's username>"}` | No account has this Google account, and one has its email (case ignored), with a password and no Google account. A `username` sent here makes nothing |
+| 200 | `{"step":"username","email":"<Google's email>","suggestion":"<a username, or empty>"}` | No account has the email. The suggestion is made from the email (`maya.iyer+hop@x.org` gives `maya-iyer`), or `""` |
+| 400 | `Invalid JSON payload`, or the username rule of `/register` | |
+| 401 | `Invalid password` | The password step, counted as at login |
+| 409 | `The hop account with this email cannot be linked to this Google account.` | The account with the email has a Google account already, or no password |
+| 409 | `This username is already taken`, `This email is already registered` | The username step |
+| 410 | `That Google sign in has ended. Start again with Google.` | No cookie, another browser's cookie, two cookies of the name, a hand-over that does not match, or one that gave a session already |
+| 429 | `Too many wrong passwords. Try again in 15 minutes.` | The password step |
+
+A hand-over gives one session: the server keeps the spent ones in memory until the cookie would end, so a restart forgets them. An account made with Google has no password: `/api/v1/login` and the OAuth page answer it `This account signs in with Google.` (403). Its email is Google's, and its name Google's, tidied by the name rule.
+
+Hop.app's step 1 signs in with Google in the browser through two routes of its own door, `POST /local/v1/setup/browser` and `POST /local/v1/setup/browser/stop`, which start and stop the device sign in below (`device/start`, then `device/poll`) with `&with=google` on the page it opens (`docs/client.md`, "`hop app`").
 
 ## Connections
 
@@ -844,7 +879,7 @@ curl -s -X POST $HOP/oauth/register -H "Content-Type: application/json" \
 CLIENT=$(jq -r .client_id $OUT)
 ```
 
-`/oauth/authorize` is a page in the browser: GET shows the sign in and consent, POST with the username and password gives a code back to the redirect. The page, and its error page, carry `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. With curl:
+`/oauth/authorize` is a page in the browser: GET shows the sign in and consent, POST with the username and password gives a code back to the redirect. A wrong password shows the page again with 401, too many with 429, and an account made with Google, which has no password, with 403 and `This account signs in with Google.` The page, and its error page, carry `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. With curl:
 
 ```bash
 VERIFIER=$(openssl rand -hex 32)
@@ -942,7 +977,7 @@ curl -s -X POST $HOP/api/v1/connections/remove -H "Authorization: Bearer $MAYA" 
 
 ## Removed routes
 
-The old server's routes answer 404: `GET /api/v1/access/check`, `POST /api/v1/resources/types`, `GET /api/v1/hops`, `GET` and `POST /api/v1/daemon`, `GET /api/v1/daemon/jobs` and the daemon's result and decide routes, `POST /api/v1/hops/{id}/response`, the pairing routes `/api/v1/pair/*`, and `GET /connect/{agent}`. The MCP tools `hop`, `hop_status`, `hop_setup` and `hop_sync_capabilities` are gone.
+The old server's routes answer 404: `GET /api/v1/access/check`, `POST /api/v1/resources/types`, `GET /api/v1/hops`, `GET` and `POST /api/v1/daemon`, `GET /api/v1/daemon/jobs` and the daemon's result and decide routes, `POST /api/v1/hops/{id}/response`, the pairing routes `/api/v1/pair/*`, `GET /connect/{agent}`, and the Clerk routes of the old Google sign in, `POST /api/v1/auth/clerk` and `/api/v1/auth/clerk/complete`. The MCP tools `hop`, `hop_status`, `hop_setup` and `hop_sync_capabilities` are gone.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' $HOP/api/v1/daemon -H "Authorization: Bearer $MAYA"
