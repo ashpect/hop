@@ -59,7 +59,7 @@ type Door struct {
 	// hop app in setup: a sign in in the browser, waiting or failed. Never the
 	// change of server, which Settings shows.
 	browser     serverChange
-	stopBrowser context.CancelFunc // stops it while it waits for the owner; nil once it cannot be stopped
+	stopBrowser context.CancelFunc // stops it while it starts or waits for the owner; nil once it cannot be stopped
 }
 
 // folder is the hop folder; hop app's sign in may set it.
@@ -132,7 +132,9 @@ func (d *Door) Handler() http.Handler {
 			}
 			state, route := d.stateNow(), r.Method+" "+p
 			own := route == "GET /local/v1/status" || route == "POST /local/v1/setup" || (state == "folder" && route == "POST /local/v1/setup/folder") ||
-				(state == "setup" && (route == "POST /local/v1/setup/browser" || route == "POST /local/v1/setup/browser/stop"))
+				(state == "setup" && route == "POST /local/v1/setup/browser") ||
+				// Stop waiting a moment after the browser approved: the status moves the app on
+				((state == "setup" || state == "folder") && route == "POST /local/v1/setup/browser/stop")
 			switch {
 			case state == "busy" && !own:
 				http.Error(w, "hop is already running on this Mac", http.StatusConflict)

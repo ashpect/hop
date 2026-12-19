@@ -31,20 +31,27 @@ func (d *Door) startBrowser(raw string) (int, error) {
 		d.mu.Unlock()
 		return http.StatusConflict, errors.New("A sign in is waiting in the browser already. Stop it first.")
 	}
-	d.browser, d.stopBrowser = serverChange{State: "waiting", Server: server}, nil // it cannot be stopped while it starts
+	// Stop waiting, or a sign in with a password, stops it while it starts too.
+	wait, stop := context.WithCancel(context.Background())
+	d.browser, d.stopBrowser = serverChange{State: "waiting", Server: server}, stop
 	d.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(wait, 15*time.Second)
 	start, err := startSignIn(ctx, server)
 	cancel()
-	if err != nil {
-		d.endBrowser(serverChange{State: "failed", Server: server, Message: browserWords(server, err)})
-		return 0, nil
-	}
-	wait, stop := context.WithCancel(context.Background())
 	verify := start.VerifyURL + "&with=google"
 	d.mu.Lock()
-	d.browser.VerifyURL, d.browser.UserCode, d.stopBrowser = verify, start.UserCode, stop
+	if wait.Err() != nil { // stopped: stopBrowserSignIn has forgotten it
+		d.mu.Unlock()
+		return 0, nil
+	}
+	if err != nil {
+		d.browser, d.stopBrowser = serverChange{State: "failed", Server: server, Message: browserWords(server, err)}, nil
+		d.mu.Unlock()
+		stop()
+		return 0, nil
+	}
+	d.browser.VerifyURL, d.browser.UserCode = verify, start.UserCode
 	d.mu.Unlock()
 	d.Open(verify) // the app links it too, with the code to approve
 	go d.followBrowser(wait, stop, server, start)
