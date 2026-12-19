@@ -1,6 +1,7 @@
 package client
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -34,6 +35,7 @@ type fakeServer struct {
 	mu             sync.Mutex
 	token, id      string                  // the credential and the id it gives a device it adds
 	verdict        int                     // the sign in's answer after the first poll: 0 approves, else this status
+	pollUser       string                  // who approved the sign in in the browser: maya unless set
 	polls          int                     // device sign in polls
 	removed        bool                    // the device was removed: its credential stops working
 	answerRequests bool                    // the device's switch
@@ -93,7 +95,8 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		case f.verdict != 0:
 			http.Error(w, "this sign in is over", f.verdict)
 		default:
-			writeJSON(w, 200, map[string]string{"id": "u-maya", "username": "maya", "name": "Maya Iyer", "email": "maya@example.com", "token": "jwt-maya"})
+			who := cmp.Or(f.pollUser, "maya")
+			writeJSON(w, 200, map[string]string{"id": "u-" + who, "username": who, "name": "Maya Iyer", "email": who + "@example.com", "token": "jwt-" + who})
 		}
 	case route == "POST /api/v1/register":
 		var req map[string]string
@@ -120,7 +123,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]string{"id": "u-" + req["username"], "username": req["username"], "token": "jwt-maya"})
 		}
 	case route == "POST /api/v1/devices":
-		if auth != "Bearer jwt-maya" {
+		if auth != "Bearer jwt-maya" && auth != "Bearer jwt-"+f.pollUser {
 			http.Error(w, "sign in with a web session to add a device", http.StatusForbidden)
 			return
 		}

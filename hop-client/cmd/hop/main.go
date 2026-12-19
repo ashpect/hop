@@ -4,7 +4,7 @@
 //	                                                     sign in and set this device up
 //	hop run [--no-browser]                               register the hop folder, run requests, serve the app
 //	hop open                                             open the app through the running hop run
-//	hop app                                              the client inside Hop.app: events on stdout, ends with stdin
+//	hop app [--no-browser]                               the client inside Hop.app: events on stdout, ends with stdin
 //
 // Settings: HOP_CLIENT_HOME (--home), HOP_FOLDER (--folder), HOP_DOOR_ADDR
 // (--door), HOP_APP_DIR (--app), HOP_CLAUDE_BIN, HOP_CLAUDE_MODEL,
@@ -30,12 +30,12 @@ const usage = `hop: hop's client for this device.
                                                        sign in and set this device up
   hop run [--no-browser]                               register the hop folder, run requests, serve the app
   hop open                                             open the app
-  hop app                                              the client inside Hop.app: the door, the sign in and the work;
+  hop app [--no-browser]                               the client inside Hop.app: the door, the sign in and the work;
                                                        events on stdout, one JSON object a line; ends with stdin
 
 Every command takes --home and --folder; run, open and app take --door; run and app take --app.
 hop app's door takes a free port unless --door names one.
-With --no-browser, hop run opens nothing on this Mac: Change server's sign in page is only linked in the app.
+With --no-browser, hop run and hop app open nothing on this Mac: a sign in page is only linked in the app.
 `
 
 func main() {
@@ -54,7 +54,7 @@ func main() {
 	if cmd == "init" {
 		fs.BoolVar(&s.UseFolder, "use-folder", false, "take a hop folder that already holds things")
 	}
-	fs.BoolVar(&s.NoBrowser, "no-browser", false, "init: print the sign in address, do not open it; run: open nothing on this Mac")
+	fs.BoolVar(&s.NoBrowser, "no-browser", false, "init: print the sign in address, do not open it; run and app: open nothing on this Mac")
 	if cmd == "app" {
 		s.Door = "127.0.0.1:0"
 	}

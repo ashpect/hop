@@ -28,6 +28,7 @@ type serverChange struct {
 	Message   string `json:"message,omitempty"`    // failed: what went wrong, in plain words
 	OldServer string `json:"old_server,omitempty"` // done: the server it left, which still lists the device
 	DeviceID  string `json:"device_id,omitempty"`  // done: this device's id on the new server
+	UserCode  string `json:"user_code,omitempty"`  // waiting, in hop app's sign in in the browser only: the code to approve
 }
 
 // changeNow is GET /local/v1/server/change.
@@ -184,17 +185,25 @@ func (d *Door) stopChange() serverChange {
 
 // changeWords says why a change of server ended with nothing changed.
 func changeWords(server string, err error) string {
-	var he *HTTPError
-	var ue *url.Error
 	switch {
 	case errors.Is(err, errDenied):
 		return "The sign in was denied on " + server + ". Nothing has changed."
 	case errors.Is(err, errExpired), errors.Is(err, errLate):
 		return "Nobody approved this device on " + server + " in time. Nothing has changed."
-	case errors.As(err, &he) && he.Text != "" && len(he.Text) <= 200 && !strings.ContainsAny(he.Text, "<\n"): // one short line, never a web page
-		return fmt.Sprintf("%s answered: %s. Nothing has changed.", server, strings.TrimSuffix(he.Text, "."))
-	case errors.As(err, &ue):
-		return "hop cannot reach " + server + ". Nothing has changed."
 	}
-	return server + " did not answer as a hop server. Nothing has changed."
+	return serverWords(server, err) + " Nothing has changed."
+}
+
+// serverWords says how a server failed a sign in: its own line when it
+// refused, else that it cannot be reached or is not a hop server.
+func serverWords(server string, err error) string {
+	var he *HTTPError
+	var ue *url.Error
+	switch {
+	case errors.As(err, &he) && he.Text != "" && len(he.Text) <= 200 && !strings.ContainsAny(he.Text, "<\n"): // one short line, never a web page
+		return fmt.Sprintf("%s answered: %s.", server, strings.TrimSuffix(he.Text, "."))
+	case errors.As(err, &ue):
+		return "hop cannot reach " + server + "."
+	}
+	return server + " did not answer as a hop server."
 }

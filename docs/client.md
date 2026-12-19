@@ -23,7 +23,7 @@ Call the binary by its path. On a Mac that still has the old daemon installed, `
 | `hop init --server <url> [--name <name>] [--no-browser] [--use-folder]` | Signs this device in and sets it up (below). `--server` is required, `http` or `https`, with no name and password in it. `--name` defaults to the Mac's computer name, at most 60 characters. `--no-browser` prints the sign in address and does not open it |
 | `hop run [--door 127.0.0.1:<port>] [--app <folder>] [--no-browser]` | Registers the hop folder, runs requests, serves the app. Runs until Ctrl-C. `--no-browser` opens nothing on this Mac: Change server's sign in page is then only linked in the app, and "Add resource" cannot open the hop folder |
 | `hop open [--door 127.0.0.1:<port>]` | Opens the app through the running `hop run`, in the browser |
-| `hop app [--door 127.0.0.1:<port>] [--app <folder>]` | The client inside Hop.app: the door from the start, the sign in through the door, then the same work as `hop run`. Events on standard output; it ends when its standard input ends (below) |
+| `hop app [--door 127.0.0.1:<port>] [--app <folder>] [--no-browser]` | The client inside Hop.app: the door from the start, the sign in through the door, then the same work as `hop run`. Events on standard output; it ends when its standard input ends (below). `--no-browser` opens nothing on this Mac, as with `hop run`: the sign in page of step 1 in the browser is then only linked in the app. Hop.app never passes it; the end to end run does |
 | `hop help` | The commands |
 
 Every command takes `--home` (`HOP_CLIENT_HOME`) and `--folder` (`HOP_FOLDER`). The other settings are in `docs/startup.md`, "The client's settings". Before `hop init`, `hop run` says `This device is not set up yet. Run hop init first.`
@@ -357,7 +357,7 @@ What `hop app` does in each state, and what `GET /local/v1/status` answers:
 | folder | Step 2, your hop folder | `{"app":true,"setup":true,"step":"folder","server":"http://127.0.0.1:3931","username":"maya","hop_folder":"/Users/maya/Desktop/hop-shared","message":""}` |
 | running | Steps 3 and 4 (`/welcome`) while `"welcome":true`, then Home | the status of `hop run`, with `"app":true`, and `"welcome":true` until steps 3 and 4 are done |
 
-In setup, `server` and `username` are the ones `config.json` kept, else `https://hop.ashpect.me` and `""`, and `message` is `This device was removed, or its sign in ended. Sign in again.` after a removal, else empty. The status of setup never looks at the Desktop, so macOS asks for it only at step 2. In setup, folder and busy every other `/api/` and `/local/` call is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`), but for the sign in, and step 2 in folder. `hop app` starts in folder when `config.json` has a credential and no folder, and no `HOP_FOLDER` or `--folder` gives one.
+In setup, `server` and `username` are the ones `config.json` kept, else `https://hop.ashpect.me` and `""`, and `message` is `This device was removed, or its sign in ended. Sign in again.` after a removal, else empty. The status of setup never looks at the Desktop, so macOS asks for it only at step 2. In setup, folder and busy every other `/api/` and `/local/` call is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`), but for the sign in (with a password, and in the browser), and step 2 in folder. `hop app` starts in folder when `config.json` has a credential and no folder, and no `HOP_FOLDER` or `--folder` gives one.
 
 Step 1, the sign in, only in setup (else 409 `hop is set up on this Mac already.`):
 
@@ -372,6 +372,32 @@ curl -s -X POST $DOOR/local/v1/setup -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
 The door calls the server itself: with `new`, `POST /api/v1/register` first; then `POST /api/v1/login` and `POST /api/v1/devices` with the computer's name, as `hop init`. It writes `config.json` and goes on with no restart. It makes no folder. The password goes to the server only: it is never logged, kept or put in an event. A server's refusal comes back with its own status and line (`Invalid password` 401, `User not found` 404, `This username is already taken` 409); else 502 `hop cannot reach <server>.` or `<server> did not answer as a hop server.`; a wrong address is 400 as in Change server; 500 `This Mac could not keep its sign in.`
 
 The same account on the same server (the username in any case, and not a new account) gets its own back. The door sends the `device_id` it kept, so the server gives that device a new credential and keeps its resources, switches and grants (`docs/internals.md`, 4.1). It takes the hop folder it kept, with no step 2, unless `HOP_FOLDER` or `--folder` names another; a kept folder that is missing is not made, since an empty one would take every resource away: hop runs and sends nothing until it is back. Claude Code is connected again when it was connected as the owner signed out (`"agent": true`), or, after a removal, as after Change server. Any other account gets a new device and step 2, and never the folder or the agent of the one before: the Claude Code entry of before is taken out.
+
+Step 1 can also finish in the browser, for Google sign in: Google does not sign in inside an app's own window. Only in setup:
+
+```bash
+curl -s -X POST $DOOR/local/v1/setup/browser -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -d '{"server":"https://hop.ashpect.me"}'
+# the status of step 1, with
+# "browser":{"state":"waiting","server":"https://hop.ashpect.me","verify_url":"https://hop.ashpect.me/device?code=HOP-7F3KQZ&with=google","user_code":"HOP-7F3KQZ"}
+curl -s -X POST $DOOR/local/v1/setup/browser/stop -H "X-Hop-Door: $KEY" -H "Origin: $DOOR"
+# the status of step 1, with no browser
+```
+
+The door starts the sign in of `hop init` at that server (`POST /api/v1/device/start`, 15 seconds at most), opens its page with `&with=google` added, so the server's sign in page goes straight on to Google (not with `--no-browser`; the app links the page in any case), and polls. The owner signs in in the browser, checks that the page shows the code the app shows (`user_code`), and approves this Mac. Then the door does what a sign in with a password does after its login, with the username the server gives: the same account on the same server gets its device, hop folder and Claude Code back; any other gets a new device and step 2. The app reads the status every 2 seconds and goes on by itself.
+
+`browser` is in the status of step 1 only while a sign in in the browser waits, or after one failed: `{"state":"failed","server":"https://hop.ashpect.me","message":"Nobody approved this Mac in time. Try again."}`. It is never in the status of step 2 or of a running hop, and it is not the change of server that Settings shows. Its `message`:
+
+| Why | `message` |
+|---|---|
+| The owner denied it | `The sign in was denied in the browser.` |
+| The code expired, or nobody approved in time | `Nobody approved this Mac in time. Try again.` |
+| The server refused, with one short line | `<server> answered: <its line, without its last ".">.` |
+| The server cannot be reached | `hop cannot reach <server>.` |
+| Not a hop server | `<server> did not answer as a hop server.` |
+| `config.json` could not be written | `This Mac could not keep its sign in.` |
+
+A failed one is shown until the next start or Stop waiting. Stop waiting stops a sign in that waits, and forgets one that failed; one the owner has approved already goes on. A sign in with a password that succeeds stops one that waits; one approved after it changes nothing. Errors of the start: 400 `Invalid JSON payload`, 400 for the address as in Change server, 409 `A sign in is waiting in the browser already. Stop it first.`, and 409 `hop is set up on this Mac already.` once hop runs. At step 2 both routes answer 409 `hop is not set up on this Mac yet`.
 
 Step 2, "Use this folder", only in folder:
 
