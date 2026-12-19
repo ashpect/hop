@@ -2,7 +2,7 @@
 // comes back to, the Hop app's browser way that goes on to Google by itself,
 // and which server addresses the Hop app's card asks.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFragment, startByItself, takeFragment, wholeServer } from "./google";
+import { readFragment, startByItself, swapHandover, takeFragment, wholeServer } from "./google";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -23,6 +23,40 @@ describe("the address after Google", () => {
     expect(replaceState).toHaveBeenCalledWith({ idx: 3 }, "", "/signin");
     expect(takeFragment()).toEqual({});
     expect(replaceState).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the swap of the hand-over", () => {
+  let sent: unknown[] = [];
+  const answers = (...list: [number, string][]) => {
+    sent = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(init.body as string));
+      const [status, body] = list.shift()!;
+      return new Response(body, { status });
+    });
+  };
+  const maya = { id: "u1", username: "maya", name: "Maya Iyer", email: "maya@gmail.com", token: "jwt" };
+  it("gives a session, or the step the server asks for", async () => {
+    answers([200, JSON.stringify(maya)], [200, '{"step":"username","email":"gina@gmail.com","suggestion":"gina"}'],
+      [200, '{"step":"password","email":"maya@gmail.com","username":"maya"}']);
+    expect(await swapHandover("abc", {}, true)).toEqual({ session: maya });
+    expect(await swapHandover("abc", {}, true)).toEqual({ step: { step: "username", email: "gina@gmail.com", suggestion: "gina" } });
+    expect(await swapHandover("abc", { password: "x" })).toEqual({ step: { step: "password", email: "maya@gmail.com", username: "maya" } });
+    expect(sent).toEqual([{ handover: "abc" }, { handover: "abc" }, { handover: "abc", password: "x" }]);
+  });
+  it("shows the card again with the server's line for an ended sign in, or any refusal of the first post", async () => {
+    const ended = "That Google sign in has ended. Start again with Google.";
+    const taken = "The hop account with this email cannot be linked to this Google account.";
+    answers([410, ended], [409, taken], [410, ended]);
+    expect(await swapHandover("abc", {}, true)).toEqual({ card: ended });
+    expect(await swapHandover("abc", {}, true)).toEqual({ card: taken });
+    expect(await swapHandover("abc", { username: "gina" })).toEqual({ card: ended });
+  });
+  it("leaves any other refusal to its step", async () => {
+    answers([401, "Invalid password"], [409, "This username is already taken"]);
+    await expect(swapHandover("abc", { password: "x" })).rejects.toMatchObject({ status: 401, message: "Invalid password" });
+    await expect(swapHandover("abc", { username: "maya" })).rejects.toMatchObject({ status: 409, message: "This username is already taken" });
   });
 });
 

@@ -4,6 +4,9 @@
 // the sign in page trades the hand-over for a session (pages/SignIn.tsx).
 // Only a random hand-over travels in the address, after the "#", which no
 // browser sends to a server.
+import { api } from "../api";
+import { ApiError, errorText } from "../api/http";
+import type { GoogleSwapResponse, LoginResponse } from "../api/types";
 import { peekNext } from "./next";
 
 export const GOOGLE_START = "/api/v1/auth/google/start";
@@ -62,5 +65,21 @@ export function wholeServer(s: string): string {
     return (u.protocol === "http:" || u.protocol === "https:") && u.host && !u.search && !u.hash && !u.username ? t : "";
   } catch {
     return "";
+  }
+}
+
+export type GoogleStep = Extract<GoogleSwapResponse, { step: string }>;
+/** One post of the swap, from any step: a session, a step to show, or the
+    card again with the server's line in red (the hand-over is then
+    forgotten). That is a 410 (the sign in has ended), or any refusal of the
+    first post; any other refusal is thrown, and stays in its step. */
+export async function swapHandover(handover: string, more: { username?: string; password?: string } = {}, first = false):
+  Promise<{ session: LoginResponse } | { step: GoogleStep } | { card: string }> {
+  try {
+    const r = await api.googleSwap({ handover, ...more });
+    return "token" in r ? { session: r } : { step: r };
+  } catch (e) {
+    if (!first && !(e instanceof ApiError && e.status === 410)) throw e;
+    return { card: errorText(e) };
   }
 }

@@ -13,10 +13,10 @@ import type { ChangeEvent, FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
-import { ApiError, errorText } from "../api/http";
-import type { GoogleSwapResponse, LocalStatus, SetupStatus } from "../api/types";
+import { errorText } from "../api/http";
+import type { LocalStatus, SetupStatus } from "../api/types";
 import { setSession, useSession } from "../lib/auth";
-import { GOOGLE_START, startByItself, takeFragment, wholeServer } from "../lib/google";
+import { GOOGLE_START, startByItself, swapHandover, takeFragment, wholeServer, type GoogleStep } from "../lib/google";
 import { caution } from "../lib/server";
 import { useMode } from "../lib/mode";
 import { peekNext } from "../lib/next";
@@ -26,7 +26,7 @@ import { GoogleMark } from "../ui/marks";
 import { BrowserWait, GooglePassword, GoogleUsername } from "./GoogleSteps";
 
 // Back from Google: the hand-over, in memory only, and where the swap is.
-type Google = { h: string } & ({ step: "swapping" } | Extract<GoogleSwapResponse, { step: string }>);
+type Google = { h: string } & ({ step: "swapping" } | GoogleStep);
 
 export function SignIn() {
   const mode = useMode();
@@ -58,18 +58,14 @@ export function SignIn() {
   const on = googleQ.data?.on === true && asked === typed;
 
   // Every answer of the swap, from any step: a session goes on to the kept
-  // page (the redirect below), a step shows. A refusal of the first post, or
-  // a sign in that has ended (410), shows the card in red and forgets the
-  // hand-over; any other refusal stays in its step.
+  // page (the redirect below), a step shows, or the card again in red.
   async function swap(h: string, more: { username?: string; password?: string } = {}, first = false) {
-    try {
-      const r = await api.googleSwap({ handover: h, ...more });
-      if ("token" in r) setSession(r);
-      else setG({ h, ...r });
-    } catch (e) {
-      if (!first && !(e instanceof ApiError && e.status === 410)) throw e;
+    const a = await swapHandover(h, more, first);
+    if ("session" in a) setSession(a.session);
+    else if ("step" in a) setG({ h, ...a.step });
+    else {
       setG(null);
-      setErr(errorText(e));
+      setErr(a.card);
     }
   }
 
