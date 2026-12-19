@@ -83,6 +83,8 @@ type world struct {
 	studio    *testDevice
 	app       string
 	agentPath string
+	google    *standIn // the stand-in Google every server of the run signs in with
+	googleOn  bool     // the server has Google sign in; one from before it does not
 }
 
 // proc is a process this run started; it is stopped by its process id.
@@ -163,9 +165,22 @@ func newWorld(t *testing.T) *world {
 	w.agentPath = filepath.Join(tmp, "fake-agent.json")
 	writeJSON(t, w.agentPath, fakeAgentScript())
 
+	w.google = newStandIn(t)
 	w.server, _ = w.serve("server", serverPort, w.db)
 	if !strings.Contains(readFile(t, w.server.log), "fake_model="+fakeModel) {
 		t.Fatalf("the server did not log its fake model")
+	}
+	// Google sign in goes to the stand-in. A server from before Google sign in
+	// has no route for it (404): the Google steps then skip.
+	if r := w.call("", "GET", "/api/v1/auth/google", nil); r.status != http.StatusNotFound {
+		var on struct {
+			On bool `json:"on"`
+		}
+		r.shaped(t, sGoogleOn).decode(t, &on)
+		if !on.On || !strings.Contains(readFile(t, w.server.log), "fake_google="+w.google.URL) {
+			t.Fatalf("Google sign in is not on with the stand-in %s: %s", w.google.URL, r.text)
+		}
+		w.googleOn = true
 	}
 
 	// The people, each through the sign up form's call. Maya owns everything;
@@ -178,7 +193,8 @@ func newWorld(t *testing.T) *world {
 }
 
 // serve starts a hop server on port, with a clean environment, from a folder
-// with no .env, on database db, with the fake model and the built app. It
+// with no .env, on database db, with the fake model, the stand-in Google and
+// the built app. It
 // serves the app itself, so its device sign in page is its own. The server
 // stops at the end of the run.
 func (w *world) serve(name string, port int, db string) (*proc, string) {
@@ -190,7 +206,8 @@ func (w *world) serve(name string, port int, db string) (*proc, string) {
 	env := []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + dir, fmt.Sprintf("PORT=%d", port),
 		"JWT_SECRET=e2e-" + randomHex(16), "DB_HOST=127.0.0.1", "DB_PORT=3306", "DB_USER=root", "DB_PASSWORD=",
 		"DB_NAME=" + db, "HOP_FAKE_MODEL=" + filepath.Join(w.tmp, "fake-model.json"), "RULES_ENABLED=true",
-		"LOG_LEVEL=info", "APP_DIR=" + w.app, "PUBLIC_BASE_URL=" + u}
+		"LOG_LEVEL=info", "APP_DIR=" + w.app, "PUBLIC_BASE_URL=" + u,
+		"GOOGLE_CLIENT_ID=" + googleClient, "GOOGLE_CLIENT_SECRET=" + googleSecret, "HOP_FAKE_GOOGLE=" + w.google.URL}
 	p := start(t, dir, filepath.Join(w.tmp, name+".log"), env, filepath.Join(w.tmp, "bin", "hop-server"))
 	w.top.Cleanup(p.stop)
 	eventually(t, 30*time.Second, name+" answers /health", func() bool {
@@ -655,6 +672,7 @@ type serverChange struct {
 	Message   string `json:"message"`
 	OldServer string `json:"old_server"`
 	DeviceID  string `json:"device_id"`
+	UserCode  string `json:"user_code"`
 }
 
 type card struct {

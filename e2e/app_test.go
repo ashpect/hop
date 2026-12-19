@@ -72,10 +72,15 @@ var (
 	sLocalStatus = shape{"server": "string", "username": "string", "device": shape{"id": "string", "ident": "string", "name": "string"},
 		"hop_folder": "string", "agents": list{shape{"id": "string", "name": "string", "found": "bool", "connected": "bool"}},
 		"app?": "bool", "welcome?": "bool"}
-	sSetupStatus = shape{"app": "bool", "setup": "bool", "step?": "string", "server": "string", "username": "string",
-		"hop_folder?": "string", "message": "string"}
 	sServerChange = shape{"state": "string", "server?": "string", "verify_url?": "string", "message?": "string",
-		"old_server?": "string", "device_id?": "string"}
+		"old_server?": "string", "device_id?": "string", "user_code?": "string"}
+	sSetupStatus = shape{"app": "bool", "setup": "bool", "step?": "string", "server": "string", "username": "string",
+		"hop_folder?": "string", "message": "string", "browser?": sServerChange}
+	// Google sign in: GoogleOn, and GoogleSwapResponse's three answers.
+	sGoogleOn       = shape{"on": "bool"}
+	sSession        = shape{"id": "string", "username": "string", "name": "string", "email": "string", "token": "string"}
+	sGoogleUsername = shape{"step": "string", "email": "string", "suggestion": "string"}
+	sGooglePassword = shape{"step": "string", "email": "string", "username": "string"}
 )
 
 // fits gives every way v does not fit want, at the path where.

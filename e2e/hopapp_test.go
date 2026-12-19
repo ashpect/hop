@@ -74,7 +74,8 @@ func (c *hopClient) startApp() *hopApp {
 	env := slices.DeleteFunc(c.env(), func(e string) bool {
 		return strings.HasPrefix(e, "HOP_FOLDER=") || strings.HasPrefix(e, "HOP_CLAUDE_BIN=")
 	})
-	cmd := exec.Command(filepath.Join(c.w.tmp, "bin", "hop-client"), "app", "--door", fmt.Sprintf("127.0.0.1:%d", c.port))
+	// --no-browser: a sign in in the browser opens no page on this Mac
+	cmd := exec.Command(filepath.Join(c.w.tmp, "bin", "hop-client"), "app", "--door", fmt.Sprintf("127.0.0.1:%d", c.port), "--no-browser")
 	cmd.Dir, cmd.Env, cmd.Stderr = c.dir, append(env, "HOP_CLAUDE_BIN="+filepath.Join(c.dir, "claude")), logFile
 	a := &hopApp{c: c, ended: make(chan struct{})}
 	a.stdin, _ = cmd.StdinPipe()
@@ -162,13 +163,14 @@ func (a *hopApp) count(n int) {
 
 // setupStatus is the door's status before hop app runs (types.ts, SetupStatus).
 type setupStatus struct {
-	App       bool   `json:"app"`
-	Setup     bool   `json:"setup"`
-	Step      string `json:"step"`
-	Server    string `json:"server"`
-	Username  string `json:"username"`
-	HopFolder string `json:"hop_folder"`
-	Message   string `json:"message"`
+	App       bool          `json:"app"`
+	Setup     bool          `json:"setup"`
+	Step      string        `json:"step"`
+	Server    string        `json:"server"`
+	Username  string        `json:"username"`
+	HopFolder string        `json:"hop_folder"`
+	Message   string        `json:"message"`
+	Browser   *serverChange `json:"browser"` // a sign in in the browser that waits or failed
 }
 
 // appStatus is the door's status while hop app runs (types.ts, LocalStatus).

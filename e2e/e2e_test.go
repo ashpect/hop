@@ -1114,12 +1114,18 @@ func TestE2E(t *testing.T) {
 		w.deviceNamed(laptop.ident)
 	})
 
+	// Google sign in, against the stand-in Google (google_test.go).
+	step("Google_ANewPersonPicksAUsername_HasNoPassword_ComesBackAtOnce_05", w.googleNewPerson)
+	step("Google_FindsMayaByHerEmail_LinksOnlyWithHerPassword_05", w.googleFindsMaya)
+	step("Google_RefusesAnEmailGoogleHasNotVerified_05", w.googleUnverified)
+
 	// hop app, the client inside Hop.app, on a Mac of its own (hopapp_test.go).
 	app := &appScenario{w: w}
 	step("HopApp_SignsUp_ThenItsFolder_ThenWelcome_EachStepStaysOverAQuit_CountsWhatWaits_03_05", app.signUp)
 	step("HopApp_MovesItsFolder_TheListSwitchesAndGrantStay_RefusesWhatCannotBeDone_05", app.moveFolder)
 	step("HopApp_SignsOutAndInAgain_TheSameDeviceSwitchesAndGrant_D40_05", app.signOutIn)
 	step("HopApp_AnotherAccountAfterASignOut_ANewDeviceAndFolder_NothingOfTheFirst_D40_05", app.anotherAccount)
+	step("HopApp_SignsInWithGoogleInTheBrowser_TheSameAccountGetsItsDeviceBack_D40_05", app.googleInTheBrowser)
 
 	step("Boxes_AreRemovedAfterEachRun_03", func(t *testing.T) {
 		for _, c := range []*hopClient{w.mac, w.home, w.mac2} {
