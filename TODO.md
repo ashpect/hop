@@ -1,6 +1,6 @@
 # What is open
 
-The one list of what is left. Last change: 2026-12-19. Points about the live server's safety are in `private/live-server.md`, not in git.
+The one list of what is left. Last change: 2026-12-20. Points about the live server's safety are in `private/live-server.md`, not in git.
 
 ## Needs Ashish
 
@@ -9,8 +9,8 @@ The one list of what is left. Last change: 2026-12-19. Points about the live ser
 | 1 | Answer `design/proposed-note-edits.md`: 107 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
 | 2 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
 | 3 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
-| 4 | Google sign in on the live site: make the Google client (Google Auth platform, Clients, Web application, redirect `https://hop.ashpect.me/api/v1/auth/google/callback`), then press "Publish app" under Audience (until then Google lets only its listed test users sign in), put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the server's `.env` (`deploy/prod/README.md`), update the site, then try it once by hand: a new account with Google, a password account linked by its email, and Hop.app's step 1 in the browser | It is off until both settings are there, and it was only tried against a stand-in Google |
-| 5 | Before the live site runs this build: check that `SELECT COUNT(*) FROM users WHERE clerk_user_id IS NOT NULL` answers 0 on its database | An account made with the old Google sign in (Clerk) can no longer sign in. The column stays, unused; dropping it is by hand |
+| 4 | Google sign in: try it with your own account on the live site | It is on since 2026-12-20. Linking your account asks for its hop password once, so nobody else can do this try |
+| 5 | Google sign in for everyone: a privacy page for hop, then its address and the homepage on the Branding page of the Google client, then "Publish app" under Audience | Google publishes an app only with both addresses. Until then only the test users listed there can sign in with Google |
 | 6 | Take any `CLERK_*` line out of `hop-backend/.env`, and `VITE_CLERK_PUBLISHABLE_KEY` out of `hop-frontend/.env`, by hand, if they hold one | Nothing reads them any more. They are not in git, and nobody else opens them |
 
 ## Known small problems in the code
