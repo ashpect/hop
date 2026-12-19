@@ -5,12 +5,12 @@ import (
 	"net/http"
 
 	"github.com/conscience-ai/netlayer/internal/app/apikey"
-	"github.com/conscience-ai/netlayer/internal/app/clerkauth"
 	"github.com/conscience-ai/netlayer/internal/app/client"
 	"github.com/conscience-ai/netlayer/internal/app/connection"
 	"github.com/conscience-ai/netlayer/internal/app/device"
 	"github.com/conscience-ai/netlayer/internal/app/devices"
 	"github.com/conscience-ai/netlayer/internal/app/fakemodel"
+	"github.com/conscience-ai/netlayer/internal/app/google"
 	"github.com/conscience-ai/netlayer/internal/app/grants"
 	"github.com/conscience-ai/netlayer/internal/app/llm"
 	"github.com/conscience-ai/netlayer/internal/app/mcp"
@@ -40,18 +40,13 @@ func (s *Server) registerRoutes() {
 	userService := user.NewUserService(userRepo, s.cfg.JWTSecret, s.cfg.JWTExpiration)
 	userHandler := user.NewUserHandler(userService)
 
-	// "Sign in with Google via Clerk": verify Clerk's RS256 session JWT
-	// against the issuer's JWKS, then mint hop's own session token. Unset
-	// CLERK_ISSUER leaves the endpoints answering 501.
-	clerkHandler := clerkauth.NewHandler(clerkauth.NewService(
-		clerkauth.NewVerifier(clerkauth.Config{
-			Issuer:            s.cfg.ClerkIssuer,
-			JWKSURL:           s.cfg.ClerkJWKSURL,
-			AuthorizedParties: s.cfg.ClerkAuthorizedParties,
-		}),
-		userService,
-		s.cfg.JWTSecret,
-	))
+	// Google sign in, run by this server (internal/app/google): on only with
+	// GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; HOP_FAKE_GOOGLE points it at
+	// a stand-in in tests.
+	googleHandler := google.NewHandler(google.Config{
+		ClientID: s.cfg.GoogleClientID, ClientSecret: s.cfg.GoogleClientSecret,
+		PublicBaseURL: s.cfg.PublicBaseURL, FakeGoogle: s.cfg.FakeGoogle, JWTSecret: s.cfg.JWTSecret,
+	}, userService)
 
 	// The free-text screen (decisions 1 and 23) and the rule conversation's
 	// model (RULES_MODEL): Claude, or both from the fake model's script with
@@ -139,8 +134,13 @@ func (s *Server) registerRoutes() {
 	// Public: these make the credential, so they take none.
 	mux.HandleFunc("/api/v1/register", CORSHandler(MethodHandler([]string{http.MethodPost}, userHandler.CreateUser)))
 	mux.HandleFunc("/api/v1/login", CORSHandler(MethodHandler([]string{http.MethodPost}, userHandler.LoginUser)))
-	mux.HandleFunc("/api/v1/auth/clerk", CORSHandler(MethodHandler([]string{http.MethodPost}, clerkHandler.Exchange)))
-	mux.HandleFunc("/api/v1/auth/clerk/complete", CORSHandler(MethodHandler([]string{http.MethodPost}, clerkHandler.Complete)))
+	// Google sign in. Only "is it on" is CORS, so Hop.app's page can ask from
+	// the door's address; the other three are the browser's own, on this
+	// server's address, with its cookie.
+	mux.HandleFunc("/api/v1/auth/google", CORSHandler(MethodHandler([]string{http.MethodGet}, googleHandler.Status)))
+	mux.HandleFunc("/api/v1/auth/google/start", MethodHandler([]string{http.MethodGet}, googleHandler.Start))
+	mux.HandleFunc("/api/v1/auth/google/callback", MethodHandler([]string{http.MethodGet}, googleHandler.Callback))
+	mux.HandleFunc("/api/v1/auth/google/swap", MethodHandler([]string{http.MethodPost}, googleHandler.Swap))
 
 	// The owner's API (part 3): a web session or a device credential, which
 	// acts as its owner. The caller always comes from the credential.

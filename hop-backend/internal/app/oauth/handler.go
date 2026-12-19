@@ -193,6 +193,10 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 			page.Error = auth.TooManyPasswords
 			renderConsent(w, http.StatusTooManyRequests, page)
 			return
+		case errors.Is(verr, auth.ErrGoogleOnly):
+			page.Error = auth.GoogleOnly
+			renderConsent(w, http.StatusForbidden, page)
+			return
 		case errors.Is(verr, auth.ErrUnknownUser), errors.Is(verr, auth.ErrWrongPassword):
 			page.Error = "That username or password didn't match. Try again."
 			renderConsent(w, http.StatusUnauthorized, page)

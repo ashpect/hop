@@ -68,6 +68,7 @@ A Mac that is set up on another hop server moves here with Change server, in Set
 
 ## What stays rough
 
+- **No "Continue with Google".** Google sends a sign in back only to https, or to http on `127.0.0.1` or `localhost`, so on a Wi-Fi address Google sign in stays off and people sign in with a password.
 - **Plain http on the network.** Anyone on the network can read what goes to hop and back: the password at sign in, the files and the answers that are shared. Use it only on a network you trust.
 - **Anyone who can reach the address can make an account.** Every account's rule conversation then calls Claude with your Anthropic key, up to 200 messages in 24 hours each.
 - **On a Mac, hop sees every caller as one address.** Docker Desktop passes each connection on from an address of its own, so the count of wrong passwords counts everyone together: ten wrong passwords for your username, from anyone on the network, shut your password sign in for 15 minutes. The app through `hop open` on a device that is set up does not use your password and keeps working.

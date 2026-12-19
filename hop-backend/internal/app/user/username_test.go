@@ -105,9 +105,9 @@ func (s *stubUserRepo) GetUserByUsername(username string) (*db.User, error) {
 	return nil, sql.ErrNoRows
 }
 
-func (s *stubUserRepo) GetUserByClerkID(clerkUserID string) (*db.User, error) {
+func (s *stubUserRepo) GetUserByGoogleSub(sub string) (*db.User, error) {
 	for _, u := range s.added {
-		if u.ClerkUserID != "" && u.ClerkUserID == clerkUserID {
+		if u.GoogleSub != "" && u.GoogleSub == sub {
 			return u, nil
 		}
 	}
@@ -148,8 +148,8 @@ func TestRegisterAppliesUsernameValidation(t *testing.T) {
 	if created.Username != "alice" {
 		t.Errorf("stored username %q, want the folded form", created.Username)
 	}
-	if users.added[0].ClerkUserID != "" {
-		t.Error("a password registration must not claim a Clerk identity")
+	if users.added[0].GoogleSub != "" {
+		t.Error("a password registration must not claim a Google account")
 	}
 	if users.added[0].Password == "" {
 		t.Error("a password registration must store a hash")
@@ -189,28 +189,72 @@ func TestRegisterHandlerReturns400WithTheRule(t *testing.T) {
 	}
 }
 
-// Passwordless (Clerk-created) accounts must be unreachable through the
-// password paths, whatever password is presented.
-func TestLoginRejectsPasswordlessAccounts(t *testing.T) {
+// An account made with Google has no password. Any password typed for it,
+// at /login and on the consent page, gets auth.ErrGoogleOnly, and no try is
+// counted: twice auth.PasswordTries tries never turn into "too many".
+func TestLoginSaysAGoogleAccountSignsInWithGoogle(t *testing.T) {
 	svc, users := newTestService()
-	sess, err := svc.CreateClerkUser("user_clerk_1", "a@example.com", "alice", "Alice")
+	sess, err := svc.CreateGoogleUser("google-sub-1", "a@example.com", "alice", "Alice")
 	if err != nil {
-		t.Fatalf("CreateClerkUser: %v", err)
+		t.Fatalf("CreateGoogleUser: %v", err)
 	}
 	if sess.Token == "" {
 		t.Fatal("no session token")
 	}
 	if got := users.added[0].Password; got != "" {
-		t.Fatalf("a Clerk account stored a password hash %q", got)
+		t.Fatalf("an account made with Google stored a password hash %q", got)
 	}
 
-	for _, pw := range []string{"", " ", "hunter2"} {
-		if _, err := svc.Login(loginUserRequest{Username: "alice", Password: pw}, "192.0.2.1"); err == nil {
-			t.Errorf("Login succeeded with password %q on a passwordless account", pw)
+	for i := 0; i < 2*auth.PasswordTries; i++ {
+		for _, pw := range []string{"", " ", "hunter2"} {
+			if _, err := svc.Login(loginUserRequest{Username: "alice", Password: pw}, "192.0.2.1"); !errors.Is(err, auth.ErrGoogleOnly) {
+				t.Fatalf("try %d, Login with %q: %v, want ErrGoogleOnly", i+1, pw, err)
+			}
+			if _, _, err := svc.VerifyPassword("alice", pw, "192.0.2.1"); !errors.Is(err, auth.ErrGoogleOnly) {
+				t.Fatalf("try %d, VerifyPassword with %q: %v, want ErrGoogleOnly", i+1, pw, err)
+			}
 		}
-		if _, _, err := svc.VerifyPassword("alice", pw, "192.0.2.1"); err == nil {
-			t.Errorf("VerifyPassword succeeded with %q on a passwordless account", pw)
+	}
+}
+
+// The examples of the contract, and the numbers after a taken name.
+func TestSuggestUsername(t *testing.T) {
+	for email, want := range map[string]string{
+		"Maya.Iyer+hop@gmail.com":          "maya-iyer",
+		"1990john@x.org":                   "john",
+		"ab@x.org":                         "ab2",
+		"admin@x.org":                      "admin2",
+		"1234@x.org":                       "",
+		"o'brien_x@x.org":                  "obrien_x",
+		"Zoë@x.org":                        "zo2", // the ë is dropped, and "zo" is too short
+		strings.Repeat("a", 40) + "@x.org": strings.Repeat("a", 32),
+	} {
+		svc, _ := newTestService()
+		if got, err := svc.SuggestUsername(email); err != nil || got != want {
+			t.Errorf("SuggestUsername(%q) = %q, %v; want %q", email, got, err, want)
 		}
+	}
+
+	svc, users := newTestService()
+	users.existing["maya"] = true
+	users.existing["maya2"] = true
+	if got, _ := svc.SuggestUsername("maya@x.org"); got != "maya3" {
+		t.Errorf("maya and maya2 taken: %q, want maya3", got)
+	}
+	long := strings.Repeat("b", 32)
+	users.existing[long] = true
+	if got, _ := svc.SuggestUsername(long + "@x.org"); got != strings.Repeat("b", 31)+"2" {
+		t.Errorf("a long name taken: %q, want it cut to 31 and 2", got)
+	}
+	for _, n := range []string{"", "2", "3", "4", "5", "6", "7", "8", "9"} {
+		users.existing["kim"+n] = true
+	}
+	if got, _ := svc.SuggestUsername("kim@x.org"); got != "" {
+		t.Errorf("kim to kim9 taken: %q, want none", got)
+	}
+	users.err = errors.New("the database is gone")
+	if got, err := svc.SuggestUsername("lee@x.org"); err == nil || got != "" {
+		t.Errorf("with the database gone: %q, %v; want an error", got, err)
 	}
 }
 

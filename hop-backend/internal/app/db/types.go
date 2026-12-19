@@ -17,12 +17,11 @@ type User struct {
 	// Timezone is the user's IANA zone (e.g. "Asia/Kolkata"), stored and shown
 	// by /api/v1/me only (docs/contract.md). Default UTC.
 	Timezone string `json:"timezone" db:"timezone"`
-	// ClerkUserID is the external identity ("sign in with Google via Clerk" —
-	// the Clerk `sub`), empty for password accounts. Stored NULL when empty so
-	// the UNIQUE index admits every password account (MySQL treats NULLs as
-	// distinct). Never serialized: it is an auth-internal join key.
-	ClerkUserID string    `json:"-" db:"clerk_user_id"`
-	CreatedAt   time.Time `json:"created_at" db:"created_at"`
+	// GoogleSub is the linked Google account (the ID token's sub), empty for
+	// none. Stored NULL when empty, so the unique key admits every account
+	// with none. Never serialized.
+	GoogleSub string    `json:"-" db:"google_sub"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }
 
 // ConnectionStatus is the state of a connections row.

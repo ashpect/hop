@@ -7,7 +7,7 @@ import (
 )
 
 // Username validation — applied at ACCOUNT CREATION only (classic
-// POST /api/v1/register and the Clerk signup completion). Existing usernames
+// POST /api/v1/register and a first Google sign in). Existing usernames
 // are grandfathered: they are already in other people's grants, and renaming
 // them is a migration, not a validation.
 

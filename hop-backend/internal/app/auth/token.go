@@ -28,7 +28,7 @@ type Claims struct {
 	UserID   string `json:"uid"`
 	Username string `json:"username"`
 	// Purpose is EMPTY on a web session. Other short-lived tokens signed with
-	// the same secret (today: the Clerk "clerk-signup" ticket) stamp it, and
+	// the same secret (today: Google sign in's cookie) stamp it, and
 	// ParseToken refuses anything carrying one — a single-purpose credential
 	// must never be usable as a session (see PurposeSession).
 	Purpose string `json:"purpose,omitempty"`
@@ -60,10 +60,10 @@ func GenerateToken(userID, username, secret string, ttl time.Duration) (string, 
 // would never end.
 //
 // A token with ANY purpose claim is rejected: JWT_SECRET also signs
-// short-lived single-purpose tickets (the Clerk signup token), and those must
-// not open a session. Such a ticket would already fail the uid check below —
-// it carries a Clerk `sub`, not a hop user id — but that is an accident of
-// claim naming, so the refusal is made explicit instead.
+// short-lived single-purpose tokens (Google sign in's cookie), and those must
+// not open a session. Such a token would already fail the uid check below,
+// since it carries no hop user id, but that is an accident of claim naming,
+// so the refusal is made explicit instead.
 func ParseToken(tokenStr, secret string) (*Identity, error) {
 	var claims Claims
 	_, err := jwt.ParseWithClaims(tokenStr, &claims, func(t *jwt.Token) (any, error) {

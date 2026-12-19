@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,15 +77,14 @@ type Config struct {
 	// computer (localhost, 127.0.0.1, [::1]) is always allowed; any other is
 	// refused at registration.
 	OAuthRedirectHosts []string
-	// Clerk ("sign in with Google via Clerk") — the browser sign-in path.
-	// ClerkIssuer EMPTY = the feature is off: /api/v1/auth/clerk* answer 501
-	// and main.go WARNs once at boot (same posture as ENCRYPTION_KEY).
-	// ClerkJWKSURL overrides the derived {issuer}/.well-known/jwks.json;
-	// ClerkAuthorizedParties is the CLERK_AUTHORIZED_PARTIES allowlist checked
-	// against a token's `azp` (which frontend origin minted it).
-	ClerkIssuer            string
-	ClerkJWKSURL           string
-	ClerkAuthorizedParties []string
+	// Google sign in (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, both trimmed):
+	// on only when both are set (GoogleOn). The hop server talks to Google
+	// itself (internal/app/google).
+	GoogleClientID     string
+	GoogleClientSecret string
+	// FakeGoogle (HOP_FAKE_GOOGLE), for tests only: the base address of a
+	// stand-in Google on this computer, with no trailing "/". Empty: Google.
+	FakeGoogle string
 }
 
 // Load reads configuration from environment variables and .env file
@@ -248,17 +248,13 @@ func LoadConfig() (*Config, error) {
 		}
 	}
 
-	// CLERK_*: the browser sign-in path (see Config fields). All optional —
-	// unset issuer leaves the endpoints disabled rather than failing boot, so
-	// a broker that only uses password login needs no Clerk account.
-
-	clerkIssuer := strings.TrimRight(strings.TrimSpace(os.Getenv("CLERK_ISSUER")), "/")
-	clerkJWKSURL := strings.TrimSpace(os.Getenv("CLERK_JWKS_URL"))
-	var clerkAuthorizedParties []string
-	for _, p := range strings.Split(os.Getenv("CLERK_AUTHORIZED_PARTIES"), ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			clerkAuthorizedParties = append(clerkAuthorizedParties, p)
-		}
+	// GOOGLE_*: Google sign in, on only with both. HOP_FAKE_GOOGLE points it
+	// at a stand-in, and only at one on this computer.
+	googleClientID := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID"))
+	googleClientSecret := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET"))
+	fakeGoogle, err := fakeGoogleAddress(os.Getenv("HOP_FAKE_GOOGLE"))
+	if err != nil {
+		return nil, err
 	}
 
 	return &Config{
@@ -277,19 +273,47 @@ func LoadConfig() (*Config, error) {
 		LogLevel:        logLevel,
 		DevTrustHeader:  devTrustHeader,
 
-		TrustForwardedFor:      trustForwardedFor,
-		RulesEnabled:           rulesEnabled,
-		PublicBaseURL:          publicBaseURL,
-		AppBaseURL:             appBaseURL,
-		AppDir:                 appDir,
-		FakeModel:              fakeModel,
-		AskBudget:              askBudget,
-		OAuthSigningKey:        oauthSigningKey,
-		OAuthRedirectHosts:     oauthRedirectHosts,
-		ClerkIssuer:            clerkIssuer,
-		ClerkJWKSURL:           clerkJWKSURL,
-		ClerkAuthorizedParties: clerkAuthorizedParties,
+		TrustForwardedFor:  trustForwardedFor,
+		RulesEnabled:       rulesEnabled,
+		PublicBaseURL:      publicBaseURL,
+		AppBaseURL:         appBaseURL,
+		AppDir:             appDir,
+		FakeModel:          fakeModel,
+		AskBudget:          askBudget,
+		OAuthSigningKey:    oauthSigningKey,
+		OAuthRedirectHosts: oauthRedirectHosts,
+		GoogleClientID:     googleClientID,
+		GoogleClientSecret: googleClientSecret,
+		FakeGoogle:         fakeGoogle,
 	}, nil
+}
+
+// GoogleOn reports whether Google sign in is on: both GOOGLE_* are set.
+func (c *Config) GoogleOn() bool { return c.GoogleClientID != "" && c.GoogleClientSecret != "" }
+
+// errFakeGoogle is the one answer to a HOP_FAKE_GOOGLE that is not an address
+// on this computer.
+var errFakeGoogle = errors.New("HOP_FAKE_GOOGLE must be an address on this computer, such as http://127.0.0.1:4100 (it points Google sign in at a stand-in, for tests only)")
+
+// fakeGoogleAddress checks HOP_FAKE_GOOGLE: empty, or http or https on
+// 127.0.0.1, [::1] or localhost, with a port and no user, path, query or
+// fragment. A trailing "/" is cut. It must read back as itself, so nothing
+// in it is lost or changed on the way.
+func fakeGoogleAddress(raw string) (string, error) {
+	raw = strings.TrimSuffix(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Opaque != "" ||
+		u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Port() == "" || u.String() != raw {
+		return "", errFakeGoogle
+	}
+	switch u.Hostname() {
+	case "127.0.0.1", "::1", "localhost":
+		return raw, nil
+	}
+	return "", errFakeGoogle
 }
 
 // GetDSN returns the MySQL Data Source Name (DSN) connection string.

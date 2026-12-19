@@ -121,6 +121,8 @@ func (h *UserHandler) LoginUser(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid password", http.StatusUnauthorized)
 		case errors.Is(err, auth.ErrTooManyPasswords):
 			http.Error(w, auth.TooManyPasswords, http.StatusTooManyRequests)
+		case errors.Is(err, auth.ErrGoogleOnly):
+			http.Error(w, auth.GoogleOnly, http.StatusForbidden)
 		default:
 			slog.Error("login failed", "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)

@@ -14,7 +14,8 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	for _, k := range []string{"JWT_SECRET", "JWT_EXPIRATION", "LOG_LEVEL", "OAUTH_SIGNING_KEY", "OAUTH_REDIRECT_HOSTS", "RULES_ENABLED",
-		"HOP_FAKE_MODEL", "ANTHROPIC_MODEL", "ASK_BUDGET_PER_WEEK", "APP_BASE_URL", "PUBLIC_BASE_URL", "PORT", "APP_DIR"} {
+		"HOP_FAKE_MODEL", "ANTHROPIC_MODEL", "ASK_BUDGET_PER_WEEK", "APP_BASE_URL", "PUBLIC_BASE_URL", "PORT", "APP_DIR",
+		"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "HOP_FAKE_GOOGLE"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "a-key-for-the-test")
@@ -118,6 +119,59 @@ func TestOAuthRedirectHosts(t *testing.T) {
 		}
 		if !slices.Equal(cfg.OAuthRedirectHosts, want) {
 			t.Errorf("OAUTH_REDIRECT_HOSTS %q: %v, want %v", env, cfg.OAuthRedirectHosts, want)
+		}
+	}
+}
+
+// HOP_FAKE_GOOGLE takes only an address on this computer, with a port and
+// nothing after it but one "/", which is cut. Anything else stops the start
+// (contract, part 6, row 9).
+func TestFakeGoogleMustBeOnThisComputer(t *testing.T) {
+	const why = "HOP_FAKE_GOOGLE must be an address on this computer, such as http://127.0.0.1:4100 (it points Google sign in at a stand-in, for tests only)"
+	for _, bad := range []string{
+		"http://example.com:80", "http://10.0.0.5:4000", "http://127.0.0.1.evil.example:80",
+		"http://127.0.0.1:4100/token", "http://127.0.0.1:4100/a/", "http://127.0.0.1", "http://localhost",
+		"ftp://127.0.0.1:4100", "127.0.0.1:4100", "http://user@127.0.0.1:4100", "http://127.0.0.1:4100?x=1",
+		"http://127.0.0.1:4100?", "http://127.0.0.1:4100#x", "http://127.0.0.1:4100#", "HTTP://127.0.0.1:4100",
+		"http://LOCALHOST:4100", "http://[::2]:4100", "http://127.0.0.2:4100", "http://0.0.0.0:4100",
+	} {
+		cfg, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "HOP_FAKE_GOOGLE": bad})
+		if err == nil || err.Error() != why {
+			t.Errorf("HOP_FAKE_GOOGLE %q: %+v, %v; want the start stopped", bad, cfg, err)
+		}
+	}
+	for raw, want := range map[string]string{
+		"": "", "http://127.0.0.1:4100": "http://127.0.0.1:4100", "http://127.0.0.1:4100/": "http://127.0.0.1:4100",
+		" https://localhost:4433 ": "https://localhost:4433", "http://[::1]:4100": "http://[::1]:4100",
+	} {
+		cfg, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "HOP_FAKE_GOOGLE": raw})
+		if err != nil || cfg.FakeGoogle != want {
+			t.Errorf("HOP_FAKE_GOOGLE %q: %v, %+v; want %q", raw, err, cfg, want)
+		}
+	}
+}
+
+// Google sign in is on only with both settings, each trimmed; the stand-in
+// alone does not turn it on.
+func TestGoogleSettings(t *testing.T) {
+	for _, c := range []struct {
+		id, secret, fake string
+		on               bool
+	}{
+		{" client ", " secret ", "", true},
+		{"client", "", "", false},
+		{"", "secret", "", false},
+		{"  ", "secret", "", false},
+		{"", "", "http://127.0.0.1:4100", false},
+		{"client", "secret", "http://127.0.0.1:4100", true},
+	} {
+		cfg, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret",
+			"GOOGLE_CLIENT_ID": c.id, "GOOGLE_CLIENT_SECRET": c.secret, "HOP_FAKE_GOOGLE": c.fake})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.GoogleOn() != c.on || cfg.GoogleClientID != strings.TrimSpace(c.id) || cfg.GoogleClientSecret != strings.TrimSpace(c.secret) {
+			t.Errorf("%+v: on %v, id %q, secret %q", c, cfg.GoogleOn(), cfg.GoogleClientID, cfg.GoogleClientSecret)
 		}
 	}
 }
