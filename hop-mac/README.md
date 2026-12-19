@@ -25,11 +25,12 @@ popover. Everything hop does is in the child and the pages; the shell only frame
 ## Build
 
 ```sh
+git clone https://github.com/ashpect/hop.git && cd hop
 hop-mac/build.sh            # build/Hop.app and build/Hop.dmg at the repo root
 hop-mac/build.sh --no-dmg   # only build/Hop.app
 ```
 
-It needs Go, Node (`npm ci` runs when `hop-frontend/node_modules` is missing) and the Xcode
+It needs Go 1.25 or newer, Node 22.12 or newer (`npm ci` runs when `hop-frontend/node_modules` is missing) and the Xcode
 command line tools. It builds the client and the shell for arm64 and x86_64, the React app, the
 icon (`icon.swift` draws it), signs ad hoc, and makes the DMG with a link to Applications. It
 assembles in a temporary folder, so a failed build leaves the last good `build/Hop.app`.
@@ -99,9 +100,23 @@ Login once, and macOS tells the owner. After that it is the owner's to switch, f
 the menu bar item, the app's own switch (the last step of setting up, and Settings), or System Settings.
 From any other place it cannot be switched on.
 
+## Release
+
+A release is a tag. GitHub builds `Hop.dmg` from the tagged commit (`.github/workflows/release.yml`)
+and attaches it to a release of that tag. The README's download link points at the newest release.
+The tag must be on `main` and must be the version the build gives that commit. The build refuses
+any other tag:
+
+```sh
+git push origin main && v="v1.0.$(git rev-list --count main)" && git tag "$v" main && git push origin "$v"
+```
+
+Never attach a disk image built on your own Mac: a `hop-frontend/.env` there would be built into it.
+
 ## Signing
 
 Hop.app is signed ad hoc: there is no Apple Developer ID behind it. On the Mac that built it, it
-opens. On a Mac that downloaded it, macOS refuses the first open; the owner allows it once in
-System Settings, Privacy & Security, "Open Anyway". A Developer ID and notarization would remove
-that step.
+opens. On a Mac that downloaded it, macOS refuses the first open; the owner clicks "Done", then
+allows it within the hour in System Settings, Privacy & Security, "Open Anyway" (macOS 15 and later
+ask for the password). Every new download needs that again, and with no stable identity macOS may
+ask again for the Desktop. A Developer ID and notarization would remove all of it.

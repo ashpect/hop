@@ -113,4 +113,6 @@ The live site, `https://hop.ashpect.me`, runs Version 1 since 2026-12-16, from `
 
 A push deploys nothing. To update the live site, from the repo: `deploy/prod/ship.sh -i <key> <user>@<server>`. It sends the last commit to a fresh folder there, keeps `.env`, and runs `deploy/prod/up.sh`. Update the live site only when Ashish says so, and never print its `.env`. CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request.
 
+A release of the Mac app is a tag: `.github/workflows/release.yml` builds `Hop.dmg` from the tagged commit and attaches it to a GitHub release, which the README's download link points at (`hop-mac/README.md`, "Release"). Make one only when Ashish says so.
+
 There is no migration tool. `db.InitDB` adds what is new at start, never drops anything, and refuses a database of the old server.

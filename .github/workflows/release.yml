@@ -1,0 +1,62 @@
+name: release
+
+# Builds Hop.dmg from a tagged commit and attaches it to a GitHub release of
+# that tag. The README's download link points at the newest release.
+# How to make one: hop-mac/README.md, "Release".
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # to make the release and attach the disk image
+
+jobs:
+  mac:
+    name: Hop.dmg
+    runs-on: macos-latest
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the app's version counts the commits
+          persist-credentials: false  # the build's npm packages never see the token
+
+      - name: the tag is the app's version
+        run: |
+          want="v1.0.$(git rev-list --count HEAD)"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "::error::this commit builds $want, but the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::the tagged commit is not on main"
+            exit 1
+          fi
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hop-client/go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hop-frontend/package-lock.json
+
+      - name: build Hop.dmg
+        run: hop-mac/build.sh
+
+      - name: self-check
+        run: |
+          lipo -archs build/Hop.app/Contents/MacOS/Hop
+          lipo -archs build/Hop.app/Contents/Resources/hop
+          build/Hop.app/Contents/MacOS/Hop --check hop-mac/check-child.sh
+
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/Hop.dmg --verify-tag \
+            --title "Hop ${GITHUB_REF_NAME#v}" \
+            --notes 'Download `Hop.dmg`, open it, and drag Hop to Applications. macOS will not open Hop the first time, because Hop is not signed with an Apple Developer ID yet. Click "Done", not "Move to Trash". Then, within the hour, open System Settings, Privacy & Security, scroll down to Security, and click "Open Anyway". Confirm it, and type your Mac password if it asks. The README has the rest.'
