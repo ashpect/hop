@@ -10,7 +10,7 @@ Hop lets other people's agents use what you share, only as far as you allow.
 
 ## Set up hop on your Mac
 
-For anyone who wants to use hop. Hop is one Mac app: it holds the client and the screens, and talks to the server. You download it, open it and sign in.
+For anyone who wants to use hop. Hop is one Mac app: it holds the client and the screens, and talks to the server. You install it with one line, and sign in.
 
 ### What you need
 
@@ -19,11 +19,17 @@ For anyone who wants to use hop. Hop is one Mac app: it holds the client and the
 | A Mac, macOS 14 or newer | On another computer you can still use the website to allow, deny and write rules |
 | [Claude Code](https://claude.com/claude-code), signed in | It sends your requests, and answers the ask and write requests of other people. Without it you can still share files to read |
 
-### 1. Download the app
+### 1. Install the app
 
-Download [Hop.dmg](https://github.com/ashpect/hop/releases/latest/download/Hop.dmg), open it, drag Hop to Applications, and open it from there.
+In Terminal:
 
-macOS will not open Hop the first time, because Hop is not signed with an Apple Developer ID yet. Click "Done", not "Move to Trash". Then, within the hour, open System Settings, Privacy & Security, scroll down to Security, and click "Open Anyway". Confirm it, and type your Mac's password if it asks.
+```bash
+curl -fsSL https://github.com/ashpect/hop/releases/latest/download/install.sh | sh
+```
+
+It downloads the newest Hop, puts it in Applications in place of any Hop already there, and opens it. macOS does not ask about a copy installed this way, so you are trusting this repo and its releases. [The script](install.sh) is short: read it first if you like.
+
+Or download [Hop.dmg](https://github.com/ashpect/hop/releases/latest/download/Hop.dmg) in your browser, open it, and drag Hop to Applications. macOS checks an app that a browser downloaded, and Hop is not signed with an Apple Developer ID yet. So this way macOS will not open Hop the first time: click "Done", not "Move to Trash". Then, within the hour, open System Settings, Privacy & Security, scroll down to Security, and click "Open Anyway". Confirm it, and type your Mac's password if it asks.
 
 To build it yourself instead: [hop-mac/README.md](hop-mac/README.md).
 
@@ -74,7 +80,7 @@ Your mark, at the right of the top menu, opens a small menu: Settings, Open hop 
 
 ### Update, and remove
 
-To update: quit Hop, download the new `Hop.dmg`, and drag Hop to Applications in place of the old one. You stay signed in. macOS asks you to allow the new one again, as on the first open, and may ask again whether Hop may use your Desktop: allow it. Then check in Settings that "Open Hop when you log in" is still on.
+To update: quit Hop, and run the install line again. You stay signed in. macOS may ask again whether Hop may use your Desktop: allow it. Then check in Settings that "Open Hop when you log in" is still on. With a new `Hop.dmg` from the browser instead, macOS also asks you to allow the new one again, as on the first open.
 
 To remove hop from this Mac: on this device's page in Devices, disconnect Claude Code, then click "Remove this device". Quit Hop, and delete it from Applications, and the folder `~/.hop-client`. The files in your hop folder stay.
 
