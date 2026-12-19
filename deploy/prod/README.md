@@ -32,9 +32,10 @@ This makes `deploy/prod/.env` from `sample.env`, with new random secrets. It pri
 
 For "Continue with Google" on the sign in page, make a Google client. This is optional: without it, people sign in with a password.
 
-1. In the Google Cloud console, open "Google Auth platform", then "Clients", and press "Create client".
-2. Choose "Web application". Under "Authorized redirect URIs" add `https://<HOP_HOST>/api/v1/auth/google/callback`.
-3. Put the client's id in `.env` as `GOOGLE_CLIENT_ID` and its secret as `GOOGLE_CLIENT_SECRET`, then run `deploy/prod/up.sh`.
+1. In the Google Cloud console, open "Google Auth platform". On a project that has none yet, press "Get started": the app's name, a support email, the audience "External", and a contact email.
+2. Open "Clients" and press "Create client". Choose "Web application". Under "Authorized redirect URIs" add `https://<HOP_HOST>/api/v1/auth/google/callback`.
+3. Open "Audience" and press "Publish app". Until then the app is in "Testing", and Google stops everyone but the test users listed there. Hop asks only for openid, email and profile, which need no review by Google.
+4. Put the client's id in `.env` as `GOOGLE_CLIENT_ID` and its secret as `GOOGLE_CLIENT_SECRET`, then run `deploy/prod/up.sh`.
 
 The server logs `google_sign_in=true` at start once both are there.
 

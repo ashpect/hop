@@ -9,7 +9,7 @@ The one list of what is left. Last change: 2026-12-19. Points about the live ser
 | 1 | Answer `design/proposed-note-edits.md`: 107 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
 | 2 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
 | 3 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
-| 4 | Google sign in on the live site: make the Google client (Google Auth platform, Clients, Web application, redirect `https://hop.ashpect.me/api/v1/auth/google/callback`), put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the server's `.env` (`deploy/prod/README.md`), update the site, then try it once by hand: a new account with Google, a password account linked by its email, and Hop.app's step 1 in the browser | It is off until both settings are there, and it was only tried against a stand-in Google |
+| 4 | Google sign in on the live site: make the Google client (Google Auth platform, Clients, Web application, redirect `https://hop.ashpect.me/api/v1/auth/google/callback`), then press "Publish app" under Audience (until then Google lets only its listed test users sign in), put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the server's `.env` (`deploy/prod/README.md`), update the site, then try it once by hand: a new account with Google, a password account linked by its email, and Hop.app's step 1 in the browser | It is off until both settings are there, and it was only tried against a stand-in Google |
 | 5 | Before the live site runs this build: check that `SELECT COUNT(*) FROM users WHERE clerk_user_id IS NOT NULL` answers 0 on its database | An account made with the old Google sign in (Clerk) can no longer sign in. The column stays, unused; dropping it is by hand |
 | 6 | Take any `CLERK_*` line out of `hop-backend/.env`, and `VITE_CLERK_PUBLISHABLE_KEY` out of `hop-frontend/.env`, by hand, if they hold one | Nothing reads them any more. They are not in git, and nobody else opens them |
 
@@ -39,7 +39,7 @@ Found by the reviews of the build, all rated low. The ids are entries of `design
 20. A server from before 2026-12-17 has no sign out for a device: Hop.app says so there, and the Mac stays signed in until that server is updated. The live site is updated.
 21. One Mac remembers one account. When B signs in after A signed out, A gets a new device the next time A signs in on that Mac, and A's old one stays listed until it is removed.
 22. An account made with Google cannot connect claude.ai or ChatGPT through hop's own page, which takes a password (G-S5). It can connect Claude Code with Hop.app.
-23. When someone else's password account already has your email, Google asks for that account's password, and you cannot make a Google account with that email. You can still make a password account with no email.
+23. When someone else's password account already has your email, Google asks for that account's password, and you cannot make a Google account with that email. You can still make a password account with another email.
 24. Google sign in needs the app on the server's own address: not with `npm run dev`, and not on `deploy/dev` on a Wi-Fi address (Google takes only https, or http on `127.0.0.1` or `localhost`). Nothing checks `PUBLIC_BASE_URL` at start.
 
 ## Not tried yet

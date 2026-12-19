@@ -187,7 +187,7 @@ What you see: Home greets Maya. While nobody is connected or nothing is on, and 
 
 ## 11. Google sign in, with a Google client of your own
 
-Only with a Google account of yours; nothing here is needed for the rest. In the Google Cloud console, Google Auth platform, Clients, make a client of the type "Web application" with the authorized redirect address `http://127.0.0.1:3931/api/v1/auth/google/callback`. Stop the server of step 4 and start it again with the client's two values on the command line (never in a file in the repo):
+Only with a Google account of yours; nothing here is needed for the rest. In the Google Cloud console, Google Auth platform, Clients, make a client of the type "Web application" with the authorized redirect address `http://127.0.0.1:3931/api/v1/auth/google/callback` (on a project with none yet, "Get started" first, with the audience "External"). Until the app is published, under Audience, Google lets only the test users listed there sign in: add your Google account as one. Stop the server of step 4 and start it again with the client's two values on the command line (never in a file in the repo):
 
 ```bash
 # In the server's terminal, in /tmp/hop-try/server:
