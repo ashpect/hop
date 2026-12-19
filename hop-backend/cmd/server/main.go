@@ -34,13 +34,18 @@ func main() {
 		Level: config.LogLevel,
 	})))
 
-	if config.ClerkIssuer == "" {
-		slog.Warn("CLERK_ISSUER not set: sign in with Google via Clerk is off; /api/v1/auth/clerk* answer 501 (password login is unaffected)")
-	}
 	// Its own handler, so LOG_LEVEL cannot hide it: a RULES_ENABLED value the
-	// server did not take, or a fake model, shows at boot.
+	// server did not take, a fake model, or Google sign in and its stand-in,
+	// show at boot.
 	boot := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	boot.Info("settings", "rules_enabled", config.RulesEnabled, "ask_budget_per_week", config.AskBudget)
+	boot.Info("settings", "rules_enabled", config.RulesEnabled, "ask_budget_per_week", config.AskBudget,
+		"google_sign_in", config.GoogleOn())
+	if !config.GoogleOn() && (config.GoogleClientID != "" || config.GoogleClientSecret != "") {
+		boot.Warn("Google sign in is off: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are both needed")
+	}
+	if config.FakeGoogle != "" {
+		boot.Warn("Google sign in goes to a stand-in Google, for tests only", "fake_google", config.FakeGoogle)
+	}
 	if config.FakeModel != "" {
 		// A script that cannot be read or parsed stops the server here.
 		if _, err := fakemodel.Load(config.FakeModel); err != nil {

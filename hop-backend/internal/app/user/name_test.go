@@ -162,14 +162,14 @@ func TestProfileUpdateTakesOnlyAnIANAZone(t *testing.T) {
 func TestSingleSignOnCleansTheName(t *testing.T) {
 	for what, bad := range badNames {
 		svc, users := newTestService()
-		sess, err := svc.CreateClerkUser("user_clerk_1", "a@example.com", "alice", bad)
+		sess, err := svc.CreateGoogleUser("google-sub-1", "a@example.com", "alice", bad)
 		if err != nil || sess.Name != "" || len(users.added) != 1 || users.added[0].Name != "" {
 			t.Errorf("a name with %s: %+v %v", what, sess, err)
 		}
 	}
 	for raw, want := range map[string]string{"  Maya   D’Souza ": "Maya D'Souza", "": ""} {
 		svc, users := newTestService()
-		sess, err := svc.CreateClerkUser("user_clerk_1", "a@example.com", "maya", raw)
+		sess, err := svc.CreateGoogleUser("google-sub-1", "a@example.com", "maya", raw)
 		if err != nil || sess.Name != want || users.added[0].Name != want {
 			t.Errorf("%q: %+v %v, want the name %q", raw, sess, err, want)
 		}

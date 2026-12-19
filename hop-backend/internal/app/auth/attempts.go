@@ -21,11 +21,16 @@ const (
 // refused for too many wrong passwords.
 const TooManyPasswords = "Too many wrong passwords. Try again in 15 minutes."
 
+// GoogleOnly is what a person sees who types a password for an account made
+// with Google, which has none.
+const GoogleOnly = "This account signs in with Google."
+
 // The outcomes of a password check that are not a server fault.
 var (
 	ErrUnknownUser      = errors.New("user not found")
 	ErrWrongPassword    = errors.New("invalid password")
 	ErrTooManyPasswords = errors.New(TooManyPasswords)
+	ErrGoogleOnly       = errors.New(GoogleOnly)
 )
 
 // Attempts counts tries per key, in memory: at most max within any span of

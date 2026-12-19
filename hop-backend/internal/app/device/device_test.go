@@ -22,8 +22,7 @@ import (
 )
 
 // The session side is driven through the REAL user.UserService over an
-// in-memory repo (the pattern internal/app/clerkauth and internal/app/resource
-// use: embed the interface, override only what the path touches). That is
+// in-memory repo (embed the interface, override only what the path touches). That is
 // deliberate — it is what proves a device login ends in the SAME session token
 // POST /login hands out, rather than a look-alike minted here.
 

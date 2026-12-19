@@ -9,7 +9,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/conscience-ai/netlayer/internal/app/auth"
-	"github.com/conscience-ai/netlayer/internal/app/clerkauth"
+	"github.com/conscience-ai/netlayer/internal/app/google"
 )
 
 const middlewareSecret = "middleware-test-secret"
@@ -48,28 +48,31 @@ func TestAuthHandlerAcceptsSessionTokens(t *testing.T) {
 	}
 }
 
-// The Clerk signup ticket is signed with the SAME secret as a web session, so
+// Google sign in's cookie is signed with the SAME secret as a web session, so
 // the only thing keeping it out of the protected API is the purpose claim.
-// This is the guard, tested against the worst case: a ticket that also
-// carries a valid-looking hop user id.
+// This is the guard, tested against the worst case: a cookie of either
+// purpose that also carries a valid-looking hop user id (contract, part 6,
+// row 13).
 func TestAuthHandlerRejectsPurposeStampedTokens(t *testing.T) {
-	loaded, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"purpose":  clerkauth.SignupPurpose,
-		"uid":      "u-1",
-		"username": "dana",
-		"sub":      "user_clerk_123",
-		"exp":      time.Now().Add(time.Hour).Unix(),
-	}).SignedString([]byte(middlewareSecret))
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, purpose := range []string{google.PurposeStart, google.PurposeDone} {
+		loaded, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"purpose":  purpose,
+			"uid":      "u-1",
+			"username": "dana",
+			"sub":      "1234567890",
+			"exp":      time.Now().Add(time.Hour).Unix(),
+		}).SignedString([]byte(middlewareSecret))
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	code, id := call(t, "Bearer "+loaded)
-	if code != http.StatusUnauthorized {
-		t.Fatalf("status %d — a signup ticket opened a session as %+v", code, id)
-	}
-	if id != nil {
-		t.Fatalf("the protected handler ran with identity %+v", id)
+		code, id := call(t, "Bearer "+loaded)
+		if code != http.StatusUnauthorized {
+			t.Fatalf("%s: status %d; the cookie opened a session as %+v", purpose, code, id)
+		}
+		if id != nil {
+			t.Fatalf("%s: the protected handler ran with identity %+v", purpose, id)
+		}
 	}
 }
 

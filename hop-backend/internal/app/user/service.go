@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,12 +17,16 @@ import (
 	"github.com/conscience-ai/netlayer/internal/app/repository"
 )
 
-// Federated-signup sentinels (the Clerk path maps them onto status codes).
+// Google sign in's outcomes that are not a server fault (internal/app/google
+// gives each its status and sentence).
 var (
-	ErrUsernameTaken      = errors.New("that username is already taken")
-	ErrClerkAccountExists = errors.New("this account is already linked to a hop user")
-	ErrNoClerkSubject     = errors.New("missing external identity")
-	ErrEmailTaken         = errors.New("this email is already registered")
+	ErrUsernameTaken = errors.New("that username is already taken")
+	// ErrGoogleAccountExists: another account has this Google account.
+	ErrGoogleAccountExists = errors.New("this Google account has a hop account already")
+	ErrEmailTaken          = errors.New("this email is already registered")
+	// ErrCannotLink: the account of the email has a Google account or no
+	// password, or got one meanwhile.
+	ErrCannotLink = errors.New("this account cannot be linked to this Google account")
 )
 
 // Sign-up sentinels: 400s whose text the web app shows as it is.
@@ -118,16 +123,15 @@ func (s *UserService) CreateUser(req createUserRequest) (*createUserResponse, er
 	}, nil
 }
 
-// SessionForClerkID mints a hop web session for the account linked to a
-// verified Clerk `sub`. ok=false means no account is linked yet — the caller
-// runs the pick-a-username step; it is not an error.
-func (s *UserService) SessionForClerkID(clerkUserID string) (session *Session, ok bool, err error) {
-	u, err := s.userRepo.GetUserByClerkID(clerkUserID)
+// SessionForGoogleSub mints a session for the account linked to a Google
+// account. ok=false means none is: not an error.
+func (s *UserService) SessionForGoogleSub(sub string) (session *Session, ok bool, err error) {
+	u, err := s.userRepo.GetUserByGoogleSub(sub)
 	if errors.Is(err, repository.ErrNotFound) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("user.UserService.SessionForClerkID: %w", err)
+		return nil, false, fmt.Errorf("user.UserService.SessionForGoogleSub: %w", err)
 	}
 	sess, err := s.sessionFor(u)
 	if err != nil {
@@ -136,16 +140,53 @@ func (s *UserService) SessionForClerkID(clerkUserID string) (session *Session, o
 	return sess, true, nil
 }
 
-// CreateClerkUser creates the hop account behind a verified Clerk identity and
-// returns a logged-in session — the same shape POST /login returns.
-//
-// The account is PASSWORDLESS: users.password is stored empty, which no
-// bcrypt comparison can ever match (see Login's guard), so this account can
-// only ever be entered through Clerk. Provisioning goes through
-// provisionNewAccount — the identical path classic registration takes.
-func (s *UserService) CreateClerkUser(clerkUserID, email, rawUsername, name string) (*Session, error) {
-	if strings.TrimSpace(clerkUserID) == "" {
-		return nil, ErrNoClerkSubject
+// AccountForEmail is the account whose email is email, case ignored, or
+// repository.ErrNotFound. The database's collation ignores accents too, so a
+// match counts only when strings.EqualFold agrees.
+func (s *UserService) AccountForEmail(email string) (*db.User, error) {
+	u, err := s.userRepo.GetUserByEmail(email)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(u.Email, email) {
+		return nil, repository.ErrNotFound
+	}
+	return u, nil
+}
+
+// LinkGoogle checks the password of the account username exactly as /login
+// does, with the same counts, then links the Google account sub to it and
+// mints its session. ErrCannotLink when the account has a Google account
+// already, by now.
+func (s *UserService) LinkGoogle(username, password, addr, sub string) (*Session, error) {
+	u, err := s.checkPassword(username, password, addr)
+	if errors.Is(err, auth.ErrUnknownUser) || errors.Is(err, auth.ErrGoogleOnly) {
+		return nil, ErrCannotLink // it changed since the email lookup
+	}
+	if err != nil {
+		return nil, err
+	}
+	linked, err := s.userRepo.LinkGoogleSub(u.ID, sub)
+	var mysqlErr *mysql.MySQLError
+	if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+		return nil, ErrCannotLink // another account took this Google account meanwhile
+	}
+	if err != nil {
+		return nil, fmt.Errorf("user.UserService.LinkGoogle: %w", err)
+	}
+	if !linked {
+		return nil, ErrCannotLink
+	}
+	return s.sessionFor(u)
+}
+
+// CreateGoogleUser makes the account of a Google account, with no password,
+// and mints its session. The username is checked as sign up checks it; the
+// email is Google's as Google gives it; a name that breaks the name rule is
+// left empty, and the screens show the username.
+func (s *UserService) CreateGoogleUser(sub, email, rawUsername, name string) (*Session, error) {
+	if sub == "" {
+		return nil, errors.New("user.UserService.CreateGoogleUser: no Google account")
 	}
 	username, err := ValidateUsername(rawUsername)
 	if err != nil {
@@ -154,48 +195,81 @@ func (s *UserService) CreateClerkUser(clerkUserID, email, rawUsername, name stri
 	if _, err := s.userRepo.GetUserByUsername(username); err == nil {
 		return nil, ErrUsernameTaken
 	}
-	// A second /auth/clerk/complete with the same signup token must not mint a
-	// second account. The UNIQUE index on clerk_user_id is the real guard
-	// (this check just turns the race's loser into a clean 409).
-	if _, err := s.userRepo.GetUserByClerkID(clerkUserID); err == nil {
-		return nil, ErrClerkAccountExists
+	if _, err := s.userRepo.GetUserByGoogleSub(sub); err == nil {
+		return nil, ErrGoogleAccountExists
 	} else if !errors.Is(err, repository.ErrNotFound) {
-		return nil, fmt.Errorf("user.UserService.CreateClerkUser: %w", err)
+		return nil, fmt.Errorf("user.UserService.CreateGoogleUser: %w", err)
 	}
-
-	// The name comes from the identity provider, so it is cleaned, not
-	// refused: one that breaks the name rule is left empty, and the screens
-	// and sentences show the username instead.
 	created, err := s.userRepo.AddUser(&db.User{
-		ID:       uuid.New().String(),
-		Username: username,
-		Name:     CleanName(name),
-		Email:    strings.TrimSpace(email),
-		// No password: passwordless by construction, not by omission.
-		Password:    "",
-		ClerkUserID: clerkUserID,
-		CreatedAt:   time.Now().UTC(),
+		ID:        uuid.New().String(),
+		Username:  username,
+		Name:      CleanName(name),
+		Email:     email,
+		Password:  "", // no password: it signs in only with Google
+		GoogleSub: sub,
+		CreatedAt: time.Now().UTC(),
 	})
 	if err != nil {
-		// Two completions racing on one ticket both pass the checks above and
-		// both insert; the UNIQUE indexes decide, and the loser gets the same
-		// 409 the sequential path would have given. The 1062 message ends with
-		// the violated index name, which is what we read; the duplicate value
-		// before it is the person's own text, so only the end counts.
+		// Two at once both pass the checks above; the unique keys decide. The
+		// 1062 message ends with the key's name, which is what is read: the
+		// value before it is the person's own text.
 		var mysqlErr *mysql.MySQLError
 		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
 			switch {
-			case strings.HasSuffix(mysqlErr.Message, "clerk_user_id'"):
-				return nil, ErrClerkAccountExists
+			case strings.HasSuffix(mysqlErr.Message, "google_sub'"):
+				return nil, ErrGoogleAccountExists
 			case strings.HasSuffix(mysqlErr.Message, "email'"):
 				return nil, ErrEmailTaken
 			}
 			return nil, ErrUsernameTaken
 		}
-		return nil, err
+		return nil, fmt.Errorf("user.UserService.CreateGoogleUser: %w", err)
 	}
-
 	return s.sessionFor(created)
+}
+
+// SuggestUsername is the username offered to a person who signs up with
+// Google: the email before "@", cut at the first "+", lower-cased, each "."
+// a "-", every other character outside a-z, 0-9, "_" and "-" dropped, and
+// what comes before the first letter, cut to 32. That, then that cut to 31
+// with 2, 3, ... 9 after it: the first that ValidateUsername takes and no
+// account has. "" when none is.
+func (s *UserService) SuggestUsername(email string) (string, error) {
+	local, _, _ := strings.Cut(email, "@")
+	local, _, _ = strings.Cut(local, "+")
+	var b strings.Builder
+	for _, r := range strings.ToLower(local) {
+		switch {
+		case r == '.':
+			b.WriteByte('-')
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		}
+	}
+	base := b.String()
+	first := strings.IndexFunc(base, func(r rune) bool { return r >= 'a' && r <= 'z' })
+	if first < 0 {
+		return "", nil
+	}
+	base = base[first:]
+	base = base[:min(len(base), 32)]
+	for n := 1; n <= 9; n++ {
+		try := base
+		if n > 1 {
+			try = base[:min(len(base), 31)] + strconv.Itoa(n)
+		}
+		if _, err := ValidateUsername(try); err != nil {
+			continue
+		}
+		_, err := s.userRepo.GetUserByUsername(try)
+		if errors.Is(err, sql.ErrNoRows) {
+			return try, nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("user.UserService.SuggestUsername: %w", err)
+		}
+	}
+	return "", nil
 }
 
 // SessionForUserID mints a web session for a known account id — the last step
@@ -239,8 +313,9 @@ func (s *UserService) Login(req loginUserRequest, addr string) (*loginUserRespon
 
 // checkPassword is the one password check, behind /login and the OAuth
 // consent page. The username is trimmed, as sign-up trims it. It answers
-// auth.ErrUnknownUser only when no account has the username; a lookup that
-// fails is wrapped, for a 500. Tries are counted before bcrypt runs, per
+// auth.ErrUnknownUser only when no account has the username, and
+// auth.ErrGoogleOnly, counting nothing, for an account with no password; a
+// lookup that fails is wrapped, for a 500. Tries are counted before bcrypt runs, per
 // account and client address (addr) and per account alone: within
 // auth.PasswordWindow, after auth.PasswordTries without a right password from
 // one address it refuses that address with auth.ErrTooManyPasswords, and after
@@ -255,6 +330,12 @@ func (s *UserService) checkPassword(username, password, addr string) (*db.User, 
 	if err != nil {
 		return nil, fmt.Errorf("user.UserService.checkPassword: %w", err)
 	}
+	// An account made with Google has no password, so no password can open it
+	// and no try is counted. It says so plainly, on purpose: the owner asked
+	// for the clear sentence over hiding what kind of account this is.
+	if !HasPassword(user) {
+		return nil, auth.ErrGoogleOnly
+	}
 	// The account's count first: while it is shut, no address gets a count.
 	if !s.accountFails.Take(user.ID) {
 		return nil, auth.ErrTooManyPasswords
@@ -264,14 +345,7 @@ func (s *UserService) checkPassword(username, password, addr string) (*db.User, 
 		s.accountFails.Give(user.ID) // this try was not made
 		return nil, auth.ErrTooManyPasswords
 	}
-	// Passwordless accounts (created through Clerk) can NEVER be entered here,
-	// so the OAuth consent page is no way around Clerk either. bcrypt already
-	// refuses an empty stored hash — CompareHashAndPassword returns
-	// ErrHashTooShort before it looks at the candidate, so no password, empty
-	// included, can match — but a stored hash is exactly the kind of invariant
-	// that should not rest on a library's error path. Explicit guard, same
-	// generic error as a wrong password (no account-type oracle).
-	if !hasPassword(user) || auth.CheckPassword(user.Password, password) != nil {
+	if auth.CheckPassword(user.Password, password) != nil {
 		return nil, auth.ErrWrongPassword // its tries stay counted
 	}
 	s.passwordFails.Clear(key)
@@ -279,9 +353,9 @@ func (s *UserService) checkPassword(username, password, addr string) (*db.User, 
 	return user, nil
 }
 
-// hasPassword reports whether the account has a usable password credential.
-// Empty (or whitespace) means "no password login" — the Clerk-created shape.
-func hasPassword(u *db.User) bool { return strings.TrimSpace(u.Password) != "" }
+// HasPassword reports whether the account has a password. Empty (or white
+// space) is an account made with Google, which signs in only with Google.
+func HasPassword(u *db.User) bool { return strings.TrimSpace(u.Password) != "" }
 
 // VerifyPassword checks a username/password pair from the client address addr
 // and returns the user's id + username on success. Backs the OAuth consent

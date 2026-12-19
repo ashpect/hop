@@ -44,8 +44,8 @@ type updateMeRequest struct {
 }
 
 // Session is the signed-in payload POST /api/v1/login returns. It is exported
-// because every sign-in path must answer with the SAME shape — the classic
-// login and the Clerk exchange/completion alike, so the frontend has one
+// because every sign-in path must answer with the SAME shape (the password
+// login, Google sign in, the device sign in), so the frontend has one
 // success branch.
 type Session struct {
 	ID       string `json:"id"`

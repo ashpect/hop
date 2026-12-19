@@ -1,10 +1,9 @@
 // Package device implements the CLI-to-browser login handshake ("device
 // flow") that `hop init` uses to authenticate.
 //
-// The hole it closes: accounts created through Google/Clerk have NO password
-// by design (user.CreateClerkUser stores an empty hash that no bcrypt compare
-// can match), so a CLI that authenticates by asking for a password can never
-// onboard them. Here the CLI asks for nothing. It starts a login it cannot
+// The hole it closes: accounts made with Google have NO password by design
+// (user.CreateGoogleUser stores an empty one, which no password opens), so a
+// CLI that authenticates by asking for a password can never set them up. Here the CLI asks for nothing. It starts a login it cannot
 // finish, prints a short code, and waits; the human approves that code in a
 // browser that is already signed in — by whatever means they normally sign in
 // — and the CLI's next poll claims a normal session token.

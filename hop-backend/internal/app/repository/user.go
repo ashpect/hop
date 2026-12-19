@@ -17,11 +17,17 @@ type UserRepository interface {
 	GetUserByUsername(username string) (*db.User, error)
 	GetUserIDByUsername(username string) (string, error)
 	GetUserByID(id string) (*db.User, error)
-	// GetUserByClerkID resolves an external Clerk identity (the token's `sub`)
-	// to the hop account linked to it. Returns ErrNotFound when no account is
-	// linked yet — that's the signal to run the pick-a-username signup step,
-	// not a failure.
-	GetUserByClerkID(clerkUserID string) (*db.User, error)
+	// GetUserByGoogleSub finds the account linked to a Google account (the
+	// ID token's sub), case counted. ErrNotFound when none is.
+	GetUserByGoogleSub(sub string) (*db.User, error)
+	// GetUserByEmail finds the account whose email the database's collation
+	// takes as email (case and accents ignored), or ErrNotFound. The caller
+	// decides what counts as the same email.
+	GetUserByEmail(email string) (*db.User, error)
+	// LinkGoogleSub links a Google account to an account that has none. false
+	// when no row changed: the account has one already, or is gone. A sub
+	// that another account has answers MySQL's duplicate key error.
+	LinkGoogleSub(userID, sub string) (bool, error)
 
 	// UpdateProfile overwrites only the fields passed non-nil (name, timezone
 	// — the PUT /me surface). All-nil is a no-op.
@@ -40,16 +46,16 @@ func NewUserRepository(database *db.DB) UserRepository {
 	}
 }
 
-// AddUser creates a new user in the database. An empty ClerkUserID or Email is
+// AddUser creates a new user in the database. An empty GoogleSub or Email is
 // stored as NULL, never "": both columns carry a UNIQUE index and MySQL treats
 // NULLs as distinct, so "" would let exactly one account without one exist.
 func (r *userRepository) AddUser(u *db.User) (*db.User, error) {
-	clerkID := sql.NullString{String: u.ClerkUserID, Valid: u.ClerkUserID != ""}
+	googleSub := sql.NullString{String: u.GoogleSub, Valid: u.GoogleSub != ""}
 	email := sql.NullString{String: u.Email, Valid: u.Email != ""}
 	_, err := r.conn.ExecContext(
 		context.Background(),
-		`INSERT INTO users (id, username, name, email, password, clerk_user_id, created_at) VALUES (?,?,?,?,?,?,?);`,
-		u.ID, u.Username, u.Name, email, u.Password, clerkID, u.CreatedAt,
+		`INSERT INTO users (id, username, name, email, password, google_sub, created_at) VALUES (?,?,?,?,?,?,?);`,
+		u.ID, u.Username, u.Name, email, u.Password, googleSub, u.CreatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -61,21 +67,21 @@ func (r *userRepository) AddUser(u *db.User) (*db.User, error) {
 	return &createdUser, nil
 }
 
-// userColumns is the shared SELECT list; scanUserRow keeps the three lookups
-// reading the same shape (email and clerk_user_id are NULLable — hence the
+// userColumns is the shared SELECT list; scanUserRow keeps the lookups
+// reading the same shape (email and google_sub may be NULL, hence the
 // NullStrings).
-const userColumns = `id, username, name, email, password, timezone, clerk_user_id, created_at`
+const userColumns = `id, username, name, email, password, timezone, google_sub, created_at`
 
 func scanUserRow(row *sql.Row) (*db.User, error) {
 	var u db.User
-	var email, clerkID sql.NullString
+	var email, googleSub sql.NullString
 	var createdAtStr string
 	if err := row.Scan(&u.ID, &u.Username, &u.Name, &email, &u.Password,
-		&u.Timezone, &clerkID, &createdAtStr); err != nil {
+		&u.Timezone, &googleSub, &createdAtStr); err != nil {
 		return nil, err
 	}
 	u.Email = email.String
-	u.ClerkUserID = clerkID.String
+	u.GoogleSub = googleSub.String
 	// Parse the MySQL timestamp string to time.Time (the DSN sets no
 	// parseTime; the session zone is pinned UTC).
 	var err error
@@ -99,25 +105,49 @@ func (r *userRepository) GetUserByUsername(username string) (*db.User, error) {
 	))
 }
 
-// GetUserByClerkID resolves a Clerk `sub` to the linked hop account.
-// ErrNotFound (not sql.ErrNoRows) when nothing is linked — the caller
-// branches on it to start the pick-a-username signup step.
-func (r *userRepository) GetUserByClerkID(clerkUserID string) (*db.User, error) {
-	if strings.TrimSpace(clerkUserID) == "" {
+// GetUserByGoogleSub finds the account linked to a Google account, or
+// ErrNotFound. The column's collation is binary, so case counts.
+func (r *userRepository) GetUserByGoogleSub(sub string) (*db.User, error) {
+	if sub == "" {
 		return nil, ErrNotFound
 	}
-	u, err := scanUserRow(r.conn.QueryRowContext(
-		context.Background(),
-		`SELECT `+userColumns+` FROM users WHERE clerk_user_id = ?;`,
-		clerkUserID,
-	))
+	return r.getOne("GetUserByGoogleSub", `google_sub = ?`, sub)
+}
+
+// GetUserByEmail finds the account the email column's collation matches to
+// email, or ErrNotFound.
+func (r *userRepository) GetUserByEmail(email string) (*db.User, error) {
+	if email == "" {
+		return nil, ErrNotFound
+	}
+	return r.getOne("GetUserByEmail", `email = ?`, email)
+}
+
+// getOne reads the one account where holds, or ErrNotFound.
+func (r *userRepository) getOne(what, where string, arg string) (*db.User, error) {
+	u, err := scanUserRow(r.conn.QueryRowContext(context.Background(),
+		`SELECT `+userColumns+` FROM users WHERE `+where+`;`, arg))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("repository.UserRepository.GetUserByClerkID: %w", err)
+		return nil, fmt.Errorf("repository.UserRepository.%s: %w", what, err)
 	}
 	return u, nil
+}
+
+// LinkGoogleSub sets google_sub on an account that has none.
+func (r *userRepository) LinkGoogleSub(userID, sub string) (bool, error) {
+	res, err := r.conn.ExecContext(context.Background(),
+		`UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL;`, sub, userID)
+	if err != nil {
+		return false, fmt.Errorf("repository.UserRepository.LinkGoogleSub: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("repository.UserRepository.LinkGoogleSub: %w", err)
+	}
+	return n == 1, nil
 }
 
 func (r *userRepository) GetUserIDByUsername(username string) (string, error) {

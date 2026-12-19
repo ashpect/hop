@@ -67,11 +67,13 @@ func InitDB(dsn string) (database *DB, err error) {
 	// timezone is the user's IANA zone, stored and shown by /api/v1/me only
 	// (docs/contract.md); everything stored/compared in the DB stays UTC
 	// regardless.
-	// clerk_user_id is the external identity from "sign in with Google via
-	// Clerk" (the Clerk `sub`). NULL for password accounts — and MySQL UNIQUE
-	// treats NULLs as distinct, so every password account can coexist under
-	// one unique index. email is NULL for an account with none (a Google
-	// sign-in whose token carries no email), for the same reason.
+	// google_sub is the Google account linked to the account (the ID token's
+	// sub: case-sensitive ASCII, at most 255 characters). NULL for an account
+	// with no Google account, and MySQL lets any number of NULLs share the
+	// unique key. email is NULL for an account with none, for the same reason.
+	// A database made before Google sign in keeps the column and key of the
+	// sign in service it had before, unused: InitDB drops nothing, and new
+	// rows leave that column NULL.
 	_, err = conn.ExecContext(
 		context.Background(),
 		`CREATE TABLE IF NOT EXISTS users (
@@ -81,9 +83,9 @@ func InitDB(dsn string) (database *DB, err error) {
 			email VARCHAR(255) UNIQUE NULL,
 			password VARCHAR(255) NOT NULL,
 			timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
-			clerk_user_id VARCHAR(64) NULL,
+			google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-			UNIQUE KEY uniq_users_clerk_user_id (clerk_user_id)
+			UNIQUE KEY uniq_users_google_sub (google_sub)
 		)`,
 	)
 	if err != nil {
@@ -96,7 +98,7 @@ func InitDB(dsn string) (database *DB, err error) {
 	if err = ensureColumn(conn, "users", "timezone", "VARCHAR(64) NOT NULL DEFAULT 'UTC'"); err != nil {
 		return nil, err
 	}
-	if err = ensureColumn(conn, "users", "clerk_user_id", "VARCHAR(64) NULL"); err != nil {
+	if err = ensureColumn(conn, "users", "google_sub", "VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL"); err != nil {
 		return nil, err
 	}
 	// Databases made when email was NOT NULL: before, an account with no email
@@ -104,11 +106,10 @@ func InitDB(dsn string) (database *DB, err error) {
 	if err = emptyToNull(conn, "users", "email", "VARCHAR(255) NULL"); err != nil {
 		return nil, err
 	}
-	// The uniqueness is the whole security property: one Clerk identity maps
-	// to at most one hop account, enforced by the DB rather than by a
-	// check-then-insert race in the exchange handler.
-	if err = ensureIndex(conn, "users", "uniq_users_clerk_user_id",
-		"UNIQUE KEY uniq_users_clerk_user_id (clerk_user_id)"); err != nil {
+	// One Google account opens at most one hop account: the database decides,
+	// not a check before the insert.
+	if err = ensureIndex(conn, "users", "uniq_users_google_sub",
+		"UNIQUE KEY uniq_users_google_sub (google_sub)"); err != nil {
 		return nil, err
 	}
 
@@ -367,8 +368,8 @@ func InitDB(dsn string) (database *DB, err error) {
 	// cannot finish on its own — it holds a device_secret nobody else has — and
 	// the human approves the matching HOP-XXXXXX code in a browser that is
 	// already signed in. Claiming it mints a normal web session for the bound
-	// user, which is how a PASSWORDLESS account (Google/Clerk) can onboard a
-	// daemon at all.
+	// user, which is how an account with no password (made with Google) can
+	// set up a device at all.
 	//
 	// Neither credential is stored in the clear (both SHA-256). user_id is NULL
 	// until an approval binds an account, and deliberately carries NO foreign
@@ -581,7 +582,7 @@ func ensureColumn(conn *sql.DB, table, column, definition string) error {
 // has no CREATE INDEX IF NOT EXISTS, so existence is checked via
 // information_schema.STATISTICS first; the check + ALTER run on every boot and
 // are idempotent. definition is the full index clause the ALTER appends, e.g.
-// "UNIQUE KEY uniq_users_clerk_user_id (clerk_user_id)" — indexName must be
+// "UNIQUE KEY uniq_users_google_sub (google_sub)" — indexName must be
 // the name inside it (that's what the guard looks for).
 func ensureIndex(conn *sql.DB, table, indexName, definition string) error {
 	var n int
