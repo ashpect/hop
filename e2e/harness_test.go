@@ -84,7 +84,6 @@ type world struct {
 	app       string
 	agentPath string
 	google    *standIn // the stand-in Google every server of the run signs in with
-	googleOn  bool     // the server has Google sign in; one from before it does not
 }
 
 // proc is a process this run started; it is stopped by its process id.
@@ -170,17 +169,14 @@ func newWorld(t *testing.T) *world {
 	if !strings.Contains(readFile(t, w.server.log), "fake_model="+fakeModel) {
 		t.Fatalf("the server did not log its fake model")
 	}
-	// Google sign in goes to the stand-in. A server from before Google sign in
-	// has no route for it (404): the Google steps then skip.
-	if r := w.call("", "GET", "/api/v1/auth/google", nil); r.status != http.StatusNotFound {
-		var on struct {
-			On bool `json:"on"`
-		}
-		r.shaped(t, sGoogleOn).decode(t, &on)
-		if !on.On || !strings.Contains(readFile(t, w.server.log), "fake_google="+w.google.URL) {
-			t.Fatalf("Google sign in is not on with the stand-in %s: %s", w.google.URL, r.text)
-		}
-		w.googleOn = true
+	// Google sign in is on, and goes to the stand-in.
+	var on struct {
+		On bool `json:"on"`
+	}
+	r := w.call("", "GET", "/api/v1/auth/google", nil)
+	r.shaped(t, sGoogleOn).decode(t, &on)
+	if !on.On || !strings.Contains(readFile(t, w.server.log), "fake_google="+w.google.URL) {
+		t.Fatalf("Google sign in is not on with the stand-in %s: %s", w.google.URL, r.text)
 	}
 
 	// The people, each through the sign up form's call. Maya owns everything;

@@ -111,14 +111,6 @@ func idToken(claims map[string]any) string {
 	return signed + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// needsGoogle skips a Google step on a server that has no Google sign in yet.
-func (w *world) needsGoogle(t *testing.T) {
-	t.Helper()
-	if !w.googleOn {
-		t.Skip("this hop server has no Google sign in yet: GET /api/v1/auth/google answers 404")
-	}
-}
-
 // browser is one person's browser: it keeps the server's cookie, and follows
 // no redirect, so each step of the sign in is seen.
 type browser struct {
@@ -228,7 +220,6 @@ const ended = "That Google sign in has ended. Start again with Google."
 // googleNewPerson: Gina has no hop account. She picks her username, has no
 // password, and comes back with Google at once.
 func (w *world) googleNewPerson(t *testing.T) {
-	w.needsGoogle(t)
 	b := w.browser()
 	h := handover(t, b.google(ginaAtGoogle))
 	equal(t, "the first answer", b.step(t, map[string]string{"handover": h}, sGoogleUsername),
@@ -251,7 +242,6 @@ func (w *world) googleNewPerson(t *testing.T) {
 // googleFindsMaya: Google with the email of Maya's password account asks for
 // her password once, then signs her in at once. Her password still works.
 func (w *world) googleFindsMaya(t *testing.T) {
-	w.needsGoogle(t)
 	b := w.browser()
 	h := handover(t, b.google(mayaAtGoogle))
 	want := googleStep{Step: "password", Email: "MAYA@example.test", Username: "maya"}
@@ -273,7 +263,6 @@ func (w *world) googleFindsMaya(t *testing.T) {
 
 // googleUnverified: an email Google has not verified makes nothing.
 func (w *world) googleUnverified(t *testing.T) {
-	w.needsGoogle(t)
 	b := w.browser()
 	equal(t, "where the browser is sent back", b.google(veraAtGoogle), "/signin#google_error=unverified")
 	refused(t, "a swap after it", b.swap(map[string]string{"handover": "anything"}), http.StatusGone, ended)
@@ -286,7 +275,6 @@ func (w *world) googleUnverified(t *testing.T) {
 // Google and approves the code hop app shows. Signed out and in again the
 // same way, Gina gets her device and hop folder back.
 func (s *appScenario) googleInTheBrowser(t *testing.T) {
-	s.w.needsGoogle(t)
 	s.started(t)
 	w, c := s.w, s.c
 	s.a = c.startApp() // the step before quit it
