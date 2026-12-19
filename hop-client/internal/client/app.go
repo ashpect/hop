@@ -59,12 +59,13 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	moved, signedIn := make(chan struct{}, 1), make(chan struct{}, 1)
 	// No SecretFile: hop open does not find this door; the shell is handed its address.
-	door := &Door{Port: port, Secret: randomHex(32), Key: randomHex(32), Settings: s, API: &API{}, Open: openOnMac, Exec: runCLI,
+	door := &Door{Port: port, Secret: randomHex(32), Key: randomHex(32), Settings: s, API: &API{}, Open: opener(s), Exec: runCLI,
 		Moved: kick(moved), App: true, SignedIn: kick(signedIn), Given: s.Folder != "", state: "busy"}
 	srv := &http.Server{Handler: door.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 	defer srv.Close()
 	defer door.stopChange()
+	defer door.stopBrowserSignIn()
 	told := false
 	tellDoor := func() { // once, when the state is known: the page never shows a state that is not so
 		if !told {
@@ -344,11 +345,18 @@ func chooseFolder(given, kept string) (string, error) {
 }
 
 // setupStatus is GET /local/v1/status in state setup. It never looks at the
-// Desktop, so macOS asks for it only at the hop folder's step.
+// Desktop, so macOS asks for it only at the hop folder's step. browser is a
+// sign in in the browser that waits or failed.
 func (d *Door) setupStatus(message string) map[string]any {
 	kept, _ := LoadConfig(d.Settings.Home)
-	return map[string]any{"app": true, "setup": true, "server": cmp.Or(kept.Server, defaultServer), "username": kept.Username,
+	st := map[string]any{"app": true, "setup": true, "server": cmp.Or(kept.Server, defaultServer), "username": kept.Username,
 		"message": message}
+	d.mu.Lock()
+	if d.browser.State != "" {
+		st["browser"] = d.browser
+	}
+	d.mu.Unlock()
+	return st
 }
 
 // folderStatus is GET /local/v1/status in state folder: hop_folder is the
@@ -412,13 +420,29 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 	if session.Token == "" {
 		return http.StatusBadGateway, errors.New(server + " did not answer as a hop server.")
 	}
+	if err := d.keep(ctx, server, session.Username, session.Token, kept, same); errors.Is(err, errKeep) {
+		return http.StatusInternalServerError, err
+	} else if err != nil {
+		return setupWords(server, err)
+	}
+	d.stopBrowserSignIn() // a sign in that waits in the browser is not needed any more
+	return http.StatusOK, nil
+}
+
+var errKeep = errors.New("This Mac could not keep its sign in.")
+
+// keep adds this Mac as a device of the account that signed in, keeps it in
+// config.json, and goes on to the hop folder, or runs. same says the account
+// is the one config.json kept: it gets its device, hop folder and Claude Code
+// back. An error is the server's, or errKeep.
+func (d *Door) keep(ctx context.Context, server, username, jwt string, kept Config, same bool) error {
 	deviceID := ""
 	if same {
 		deviceID = kept.DeviceID
 	}
-	cfg, err := addDevice(ctx, server, session.Username, session.Token, computerName(), deviceID)
+	cfg, err := addDevice(ctx, server, username, jwt, computerName(), deviceID)
 	if err != nil {
-		return setupWords(server, err)
+		return err
 	}
 	given := d.folder()
 	if same && kept.Folder != "" && (given == "" || given == kept.Folder) {
@@ -426,7 +450,7 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 	}
 	if err := SaveConfig(d.Settings.Home, cfg); err != nil {
 		slog.Warn("the sign in could not be kept in config.json", "err", err)
-		return http.StatusInternalServerError, errors.New("This Mac could not keep its sign in.")
+		return errKeep
 	}
 	state, folder := "folder", given
 	if cfg.Folder != "" {
@@ -461,7 +485,7 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 	if d.SignedIn != nil {
 		d.SignedIn()
 	}
-	return http.StatusOK, nil
+	return nil
 }
 
 // useFolder is POST /local/v1/setup/folder: it makes the hop folder of
@@ -528,6 +552,7 @@ func (d *Door) signOut(ctx context.Context) (int, error) {
 	end := d.endWork
 	d.mu.Unlock()
 	d.stopChange()
+	d.stopBrowserSignIn() // one left from before the sign in that came first
 	d.agentMu.Lock()
 	id, name := d.entry()
 	d.mu.Lock() // the config as it is now: a move of the hop folder may have changed it during the call

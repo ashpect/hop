@@ -56,6 +56,10 @@ type Door struct {
 	endWork  context.CancelFunc // hop app: stops the work that runs now
 	change   serverChange
 	stopWait context.CancelFunc // stops a change that waits for the owner; nil once it cannot be stopped
+	// hop app in setup: a sign in in the browser, waiting or failed. Never the
+	// change of server, which Settings shows.
+	browser     serverChange
+	stopBrowser context.CancelFunc // stops it while it waits for the owner; nil once it cannot be stopped
 }
 
 // folder is the hop folder; hop app's sign in may set it.
@@ -127,7 +131,8 @@ func (d *Door) Handler() http.Handler {
 				return
 			}
 			state, route := d.stateNow(), r.Method+" "+p
-			own := route == "GET /local/v1/status" || route == "POST /local/v1/setup" || (state == "folder" && route == "POST /local/v1/setup/folder")
+			own := route == "GET /local/v1/status" || route == "POST /local/v1/setup" || (state == "folder" && route == "POST /local/v1/setup/folder") ||
+				(state == "setup" && (route == "POST /local/v1/setup/browser" || route == "POST /local/v1/setup/browser/stop"))
 			switch {
 			case state == "busy" && !own:
 				http.Error(w, "hop is already running on this Mac", http.StatusConflict)
@@ -240,6 +245,22 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), status)
 			return
 		}
+		writeJSON(w, http.StatusOK, d.statusNow(r.Context()))
+	case "POST /local/v1/setup/browser":
+		var body struct {
+			Server string `json:"server"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if status, err := d.startBrowser(body.Server); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, d.statusNow(r.Context()))
+	case "POST /local/v1/setup/browser/stop":
+		d.stopBrowserSignIn()
 		writeJSON(w, http.StatusOK, d.statusNow(r.Context()))
 	case "POST /local/v1/setup/folder":
 		if status, err := d.useFolder(); err != nil {
