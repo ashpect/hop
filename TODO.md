@@ -10,8 +10,9 @@ The one list of what is left. Last change: 2026-12-20. Points about the live ser
 | 2 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
 | 3 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
 | 4 | Google sign in: try it with your own account on the live site | It is on since 2026-12-20. Linking your account asks for its hop password once, so nobody else can do this try |
-| 5 | Google sign in for everyone: read the privacy page (`hop-frontend/public/privacy.html`, built), update the live site so `https://hop.ashpect.me/privacy.html` answers, then put that address and the homepage on the Branding page of the Google client, then "Publish app" under Audience | Google publishes an app only with both addresses. Until then only the test users listed there can sign in with Google. The page says that an account is deleted by you, by hand, on request through a GitHub issue |
+| 5 | Read the privacy page, `https://hop.ashpect.me/privacy.html` (`hop-frontend/public/privacy.html`): it speaks in your name | Google sign in is open to everyone since 2026-12-19: the Google app is "In production", and Google's page links this one. Yours to confirm: an account is deleted by you, by hand, on request through a GitHub issue (issues are public, the page offers no private contact); no ads and nothing sold; the page says nothing about backups or where the server stands |
 | 6 | Take any `CLERK_*` line out of `hop-backend/.env`, and `VITE_CLERK_PUBLISHABLE_KEY` out of `hop-frontend/.env`, by hand, if they hold one | Nothing reads them any more. They are not in git, and nobody else opens them |
+| 7 | Optional: "Verify branding" on the Branding page of the Google client | Until then Google's page says "continue to ashpect.me", not "hop". Google asks for proof that the domain is yours (a DNS record, through Google Search Console) and a home page that says what hop is without a sign in. Sign in works without it |
 
 ## Known small problems in the code
 
