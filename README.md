@@ -10,26 +10,22 @@ Hop lets other people's agents use what you share, only as far as you allow.
 
 ## Set up hop on your Mac
 
-For anyone who wants to use hop. Hop is one Mac app: it holds the client and the screens, and talks to the server. There is no download yet, so for now you build it from this repo, once.
+For anyone who wants to use hop. Hop is one Mac app: it holds the client and the screens, and talks to the server. You download it, open it and sign in.
 
 ### What you need
 
 | What | Why |
 |---|---|
 | A Mac, macOS 14 or newer | On another computer you can still use the website to allow, deny and write rules |
-| Apple's command line tools (`xcode-select --install`), Go 1.25 or newer, and Node 22.12 or newer with npm | To get the code and build the app. With [Homebrew](https://brew.sh): `brew install go node` |
 | [Claude Code](https://claude.com/claude-code), signed in | It sends your requests, and answers the ask and write requests of other people. Without it you can still share files to read |
 
-### 1. Build the app
+### 1. Download the app
 
-```bash
-git clone https://github.com/ashpect/hop.git
-cd hop
-hop-mac/build.sh
-open build/Hop.dmg
-```
+Download [Hop.dmg](https://github.com/ashpect/hop/releases/latest/download/Hop.dmg), open it, drag Hop to Applications, and open it from there.
 
-Drag Hop to Applications, and open it from there. The disk image works on another Mac too, but macOS refuses its first open there: allow it in System Settings, Privacy & Security, "Open Anyway".
+macOS will not open Hop the first time, because Hop is not signed with an Apple Developer ID yet. Click "Done", not "Move to Trash". Then, within the hour, open System Settings, Privacy & Security, scroll down to Security, and click "Open Anyway". Confirm it, and type your Mac's password if it asks.
+
+To build it yourself instead: [hop-mac/README.md](hop-mac/README.md).
 
 ### 2. Set it up, in four steps
 
@@ -78,15 +74,17 @@ Your mark, at the right of the top menu, opens a small menu: Settings, Open hop 
 
 ### Update, and remove
 
-To update: quit Hop, run `git pull` and `hop-mac/build.sh`, and drag the new Hop to Applications. You stay signed in.
+To update: quit Hop, download the new `Hop.dmg`, and drag Hop to Applications in place of the old one. You stay signed in. macOS asks you to allow the new one again, as on the first open, and may ask again whether Hop may use your Desktop: allow it. Then check in Settings that "Open Hop when you log in" is still on.
 
 To remove hop from this Mac: on this device's page in Devices, disconnect Claude Code, then click "Remove this device". Quit Hop, and delete it from Applications, and the folder `~/.hop-client`. The files in your hop folder stay.
 
 ### In a terminal, without the app
 
-The same client runs from a terminal, with the app's screens in your browser. Use one or the other: they share this Mac's sign in, and only one runs at a time.
+The same client runs from a terminal, with the app's screens in your browser. Use one or the other: they share this Mac's sign in, and only one runs at a time. You build it from this repo, with Go 1.25 or newer and Node 22.12 or newer (with [Homebrew](https://brew.sh): `brew install go node`).
 
 ```bash
+git clone https://github.com/ashpect/hop.git
+cd hop
 (cd hop-client && GOFLAGS=-mod=readonly go build -o ../build/hop ./cmd/hop)
 (cd hop-frontend && npm ci && npm run build) && rm -rf build/app && cp -R hop-frontend/dist build/app
 build/hop init --server https://hop.ashpect.me

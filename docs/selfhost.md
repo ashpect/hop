@@ -74,7 +74,7 @@ A Mac that is set up on another hop server moves here with Change server, in Set
 - **The address must not change.** It is in `deploy/dev/.env` and in every Mac's `config.json`. Give the server's computer a fixed address in your router (often called a DHCP reservation). If it changes anyway: put the new address in `PUBLIC_BASE_URL` in `deploy/dev/.env` and run `up.sh`. Then on each Mac stop `hop run`, put the new address in `server` in `~/.hop-client/config.json`, start `hop run` again, and on the device's page Disconnect Claude Code, then Connect it. Change server in the app is not for this: on the same server under a new address, it adds the Mac a second time.
 - **Everyone who shares must be on this one server.** A connection is between two accounts on the same server. A person on another hop server cannot connect with a person here.
 - **No link to hop.ashpect.me.** Accounts, connections and devices there are not here, and nothing moves between the two.
-- **The client is built from source** on each Mac. There is no installer yet. Only a Mac shares: the client's box needs macOS.
+- **Only a Mac shares**: the client's box needs macOS. The Mac app is a download (the README, step 1); the terminal client is built from source.
 
 ## Stop, start, update
 

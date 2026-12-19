@@ -49,6 +49,6 @@ Found by the reviews of the build, all rated low. The ids are entries of `design
 - **Adding to a request**: your own text goes with it before your agent runs it, and the asker is told. Your words: "that would be cool, to enhance the prompt".
 - **The app**: the full "Add resource" flow, the card behind "Connect more agents", the view of what an agent changed in a prompt, filtering Resources by device, and the phone.
 - **A notification with Allow and Deny.** Today the menu bar shows a count.
-- **Updates of Hop.app** by itself, and a page to download it from.
+- **Updates of Hop.app** by itself. Today a new version is a new download.
 - **A switch that closes sign up**, for a server of your own.
 - Bigger ideas and papers: `docs/research/README.md`, and `ideas.md` on Ashish's Mac.
