@@ -18,12 +18,13 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 fi
 commit=$(git rev-parse --short HEAD)
 
-ssh "$@" true || {
-  echo "The server could not be reached. Nothing was sent." >&2
-  exit 1
-}
+# ssh itself answers 255 when it cannot reach the server; 1 is the test's own no.
 ssh "$@" 'test -e ~/hop/deploy/prod/.env' || {
-  echo "The server has no ~/hop/deploy/prod/.env. For a first start, see deploy/prod/README.md." >&2
+  if [ $? -eq 255 ]; then
+    echo "The server could not be reached. Nothing was sent." >&2
+  else
+    echo "The server has no ~/hop/deploy/prod/.env. For a first start, see deploy/prod/README.md." >&2
+  fi
   exit 1
 }
 echo "Sending $commit to the server."
