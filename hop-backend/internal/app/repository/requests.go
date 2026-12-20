@@ -17,6 +17,14 @@ import (
 // run that already has its result.
 var ErrAnswered = errors.New("repository: already answered")
 
+// ErrTakenBack is the answer for a request the asker took back before the
+// owner answered it. It is also ErrAnswered.
+var ErrTakenBack = fmt.Errorf("repository: taken back: %w", ErrAnswered)
+
+// ErrWithheld is the answer for a result that ran but is never handed to the
+// asker: it was taken back, or not picked up in time.
+var ErrWithheld = errors.New("repository: result withheld")
+
 // Request is one row of the requests table (docs/internals.md, part 2).
 // An empty string or a zero stands for NULL.
 type Request struct {
@@ -100,7 +108,7 @@ type Run struct {
 
 // Finished is what a device hands in for a run.
 type Finished struct {
-	Failed     string // "" for ran; unreachable or run when it did not run
+	Failed     string // "" for ran; unreachable, timeout or run when it did not run
 	Kind       string // text | fields | version | file
 	Text, Name string
 	Data       []byte
@@ -111,7 +119,8 @@ type RequestRepository interface {
 	// CountLastDay counts the asker's requests over the last 24 hours.
 	CountLastDay(askerID string) (int, error)
 	// Same returns the newest request with this key that the asker was not
-	// told the outcome of and that did not lapse, or ErrNotFound (5.6).
+	// told the outcome of and that did not lapse, or ErrNotFound (5.6). An
+	// ending nobody fetched joins it for 24 hours.
 	Same(askerID, ownerID, sameKey string) (*Request, error)
 	Get(id string) (*Request, error)
 	// Tx runs f in one transaction with the steps that decide a request.
@@ -119,10 +128,18 @@ type RequestRepository interface {
 	// HandOff fails an allowed request at once when its device cannot be
 	// reached (part 2, "The run hand-off"), and says whether it did.
 	HandOff(id string) (failed bool, err error)
-	// Tell records that the asker was told the outcome. For a file it makes a
-	// new download token, kept as its SHA-256, that works for an hour;
-	// expires is nil when the file is no longer kept.
-	Tell(id, tokenHash string) (expires *time.Time, err error)
+	// Tell records that the asker was handed the ending, in one transaction
+	// with the row locked. For a file, tokenHash is the SHA-256 of the
+	// link's token, kept at the first hand-over, for an hour from it.
+	// ErrWithheld for a result that ran and is never handed over.
+	Tell(id, tokenHash string) (Handed, error)
+	// TakeBack is the asker's take back (tasks/cancel), by the row's state:
+	// it ends a request that waits or is allowed, and closes an ending the
+	// asker was not handed. device is the device to wake: the one running it.
+	TakeBack(id string) (device string, err error)
+	// RunStates is the state of each of these requests sent to this device;
+	// an id the device was not sent is left out.
+	RunStates(deviceID string, ids []string) (map[string]string, error)
 	// WaitingFor lists the ids of the waiting requests of a person on a
 	// resource's action, or on every action for "", oldest first.
 	WaitingFor(askerID, resourceID, action string) ([]string, error)
@@ -138,8 +155,16 @@ type RequestRepository interface {
 	Finish(id string, f Finished) error
 	// Download returns a read's file for an unexpired token, or ErrNotFound.
 	Download(tokenHash string) (name string, data []byte, err error)
-	// Sweep runs the janitor's four sweeps (part 2) and counts what each did.
-	Sweep() (map[string]int64, error)
+	// Sweep runs the janitor's sweeps (part 2) and counts what each did.
+	// deviceGone runs the sweep of runs whose device was not seen for 60
+	// seconds.
+	Sweep(deviceGone bool) (map[string]int64, error)
+}
+
+// Handed is what Tell found.
+type Handed struct {
+	At     time.Time // when the asker was first handed the ending
+	NoFile bool      // a read's first hand-over found no file kept
 }
 
 type requestRepository struct {
@@ -193,6 +218,7 @@ func (r *requestRepository) Same(askerID, ownerID, sameKey string) (*Request, er
 	q, err := scanRequest(r.conn.QueryRowContext(context.Background(),
 		`SELECT `+requestColumns+` FROM requests r
 		 WHERE r.asker_id = ? AND r.owner_id = ? AND r.same_key = ? AND r.told_at IS NULL AND r.state <> 'lapsed'
+		   AND (r.state IN ('waiting', 'allowed', 'ran') OR COALESCE(r.done_at, r.decided_at, r.created_at) > NOW() - INTERVAL 24 HOUR)
 		 ORDER BY r.created_at DESC, r.id DESC LIMIT 1;`, askerID, ownerID, sameKey))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -262,7 +288,8 @@ func (t *RequestTx) RuleSpans(ownerID, senderID, resourceID string) ([]*RuleWith
 
 // LockWaiting reads a request of the owner that waits, locking it, with its
 // resource's device and what its action needs. ErrNotFound when there is no
-// such request of the owner; ErrAnswered when it no longer waits.
+// such request of the owner; ErrAnswered when it no longer waits, and
+// ErrTakenBack when the asker took it back.
 func (t *RequestTx) LockWaiting(ownerID, id string) (*Request, error) {
 	var deviceID, needsKind string
 	q, err := scanRequest(t.tx.QueryRowContext(t.ctx,
@@ -276,7 +303,10 @@ func (t *RequestTx) LockWaiting(ownerID, id string) (*Request, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lock request: %w", err)
 	}
-	if q.State != "waiting" {
+	switch {
+	case q.State != "waiting" && q.Reason == "taken_back":
+		return nil, ErrTakenBack
+	case q.State != "waiting":
 		return nil, ErrAnswered
 	}
 	q.ResourceDeviceID, q.NeedsKind = deviceID, needsKind
@@ -355,34 +385,120 @@ func (r *requestRepository) HandOff(id string) (bool, error) {
 	return n > 0, err
 }
 
-func (r *requestRepository) Tell(id, tokenHash string) (*time.Time, error) {
-	var expires *time.Time
+// Tell locks the row first, so a take back or the fetch limit that lands in
+// the same moment either waits and finds it handed over, or wins (3.5).
+func (r *requestRepository) Tell(id, tokenHash string) (Handed, error) {
+	var h Handed
 	err := inTx(r.conn, "repository.RequestRepository.Tell", func(ctx context.Context, tx *sql.Tx) error {
-		expires = nil
+		h = Handed{}
+		var state, reason string
+		var first bool
+		err := tx.QueryRowContext(ctx, `SELECT state, COALESCE(reason, ''), told_at IS NULL FROM requests WHERE id = ? FOR UPDATE;`, id).
+			Scan(&state, &reason, &first)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("repository.RequestRepository.Tell: %w", err)
+		}
+		if state == "ran" && reason != "" {
+			return ErrWithheld
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE requests SET told_at = NOW() WHERE id = ? AND told_at IS NULL;`, id); err != nil {
 			return fmt.Errorf("repository.RequestRepository.Tell: %w", err)
 		}
-		if tokenHash == "" {
-			return nil
+		if tokenHash != "" {
+			res, err := tx.ExecContext(ctx,
+				`UPDATE result_files f JOIN requests r ON r.id = f.request_id
+				 SET f.token_hash = ?, f.expires_at = r.told_at + INTERVAL 1 HOUR
+				 WHERE f.request_id = ? AND f.token_hash IS NULL AND f.expires_at > NOW();`, tokenHash, id)
+			if err != nil {
+				return fmt.Errorf("repository.RequestRepository.Tell: file: %w", err)
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("repository.RequestRepository.Tell: file: %w", err)
+			}
+			h.NoFile = first && n == 0
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE result_files SET token_hash = ?, expires_at = NOW() + INTERVAL 1 HOUR
-			 WHERE request_id = ? AND expires_at > NOW();`, tokenHash, id); err != nil {
-			return fmt.Errorf("repository.RequestRepository.Tell: file: %w", err)
+		var at int64
+		if err := tx.QueryRowContext(ctx, `SELECT UNIX_TIMESTAMP(told_at) FROM requests WHERE id = ?;`, id).Scan(&at); err != nil {
+			return fmt.Errorf("repository.RequestRepository.Tell: %w", err)
 		}
-		var at sql.NullInt64
-		err := tx.QueryRowContext(ctx,
-			`SELECT UNIX_TIMESTAMP(expires_at) FROM result_files WHERE request_id = ? AND token_hash = ?;`, id, tokenHash).Scan(&at)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("repository.RequestRepository.Tell: file: %w", err)
-		}
-		expires = unixTime(at)
+		h.At = fromUnix(at)
 		return nil
 	})
-	return expires, err
+	return h, err
+}
+
+func (r *requestRepository) TakeBack(id string) (string, error) {
+	device := ""
+	err := inTx(r.conn, "repository.RequestRepository.TakeBack", func(ctx context.Context, tx *sql.Tx) error {
+		device = ""
+		var state, deviceID string
+		var told, sent bool
+		err := tx.QueryRowContext(ctx,
+			`SELECT state, COALESCE(device_id, ''), told_at IS NOT NULL, sent_at IS NOT NULL FROM requests WHERE id = ? FOR UPDATE;`, id).
+			Scan(&state, &deviceID, &told, &sent)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("repository.RequestRepository.TakeBack: %w", err)
+		}
+		var steps []string
+		switch {
+		case state == "waiting":
+			steps = []string{`UPDATE requests SET state = 'failed', reason = 'taken_back', decided_at = NOW(), done_at = NOW(), told_at = NOW()
+				WHERE id = ? AND state = 'waiting';`}
+		case state == "allowed":
+			steps = []string{`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+				SET r.state = 'failed', r.reason = 'taken_back', r.done_at = NOW(), r.told_at = NOW(),
+				    r.question_no = IF(r.sent_at IS NULL, NULL, r.question_no), g.used_at = NULL
+				WHERE r.id = ? AND r.state = 'allowed';`}
+			if sent {
+				device = deviceID
+			}
+		case state == "ran" && !told:
+			// The result stays for the owner's Activity; the asker never gets it.
+			steps = []string{`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND r.result_kind <> 'version'
+				SET r.reason = 'taken_back', r.told_at = NOW(), g.used_at = NULL
+				WHERE r.id = ? AND r.state = 'ran' AND r.told_at IS NULL;`,
+				`DELETE FROM result_files WHERE request_id = ?;`}
+		case (state == "denied" || state == "failed") && !told:
+			// The ending stands; the same request sent after it is a new one.
+			steps = []string{`UPDATE requests SET told_at = NOW() WHERE id = ? AND state IN ('denied', 'failed') AND told_at IS NULL;`}
+		}
+		for _, q := range steps {
+			if _, err := tx.ExecContext(ctx, q, id); err != nil {
+				return fmt.Errorf("repository.RequestRepository.TakeBack: %w", err)
+			}
+		}
+		return nil
+	})
+	return device, err
+}
+
+func (r *requestRepository) RunStates(deviceID string, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.conn.QueryContext(context.Background(),
+		`SELECT id, state FROM requests WHERE device_id = ? AND sent_at IS NOT NULL AND id IN (`+placeholders(len(ids))+`);`,
+		append([]any{deviceID}, anys(ids)...)...)
+	if err != nil {
+		return nil, fmt.Errorf("repository.RequestRepository.RunStates: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, state string
+		if err := rows.Scan(&id, &state); err != nil {
+			return nil, fmt.Errorf("repository.RequestRepository.RunStates: %w", err)
+		}
+		out[id] = state
+	}
+	return out, rows.Err()
 }
 
 func (r *requestRepository) WaitingFor(askerID, resourceID, action string) ([]string, error) {
@@ -630,8 +746,12 @@ func (r *requestRepository) Finish(id string, f Finished) error {
 				 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), r.question_no = NULL, g.used_at = NULL
 				 WHERE r.id = ? AND r.state = 'allowed';`, id)
 		case f.Failed != "":
+			// Nothing went back and nothing was saved: a once grant gets its run
+			// back, and a question counts, since the device took it.
 			res, err = tx.ExecContext(ctx,
-				`UPDATE requests SET state = 'failed', reason = 'run', done_at = NOW() WHERE id = ? AND state = 'allowed';`, id)
+				`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+				 SET r.state = 'failed', r.reason = ?, r.done_at = NOW(), g.used_at = NULL
+				 WHERE r.id = ? AND r.state = 'allowed';`, f.Failed, id)
 		default:
 			res, err = tx.ExecContext(ctx,
 				`UPDATE requests SET state = 'ran', result_kind = ?, result_text = ?, result_name = ?, done_at = NOW()
@@ -668,7 +788,7 @@ func (r *requestRepository) Download(tokenHash string) (string, []byte, error) {
 	return name, data, nil
 }
 
-func (r *requestRepository) Sweep() (map[string]int64, error) {
+func (r *requestRepository) Sweep(deviceGone bool) (map[string]int64, error) {
 	ctx := context.Background()
 	done := map[string]int64{}
 	sweeps := []struct{ name, sql string }{
@@ -679,12 +799,27 @@ func (r *requestRepository) Sweep() (map[string]int64, error) {
 			WHERE r.state = 'allowed' AND r.sent_at IS NULL
 			  AND (NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id AND ` + reachable + `)
 			       OR r.decided_at < NOW() - INTERVAL 10 MINUTE);`},
-		{"run time", `UPDATE requests SET state = 'failed', reason = 'run', done_at = NOW()
-			WHERE state = 'allowed' AND sent_at < NOW() - INTERVAL 150 SECOND AND done_at IS NULL;`},
+		// Not reachable: Answer requests off does not stop a run already taken.
+		{"device gone", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+			SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), g.used_at = NULL
+			WHERE r.state = 'allowed' AND r.sent_at IS NOT NULL
+			  AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id
+			                  AND d.last_seen IS NOT NULL AND d.last_seen > NOW() - INTERVAL 60 SECOND);`},
+		{"run time", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+			SET r.state = 'failed', r.reason = 'timeout', r.done_at = NOW(), g.used_at = NULL
+			WHERE r.state = 'allowed' AND r.sent_at < NOW() - INTERVAL 150 SECOND;`},
+		{"fetch limit", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND r.result_kind <> 'version'
+			SET r.reason = 'not_delivered', r.told_at = NOW(), g.used_at = NULL
+			WHERE r.state = 'ran' AND r.told_at IS NULL AND r.done_at < NOW() - INTERVAL 24 HOUR;`},
+		{"fetch limit files", `DELETE f FROM result_files f JOIN requests r ON r.id = f.request_id
+			WHERE r.state = 'ran' AND r.reason = 'not_delivered';`},
 		{"files", `DELETE FROM result_files WHERE expires_at < NOW();`},
 	}
 	var errs []string
 	for _, s := range sweeps {
+		if s.name == "device gone" && !deviceGone {
+			continue
+		}
 		res, err := r.conn.ExecContext(ctx, s.sql)
 		if err != nil {
 			errs = append(errs, s.name+": "+err.Error())

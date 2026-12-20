@@ -63,7 +63,8 @@ func (s *Server) registerRoutes() {
 
 	// Requests: every decision, Allow and Deny, the log, the run hand-off.
 	requestService := requests.NewService(userRepo, connectionRepo, resourceRepo, requestRepo, scr, requests.Config{
-		RulesEnabled: s.cfg.RulesEnabled, AskBudget: s.cfg.AskBudget, PublicBaseURL: s.cfg.PublicBaseURL})
+		RulesEnabled: s.cfg.RulesEnabled, AskBudget: s.cfg.AskBudget, PublicBaseURL: s.cfg.PublicBaseURL,
+		LinkKey: []byte(s.cfg.JWTSecret)})
 	requestHandler := requests.NewHandler(requestService)
 	s.requests = requestService
 	startJanitor(requestService)

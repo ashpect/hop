@@ -31,6 +31,18 @@ const (
 	TooManyRequests = "You have sent too many requests in the last 24 hours. Try again later."
 )
 
+// The request's limits and the asker's take back: drafts of the build, in
+// proposed-note-edits.md.
+const (
+	TakenBack       = "Taken back by the asker."
+	RanOutOfTime    = "The request ran out of time on the owner's device. Nothing was sent."
+	NotPickedUp     = "The result was not picked up within 24 hours."
+	NoAnswerInTime  = "The owner did not answer in time. Nothing was shared."
+	WaitingForTurn  = "Allowed. Waiting for its turn on the owner's device."
+	RunningOnDevice = "Allowed. Running on the owner's device."
+	WasTakenBack    = "The request was taken back."
+)
+
 // NewVersionSaved is the asker's result of a write (02-resources.md, open point 7).
 func NewVersionSaved(name string) string { return "A new version was saved as " + name + "." }
 
@@ -53,6 +65,12 @@ func Told(reason string) string {
 		return DeviceUnreachable
 	case "run", "screen_error":
 		return CouldNotComplete
+	case "taken_back":
+		return TakenBack
+	case "timeout":
+		return RanOutOfTime
+	case "not_delivered":
+		return NotPickedUp
 	}
 	return DeniedByOwner // owner, rule, action_off, gone, revoked
 }

@@ -116,7 +116,9 @@ func TestClientResults(t *testing.T) {
 	if r := w.dev(w.mac).post(path, wire.Result{Outcome: "ran", Kind: "text", Text: "late"}); r.status != http.StatusConflict || r.text != "this run already has its result" {
 		t.Errorf("a second result: %d %q", r.status, r.text)
 	}
-	check(t, "the asker", w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "When?"}).text, "The request could not be completed.")
+	check(t, "the asker", w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "When?"}).text,
+		"The request ran out of time on the owner's device. Nothing was sent.")
+	check(t, "the reason", w.one(`SELECT reason FROM requests WHERE id = ?`, run.RequestID), "timeout")
 
 	// A write's file must be valid base64, and a run past its deadline fails.
 	w.allowed("ashish", "client-notes.md", "write", map[string]any{"instruction": "Add a line", "period": "forever"})
@@ -126,7 +128,7 @@ func TestClientResults(t *testing.T) {
 	}
 	w.exec(`UPDATE requests SET sent_at = NOW() - INTERVAL 151 SECOND WHERE id = ?`, run.RequestID)
 	w.e.server.requests.Sweep()
-	check(t, "past the deadline", w.one(`SELECT CONCAT(state, ' ', reason) FROM requests WHERE id = ?`, run.RequestID), "failed run")
+	check(t, "past the deadline", w.one(`SELECT CONCAT(state, ' ', reason) FROM requests WHERE id = ?`, run.RequestID), "failed timeout")
 }
 
 // The janitor: a request that waits 24 hours lapses, an allowed one nothing

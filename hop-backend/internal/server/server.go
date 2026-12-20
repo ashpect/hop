@@ -62,9 +62,9 @@ func New(cfg *config.Config, database *db.DB) *Server {
 	s.httpServer = &http.Server{
 		Addr:    ":" + cfg.Port,
 		Handler: limited(mux, cfg.TrustForwardedFor),
-		// WriteTimeout must exceed the longest call: a hop_request waits up
-		// to 110 seconds for a run after the screen's 20 seconds. ReadTimeout
-		// stays short; the results route sets its own read deadline.
+		// WriteTimeout must exceed the longest call: a hop_request on the old
+		// path answers within 45 seconds of its start. ReadTimeout stays
+		// short; the results route sets its own read deadline.
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 150 * time.Second,
 		IdleTimeout:  120 * time.Second,
