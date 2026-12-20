@@ -468,7 +468,7 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 		}
 		sample, err := fill(a, values)
 		if err != nil {
-			return refuse(fmt.Sprintf("The arguments of %s could not be filled.", a.Name))
+			return refuse(fmt.Sprintf("the arguments of %s could not be filled.", a.Name))
 		}
 		b, err := box.New("")
 		if err != nil {
