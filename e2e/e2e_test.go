@@ -1106,6 +1106,19 @@ func TestE2E(t *testing.T) {
 		contains(t, "the client's log", readFile(t, w.mac2.log), "msg=run request="+o.ID+" resource=\"Notes app\" action=\"list notes\" outcome=failed reason=refused")
 	})
 
+	// A custom resource set up by Claude Code through hop mcp (custom_test.go).
+	cr := &customScenario{w: w}
+	step("CustomResource_HopMCP_AnswersClaudeCode", cr.hopMCP)
+	step("CustomResource_RefusedDraft_SaysWhy", cr.refusedDraft)
+	step("CustomResource_Proposed_WaitsInRequestsEverywhere", cr.proposed)
+	step("CustomResource_ApprovedOnAnotherDevice_RegisteredOff", cr.approved)
+	step("CustomResource_RunsWithTypedValues_GivesFields", cr.runs)
+	step("CustomResource_ValueOutsideTheLimits_Refused", cr.outsideLimits)
+	step("CustomResource_ChangeWaits_TheOldOneAnswers", cr.changeWaits)
+	step("CustomResource_ChangeApproved_Swaps_GrantsKept", cr.changeApproved)
+	step("CustomResource_ChangeDenied_NothingChanges", cr.changeDenied)
+	step("CustomResource_FilesStayRegisteredThroughout", cr.filesStayed)
+
 	step("LocalDoor_ServesTheApp_ActsAsTheOwner_RefusesStrangers_impl20_8", func(t *testing.T) {
 		c := w.mac
 		index := readFile(t, filepath.Join(w.app, "index.html"))
