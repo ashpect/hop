@@ -837,7 +837,9 @@ func TestD39_AQuestionCountsOnceTheDeviceTookIt(t *testing.T) {
 	w.on("client-notes.md", "ask")
 	first := w.allowed("ashish", "client-notes.md", "ask", map[string]any{"question": "Grant?", "period": "7d"})
 	w.post(w.mac, first, answer(w.claim(w.mac)))
-	ask := func(q string) string { return w.taskOf("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": q}) }
+	ask := func(q string) string {
+		return w.taskOf("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": q})
+	}
 
 	timedOut := ask("Timed out?")
 	w.claim(w.mac)
