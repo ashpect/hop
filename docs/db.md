@@ -126,7 +126,7 @@ Decline, withdraw and remove delete the row.
 | `action` | `VARCHAR(64)` | One grant per action (decision 33) |
 | `period` | `once`, `span` or `forever` | What the asker named |
 | `ends_at` | `TIMESTAMP`, NULL | NULL: no end. A rule's end or a deny rule's start caps it |
-| `used_at` | `TIMESTAMP`, NULL | Once: set when a request is allowed on it |
+| `used_at` | `TIMESTAMP`, NULL | Once: set when a request is allowed on it. Set back to NULL when that run ends with nothing handed to the asker and nothing changed in the hop folder (`docs/internals.md`, part 2) |
 | `made_by` | `owner` or `rule` | |
 | `rule_id` | `BIGINT`, NULL | The rule that made it |
 | `request_id` | `CHAR(36)`, NULL | The request it was made for |
@@ -150,13 +150,13 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `same_key` | `CHAR(64)` | SHA-256 of resource, action and inputs: finds "the same request sent again" |
 | `period`, `period_seconds` | | What the asker wants, for a grant |
 | `state` | `waiting`, `allowed`, `denied`, `lapsed`, `ran`, `failed` | |
-| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `revoked`, `screen`, `budget`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error` |
+| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `revoked`, `screen`, `budget`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. Also set on `ran` when the result was never handed to the asker: `taken_back` or `not_delivered`. Where each is written: below |
 | `basis` | `own`, `grant`, `rule`, `owner`, NULL | What let it through, or answered it |
 | `rule_id`, `grant_id` | | The rule that answered, the grant it ran on |
 | `device_id` | `CHAR(36)` | The device it was handed to |
 | `question_no` | `INT` | For an ask: its number this week |
 | `result_kind`, `result_text`, `result_name` | | The stored result: `text`, `fields` (JSON), `version` (a name), `file` (a name; the bytes are in `result_files`) |
-| `told_at` | `TIMESTAMP` | When the asker was told the outcome |
+| `told_at` | `TIMESTAMP` | When the ending was handed over: the first answer to the asker's agent that carried it (a fetch), or the moment a take back or the fetch limit closed it |
 | `created_at`, `decided_at`, `sent_at`, `done_at`, `updated_at` | `TIMESTAMP` | Asked, answered, handed to the device, finished |
 
 | State | Meaning |
@@ -165,8 +165,21 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `allowed` | Let through; kept for its device until the result comes |
 | `denied` | Refused. Nothing ran |
 | `lapsed` | Waited 24 hours with no answer |
-| `ran` | Ran, and the result is stored |
-| `failed` | Allowed, but did not run to the end |
+| `ran` | Ran, and the result is stored. With a `reason`, the asker never got it |
+| `failed` | Allowed, but did not run to the end, or taken back by the asker |
+
+Where each `reason` is written:
+
+| `reason` | On | Written by |
+|---|---|---|
+| `owner`, `rule`, `action_off`, `gone`, `revoked`, `screen`, `budget`, `not_connected`, `connection_removed`, `screen_error` | `denied` (`screen_error`: `failed`) | The checks of a request, the owner's Deny, a rule, and the events that end waiting requests |
+| `unreachable` | `failed` | The hand-off and the janitor, for a run no device took; the janitor also for a run whose device was not seen for 60 seconds after it took it; the device's `halted` |
+| `run` | `failed` | The device's `refused` and `run_failed` |
+| `timeout` | `failed` | The janitor, 150 seconds after the device took the run; the device's own `timeout` |
+| `taken_back` | `failed` or `ran` | The asker's take back (`tasks/cancel`). On `ran`: the result came in and was never handed over |
+| `not_delivered` | `ran` | The janitor's fetch limit: the result waited 24 hours and nobody fetched it |
+
+A `ran` row with a reason keeps `result_text` and `result_name`, so the owner's Activity keeps the answer; its `result_files` row is deleted. No column, index or value of an ENUM was added for this.
 
 ### `result_files`
 
@@ -175,8 +188,8 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `request_id` | `CHAR(36)` | The read |
 | `name` | `VARCHAR(255)` | The file's name, or `<folder>.zip` |
 | `data` | `LONGBLOB` | The bytes, at most 50 MB |
-| `token_hash` | `CHAR(64)` unique | SHA-256 of the download link's token, once the asker is told |
-| `expires_at` | `TIMESTAMP` | 24 hours after the run; 1 hour after the asker is told |
+| `token_hash` | `CHAR(64)` unique | SHA-256 of the download link's token, written at the first fetch. The token is the hex of an HMAC-SHA256 of `hop result file <request id>` with the server's `JWT_SECRET` as the key, so every fetch makes the same link and the database alone cannot make one |
+| `expires_at` | `TIMESTAMP` | 24 hours after the run; at the first fetch, `told_at` + 1 hour. A result nobody fetched within 24 hours of the run is ended by the fetch limit (`not_delivered`), and its row deleted |
 | `created_at` | `TIMESTAMP` | |
 
 ### `rule_conversations` and `rule_messages`

@@ -60,7 +60,7 @@ The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` unless 
 - It calls the server once (`GET /api/v1/client/me`). A credential the server no longer knows (the device was removed) stops it.
 - Every 3 seconds it looks at the top of the hop folder and, when the list changed, sends the whole list (`PUT /api/v1/client/resources`). Each file or folder is one resource with read, ask and write. A file says `File · 14 KB`, a folder `Folder · 3 files`, counting what a copy would hold. Hidden items (a name that starts with a dot), links, and names longer than 180 characters are never resources. A file taken out of the folder leaves the list; its grants end and the rules about it stay and answer nothing (02, open point 4). While the hop folder itself is missing, nothing is sent (above).
 - It tells the server which agents are on this device (`PUT /api/v1/client/agents`), when it finds Claude Code.
-- It polls for work (`GET /api/v1/client/work?wait=25&max=<free slots>`) and runs at most 4 requests at a time. The rest wait on the server.
+- It polls for work (`GET /api/v1/client/work?wait=25&max=<free slots>&running=<id>,<id>`) and runs at most 4 requests at a time. The rest wait on the server. `running` names what the device holds, and the server answers which to stop (below).
 - It serves the app on the local door.
 
 ### The checks before each run
@@ -70,6 +70,7 @@ Nothing runs unless every check passes. A failed check posts `failed` with the r
 | Check | Refused with |
 |---|---|
 | This device's "Answer requests" switch is on | `halted`: `Answer requests is off on this device.` |
+| The request's id is 1 to 64 letters, digits or `-` (it becomes part of a file name) | `refused`: `This request has an id this device cannot use.` |
 | The resource is in this device's own list, as the same kind | `refused` |
 | The resource is a file or a folder | `refused`: `This client does not run custom resources yet.` |
 | The action is read, ask or write, and it is on | `refused`: `The action read is switched off.` |
@@ -84,20 +85,55 @@ The last check does not apply to the fake agent (`HOP_FAKE_AGENT`), which is for
 |---|---|---|
 | read | Nothing. The client reads the file, or packs the folder into one zip | The file, or `<folder>.zip` with its entries under `<folder>/`. At most 50 MB |
 | ask | Claude Code, in a fresh box, with tools that only read | The answer as plain text |
-| write | Claude Code, in a fresh box, with tools that read and edit | Nothing but a name: the changed copy is saved next to the original as `<name>.v2.md` (or `<folder>.v2/`, then `v3` and on). It becomes a resource of its own, every action off. The original is never touched. A run that changed nothing saves nothing and fails |
+| write | Claude Code, in a fresh box, with tools that read and edit | Nothing but a name: the changed copy is kept under a hidden name until the server took the result, then put next to the original as `<name>.v2.md` (or `<folder>.v2/`, then `v3` and on). It becomes a resource of its own, every action off. The original is never touched. A run that changed nothing saves nothing and fails |
 
-A run that takes more than 2 minutes is stopped, with every process it started, and fails with `timeout`.
+### The run limit
+
+The server's deadline for a run is 150 seconds after the device took it. The device's own limit is a backstop: 2 minutes, or 30 seconds before the server's deadline when that is sooner. The client reads the deadline in its own clock: when a work answer comes in it notes the moment, and for each run moves the deadline by the server's `now` (`deadline = arrived + (deadline - now)`), so a device clock that is wrong changes nothing. An old server sends no `now`; then the client drops the deadline and keeps 2 minutes. With hop's server the limit comes to about 119 seconds.
+
+A run past its limit is stopped, with every process it started, and fails with `timeout`: `The run took more than 119 seconds.` (`N seconds`, or `1 minute`, `N minutes` for whole minutes). The server tells the asker `The request ran out of time on the owner's device. Nothing was sent.`
+
+### When the server says stop
+
+In each work poll the client names in `running` the runs it holds and the new versions that wait for the server's word, comma separated; it leaves `running` out when there are none. A run is named from before it starts (so the poll right after the one that handed it out names it) until it ends or a `stop` for it was handed over; a waiting version until a `stop` or `taken` for it was handed over, whether that step worked or not, so a stop never makes the poll spin. The server answers each named id in `stop` (the request ended: taken back, past its limit, its device lost, or unknown to this server) or `taken` (the server holds its result), or says nothing (keep going).
+
+- **A run that is stopped** is cancelled: Claude Code's whole process group is killed, and the box is deleted. A read is not cut off, but its result is thrown away. Nothing is posted, and any hidden new version of that run is deleted. The id is not named again.
+- **A stop or a taken for an id the client does not hold** (a run already posting its result, or unknown) is ignored.
+- Quit, sign out and Change server stop every run as before: nothing is posted and the boxes are deleted.
+
+### A write's new version
+
+- The changed copy is saved at the top of the hop folder as `.hop-new-<request id>.<version name>`, such as `.hop-new-9a3e5c7b-1f2d-4e8a-b6c0-3d5f7a9e1b24.client-notes.v2.md` (a folder's as a hidden folder of the same form). A name that starts with a dot is never a resource, so nobody sees it yet. When the box is on another disk, the copy goes through `.hop-saving-<request id>.<version name>` first. A hidden name longer than 255 bytes fails the write: `The new version could not be saved in the hop folder.`
+- The version's name counts hidden versions too: `notes.v2.md` is taken when `notes.v2.md` or any `.hop-new-*.notes.v2.md` exists, so two writes at once get v2 and v3.
+- A run that does not end with its version (it ran out of time after it saved, it was stopped, it failed) deletes the hidden version before it posts.
+- **After the post.** The server took it (2xx): the version is put in place under its name (or the next free one, if that name appeared meanwhile), and the hop folder is looked at again at once. The server refused it (400, 401, 404, 413): it is deleted. Unknown (409, five failed tries, or the work ended): it waits, and the next polls name it; `taken` puts it in place, `stop` deletes it. A 409 can be the device's own earlier post that reached the server before its answer was lost.
+- Each `taken` or `stop` for a waiting version is carried out on its own, so the poll never waits on the hop folder. A version that cannot be put in place is logged and found again at the next start.
+- **An old server** answers with no `stop`, `taken` or `now`: it never stops a run, so runs end by the device's own 2 minutes, and every waiting version is put in place, as before.
+- **Change server:** the new server does not know the id, so it says `stop`, and the version is deleted.
 
 ## The box
 
-Every ask and write gets a fresh box: a new folder in the system's temp folder, mode 0700, holding two folders.
+Every ask and write gets a fresh box, `hop-run-*`, mode 0700, in the box root of this client home: `<the system's temp folder>/hop-boxes-<the first 16 hex characters of the SHA-256 of the client home>`, the home made absolute and its links resolved first. So two hops with two homes on one Mac never share a root. The root is made (mode 0700) before each box, and checked: a folder, not a link, owned by this user, with no rights for the group or others. When it is not, no box is made, the client logs `a box could not be made`, and the run fails with `A box could not be made for the run.` When the work loop ends it removes the root if it is empty; a root macOS cleaned away is made again by the next box.
+
+A box holds two folders.
 
 | Folder | What |
 |---|---|
 | `box/` | The agent's working folder. It holds only a copy of the resource |
 | `tmp/` | The run's own temp folder, outside the copy |
 
-The copy leaves out `.git`, `.env` files (`.env`, `.env.*`, `*.env`), what the `.gitignore` files in the resource exclude, and links. It is at most 500 MB. The box is removed after the run, also when the run fails or runs out of time.
+The copy leaves out `.git`, `.env` files (`.env`, `.env.*`, `*.env`), what the `.gitignore` files in the resource exclude, and links. It is at most 500 MB. The box is removed after the run, also when the run fails, runs out of time, or the server says stop.
+
+### The cleaner at start
+
+When the work loop starts, before its first poll (the home's lock is held, so no run of this home is alive), the client removes what a client of this home left behind:
+
+1. every `hop-run-*` in this home's box root, only when the root passes the check above (a missing root counts as empty);
+2. every `.hop-saving-*` at the top of the hop folder (a copy cut off half way).
+
+It also finds every `.hop-new-<request id>.<version name>` at the top of the hop folder whose id and name are ones the client would make, and names them in its polls: `taken` puts one in place, `stop` deletes it. Any other `.hop-new-*` is left alone and never named. It logs `left-overs found` once, when it found any.
+
+It never removes anything outside this home's box root and this hop folder; a `hop-run-*` box of an older version of the client or of another hop straight in the system's temp folder (macOS cleans those); a hidden new version without the server's word; or anything that is not hidden. It does not look for processes: a client killed outright leaves its Claude Code running until Claude Code's own limits end it (16 turns, 0.50 dollars).
 
 ## The Claude Code connector
 
@@ -434,6 +470,36 @@ The app's pages also ask the shell questions with an answer through `window.webk
 
 Key=value lines on standard error. A line names the request, the resource, the action and the outcome, never a question, an answer, the credential or the secret. A failed run's detail (a plain sentence with no path, at most 500 characters) goes to the server, which logs it and does not keep it.
 
+The lines of a stop, a new version and the cleaner, with no path in any of them:
+
+| Line | Keys |
+|---|---|
+| `the server stopped a run` | `request` |
+| `a new version was put in place` | `request`, `name` |
+| `a new version was put in place under another name` (a warning) | `request`, `name` |
+| `a new version could not be put in place` (a warning) | `request` |
+| `a new version the server did not take was deleted` | `request` |
+| `a box could not be made` (a warning) | `err` |
+| `left-overs found` | `boxes`, `partial copies`, `new versions waiting` |
+
 ## Its tests
 
-`docs/startup.md`, "Tests". The client's tests use a fake hop server and the fake agent; two of them run the real `/usr/bin/sandbox-exec` with harmless commands.
+`docs/startup.md`, "Tests". The client's tests use a fake hop server and the fake agent; two of them run the real `/usr/bin/sandbox-exec` with harmless commands. The fake server records `running`, can answer `stop`, `taken` and `now`, and can leave them out as an old server does.
+
+The tests of the stop, the run limit, the hidden version and the cleaner, in `internal/client` and `internal/box`:
+
+| Test | Proves |
+|---|---|
+| `TestStopFromTheServerEndsTheRun` | A slow ask the poll answers with `stop`: the agent's run ends within 2 seconds, the box root is empty, nothing is posted, the log line is there, and the id is not named again |
+| `TestStoppedReadPostsNothing` | A read stopped half way posts nothing |
+| `TestPollNamesWhatTheDeviceHolds` | `running` carries the runs going and the waiting versions; the poll right after the one that handed a run out names it; it is left out when there are none |
+| `TestRunLimitFollowsTheDeadline` | A deadline 33 seconds ahead gives a timeout of 2 to 4 seconds; one far ahead, in the past or missing gives 2 minutes; a server clock 90 seconds behind the device's moves the deadline with it; no `now`, no deadline; `119 seconds` in words |
+| `TestWriteSavesANewVersion` | After the run only `.hop-new-r1.notes.v2.md` is there; once put in place, `notes.v2.md`; a folder's second version is `atlas.v2` |
+| `TestVersionAppearsOnlyAfterTheServerTookIt` | 200: put in place and the folder looked at again; 404, 400: deleted; 409: kept and named, then `taken` places it and `stop` deletes it; five 5xx: kept, named, then placed; a place that fails: one warning, and the id is not named again |
+| `TestTimeoutAfterTheHideDeletesTheVersion` | A run past its limit after it saved: no version, no hidden one, `timeout` posted |
+| `TestCleanerAtStart` | What the cleaner removes, names and leaves alone, as above; with no box root it cleans nothing there; a missing root counts as empty |
+| `TestOldServerPlacesWaitingVersions` | Answers with no `stop` or `taken` put every waiting version in place |
+| `TestRequestIDMustBeSafe` | `../x`, `a/b`, `a.b` and 65 characters: refused, nothing runs, nothing is named |
+| `TestBoxRootIsPerHome` | Two homes give two roots `hop-boxes-<16 hex>`; a home reached through a link gives the same root; a root removed while the client idles is made again; a root that is a link or open to others: no box, the run fails |
+| `TestBoxIsRemoved` | The box goes after each run (the id `no-change`) |
+| `TestNextVersionCountsHiddenVersions` (`internal/box`) | With `.hop-new-x.notes.v2.md` there, the next version is `notes.v3.md` |
