@@ -513,3 +513,11 @@ func TestWork_FirstLookHasTheCustomResources(t *testing.T) {
 		t.Fatalf("the first look registered %v", got)
 	}
 }
+
+func TestWaitingCountsProposals(t *testing.T) {
+	dt := newDoorTest(t)
+	dt.f.set(func() { dt.f.waitingN, dt.f.asksN, dt.f.proposalsN = 2, 1, 2 })
+	if n, err := dt.d.waiting(context.Background()); n != 5 || err != nil {
+		t.Fatalf("%d waiting, %v", n, err)
+	}
+}

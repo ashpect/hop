@@ -233,17 +233,19 @@ func (e *events) waiting(n int) {
 	}
 }
 
-// waiting is how many things wait on the owner: requests, and people who ask to connect.
+// waiting is how many things wait on the owner: requests, people who ask to
+// connect, and what their agents ask to set up.
 func (d *Door) waiting(ctx context.Context) (int, error) {
 	_, api := d.server()
 	var list struct {
 		Requests    []json.RawMessage `json:"requests"`
 		Connections []json.RawMessage `json:"connections"`
+		Proposals   []json.RawMessage `json:"proposals"` // the agents' requests; none from an older server
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	_, err := api.Call(ctx, "GET", "/api/v1/requests", nil, &list)
-	return len(list.Requests) + len(list.Connections), err
+	return len(list.Requests) + len(list.Connections) + len(list.Proposals), err
 }
 
 // lockHome takes <home>/lock, which hop run and hop app both hold while they
