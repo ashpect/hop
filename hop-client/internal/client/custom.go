@@ -759,6 +759,10 @@ type Waiting struct {
 	Kind       string `json:"kind"` // add | change
 	SentAt     string `json:"sent_at"`
 	Def        Live   `json:"def"`
+	// Replaced is the waiting draft this one took the place of, kept until the
+	// server answers about this one: when the server never got this one, the
+	// old one still waits there, and the owner may approve it.
+	Replaced *Waiting `json:"replaced,omitempty"`
 }
 
 type customEntry struct {
@@ -884,8 +888,11 @@ func (c *Customs) Answers(ctx context.Context) {
 	}
 	var ids []string
 	for _, e := range st.Resources {
-		if e.Waiting != nil {
-			ids = append(ids, e.Waiting.ProposalID)
+		if w := e.Waiting; w != nil {
+			ids = append(ids, w.ProposalID)
+			if w.Replaced != nil {
+				ids = append(ids, w.Replaced.ProposalID)
+			}
 		}
 	}
 	if len(ids) == 0 || c.API == nil {
@@ -908,24 +915,45 @@ func (c *Customs) Answers(ctx context.Context) {
 	if !slices.ContainsFunc(states.Proposals, func(s wire.ProposalState) bool { return s.State != "waiting" }) {
 		return
 	}
+	state := map[string]string{}
+	for _, s := range states.Proposals {
+		state[s.ID] = s.State
+	}
+	live := func(e *customEntry, def Live) {
+		e.Live, e.Name = &def, def.Draft.Name
+		slog.Info("a custom resource is approved", "name", e.Name)
+	}
+	// Under the lock, each entry is acted on only for the ids it still holds.
 	err = c.update(func(st *customStore) {
-		for _, s := range states.Proposals {
-			for i := range st.Resources {
-				e := &st.Resources[i]
-				if e.Waiting == nil || e.Waiting.ProposalID != s.ID {
-					continue
+		for i := range st.Resources {
+			e := &st.Resources[i]
+			w := e.Waiting
+			if w == nil {
+				continue
+			}
+			if r := w.Replaced; r != nil {
+				switch state[r.ProposalID] {
+				case "approved": // before the server took the new one
+					live(e, r.Def)
+					w.Replaced = nil
+				case "denied", "replaced", "gone":
+					w.Replaced = nil
 				}
-				switch s.State {
-				case "approved":
-					def := e.Waiting.Def
-					e.Live, e.Waiting, e.Name = &def, nil, def.Draft.Name
-					slog.Info("a custom resource is approved", "name", e.Name)
-				case "denied", "replaced":
-					e.Waiting = nil
-				case "gone":
-					// it may be on its way to the server still
-					if sent, err := time.Parse(time.RFC3339, e.Waiting.SentAt); err != nil || time.Since(sent) > 2*time.Minute {
-						e.Waiting = nil
+			}
+			switch state[w.ProposalID] {
+			case "approved":
+				live(e, w.Def)
+				e.Waiting = nil
+			case "denied", "replaced":
+				e.Waiting = nil
+			case "waiting": // the server has it, and it took the place of the old one
+				w.Replaced = nil
+			case "gone":
+				// it may be on its way to the server still; when it never got
+				// there, the one it was to take the place of still waits
+				if sent, err := time.Parse(time.RFC3339, w.SentAt); err != nil || time.Since(sent) > 2*time.Minute {
+					if e.Waiting = w.Replaced; e.Waiting != nil && e.Live == nil {
+						e.Name = e.Waiting.Def.Draft.Name // a waiting add goes by its name
 					}
 				}
 			}

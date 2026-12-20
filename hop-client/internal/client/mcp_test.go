@@ -388,6 +388,60 @@ func TestMCP_ProposeRefusedAndAccepted(t *testing.T) {
 	}
 }
 
+// notConfirmed proposes Calendar, then a new draft of it that the server
+// never gets: hop mcp answers "Not confirmed". It gives the first proposal.
+func notConfirmed(t *testing.T, m *mcpTest) wire.ProposalIn {
+	t.Helper()
+	m.propose(calendarDraft)
+	first := m.lastProposal()
+	cfg, _ := LoadConfig(m.s.Home)
+	down := cfg
+	down.Server = "http://127.0.0.1:1" // nothing answers there
+	SaveConfig(m.s.Home, down)
+	if text, isErr := m.propose(replacing(calendarDraft, "Calendar", "Find the free times, version two.")); isErr || !strings.HasPrefix(text, "hop could not confirm") {
+		t.Fatalf("not confirmed: %v %s", isErr, text)
+	}
+	SaveConfig(m.s.Home, cfg)
+	if w := m.store().Resources[0].Waiting; w.ProposalID == first.ID || w.Replaced == nil || w.Replaced.ProposalID != first.ID {
+		t.Fatalf("the store: %+v", w)
+	}
+	return first
+}
+
+// A new draft that the server may not have got keeps the waiting one it took
+// the place of: when the server never got the new one, the old one waits
+// again, and the owner's approval of it still makes it live.
+func TestMCP_NotConfirmedKeepsTheOneItReplaced(t *testing.T) {
+	m := newMCPTest(t, true)
+	first := notConfirmed(t, m)
+	cfg, _ := LoadConfig(m.s.Home)
+	c := &Customs{Home: m.s.Home, DeviceID: cfg.DeviceID}
+	c.update(func(st *customStore) {
+		st.Resources[0].Waiting.SentAt = time.Now().Add(-3 * time.Minute).UTC().Format(time.RFC3339)
+	})
+	m.tool("hop_device_resources", map[string]any{})
+	if e := m.store().Resources[0]; e.Live != nil || e.Waiting == nil || e.Waiting.ProposalID != first.ID || e.Waiting.Replaced != nil || e.Name != "Calendar" {
+		t.Fatalf("after the grace: %+v", e)
+	}
+	m.f.set(func() { m.f.proposals[first.ID] = "approved" })
+	m.tool("hop_device_resources", map[string]any{})
+	if e := m.store().Resources[0]; e.Live == nil || e.Live.ProposalID != first.ID || e.Waiting != nil {
+		t.Fatalf("approved: %+v", e)
+	}
+}
+
+// The owner approves the old one while the new one is not confirmed: the old
+// one is live at once, and the new one still waits out its grace.
+func TestMCP_NotConfirmed_TheOldOneApproved(t *testing.T) {
+	m := newMCPTest(t, true)
+	first := notConfirmed(t, m)
+	m.f.set(func() { m.f.proposals[first.ID] = "approved" })
+	m.tool("hop_device_resources", map[string]any{})
+	if e := m.store().Resources[0]; e.Live == nil || e.Live.ProposalID != first.ID || e.Waiting == nil || e.Waiting.ProposalID == first.ID || e.Waiting.Replaced != nil {
+		t.Fatalf("approved: %+v", e)
+	}
+}
+
 func TestMCP_ApprovedBeforeANewDraftIsKept(t *testing.T) {
 	m := newMCPTest(t, true)
 	m.propose(calendarDraft)
