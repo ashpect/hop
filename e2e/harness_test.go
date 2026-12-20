@@ -1368,5 +1368,6 @@ func fakeAgentScript() map[string]any {
 		map[string]any{"when": "add a line", "write": map[string]any{"path": "", "append": "Reviewed by Dev.\n"}},
 		map[string]any{"when": "take your time", "text": "The notes are short.", "sleep_seconds": 6},    // a run long enough to try a move of the hop folder
 		map[string]any{"when": "think for a long time", "text": "Done thinking.", "sleep_seconds": 600}, // a run that only a stop or a limit ends
+		map[string]any{"when": "think a while", "sleep_seconds": 8},                                     // a write that saves its version 8 seconds in, unless stopped
 	}}
 }

@@ -630,13 +630,17 @@ func TestE2E(t *testing.T) {
 		w.switchAction("maya", "client-notes.md", "write", true)
 		defer w.switchAction("maya", "client-notes.md", "write", false)
 		id := w.taskID(w.taskRequest("priya", "maya", "client-notes.md", "write",
-			map[string]any{"instruction": "Please think for a long time, then note your review."}))
+			map[string]any{"instruction": "Please think a while, then note your review."}))
 		w.decide("maya", id, "allow")
 		running(t, "priya", id)
+		took := time.Now()
 		w.takeBack("priya", id)
 		if !soon(20*time.Second, func() bool { return len(w.mac.boxes()) == 0 }) {
 			t.Errorf("the box is not gone: %v", w.mac.boxes())
 		}
+		// Left running, the agent saves its version 8 seconds after it
+		// started: look after that, so a run the stop missed would show.
+		sleepUntil(t, took.Add(12*time.Second), "past the moment the write would have saved its version")
 		entries, _ := os.ReadDir(w.mac.hop)
 		for _, e := range entries {
 			if strings.HasPrefix(e.Name(), ".hop-new-") || strings.HasPrefix(e.Name(), "client-notes.v") {
@@ -666,8 +670,9 @@ func TestE2E(t *testing.T) {
 			t.Fatal("no box was left by the client killed outright")
 		}
 		w.home.run()
-		if got := w.home.boxes(); len(got) != 0 {
-			t.Errorf("the boxes left are not gone at the start: %v", got)
+		// The cleaner runs as the work loop starts, just after "hop is running".
+		if !soon(10*time.Second, func() bool { return len(w.home.boxes()) == 0 }) {
+			t.Errorf("the boxes left are not gone at the start: %v", w.home.boxes())
 		}
 	})
 
