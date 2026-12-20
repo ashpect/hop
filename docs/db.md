@@ -4,7 +4,7 @@ The server's MySQL schema, as built in `hop-backend/internal/app/db/db.go`. Why 
 
 ## How the schema is made
 
-- `db.InitDB` runs at every start. It takes a named lock (so two servers starting at once do not race), then runs `CREATE TABLE IF NOT EXISTS` for the 16 tables below. A column or index added later goes through `ensureColumn` or `ensureIndex`, which look in `information_schema` first. Nothing is ever dropped. There is no migration tool and no seed: a new account holds nothing until a device registers resources.
+- `db.InitDB` runs at every start. It takes a named lock (so two servers starting at once do not race), then runs `CREATE TABLE IF NOT EXISTS` for the 17 tables below. A column or index added later goes through `ensureColumn` or `ensureIndex`, which look in `information_schema` first. Nothing is ever dropped. There is no migration tool and no seed: a new account holds nothing until a device registers resources.
 - **An old database is refused.** When `resources` exists without the column `client_key`, or `rules` without `resource_id`, the server stops at start with: `db.InitDB: this database has the schema from before Version 1; drop it and create it again (docs/db.md, "Full reset")`. The old tables (`resource_types`, `resource_permissions`, `access_grants`, `access_requests`, `hops`, `daemons`, `daemon_capabilities`, `pairing_codes`) are not made, read or dropped.
 - The database itself must exist: `CREATE DATABASE <name>`.
 
@@ -23,6 +23,7 @@ The server's MySQL schema, as built in `hop-backend/internal/app/db/db.go`. Why 
 | `devices` | Device of an owner: one install of a client |
 | `resources` | Resource: a file or folder in a hop folder, or a custom resource |
 | `actions` | Action of a resource, with its switch |
+| `proposals` | Custom resource an agent on a device drafted, for the owner to approve. Kept after it is answered |
 | `rules` | Accepted rule. Never edited, only revoked |
 | `grants` | Grant: one person may do one action on one resource for a time |
 | `requests` | Request an agent sent. Also the activity log |
@@ -86,6 +87,7 @@ Decline, withdraw and remove delete the row.
 | `about` | `VARCHAR(100)` | Such as `File · 14 KB` |
 | `created_at`, `gone_at` | `TIMESTAMP` | A resource that left the device's list keeps its row with `gone_at` |
 | `live_name`, `live_key` | generated, unique | `owner/name` and `device/key` while not gone, NULL after. They make the two "unique among live" rules |
+| `proposal_id` | `CHAR(36)`, NULL | A custom resource Claude Code set up: the proposal whose definition the device says it runs, as the device registered it. NULL for the rest. Added through `ensureColumn` |
 
 ### `actions`
 
@@ -98,6 +100,24 @@ Decline, withdraw and remove delete the row.
 | `gives` | `TEXT` | JSON: `file`, `text`, `version`, or `{"kind": "fields", "fields": [...]}` |
 | `is_on` | `TINYINT(1)`, default 0 | The switch. Every action starts off |
 | `position` | `INT` | Its order in the list the client sent |
+
+### `proposals`
+
+A custom resource that an agent on a device drafted (`docs/internals.md`, 3.14 and 4.12). The device keeps its own draft and runs only that; this copy is for the owner to read and answer on any device or the web. A row is never deleted.
+
+| Column | Type | What |
+|---|---|---|
+| `id` | `CHAR(36)` | Made by the device: a UUID in lower case |
+| `owner_id`, `device_id` | `CHAR(36)` | Whose, and the device whose client took the draft |
+| `agent` | `VARCHAR(100)` | `Claude Code` |
+| `kind` | `add` or `change` | A new resource, or a change of a live one |
+| `client_key` | `VARCHAR(255)` | The device's key of the resource, `.custom-<12 hex>`, kept through every change |
+| `name` | `VARCHAR(180)` | The draft's name as the device sent it |
+| `body` | `MEDIUMTEXT` | JSON `{"server": ..., "actions": [...]}`: each action's prompt, tool, argument template, needs, limits and gives |
+| `state` | `waiting`, `approved`, `denied`, `replaced` or `gone` | `replaced`: a newer draft of the same key came; `gone`: its device was removed |
+| `created_at`, `decided_at` | `TIMESTAMP` | `decided_at` once it left `waiting` |
+
+Indexes: `(owner_id, state, created_at)` for what waits on the owner, `(device_id, state)` and `(device_id, client_key, state)` for a device's drafts. At most 5 wait on one device.
 
 ### `rules`
 

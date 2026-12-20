@@ -16,7 +16,7 @@ MAYA=$(curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 | Caller | Credential | Routes |
 |---|---|---|
 | The owner: the app on its own, or a script | `Authorization: Bearer <JWT>` from `/api/v1/login` | The owner's routes |
-| The owner's device: a client, and the app through its door | `Authorization: Bearer hopd_<64 hex>`, the device credential from `POST /api/v1/devices` | The owner's routes, as the device's owner, except `POST /api/v1/devices`. And the client's routes `/api/v1/client/*`, which take nothing else |
+| The owner's device: a client, and the app through its door | `Authorization: Bearer hopd_<64 hex>`, the device credential from `POST /api/v1/devices` | The owner's routes, as the device's owner, except `POST /api/v1/devices`. And the client's routes `/api/v1/client/*`, which take nothing else (among them the drafts of custom resources, `/api/v1/client/proposals`) |
 | An asker's agent | `Authorization: Bearer hop_...` (an API key) or an OAuth access token | `/mcp` |
 | Anyone | none | `/` and the app, `/health`, register, login, the Google sign in, `device/start`, `device/poll`, the OAuth routes, and a download link (the token in the address is the credential) |
 
@@ -315,7 +315,7 @@ curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -
 # {"resources":[{"key":"calendar","id":"<uuid>","name":"Calendar","actions":[{"name":"find a free slot","on":false}]}]}
 ```
 
-One call carries the whole list: a new key is a new resource, every action off (decision 37); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name. A name is unique among the owner's resources; a taken name gets the device's name after it, as `Calendar (Studio Mac)`. The server never holds a path or a prompt.
+One call carries the whole list: a new key is a new resource, every action off (decision 37); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name. A name is unique among the owner's resources; a taken name gets the device's name after it, as `Calendar (Studio Mac)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
 
 | Part | Rule |
 |---|---|
@@ -323,6 +323,7 @@ One call carries the whole list: a new key is a new resource, every action off (
 | `name` | 1 to 180 characters, no `/` |
 | `kind` | `file`, `folder` or `custom` |
 | `about` | Cut to 100 characters |
+| `proposal` | Optional, a custom resource only: the id of the approved proposal whose definition the device runs. The resource's `setup` comes from it. Not checked; a value over 36 characters is kept as none |
 | A file or folder's `actions` | Exactly `read` (needs `nothing`, gives `file`), `ask` (`question`, `text`) and `write` (`instruction`, `version`) |
 | A custom resource's `actions` | 1 to 20. A name of lowercase letters, digits, spaces, `'` and `-`. `needs`: `nothing`, or `params` (1 to 8; each `text`, `date`, `number`, or `one_of` with `choices`). `gives`: `text`, `file`, or `fields` (1 to 12, each with a name and an `about`) |
 
@@ -387,7 +388,7 @@ jq '.resources[] | select(.name == "client-notes.md")' $OUT
 # }
 ```
 
-`held` is the live grants on an action. `shared` is the people with a live grant on the resource. `last_accessed_at` is when the newest request that ran on it was sent.
+`held` is the live grants on an action. `shared` is the people with a live grant on the resource. `last_accessed_at` is when the newest request that ran on it was sent. `setup` is `null`, but for a custom resource that Claude Code set up: then it is the proposal its device runs, with the prompts (below, "A custom resource that Claude Code set up"). `POST /api/v1/resources/switch` answers it too.
 
 ### `POST /api/v1/resources/switch`
 
@@ -547,7 +548,7 @@ mcp $DEV_KEY hop_request '{"person": "maya", "resource": "project-atlas", "actio
 
 ### `GET /api/v1/requests`: what waits on the owner
 
-What every device and the app poll (decision 24): the waiting requests on the owner's resources, newest first, and the people who asked to connect.
+What every device and the app poll (decision 24): the waiting requests on the owner's resources, newest first, the people who asked to connect, and `proposals`, the custom resources an agent drafted that wait for the owner (below, "A custom resource that Claude Code set up"; always an array).
 
 ```bash
 curl -s $HOP/api/v1/requests -H "Authorization: Bearer $MAYA" | tee $OUT | jq '.requests[0]'
@@ -699,6 +700,107 @@ A result is one of:
 Every `failed` gives a once grant its run back, since nothing went to the asker. `halted` also takes the question out of the week's count; after `refused`, `timeout` or `run_failed` the question counts, since the device took the run.
 
 Errors: 400 `outcome must be ran or failed`, 400 `kind does not fit what <action> gives`, 400 `data_base64 is not valid base64`, 404 `no such run on this device` (also one the device was never handed), 409 `this run already has its result` (also a result that comes after the request ended: taken back, past its limit, or its device lost; nothing is stored), 413 `the file is bigger than 50 MB`.
+
+### A custom resource that Claude Code set up: the agents' requests
+
+On the owner's Mac, Claude Code drafts a custom resource with the owner and calls `hop_propose_resource` of `hop mcp` (`docs/client.md`). The client tries it there with every call stopped, keeps the draft, and sends a copy to the server as a proposal. The owner approves it on any device or the web; the device then registers its own draft. These blocks were run as written against a server of this build, Studio's credential standing in for the device that holds the draft.
+
+`POST /api/v1/client/proposals` (the device credential only, no CORS): the draft, with an id the device made.
+
+```bash
+cat > /tmp/hop-try/draft.json <<'J'
+{ "id": "c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55", "agent": "Claude Code", "kind": "add",
+  "key": ".custom-5f2c9a1b7e30", "name": "Work calendar",
+  "server": {"kind": "connector", "name": "claude.ai Google Calendar"},
+  "actions": [ { "name": "find a free slot",
+    "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.",
+    "changes": false, "tool": "suggest_time",
+    "arguments": {"attendeeEmails": ["maya@example.com"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"},
+    "needs": {"kind": "params", "params": [{"name": "day", "type": "date"}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}]},
+    "limits": {"day": {"days_back": 0, "days_ahead": 60}},
+    "gives": {"kind": "fields", "fields": [{"name": "slots", "about": "a list of start and end times"}]} } ] }
+J
+curl -s -X POST $HOP/api/v1/client/proposals -H "Authorization: Bearer $STUDIO" -H "Content-Type: application/json" -d @/tmp/hop-try/draft.json
+# {"proposal":{"id":"c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55","replaced":0,"state":"waiting"}}
+curl -s -X POST $HOP/api/v1/client/proposals -H "Authorization: Bearer $STUDIO" -H "Content-Type: application/json" -d @/tmp/hop-try/draft.json
+# a proposal with this id exists      (409)
+```
+
+`replaced` is 1 when it took the place of a waiting draft of the same key, which becomes `replaced`. The checks and their answers are in `docs/internals.md`, 4.12: among them 400 `id must be a UUID in lower case`, 400 `agent must be Claude Code`, a resource the server would refuse (as for the whole list), a limit that does not fit its param, 400 `there is no custom resource with this key on this device to change`, 400 `this device already has a resource with this key`, 409 `this device has 5 proposals waiting already. Answer them first.`
+
+`GET /api/v1/client/proposals?ids=`: how the device's drafts were answered. At most 20 ids; one that is not this device's is `gone`.
+
+```bash
+curl -s "$HOP/api/v1/client/proposals?ids=c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55,no-such-id" -H "Authorization: Bearer $STUDIO"
+# {"proposals":[{"id":"c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55","state":"waiting"},{"id":"no-such-id","state":"gone"}]}
+curl -s "$HOP/api/v1/client/proposals?ids=x" -H "Authorization: Bearer $MAYA"
+# this route is for a device      (403)
+```
+
+The owner sees it in Requests, under "From your agents":
+
+```bash
+curl -s $HOP/api/v1/requests -H "Authorization: Bearer $MAYA" | jq -c '.proposals'
+# [{"id":"c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55","agent":"Claude Code","kind":"add","name":"Work calendar",
+#   "device":{"id":"<uuid>","name":"Studio Mac"},
+#   "sentence":{"text":"Claude Code is requesting to add Work calendar","parts":[{"t":"Claude Code","m":"who"},
+#     {"t":" is requesting to "},{"t":"add","m":"act"},{"t":" "},{"t":"Work calendar","m":"res"}]},"created_at":"..."}]
+```
+
+`GET /api/v1/proposals/detail?id=` (the owner): the whole proposal, any state, with hop's words for each action.
+
+```bash
+curl -s "$HOP/api/v1/proposals/detail?id=c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55" -H "Authorization: Bearer $MAYA" \
+  | jq '{state, server_words, tried_words, notes, a: .actions[0] | {tool, limits, param_words, needs_words, tool_words, changes_words}}'
+# {
+#   "state": "waiting",
+#   "server_words": "Google Calendar",
+#   "tried_words": "Tried on Studio Mac with sample values. Each call was stopped before it was sent.",
+#   "notes": [],
+#   "a": {
+#     "tool": "suggest_time",
+#     "limits": {"day": {"days_back": 0, "days_ahead": 60}},
+#     "param_words": [{"name": "day", "words": "a date, from today to 60 days ahead"},
+#                     {"name": "length", "words": "one of 15, 30 or 60"}],
+#     "needs_words": "day: a date, from today to 60 days ahead. length: one of 15, 30 or 60",
+#     "tool_words": "Calls suggest_time in Google Calendar once. hop fills in day and length from the request.",
+#     "changes_words": ""
+#   }
+# }
+curl -s "$HOP/api/v1/proposals/detail?id=nope" -H "Authorization: Bearer $MAYA"
+# proposal not found      (404)
+```
+
+The whole shape, the notes of a change and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. It answers the proposal as detail does; it touches no resource.
+
+```bash
+curl -s -X POST $HOP/api/v1/proposals/decide -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
+  -d '{"proposal_id": "c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55", "answer": "approve"}' | jq -c '.proposal | {state, decided_at}'
+# {"state":"approved","decided_at":"..."}
+curl -s -X POST $HOP/api/v1/proposals/decide -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
+  -d '{"proposal_id": "c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55", "answer": "approve"}'
+# this proposal is no longer waiting      (409)
+curl -s "$HOP/api/v1/client/proposals?ids=c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55" -H "Authorization: Bearer $STUDIO"
+# {"proposals":[{"id":"c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55","state":"approved"}]}
+```
+
+Errors of decide: 400 `Invalid JSON payload`, 400 `proposal_id is required`, 400 `answer must be approve or deny`, 404 `proposal not found`, 409 `this proposal is no longer waiting`. The device learns the answer on its next look, makes its draft live and registers it with `proposal`, every action off; the resource's `setup` then shows what it runs:
+
+```bash
+curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -H "Content-Type: application/json" -d '{"resources": [
+  {"key": ".custom-5f2c9a1b7e30", "name": "Work calendar", "kind": "custom", "about": "Set up by Claude Code",
+   "proposal": "c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55",
+   "actions": [{"name": "find a free slot",
+     "needs": {"kind": "params", "params": [{"name": "day", "type": "date"}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}]},
+     "gives": {"kind": "fields", "fields": [{"name": "slots", "about": "a list of start and end times"}]}}]}]}'
+# {"resources":[{"key":".custom-5f2c9a1b7e30","id":"<uuid>","name":"Work calendar","actions":[{"name":"find a free slot","on":false}]}]}
+curl -s $HOP/api/v1/resources -H "Authorization: Bearer $MAYA" \
+  | jq -c '.resources[] | {name, about, setup: (.setup | {proposal_id, agent, server_words, approved_at, waiting})}'
+# {"name":"Work calendar","about":"Set up by Claude Code","setup":{"proposal_id":"c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55",
+#   "agent":"Claude Code","server_words":"Google Calendar","approved_at":"...","waiting":null}}
+```
+
+(A real device's whole list holds its files too: this one call stands in for it.) A connection never sees any of it: `hop_offers` shows the action's name, needs and gives as for any resource, never the prompt, the tool, the arguments, the server, the agent or the device.
 
 ## `/mcp` on the newer protocol: tasks
 
