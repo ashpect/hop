@@ -112,8 +112,8 @@ func TestChangeServerMovesTheDevice(t *testing.T) {
 	if last := a.agents[len(a.agents)-1]; last[0].State != "not connected" {
 		t.Fatalf("the old server was told %v", a.agents)
 	}
-	if len(dt.execs) != 3 || !slices.Equal(dt.execs[1][2:], []string{"remove", "--scope", "user", "hop"}) ||
-		dt.execs[2][7] != "hop" || dt.execs[2][8] != b.URL+"/mcp" {
+	if execs := httpOnly(dt.execs); len(execs) != 3 || !slices.Equal(execs[1][2:], []string{"remove", "--scope", "user", "hop"}) ||
+		execs[2][7] != "hop" || execs[2][8] != b.URL+"/mcp" {
 		t.Fatalf("ran %q", dt.execs)
 	}
 	if id, name := readEntry(dt.d.Settings.Home); id == "" || name != "hop" {
@@ -478,7 +478,7 @@ func TestHopRunGoesOnAtTheNewServer(t *testing.T) {
 
 	// Claude Code's entry was made again, for the new server, by the stand-in.
 	log, _ := os.ReadFile(h.claude)
-	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+	lines := slices.DeleteFunc(strings.Split(strings.TrimSpace(string(log)), "\n"), func(l string) bool { return strings.Contains(l, " hop-device") })
 	if len(lines) != 3 || !strings.HasSuffix(lines[0], "hop "+a.URL+"/mcp --header Authorization: Bearer hop_0123456789abcdef") ||
 		lines[1] != "mcp remove --scope user hop" || !strings.Contains(lines[2], "hop "+b.URL+"/mcp") {
 		t.Fatalf("Claude Code was told:\n%s", log)

@@ -8,45 +8,83 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// fakeClaude is the owner's Claude Code: entry name -> the bearer it holds.
+// fakeClaude is the owner's Claude Code: entry name -> the bearer it holds,
+// and stdio entry name -> its -e values and the command after --.
 type fakeClaude struct {
 	mu      sync.Mutex
 	entries map[string]string
+	stdio   map[string][]string
 	gate    func(name string) // called before an add, outside the lock
 }
 
 func (c *fakeClaude) exec(_ context.Context, args ...string) error {
 	switch args[2] {
 	case "add":
-		name, header := args[7], args[10]
+		name := args[7]
 		if c.gate != nil {
 			c.gate(name)
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if _, ok := c.entries[name]; ok {
+		_, http := c.entries[name]
+		_, stdio := c.stdio[name]
+		if http || stdio {
 			return fmt.Errorf("MCP server %s already exists in user config", name)
 		}
-		c.entries[name] = strings.TrimPrefix(header, "Authorization: Bearer ")
+		if args[4] == "stdio" {
+			var rec []string
+			for i := 8; i < len(args); i++ {
+				if args[i] == "-e" && i+1 < len(args) {
+					rec, i = append(rec, args[i+1]), i+1
+				} else if args[i] == "--" {
+					rec = append(rec, args[i+1:]...)
+					break
+				}
+			}
+			if c.stdio == nil {
+				c.stdio = map[string][]string{}
+			}
+			c.stdio[name] = rec
+			return nil
+		}
+		c.entries[name] = strings.TrimPrefix(args[10], "Authorization: Bearer ")
 	case "remove":
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		name := args[5]
-		if _, ok := c.entries[name]; !ok {
+		_, http := c.entries[name]
+		_, stdio := c.stdio[name]
+		if !http && !stdio {
 			return fmt.Errorf("No user-scoped MCP server found with name: %s", name)
 		}
 		delete(c.entries, name)
+		delete(c.stdio, name)
 	}
 	return nil
+}
+
+// httpOnly leaves out the calls about hop-device: the tests of the http
+// entry count only their own.
+func httpOnly(calls [][]string) [][]string {
+	var out [][]string
+	for _, c := range calls {
+		if !slices.Contains(c, "stdio") && !strings.HasPrefix(c[len(c)-1], "hop-device") {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // keyServer makes keys with ids of their own and records the revokes.
@@ -205,5 +243,138 @@ func TestAFailedRevokeChangesNothing(t *testing.T) {
 	t.Logf("disconnect: %d %q, Claude Code holds %v, agents.json key id %q", code, strings.TrimSpace(body), c.entries, readKeyID(dt.d.Settings.Home))
 	if len(c.entries) == 0 && readKeyID(dt.d.Settings.Home) != "" {
 		t.Fatal("the entry is gone from Claude Code, yet the client still counts Claude Code as connected and runs asks")
+	}
+}
+
+// TestConnect_AddsHopDevice: Connect adds hop-device, the stdio entry that
+// runs this hop binary's hop mcp with this client's home and hop folder, and
+// keeps what it runs in agents.json beside the http entry.
+func TestConnect_AddsHopDevice(t *testing.T) {
+	c := &fakeClaude{entries: map[string]string{}}
+	dt, _ := rvDoor(t, c)
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 {
+		t.Fatalf("connect: %d %s", code, body)
+	}
+	exe, _ := hopExe()
+	home, _ := filepath.Abs(dt.d.Settings.Home)
+	want := []string{"HOP_CLIENT_HOME=" + home, "HOP_FOLDER=" + dt.d.Settings.Folder, exe, "mcp"}
+	if got := c.stdio["hop-device"]; !slices.Equal(got, want) || len(c.entries) != 1 {
+		t.Fatalf("Claude Code holds %v and %v, want hop-device %v", c.entries, c.stdio, want)
+	}
+	e := readAgent(dt.d.Settings.Home)
+	if e.KeyID == "" || e.Name != "hop" || e.DeviceName != "hop-device" || e.DeviceExe != exe || e.DeviceHome != home || e.DeviceFolder != dt.d.Settings.Folder {
+		t.Fatalf("agents.json: %+v", e)
+	}
+	// saveEntry keeps hop-device's keys.
+	data, _ := os.ReadFile(filepath.Join(dt.d.Settings.Home, "agents.json"))
+	for _, key := range []string{`"key_id"`, `"name":"hop"`, `"device_name":"hop-device"`, `"device_exe"`, `"device_home"`, `"device_folder"`} {
+		if !strings.Contains(string(data), key) {
+			t.Errorf("agents.json lacks %s: %s", key, data)
+		}
+	}
+}
+
+// TestDisconnect_RemovesHopDevice: Disconnect removes hop-device before the
+// http entry, which goes last, and clears its four keys.
+func TestDisconnect_RemovesHopDevice(t *testing.T) {
+	c := &fakeClaude{entries: map[string]string{}}
+	dt, _ := rvDoor(t, c)
+	var calls [][]string
+	dt.d.Exec = func(ctx context.Context, args ...string) error {
+		calls = append(calls, args)
+		return c.exec(ctx, args...)
+	}
+	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	calls = nil
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil); code != 200 {
+		t.Fatalf("disconnect: %d %s", code, body)
+	}
+	if len(calls) != 2 || calls[0][5] != "hop-device" || calls[1][5] != "hop" {
+		t.Fatalf("ran %q", calls)
+	}
+	if len(c.entries) != 0 || len(c.stdio) != 0 {
+		t.Fatalf("Claude Code still holds %v %v", c.entries, c.stdio)
+	}
+	if e := readAgent(dt.d.Settings.Home); e != (agentEntry{}) {
+		t.Fatalf("agents.json keeps %+v", e)
+	}
+}
+
+// TestStart_FixesAMovedHopDevice: hop run, started while Claude Code is
+// connected, finds hop-device pointing at another hop binary (Hop.app moved)
+// and makes it again, through the real command line of the claude stand-in.
+func TestStart_FixesAMovedHopDevice(t *testing.T) {
+	f := newFakeServer(t)
+	root := t.TempDir()
+	log := filepath.Join(root, "claude.log")
+	claude := filepath.Join(root, "claude")
+	os.WriteFile(claude, []byte("#!/bin/sh\necho \"$@\" >> '"+log+"'\n"), 0o755)
+	s := Settings{Home: filepath.Join(root, "home"), Folder: filepath.Join(root, "hop"), Door: "127.0.0.1:0",
+		App: filepath.Join(root, "app"), ClaudeBin: claude, FakeAgent: filepath.Join(root, "agent.json")}
+	os.WriteFile(s.FakeAgent, []byte(`{"answers": []}`), 0o600)
+	if _, err := SignIn(context.Background(), s, f.URL, "MacBook", nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	writePrivate(filepath.Join(s.Home, "agents.json"), []byte(`{"claude-code":{"key_id":"key-1","name":"hop",`+
+		`"device_name":"hop-device","device_exe":"/Applications/Old.app/Contents/MacOS/hop","device_home":"`+s.Home+`","device_folder":"`+s.Folder+`"}}`))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, s, nil) }()
+	exe, _ := hopExe()
+	waitFor(t, "hop-device to be made again", func() bool {
+		data, _ := os.ReadFile(log)
+		return strings.Contains(string(data), "mcp add --transport stdio")
+	})
+	cancel()
+	<-done
+	data, _ := os.ReadFile(log)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	want := []string{"mcp remove --scope user hop-device",
+		"mcp add --transport stdio --scope user hop-device -e HOP_CLIENT_HOME=" + s.Home + " -e HOP_FOLDER=" + s.Folder + " -- " + exe + " mcp"}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("Claude Code was told:\n%s\nwant:\n%s", data, strings.Join(want, "\n"))
+	}
+	if e := readAgent(s.Home); e.DeviceExe != exe || e.KeyID != "key-1" {
+		t.Fatalf("agents.json: %+v", e)
+	}
+}
+
+// TestSignOut_RemovesHopDevice: hop app's sign out removes hop-device, then
+// the http entry.
+func TestSignOut_RemovesHopDevice(t *testing.T) {
+	c := &fakeClaude{entries: map[string]string{}}
+	dt, _ := rvDoor(t, c)
+	dt.d.App = true
+	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	var calls [][]string
+	dt.d.Exec = func(ctx context.Context, args ...string) error {
+		calls = append(calls, args)
+		return c.exec(ctx, args...)
+	}
+	if code, body, _ := dt.call(t, "POST", "/local/v1/signout", "", nil); code != 200 {
+		t.Fatalf("sign out: %d %s", code, body)
+	}
+	if len(calls) != 2 || calls[0][5] != "hop-device" || calls[1][5] != "hop" || len(c.stdio) != 0 || len(c.entries) != 0 {
+		t.Fatalf("ran %q; Claude Code holds %v %v", calls, c.entries, c.stdio)
+	}
+}
+
+// TestConnect_HopDeviceTakenByTheOwner: the owner's own hop-device stays;
+// this client's takes the next name.
+func TestConnect_HopDeviceTakenByTheOwner(t *testing.T) {
+	c := &fakeClaude{entries: map[string]string{}, stdio: map[string][]string{"hop-device": {"the owner's own"}}}
+	dt, _ := rvDoor(t, c)
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 {
+		t.Fatalf("connect: %d %s", code, body)
+	}
+	if c.stdio["hop-device"][0] != "the owner's own" || c.stdio["hop-device-2"] == nil {
+		t.Fatalf("Claude Code holds %v", c.stdio)
+	}
+	if e := readAgent(dt.d.Settings.Home); e.DeviceName != "hop-device-2" {
+		t.Fatalf("agents.json: %+v", e)
+	}
+	dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil)
+	if c.stdio["hop-device"] == nil || c.stdio["hop-device-2"] != nil {
+		t.Fatalf("Disconnect: Claude Code holds %v", c.stdio)
 	}
 }

@@ -563,7 +563,8 @@ func (d *Door) signOut(ctx context.Context) (int, error) {
 	}
 	d.Config = cfg
 	d.mu.Unlock()
-	// Its key ended at the server: only the entry this client added goes.
+	// Its key ended at the server: only the entries this client added go, hop-device first.
+	d.removeDevice(ctx)
 	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil && name != "" {
 		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
 		name = ""

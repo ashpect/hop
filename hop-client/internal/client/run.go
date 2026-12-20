@@ -154,6 +154,11 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 				if err := door.report(ctx, state); err != nil {
 					slog.Warn("could not report the agents", "err", err)
 				}
+				if state == "connected" { // hop-device follows this hop binary, home and folder
+					door.agentMu.Lock()
+					door.ensureDevice(ctx)
+					door.agentMu.Unlock()
+				}
 			}
 		}
 		started(first)

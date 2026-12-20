@@ -244,7 +244,7 @@ func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
 	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 || !strings.Contains(body, `"connected":true`) {
 		t.Fatalf("connect: %d %s", code, body)
 	}
-	if len(dt.execs) != 2 || dt.execs[0][7] != "hop" || dt.execs[1][7] != "hop-2" {
+	if execs := httpOnly(dt.execs); len(execs) != 2 || execs[0][7] != "hop" || execs[1][7] != "hop-2" {
 		t.Fatalf("ran %q", dt.execs)
 	}
 	if id, name := readEntry(dt.d.Settings.Home); id != "key-1" || name != "hop-2" {
@@ -258,7 +258,7 @@ func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
 	if code, _, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 {
 		t.Fatalf("connect again: %d", code)
 	}
-	if len(dt.execs) != 3 || !slices.Equal(dt.execs[0][2:], []string{"remove", "--scope", "user", "hop-2"}) || dt.execs[2][7] != "hop-2" {
+	if execs := httpOnly(dt.execs); len(execs) != 3 || !slices.Equal(execs[0][2:], []string{"remove", "--scope", "user", "hop-2"}) || execs[2][7] != "hop-2" {
 		t.Fatalf("ran %q", dt.execs)
 	}
 	if !slices.Equal(dt.f.revoked, []string{"key-1"}) {
@@ -268,7 +268,7 @@ func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
 	if code, _, _ := dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil); code != 200 {
 		t.Fatalf("disconnect: %d", code)
 	}
-	if len(dt.execs) != 1 || !slices.Equal(dt.execs[0][2:], []string{"remove", "--scope", "user", "hop-2"}) {
+	if execs := httpOnly(dt.execs); len(execs) != 1 || !slices.Equal(execs[0][2:], []string{"remove", "--scope", "user", "hop-2"}) {
 		t.Fatalf("disconnect ran %q: the owner's own hop must stay", dt.execs)
 	}
 	if !slices.Equal(dt.f.revoked, []string{"key-1", "key-2"}) {
@@ -331,7 +331,7 @@ func TestDoorStatusAndAgents(t *testing.T) {
 	}
 	add := []string{dt.d.Settings.ClaudeBin, "mcp", "add", "--transport", "http", "--scope", "user", "hop",
 		dt.f.URL + "/mcp", "--header", "Authorization: Bearer hop_0123456789abcdef"}
-	if len(dt.execs) != 1 || !slices.Equal(dt.execs[0], add) {
+	if execs := httpOnly(dt.execs); len(execs) != 1 || !slices.Equal(execs[0], add) {
 		t.Fatalf("ran %q", dt.execs)
 	}
 	if !slices.Equal(dt.f.keys, []string{"Claude Code on MacBook"}) {
@@ -342,7 +342,7 @@ func TestDoorStatusAndAgents(t *testing.T) {
 	if code != 200 || !strings.Contains(body, `"connected":false`) {
 		t.Fatalf("disconnect: %d %s", code, body)
 	}
-	if remove := []string{dt.d.Settings.ClaudeBin, "mcp", "remove", "--scope", "user", "hop"}; len(dt.execs) != 2 || !slices.Equal(dt.execs[1], remove) {
+	if remove, execs := []string{dt.d.Settings.ClaudeBin, "mcp", "remove", "--scope", "user", "hop"}, httpOnly(dt.execs); len(execs) != 2 || !slices.Equal(execs[1], remove) {
 		t.Fatalf("ran %q", dt.execs)
 	}
 	if !slices.Equal(dt.f.revoked, []string{"key-1"}) {
