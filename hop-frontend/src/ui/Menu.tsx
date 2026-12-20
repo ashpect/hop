@@ -22,7 +22,8 @@ const ROOMS: [string, string][] = [
 
 export function Menu() {
   const { pathname } = useLocation();
-  const waiting = useWaiting().data?.requests.length ?? 0;
+  const w = useWaiting().data;
+  const waiting = (w?.requests.length ?? 0) + (w?.proposals?.length ?? 0); // people's and the agents' own
   const devices = useDevices().data?.devices;
   const online = devices?.filter((d) => d.online).length ?? 0;
   const here = (to: string) => (to === "/" ? pathname === "/" || pathname.startsWith("/learn") : pathname.startsWith(to));

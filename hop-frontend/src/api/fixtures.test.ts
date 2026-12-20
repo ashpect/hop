@@ -43,6 +43,73 @@ describe("the sample world (hop-design.md 9)", () => {
   });
 });
 
+describe("the agents' own requests (custom resources contract 7.10)", () => {
+  it("has 6 waiting: 4 from people and 2 from agents, newest first", async () => {
+    const { requests, proposals } = await world().waiting();
+    expect(requests).toHaveLength(4);
+    expect(proposals!.map((p) => [p.sentence.text, p.device.name, p.created_at])).toEqual([
+      ["Claude Code is requesting to add Notion", "MacBook", "2026-12-10T09:43:00Z"],
+      ["Hermes is requesting to change Uber", "MacBook", "2026-12-06T11:43:00Z"],
+    ]);
+    expect(proposals![0].sentence.parts).toEqual([
+      { t: "Claude Code", m: "who" }, { t: " is requesting to " }, { t: "add", m: "act" }, { t: " " }, { t: "Notion", m: "res" }]);
+  });
+  it("opens one, with its actions in hop's words", async () => {
+    const api = world();
+    const notion = await api.proposal("p-claude-notion");
+    expect(notion).toMatchObject({ state: "waiting", resource: null, notes: [], server_words: "Notion",
+      tried_words: "Tried on MacBook with sample values. Each call was stopped before it was sent." });
+    expect(notion.actions[0]).toMatchObject({ name: "read my project page", tool: "notion-fetch", arguments: { id: "project-atlas" }, needs: { kind: "nothing" },
+      needs_words: "Nothing", gives_words: "summary: a short summary of the page", tool_words: "Calls notion-fetch in Notion once, the same way each time.", changes_words: "" });
+    const uber = await api.proposal("p-hermes-uber");
+    expect(uber).toMatchObject({ kind: "change", resource: { id: "res-uber", name: "Uber" },
+      notes: ["Uber keeps working as it is until you approve.", "People who already hold an action keep it."] });
+    expect(uber.actions.map((a) => [a.name, a.changes_words])).toEqual([["get ride status", ""], ["book a cab", "This action changes something in Uber."]]);
+    expect(uber.actions[1]).toMatchObject({ param_words: [{ name: "pickup", words: "one of Home, Office or Airport" }, { name: "drop", words: "one of Home, Office or Airport" }],
+      tool_words: "Calls book_ride in Uber once. hop fills in pickup and drop from the request." });
+    await expect(api.proposal("nope")).rejects.toMatchObject({ status: 404, message: "proposal not found" });
+  });
+  it("gives each custom resource its setup, and Uber the change that waits", async () => {
+    const { resources } = await world().resources();
+    const cal = resources.find((r) => r.name === "Calendar")!;
+    expect(cal.setup).toMatchObject({ agent: "Claude Code", server_words: "Google Calendar", waiting: null });
+    expect(cal.setup!.actions[1].param_words).toEqual([{ name: "day", words: "a date, from today to 60 days ahead" }, { name: "length", words: "one of 15, 30 or 60" }]);
+    expect(cal.setup!.actions.map((a) => a.needs)).toEqual(cal.actions.map((a) => a.needs));
+    expect(resources.find((r) => r.name === "Uber")!.setup!.waiting).toBe("p-hermes-uber");
+    expect(resources.find((r) => r.name === "client-notes.md")!.setup).toBeNull();
+  });
+  it("approving an add puts the resource on its device with every action off", async () => {
+    const api = world();
+    const { proposal } = await api.decideProposal("p-claude-notion", "approve");
+    expect(proposal).toMatchObject({ state: "approved", decided_at: "2026-12-10T11:43:00Z" });
+    expect((await api.waiting()).proposals!.map((p) => p.id)).toEqual(["p-hermes-uber"]);
+    const notion = (await api.resources()).resources.find((r) => r.name === "Notion")!;
+    expect(notion).toMatchObject({ kind: "custom", about: "Set up by Claude Code", device: { name: "MacBook" }, setup: { proposal_id: "p-claude-notion", waiting: null } });
+    expect(notion.actions.map((a) => [a.name, a.on])).toEqual([["read my project page", false]]);
+    await expect(api.decideProposal("p-claude-notion", "deny")).rejects.toMatchObject({ status: 409, message: "this proposal is no longer waiting" });
+  });
+  it("approving a change swaps the setup and keeps the switches; denying changes nothing", async () => {
+    const api = world();
+    const before = (await api.resources()).resources.find((r) => r.id === "res-uber")!;
+    await api.decideProposal("p-hermes-uber", "deny");
+    const denied = (await api.resources()).resources.find((r) => r.id === "res-uber")!;
+    expect(denied).toEqual({ ...before, setup: { ...before.setup!, waiting: null } });
+    const other = world();
+    await other.decideProposal("p-hermes-uber", "approve");
+    const uber = (await other.resources()).resources.find((r) => r.id === "res-uber")!;
+    expect(uber.setup).toMatchObject({ proposal_id: "p-hermes-uber", waiting: null });
+    expect(uber.setup!.actions[1].prompt).toContain("Stop at the confirmation screen");
+    expect(uber.actions.map((a) => [a.name, a.on])).toEqual([["get ride status", true], ["book a cab", false]]);
+    await expect(other.decideProposal("p-hermes-uber", "maybe" as "deny")).rejects.toMatchObject({ status: 400, message: "answer must be approve or deny" });
+  });
+  it("a removed device's waiting requests are gone", async () => {
+    const api = world();
+    await api.removeDevice("dev-macbook");
+    expect((await api.waiting()).proposals).toEqual([]);
+    expect((await api.proposal("p-claude-notion")).state).toBe("gone");
+  });
+});
+
 describe("the told sentences (words.Told)", () => {
   it("says a take back, a run out of time and a result not picked up word for word", () => {
     expect(told("taken_back")).toBe("Taken back by the asker.");

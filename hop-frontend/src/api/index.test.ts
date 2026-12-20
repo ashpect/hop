@@ -28,6 +28,13 @@ describe("the paths of contract part 3", () => {
     await api.decide("6f1c", "allow");
     expect(last()).toMatchObject({ url: "/api/v1/requests/decide", method: "POST", body: { request_id: "6f1c", answer: "allow" } });
   });
+  it("reads an agent's request and answers it (custom resources contract 5.5)", async () => {
+    answer(200, '{"proposal":{}}');
+    await api.proposal("c2a7 f1");
+    expect(last()).toMatchObject({ url: "/api/v1/proposals/detail?id=c2a7%20f1", method: "GET" });
+    await api.decideProposal("c2a7", "approve");
+    expect(last()).toMatchObject({ url: "/api/v1/proposals/decide", method: "POST", body: { proposal_id: "c2a7", answer: "approve" } });
+  });
   it("lists and revokes grants (3.6)", async () => {
     answer();
     await api.grants({ side: "held", person: "ashish" });

@@ -1,13 +1,15 @@
 // Requests (hop-design.md 6.2): the one place where the owner says yes or no.
 // From people: a card for each request that waits, newest first. From your
-// agents: empty in Version 1 (00, scope). Answered
-// today: the owner's and the rules' decisions as sentences, each allow with
-// its time left and Revoke (contract 3.12).
+// agents: a card for each custom resource an agent asks to add or change,
+// newest first (custom resources contract 7.3). Answered today: the owner's
+// and the rules' decisions as sentences, each allow with its time left and
+// Revoke (contract 3.12).
 import { Link } from "react-router-dom";
 import type { ActivityItem } from "../api/types";
 import { useActivity, useRevokeGrant, useWaiting } from "../lib/queries";
 import { isLive, midnight, pie, timeLeft, when } from "../lib/time";
 import { useNow } from "../lib/useTick";
+import { AgentCard } from "../ui/AgentCard";
 import { Pie } from "../ui/marks";
 import { Empty, Failed, Heading, StopButton } from "../ui/parts";
 import { RequestCard } from "../ui/RequestCard";
@@ -44,6 +46,7 @@ export function Requests() {
   if (waiting.error) return <Failed error={waiting.error} />;
   if (!waiting.data) return null;
   const reqs = waiting.data.requests;
+  const agents = waiting.data.proposals ?? []; // an older server sends none
   return (
     <main className="page">
       <Heading title="Waiting on you.">Nothing runs until you answer.</Heading>
@@ -53,8 +56,9 @@ export function Requests() {
           {reqs.map((r) => <RequestCard key={r.id} r={r} now={now} />)}
           {!reqs.length && <Empty>No one is waiting.</Empty>}
           <div style={{ height: 6 }} />
-          <h2 className="label">From your agents · 0</h2>
-          <Empty>Nothing from your agents.</Empty>
+          <h2 className="label">From your agents · {agents.length}</h2>
+          {agents.map((p) => <AgentCard key={p.id} p={p} now={now} />)}
+          {!agents.length && <Empty>Nothing from your agents.</Empty>}
         </div>
         <div className="req-side">
           <h2 className="label">Answered today</h2>

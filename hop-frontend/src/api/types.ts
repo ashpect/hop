@@ -47,6 +47,43 @@ export interface WaitingRequest {
 export interface WaitingResponse {
   requests: WaitingRequest[];
   connections: { username: string; name: string; created_at: string }[];
+  proposals?: ProposalCard[]; // absent from a server older than custom resources: read it as []
+}
+
+// The agents' requests: custom resources (custom resources contract 7.1).
+export interface Limit { days_back?: number; days_ahead?: number; least?: number; most?: number }
+export interface ProposalServer { kind: "connector" | "url"; name?: string; url?: string }
+export interface ProposalAction {
+  name: string; prompt: string; changes: boolean; tool: string;
+  arguments: Record<string, unknown>;
+  needs: Needs; limits?: Record<string, Limit>; gives: Gives;
+  param_words: { name: string; words: string }[];
+  needs_words: string; gives_words: string; tool_words: string;
+  changes_words: string; // "" when it changes nothing
+}
+export type ProposalState = "waiting" | "approved" | "denied" | "replaced" | "gone";
+export interface ProposalCard {
+  id: string; agent: string; kind: "add" | "change"; name: string;
+  device: { id: string; name: string };
+  sentence: Sentence;
+  created_at: string;
+}
+export interface Proposal extends ProposalCard {
+  state: ProposalState;
+  decided_at: string | null;
+  resource: { id: string; name: string } | null;
+  server: ProposalServer; server_words: string;
+  actions: ProposalAction[];
+  notes: string[];
+  tried_words: string;
+}
+export interface ProposalResponse { proposal: Proposal }
+export interface Setup {
+  proposal_id: string; agent: string;
+  server: ProposalServer; server_words: string;
+  actions: ProposalAction[];
+  approved_at: string;
+  waiting: string | null;
 }
 
 export interface GrantRef {
@@ -111,6 +148,7 @@ export interface Resource {
   shared: number;
   last_accessed_at: string | null;
   created_at: string;
+  setup?: Setup | null; // a custom resource an approved proposal defines; absent from an older server
 }
 export interface ResourcesResponse { resources: Resource[] }
 

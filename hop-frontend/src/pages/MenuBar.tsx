@@ -1,8 +1,9 @@
 // /menu, the popover of the Hop app's menu bar item (hop-design.md 5.11 and
 // 6.9, design/app-canvas/Notif.dc.html): what waits, each with its answer,
-// and "Open hop". No menu and no page around the card. The shell sizes the
+// one line for the agents' own requests with Review (custom resources
+// contract 7.9), and "Open hop". No menu and no page around the card. The shell sizes the
 // popover to the height this page posts (postHeight, lib/mode.ts).
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import type { Period, WaitingRequest } from "../api/types";
@@ -66,7 +67,12 @@ export function MenuBar() {
 
   const reqs = waiting.data?.requests ?? [];
   const wishes = waiting.data?.connections ?? [];
-  const n = reqs.length + wishes.length;
+  const agents = waiting.data?.proposals?.length ?? 0;
+  const n = reqs.length + wishes.length + agents;
+  const open = (to: string) => (e: MouseEvent) => {
+    e.preventDefault();
+    openPage(to, navigate);
+  };
   const busy = decide.isPending || accept.isPending || decline.isPending;
   const quiet =
     mode.kind === "setup" ? "hop is not set up on this Mac yet." :
@@ -81,7 +87,7 @@ export function MenuBar() {
         ) : (
           <span className="mquiet">{quiet}</span>
         )}
-        <a className="link small" href="/requests" onClick={(e) => { e.preventDefault(); openPage(mode.kind === "setup" || mode.kind === "busy" ? "/" : "/requests", navigate); }}>
+        <a className="link small" href="/requests" onClick={open(mode.kind === "setup" || mode.kind === "busy" ? "/" : "/requests")}>
           Open hop
         </a>
       </div>
@@ -101,6 +107,12 @@ export function MenuBar() {
               <StopButton disabled={busy} onClick={() => decline.mutate(w.username)}>Decline</StopButton>
             </li>
           ))}
+          {agents > 0 && (
+            <li className="mrow">
+              <div className="mtext magents">{agents} from your agents</div>
+              <a className="link small" href="/requests" onClick={open("/requests")}>Review</a>
+            </li>
+          )}
         </ul>
       )}
     </div>

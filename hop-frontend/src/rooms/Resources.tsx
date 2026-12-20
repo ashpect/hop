@@ -1,7 +1,8 @@
 // Resources (hop-design.md 6.3, 02-resources.md): what the owner shares, and
 // what could be shared, at a glance. Tabs On, Off and All, one search, "Add
 // resource", and "Add a custom resource", a pop-up (design: CustomAdd) that
-// /resources?add=custom opens; custom resources come later. Grouped by device, the current device first; custom
+// /resources?add=custom opens: it says what to tell Claude Code, which sets the
+// resource up. Grouped by device, the current device first; custom
 // resources first, then one "Files" row per device that opens and closes,
 // four files at a time. No switches in the list: a row opens the resource.
 import { useEffect, useRef, useState } from "react";
@@ -14,7 +15,7 @@ import { filesRow, groupByDevice, hasMore, isOn, shownFiles, tabCounts, type Vie
 import { folderName, homeWords } from "../lib/server";
 import { ago } from "../lib/time";
 import { useNow } from "../lib/useTick";
-import { deviceState, reachable, upperFirst } from "../lib/words";
+import { deviceState, reachable, setUpSentence, upperFirst } from "../lib/words";
 import { toast } from "../components/Toast";
 import { Dot, Icon, Thing } from "../ui/marks";
 import { Empty, Failed, Heading, LinkButton, MainButton, SecondButton } from "../ui/parts";
@@ -75,16 +76,22 @@ const IDEAS: [string, string][] = [
   ["Cab status", "My cab app, so people can see where my ride is"],
 ];
 
-/** Add a custom resource: a real dialog. Not in this version yet, so nothing
-    in it is sent or kept; the ideas fill the field, on the page only. Escape
-    and Cancel close it, and focus goes back. */
-function CustomAdd({ onClose }: { onClose: () => void }) {
+/** Add a custom resource: a real dialog, and a pointer (decision D-11 of the
+    custom resources build). It starts no run and sends nothing: it says the
+    sentence to tell Claude Code, which sets the resource up and sends it to
+    Requests. The ideas fill the field. Escape and Close close it, and focus
+    goes back. claudeOff: this Mac's door says Claude Code is not connected. */
+function CustomAdd({ onClose, claudeOff }: { onClose: () => void; claudeOff: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [what, setWhat] = useState("");
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
   }, []);
+  const say = setUpSentence(what, IDEAS[0][1]);
+  const copy = () =>
+    navigator.clipboard?.writeText(say).then(() => toast("Copied. Paste it in Claude Code.", "ok"), () => toast("Copy it by hand: " + say, "warn")) ??
+    toast("Copy it by hand: " + say, "warn");
   return (
     <dialog ref={ref} className="pop" aria-labelledby="pop-h" onClose={onClose}>
       <div className="step-top">
@@ -98,10 +105,15 @@ function CustomAdd({ onClose }: { onClose: () => void }) {
           {IDEAS.map(([idea, text]) => <SecondButton key={idea} className="small-btn" onClick={() => setWhat(text)}>{idea}</SecondButton>)}
         </div>
       </div>
-      <p className="say-band">Not in this version yet. Files and folders work today.</p>
+      <div className="pop-field">
+        <span className="field-label">Say this in Claude Code</span>
+        <p className="say-quote">“{say}”</p>
+        <p className="lede">When it is ready, it waits in Requests for you to approve.</p>
+      </div>
+      {claudeOff && <p className="say-amber">Claude Code is not connected to hop on this Mac. Connect it first, on this Mac’s page in Devices.</p>}
       <div className="step-acts">
-        <MainButton disabled>Coming later</MainButton>
-        <button type="button" className="btn-quiet big" onClick={() => ref.current?.close()}>Cancel</button>
+        <MainButton onClick={copy}>Copy</MainButton>
+        <button type="button" className="btn-quiet big" onClick={() => ref.current?.close()}>Close</button>
         <Link to="/learn/custom" className="link small end">{Icon.info(17)}How it works</Link>
       </div>
     </dialog>
@@ -246,7 +258,9 @@ export function Resources() {
           <Empty>{view === "on" ? "Nothing is shared yet." : view === "off" ? "Nothing is off." : "Nothing is here yet."}</Empty>
         ))}
 
-      {params.get("add") === "custom" && <CustomAdd onClose={() => setParams({}, { replace: true })} />}
+      {params.get("add") === "custom" && (
+        <CustomAdd onClose={() => setParams({}, { replace: true })} claudeOff={!!local && !local.agents.some((a) => a.id === "claude-code" && a.connected)} />
+      )}
 
       <p className="legend">
         <span><span aria-hidden="true" className="dot s7" />Actively shared</span>

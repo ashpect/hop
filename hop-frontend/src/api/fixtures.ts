@@ -9,17 +9,17 @@
 import type { ActivityQuery, Api, GrantsQuery } from "./index";
 import { ApiError } from "./http";
 import type {
-  ActivityItem, Agent, Basis, Card, Conversation, ConnectionRow, Gives, Grant, LocalStatus, Me, Needs, Period, Person,
-  PersonState, RequestState, Resource, Rule, ServerChange, StoredResult,
+  ActivityItem, Agent, Basis, Card, Conversation, ConnectionRow, Gives, Grant, LocalStatus, Me, Needs, Param, Period, Person,
+  PersonState, Proposal, ProposalAction, ProposalServer, RequestState, Resource, Rule, ServerChange, Setup, StoredResult,
 } from "./types";
 import { iso } from "../lib/time";
 import {
   actPhrase, actionOff, allowWords, cardSentence, comeAgain, firstOf, givesWords, grantEndedWithIt, grantEndsNow, lineFor,
-  listWith, needsWords, openSentence, requestSentence, ruleAction, ruleName, timeWords,
+  listWith, needsWords, openSentence, paramWords, proposalSentence, requestSentence, ruleAction, ruleName, timeWords,
 } from "../lib/words";
 
 interface FAction { name: string; needs: Needs; gives: Gives; on: boolean }
-interface FResource { id: string; name: string; kind: Resource["kind"]; about: string; device: string; actions: FAction[]; created_at: string; gone: boolean }
+interface FResource { id: string; name: string; kind: Resource["kind"]; about: string; device: string; actions: FAction[]; created_at: string; gone: boolean; setup?: Setup }
 interface FDevice { id: string; ident: string; name: string; online: boolean; seen: string; answer_requests: boolean; agents: Agent[]; created_at: string; removed: boolean }
 interface FGrant { id: number; holder: string; resource: string; action: string; period: Period; created_at: string; ends_at: string | null; used: boolean; ended: boolean; made_by: "owner" | "rule"; rule: number | null }
 interface FRule { id: number; person: string; resource: string; action: string | null; access: "allow" | "deny"; starts_at: string; ends_at: string | null; revoked_at: string | null; typed: string; created_at: string }
@@ -38,6 +38,27 @@ const FILE: FAction[] = [
 const day = { name: "day", type: "date" as const };
 const oneOf = (name: string, choices: string[]) => ({ name, type: "one_of" as const, choices });
 const fields = (...fs: [string, string][]): Gives => ({ kind: "fields", fields: fs.map(([name, about]) => ({ name, about })) });
+
+// A custom action as the server shows it (custom resources contract 5.5), in
+// the words of 5.7. Every date and number here has the default limits.
+const limitWords = (p: Param): string =>
+  p.type === "date" ? "a date, from today to 60 days ahead" : p.type === "number" ? "a number from 0 to 1000000" : paramWords(p);
+function customAction(server: string, a: { name: string; prompt: string; changes?: boolean; tool: string; args: Record<string, unknown>; params?: Param[]; gives: [string, string][] }): ProposalAction {
+  const params = a.params ?? [];
+  const limits = Object.fromEntries(params.filter((p) => p.type !== "one_of").map((p) => [p.name, p.type === "date" ? { days_back: 0, days_ahead: 60 } : { least: 0, most: 1000000 }]));
+  const gives = fields(...a.gives);
+  const names = params.map((p) => p.name);
+  return {
+    name: a.name, prompt: a.prompt, changes: !!a.changes, tool: a.tool, arguments: a.args,
+    needs: params.length ? { kind: "params", params } : { kind: "nothing" }, ...(Object.keys(limits).length ? { limits } : {}), gives,
+    param_words: params.map((p) => ({ name: p.name, words: limitWords(p) })),
+    needs_words: params.map((p) => `${p.name}: ${limitWords(p)}`).join(". ") || "Nothing",
+    gives_words: givesWords(gives),
+    tool_words: names.length ? `Calls ${a.tool} in ${server} once. hop fills in ${listWith(names, " and ")} from the request.` : `Calls ${a.tool} in ${server} once, the same way each time.`,
+    changes_words: a.changes ? `This action changes something in ${server}.` : "",
+  };
+}
+const TRIED = "Tried on MacBook with sample values. Each call was stopped before it was sent.";
 
 // What a told sentence is for each reason (contract part 2, words.Told).
 export function told(reason: string | null): string | null {
@@ -87,19 +108,36 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     id, name, about, device, kind: about.startsWith("Folder") ? "folder" : "file", created_at: at(-8 * D), gone: false,
     actions: FILE.map((a) => ({ ...a, on: on.includes(a.name) })),
   });
+  // A custom resource as its device registers it, with the setup the owner approved.
+  const custom = (id: string, name: string, agent: string, created: number, server: ProposalServer, words: string, acts: ProposalAction[], on: string[]): FResource => ({
+    id, name, kind: "custom", about: `Set up by ${agent}`, device: "dev-macbook", created_at: at(created), gone: false,
+    actions: acts.map((a) => ({ name: a.name, needs: a.needs, gives: a.gives, on: on.includes(a.name) })),
+    setup: { proposal_id: `p-${id}`, agent, server, server_words: words, actions: acts, approved_at: at(created), waiting: null },
+  });
+  const CAL = "Google Calendar", UBER = "Uber", REM = "the server at reminders.example.com";
+  const length = oneOf("length", ["15", "30", "60"]);
+  const place = (name: string) => oneOf(name, ["Home", "Office", "Airport"]);
+  const rideStatus = customAction(UBER, { name: "get ride status", prompt: "Open Uber. Read the status of the current ride. Report it in one line.",
+    tool: "ride_status", args: { ride: "current" }, gives: [["status", "one line of text"], ["eta", "minutes"]] });
+  const bookACab = (prompt: string) => customAction(UBER, { name: "book a cab", prompt, changes: true, tool: "book_ride",
+    args: { pickup: "{pickup}", drop: "{drop}" }, params: [place("pickup"), place("drop")], gives: [["fare", "an amount"], ["driver", "a name"], ["eta", "minutes"]] });
   const resources: FResource[] = [
-    { id: "res-calendar", name: "Calendar", kind: "custom", about: "Set up by Claude Code", device: "dev-macbook", created_at: at(-7 * D), gone: false, actions: [
-      { name: "read event titles", needs: { kind: "params", params: [day] }, gives: fields(["events", "a list of title and time"]), on: true },
-      { name: "find a free slot", needs: { kind: "params", params: [day, oneOf("length", ["15 minutes", "30 minutes", "60 minutes"])] }, gives: fields(["slots", "a list of start and end times"]), on: true },
-    ] },
-    { id: "res-uber", name: "Uber", kind: "custom", about: "Set up by Hermes", device: "dev-macbook", created_at: at(-7 * D), gone: false, actions: [
-      { name: "get ride status", needs: { kind: "nothing" }, gives: fields(["status", "one line of text"], ["eta", "minutes"]), on: true },
-      { name: "book a cab", needs: { kind: "params", params: [oneOf("pickup", ["Home", "Office", "Airport"]), oneOf("drop", ["Home", "Office", "Airport"])] }, gives: fields(["fare", "an amount"], ["driver", "a name"], ["eta", "minutes"]), on: false },
-    ] },
-    { id: "res-reminders", name: "Reminders", kind: "custom", about: "Set up by Claude Code", device: "dev-macbook", created_at: at(-6 * D), gone: false, actions: [
-      { name: "see my reminders", needs: { kind: "params", params: [day] }, gives: fields(["reminders", "a list of titles"]), on: false },
-      { name: "mark one as done", needs: { kind: "params", params: [oneOf("which", ["Pay rent", "Call the bank"])] }, gives: fields(["result", "done or not found"]), on: false },
-    ] },
+    custom("res-calendar", "Calendar", "Claude Code", -7 * D, { kind: "connector", name: "claude.ai Google Calendar" }, CAL, [
+      customAction(CAL, { name: "read event titles", prompt: "List the events on the calendar for the day asked. Return the titles and the times only.",
+        tool: "list_events", args: { startTime: "{day}T00:00:00", endTime: "{day+1}T00:00:00" }, params: [day], gives: [["events", "a list of title and time"]] }),
+      customAction(CAL, { name: "find a free slot", prompt: "Look at the calendar for the day asked. Return the free times that are at least as long as the length asked. Never return titles.",
+        tool: "suggest_time", args: { attendeeEmails: ["maya@example.com"], startTime: "{day}T00:00:00", endTime: "{day+1}T00:00:00", durationMinutes: "{length:number}", preferences: { pageSize: 8 } },
+        params: [day, length], gives: [["slots", "a list of start and end times"]] }),
+    ], ["read event titles", "find a free slot"]),
+    custom("res-uber", "Uber", "Hermes", -7 * D, { kind: "connector", name: "claude.ai Uber" }, UBER, [
+      rideStatus, bookACab("Open Uber. Book a ride from the pickup asked to the drop asked. Report the fare and driver."),
+    ], ["get ride status"]),
+    custom("res-reminders", "Reminders", "Claude Code", -6 * D, { kind: "url", url: "https://reminders.example.com/mcp" }, REM, [
+      customAction(REM, { name: "see my reminders", prompt: "List the reminders that are due on the day asked. Return the titles only.",
+        tool: "list_reminders", args: { due: "{day}" }, params: [day], gives: [["reminders", "a list of titles"]] }),
+      customAction(REM, { name: "mark one as done", prompt: "Mark the reminder asked as done.", changes: true,
+        tool: "complete_reminder", args: { title: "{which}" }, params: [oneOf("which", ["Pay rent", "Call the bank"])], gives: [["result", "done or not found"]] }),
+    ], []),
     file("res-notes", "client-notes.md", "File · 14 KB", "dev-macbook", ["ask"]),
     file("res-drafts", "design-drafts", "Folder · 128 files", "dev-macbook", ["read"]),
     file("res-resume", "resume-2026.pdf", "File · 220 KB", "dev-macbook", ["read"]),
@@ -192,7 +230,7 @@ export function makeWorld(opts: { now?: () => number } = {}) {
       created_at: at(-61), decided_at: at(-60), done_at: at(-60), result: { kind: "fields", fields: { status: "Your ride is 12 minutes away.", eta: "12" } } }),
     req({ id: "a-aditya-cal", person: "aditya", resource: "res-calendar", resource_name: "Calendar", action: "read event titles", inputs: { params: { day: at(0).slice(0, 10) } }, period: "span", period_seconds: 2 * 3600,
       state: "ran", basis: "rule", rule: 7, grant: 38, created_at: at(-157), decided_at: at(-157), done_at: at(-157), result: { kind: "fields", fields: { events: "10:00 Standup. 14:30 Design review." } } }),
-    req({ id: "h-aditya-slot", person: "aditya", resource: "res-calendar", resource_name: "Calendar", action: "find a free slot", inputs: { params: { day: at(0).slice(0, 10), length: "30 minutes" } },
+    req({ id: "h-aditya-slot", person: "aditya", resource: "res-calendar", resource_name: "Calendar", action: "find a free slot", inputs: { params: { day: at(0).slice(0, 10), length: "30" } },
       state: "ran", basis: "grant", grant: 39, created_at: at(-63), decided_at: at(-63), done_at: at(-63), result: { kind: "fields", fields: { slots: "2:00 PM to 2:30 PM, or 4:30 PM to 5:00 PM." } } }),
     req({ id: "a-dev-atlas", person: "dev", resource: "res-atlas", resource_name: "project-atlas", action: "write", inputs: { instruction: "Add the March numbers to the plan." }, state: "denied", reason: "owner", basis: "owner",
       created_at: at(-372), decided_at: at(-371) }),
@@ -208,10 +246,27 @@ export function makeWorld(opts: { now?: () => number } = {}) {
       created_at: at(-23 * H), decided_at: at(-23 * H), done_at: at(-23 * H), result: { kind: "text", text: "Riya Shah, head of product." } }),
     req({ id: "y-priya-uber", person: "priya", resource: "res-uber", resource_name: "Uber", action: "get ride status", state: "ran", basis: "owner",
       created_at: at(-31 * H), decided_at: at(-31 * H), done_at: at(-31 * H), result: { kind: "fields", fields: { status: "No ride in progress." } } }),
-    req({ id: "o-priya-slot", side: "out", person: "priya", agent: "Hermes", resource_name: "Calendar", action: "find a free slot", inputs: { params: { day: at(D).slice(0, 10), length: "60 minutes" } }, state: "ran",
+    req({ id: "o-priya-slot", side: "out", person: "priya", agent: "Hermes", resource_name: "Calendar", action: "find a free slot", inputs: { params: { day: at(D).slice(0, 10), length: "60" } }, state: "ran",
       created_at: at(-128), decided_at: at(-128), done_at: at(-127), result: { kind: "fields", fields: { slots: "11:00 AM to 12:00 PM." } } }),
     req({ id: "o-ashish-launch", side: "out", person: "ashish", agent: "Claude Code", resource_name: "launch-plan.md", action: "ask", inputs: { question: "When does the beta start?" },
       state: "waiting", created_at: at(-180) }),
+  ];
+
+  // The agents' own requests (hop-design.md 9: "Hermes, change Uber. Claude Code, add Notion.").
+  const macbook = { id: "dev-macbook", name: "MacBook" };
+  const proposal = (id: string, agent: string, kind: "add" | "change", name: string, created: number, server: ProposalServer, words: string,
+    actions: ProposalAction[], notes: string[] = [], resource: Proposal["resource"] = null): Proposal => ({
+    id, agent, kind, name, device: macbook, sentence: proposalSentence(agent, kind, name), created_at: at(created),
+    state: "waiting", decided_at: null, resource, server, server_words: words, actions, notes, tried_words: TRIED,
+  });
+  const proposals: Proposal[] = [
+    proposal("p-claude-notion", "Claude Code", "add", "Notion", -2 * H, { kind: "connector", name: "claude.ai Notion" }, "Notion", [
+      customAction("Notion", { name: "read my project page", prompt: "Open the project page and give back a summary of at most five lines. Never give back comments or the names of people.",
+        tool: "notion-fetch", args: { id: "project-atlas" }, gives: [["summary", "a short summary of the page"]] }),
+    ]),
+    proposal("p-hermes-uber", "Hermes", "change", "Uber", -4 * D, { kind: "connector", name: "claude.ai Uber" }, UBER, [
+      rideStatus, bookACab("Open Uber. Book a ride from the pickup asked to the drop asked. Stop at the confirmation screen and report the fare and driver."),
+    ], ["Uber keeps working as it is until you approve.", "People who already hold an action keep it."], { id: "res-uber", name: "Uber" }),
   ];
 
   const connections: ConnectionRow[] = ["aditya", "ashish", "dev", "priya", "sana"].map((u) => ({
@@ -291,7 +346,18 @@ export function makeWorld(opts: { now?: () => number } = {}) {
       id: r.id, name: r.name, kind: r.kind, about: r.about, device: { id: d.id, name: d.name },
       actions: r.actions.map((a) => ({ ...a, held: mine.filter((g) => g.action === a.name).length, needs_words: needsWords(a.needs), gives_words: givesWords(a.gives) })),
       shared: new Set(mine.map((g) => g.holder)).size, last_accessed_at: ran[ran.length - 1] ?? null, created_at: r.created_at,
+      setup: r.setup ? { ...r.setup, waiting: proposals.find((p) => p.state === "waiting" && p.resource?.id === r.id)?.id ?? null } : null,
     };
+  }
+
+  // Approved: here the device takes it at once. A new resource comes with
+  // every action off; a change keeps the switches of the actions that stay.
+  function takeProposal(p: Proposal) {
+    const setup: Setup = { proposal_id: p.id, agent: p.agent, server: p.server, server_words: p.server_words, actions: p.actions, approved_at: now(), waiting: null };
+    const old = p.resource && resOf(p.resource.id);
+    const actions = p.actions.map((a) => ({ name: a.name, needs: a.needs, gives: a.gives, on: !!old?.actions.find((x) => x.name === a.name)?.on }));
+    if (old) Object.assign(old, { actions, setup });
+    else resources.push({ id: `res-${++seq}`, name: p.name, kind: "custom", about: `Set up by ${p.agent}`, device: p.device.id, created_at: now(), gone: false, actions, setup });
   }
 
   function deviceItem(d: FDevice) {
@@ -455,7 +521,25 @@ export function makeWorld(opts: { now?: () => number } = {}) {
         };
       }),
       connections: connections.filter((c) => c.state === "received").map((c) => ({ username: c.username, name: c.name, created_at: c.created_at })),
+      proposals: proposals.filter((p) => p.state === "waiting").sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+        .map(({ id, agent, kind, name, device, sentence, created_at }) => ({ id, agent, kind, name, device, sentence, created_at })),
     }),
+
+    proposal: async (id) => {
+      const p = proposals.find((x) => x.id === id);
+      if (!p) throw notFound("proposal not found");
+      return structuredClone(p);
+    },
+
+    decideProposal: async (id, answer) => {
+      if (answer !== "approve" && answer !== "deny") throw new ApiError("answer must be approve or deny", 400);
+      const p = proposals.find((x) => x.id === id);
+      if (!p) throw notFound("proposal not found");
+      if (p.state !== "waiting") throw new ApiError("this proposal is no longer waiting", 409);
+      Object.assign(p, { state: answer === "approve" ? "approved" : "denied", decided_at: now() });
+      if (answer === "approve") takeProposal(p);
+      return { proposal: structuredClone(p) };
+    },
 
     decide: async (id, answer) => {
       const r = requests.find((q) => q.id === id && q.side === "in");
@@ -532,6 +616,7 @@ export function makeWorld(opts: { now?: () => number } = {}) {
       for (const r of gone) r.gone = true;
       endGrants((g) => gone.some((r) => r.id === g.resource));
       denyWaiting((q) => gone.some((r) => r.id === q.resource), "gone");
+      for (const p of proposals) if (p.device.id === id && p.state === "waiting") Object.assign(p, { state: "gone", decided_at: now() });
       return { status: "removed" as const };
     },
 
@@ -744,5 +829,5 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     denyDevice: async () => ({ status: "denied" as const }),
   };
 
-  return { api, state: { requests, grants, resources, devices, rules, connections, local } };
+  return { api, state: { requests, grants, resources, devices, rules, connections, local, proposals } };
 }
