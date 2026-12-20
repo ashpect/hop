@@ -40,6 +40,44 @@ type WaitingItem struct {
 	CreatedAt     string         `json:"created_at"`
 }
 
+// ProposalCard is one agent's request in Requests, "From your agents": a
+// custom resource to add or change (the custom resources build, contract 5.5).
+type ProposalCard struct {
+	ID        string         `json:"id"`
+	Agent     string         `json:"agent"`
+	Kind      string         `json:"kind"`
+	Name      string         `json:"name"`
+	Device    IDName         `json:"device"`
+	Sentence  words.Sentence `json:"sentence"`
+	CreatedAt string         `json:"created_at"`
+}
+
+// CardOf is a proposal's card, named by p.Name: the caller sets it to
+// ShownName, so a change names the live resource as the server holds it.
+func CardOf(p *repository.Proposal) ProposalCard {
+	return ProposalCard{ID: p.ID, Agent: p.Agent, Kind: p.Kind, Name: p.Name, Device: IDName{p.DeviceID, p.DeviceName},
+		Sentence: words.Proposal(p.Agent, p.Kind, p.Name), CreatedAt: Stamp(p.CreatedAt)}
+}
+
+// LiveOf is the live custom resource of the proposal's device and key, or nil.
+func LiveOf(p *repository.Proposal, list []*repository.Resource) *repository.Resource {
+	for _, x := range list {
+		if x.DeviceID == p.DeviceID && x.Key == p.Key && x.Kind == "custom" {
+			return x
+		}
+	}
+	return nil
+}
+
+// ShownName is the name a proposal's card shows: for a change, the live
+// resource's name; else, or when it is gone, the draft's name.
+func ShownName(p *repository.Proposal, list []*repository.Resource) string {
+	if x := LiveOf(p, list); p.Kind == "change" && x != nil {
+		return x.Name
+	}
+	return p.Name
+}
+
 // GrantRef is the grant of an activity item.
 type GrantRef struct {
 	ID     int64   `json:"id"`

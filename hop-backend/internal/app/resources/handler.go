@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/conscience-ai/netlayer/internal/app/auth"
+	"github.com/conscience-ai/netlayer/internal/app/proposals"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
 	"github.com/conscience-ai/netlayer/internal/app/requests"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
@@ -29,15 +30,16 @@ type Action struct {
 
 // Item is one resource of the owner's list (3.7).
 type Item struct {
-	ID             string          `json:"id"`
-	Name           string          `json:"name"`
-	Kind           string          `json:"kind"`
-	About          string          `json:"about"`
-	Device         requests.IDName `json:"device"`
-	Actions        []Action        `json:"actions"`
-	Shared         int             `json:"shared"`
-	LastAccessedAt *string         `json:"last_accessed_at"`
-	CreatedAt      string          `json:"created_at"`
+	ID             string           `json:"id"`
+	Name           string           `json:"name"`
+	Kind           string           `json:"kind"`
+	About          string           `json:"about"`
+	Device         requests.IDName  `json:"device"`
+	Actions        []Action         `json:"actions"`
+	Shared         int              `json:"shared"`
+	LastAccessedAt *string          `json:"last_accessed_at"`
+	CreatedAt      string           `json:"created_at"`
+	Setup          *proposals.Setup `json:"setup"` // null for a file, a folder, and a custom resource no proposal defines
 }
 
 // ItemOf is a resource as the owner sees it.
@@ -75,10 +77,39 @@ func Offered(list []*repository.Resource) []wire.OfferResource {
 // Handler serves GET /api/v1/resources and POST /api/v1/resources/switch.
 type Handler struct {
 	resources repository.ResourceRepository
+	proposals repository.ProposalRepository
 }
 
-func NewHandler(resources repository.ResourceRepository) *Handler {
-	return &Handler{resources: resources}
+func NewHandler(resources repository.ResourceRepository, proposals repository.ProposalRepository) *Handler {
+	return &Handler{resources: resources, proposals: proposals}
+}
+
+// items is the owner's resources as the owner sees them, each custom one
+// with its setup: the proposal its device says it runs (contract 5.5).
+func (h *Handler) items(owner string, list []*repository.Resource) ([]Item, error) {
+	var ids []string
+	for _, x := range list {
+		if x.Kind == "custom" && x.ProposalID != "" {
+			ids = append(ids, x.ProposalID)
+		}
+	}
+	approved, err := h.proposals.Approved(owner, ids)
+	if err != nil {
+		return nil, err
+	}
+	var waiting []*repository.Proposal
+	if len(approved) > 0 {
+		if waiting, err = h.proposals.Waiting(owner); err != nil {
+			return nil, err
+		}
+	}
+	out := []Item{}
+	for _, x := range list {
+		it := ItemOf(x)
+		it.Setup = proposals.SetupOf(x, approved[x.ProposalID], waiting)
+		out = append(out, it)
+	}
+	return out, nil
 }
 
 // List is every live resource of the owner, across devices. The app filters
@@ -90,9 +121,10 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		requests.Internal(w, "resources handler", err)
 		return
 	}
-	out := []Item{}
-	for _, x := range list {
-		out = append(out, ItemOf(x))
+	out, err := h.items(me.UserID, list)
+	if err != nil {
+		requests.Internal(w, "resources handler", err)
+		return
 	}
 	requests.WriteJSON(w, map[string]any{"resources": out})
 }
@@ -131,5 +163,10 @@ func (h *Handler) Switch(w http.ResponseWriter, r *http.Request) {
 		requests.Internal(w, "resources handler", err)
 		return
 	}
-	requests.WriteJSON(w, ItemOf(x))
+	out, err := h.items(me.UserID, []*repository.Resource{x})
+	if err != nil {
+		requests.Internal(w, "resources handler", err)
+		return
+	}
+	requests.WriteJSON(w, out[0])
 }

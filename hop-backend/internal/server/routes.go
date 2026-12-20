@@ -15,6 +15,7 @@ import (
 	"github.com/conscience-ai/netlayer/internal/app/llm"
 	"github.com/conscience-ai/netlayer/internal/app/mcp"
 	"github.com/conscience-ai/netlayer/internal/app/oauth"
+	"github.com/conscience-ai/netlayer/internal/app/proposals"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
 	"github.com/conscience-ai/netlayer/internal/app/requests"
 	"github.com/conscience-ai/netlayer/internal/app/resources"
@@ -35,6 +36,7 @@ func (s *Server) registerRoutes() {
 	resourceRepo := repository.NewResourceRepository(s.DB)
 	grantRepo := repository.NewGrantRepository(s.DB)
 	requestRepo := repository.NewRequestRepository(s.DB)
+	proposalRepo := repository.NewProposalRepository(s.DB)
 
 	// Accounts and sign in.
 	userService := user.NewUserService(userRepo, s.cfg.JWTSecret, s.cfg.JWTExpiration)
@@ -65,15 +67,18 @@ func (s *Server) registerRoutes() {
 	requestService := requests.NewService(userRepo, connectionRepo, resourceRepo, requestRepo, scr, requests.Config{
 		RulesEnabled: s.cfg.RulesEnabled, AskBudget: s.cfg.AskBudget, PublicBaseURL: s.cfg.PublicBaseURL,
 		LinkKey: []byte(s.cfg.JWTSecret)})
-	requestHandler := requests.NewHandler(requestService)
+	requestHandler := requests.NewHandler(requestService, proposalRepo)
 	s.requests = requestService
 	startJanitor(requestService)
 
 	connectionHandler := connection.NewHandler(connection.NewService(userRepo, connectionRepo, grantRepo))
 	grantHandler := grants.NewHandler(grantRepo, userRepo)
-	resourceHandler := resources.NewHandler(resourceRepo)
+	resourceHandler := resources.NewHandler(resourceRepo, proposalRepo)
 	deviceHandler := devices.NewHandler(deviceRepo)
 	clientHandler := client.NewHandler(userRepo, deviceRepo, resourceRepo, requestRepo, requestService.Hub)
+	// Custom resources an agent on a device drafts: the device sends them and
+	// asks how they were answered; the owner answers on any device or the web.
+	proposalHandler := proposals.NewHandler(proposalRepo, resourceRepo)
 
 	// Rules: the owner's answers given in advance, and the conversation that
 	// creates them. Accept answers the requests that wait at once (04 open
@@ -181,6 +186,8 @@ func (s *Server) registerRoutes() {
 	mux.HandleFunc("/api/v1/rules/conversation/close", protected(post, rulesHandler.Close))
 	mux.HandleFunc("/api/v1/keys", protected([]string{http.MethodGet, http.MethodPost}, apiKeyHandler.Keys))
 	mux.HandleFunc("/api/v1/keys/revoke", protected(post, apiKeyHandler.Revoke))
+	mux.HandleFunc("/api/v1/proposals/detail", protected(get, proposalHandler.Detail))
+	mux.HandleFunc("/api/v1/proposals/decide", protected(post, proposalHandler.Decide))
 
 	// The device sign-in: start and poll are public, the terminal has no
 	// credential yet; info, approve and deny need the signed-in browser.
@@ -204,6 +211,8 @@ func (s *Server) registerRoutes() {
 	mux.HandleFunc("/api/v1/client/work", device(get, clientHandler.Work))
 	mux.HandleFunc("POST /api/v1/client/results/{request_id}", device(post, clientHandler.Result))
 	mux.HandleFunc("/api/v1/client/signout", device(post, clientHandler.SignOut))
+	mux.HandleFunc("GET /api/v1/client/proposals", device(get, proposalHandler.States))
+	mux.HandleFunc("POST /api/v1/client/proposals", device(post, proposalHandler.Propose))
 
 	// OAuth 2.1 for /mcp. Metadata, register and token are CORS-wrapped
 	// (browser MCP clients fetch them cross-origin); authorize is a top-level
