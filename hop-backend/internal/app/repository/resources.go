@@ -22,6 +22,7 @@ var ErrNoAction = errors.New("repository: no such action")
 type Resource struct {
 	ID, OwnerID, DeviceID, Key, Name, Kind, About string
 	DeviceName                                    string
+	ProposalID                                    string   // custom: the proposal the device says it runs, or ""
 	Actions                                       []Action // in the client's order
 	Shared                                        int      // people with a live grant on it
 	LastAccessedAt                                *time.Time
@@ -75,8 +76,8 @@ func NewResourceRepository(database *db.DB) ResourceRepository {
 
 // held is one row of a device's live resources before a sync.
 type held struct {
-	id, name, kind, about string
-	actions               map[string]heldAction
+	id, name, kind, about, proposal string
+	actions                         map[string]heldAction
 }
 
 type heldAction struct {
@@ -109,8 +110,8 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 				id := uuid.NewString()
 				if _, err := uniqueName(c.Name, deviceName, func(name string) error {
 					_, err := tx.ExecContext(ctx,
-						`INSERT INTO resources (id, owner_id, device_id, client_key, name, kind, about) VALUES (?, ?, ?, ?, ?, ?, ?);`,
-						id, ownerID, deviceID, c.Key, name, c.Kind, c.About)
+						`INSERT INTO resources (id, owner_id, device_id, client_key, name, kind, about, proposal_id) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''));`,
+						id, ownerID, deviceID, c.Key, name, c.Kind, c.About, proposalOf(c))
 					return err
 				}); err != nil {
 					return fmt.Errorf("repository.ResourceRepository.Sync: insert: %w", err)
@@ -128,6 +129,11 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 				if c.About != h.about {
 					if _, err := tx.ExecContext(ctx, `UPDATE resources SET about = ? WHERE id = ?;`, c.About, h.id); err != nil {
 						return fmt.Errorf("repository.ResourceRepository.Sync: about: %w", err)
+					}
+				}
+				if p := proposalOf(c); p != h.proposal {
+					if _, err := tx.ExecContext(ctx, `UPDATE resources SET proposal_id = NULLIF(?, '') WHERE id = ?;`, p, h.id); err != nil {
+						return fmt.Errorf("repository.ResourceRepository.Sync: proposal: %w", err)
 					}
 				}
 			}
@@ -167,6 +173,15 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 	return out, err
 }
 
+// proposalOf is the proposal a resource names, or "" for one that cannot be
+// a proposal's id: the client's own word, which client.Check does not read.
+func proposalOf(c wire.ClientResource) string {
+	if len(c.Proposal) > 36 {
+		return ""
+	}
+	return c.Proposal
+}
+
 func byKey(list []wire.ClientResource, key string) *wire.ClientResource {
 	for i := range list {
 		if list[i].Key == key {
@@ -179,7 +194,7 @@ func byKey(list []wire.ClientResource, key string) *wire.ClientResource {
 // heldOf reads the device's live resources and their actions, locking them.
 func heldOf(ctx context.Context, tx *sql.Tx, deviceID string) (map[string]held, error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, client_key, name, kind, about FROM resources WHERE device_id = ? AND gone_at IS NULL FOR UPDATE;`, deviceID)
+		`SELECT id, client_key, name, kind, about, COALESCE(proposal_id, '') FROM resources WHERE device_id = ? AND gone_at IS NULL FOR UPDATE;`, deviceID)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +203,7 @@ func heldOf(ctx context.Context, tx *sql.Tx, deviceID string) (map[string]held, 
 	for rows.Next() {
 		var h held
 		var key string
-		if err := rows.Scan(&h.id, &key, &h.name, &h.kind, &h.about); err != nil {
+		if err := rows.Scan(&h.id, &key, &h.name, &h.kind, &h.about, &h.proposal); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -286,7 +301,7 @@ func uniqueName(name, deviceName string, write func(string) error) (string, erro
 
 // resourceSelect reads live resources with their device's name. Moments go
 // through UNIX_TIMESTAMP, so the session's time zone never shifts them.
-const resourceSelect = `SELECT x.id, x.owner_id, x.device_id, x.client_key, x.name, x.kind, x.about, d.name,
+const resourceSelect = `SELECT x.id, x.owner_id, x.device_id, x.client_key, x.name, x.kind, x.about, d.name, COALESCE(x.proposal_id, ''),
 	(SELECT COUNT(DISTINCT g.holder_id) FROM grants g WHERE g.resource_id = x.id AND ` + live + `),
 	(SELECT UNIX_TIMESTAMP(MAX(r.created_at)) FROM requests r WHERE r.resource_id = x.id AND r.state = 'ran'),
 	UNIX_TIMESTAMP(x.created_at)
@@ -306,7 +321,7 @@ func (r *resourceRepository) load(where, order string, args ...any) ([]*Resource
 		var x Resource
 		var accessed sql.NullInt64
 		var created int64
-		if err := rows.Scan(&x.ID, &x.OwnerID, &x.DeviceID, &x.Key, &x.Name, &x.Kind, &x.About, &x.DeviceName,
+		if err := rows.Scan(&x.ID, &x.OwnerID, &x.DeviceID, &x.Key, &x.Name, &x.Kind, &x.About, &x.DeviceName, &x.ProposalID,
 			&x.Shared, &accessed, &created); err != nil {
 			rows.Close()
 			return nil, err

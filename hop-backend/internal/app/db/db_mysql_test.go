@@ -93,8 +93,8 @@ func TestConcurrentInitDBSerializesSchemaMigrations(t *testing.T) {
 	).Scan(&tables); err != nil {
 		t.Fatalf("count initialized tables: %v", err)
 	}
-	if tables != 16 {
-		t.Fatalf("concurrent initialization made %d tables, want the 16 of docs/internals.md, part 2", tables)
+	if tables != 17 {
+		t.Fatalf("concurrent initialization made %d tables, want the 17 of docs/internals.md, part 2", tables)
 	}
 }
 

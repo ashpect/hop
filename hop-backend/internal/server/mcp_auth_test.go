@@ -432,6 +432,7 @@ func deleteAccount(conn *sql.DB, id string) {
 		`DELETE FROM connections WHERE user_low = ? OR user_high = ?`,
 		`DELETE a FROM actions a JOIN resources x ON x.id = a.resource_id WHERE x.owner_id = ? OR x.owner_id = ?`,
 		`DELETE FROM resources WHERE owner_id = ? OR owner_id = ?`,
+		`DELETE FROM proposals WHERE owner_id = ? OR owner_id = ?`,
 		`DELETE FROM devices WHERE owner_id = ? OR owner_id = ?`,
 		`DELETE FROM api_keys WHERE user_id = ? OR user_id = ?`,
 		`DELETE m FROM rule_messages m JOIN rule_conversations c ON c.id = m.conversation_id WHERE c.owner_id = ? OR c.owner_id = ?`,

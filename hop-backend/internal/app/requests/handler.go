@@ -20,10 +20,13 @@ import (
 // Handler serves the owner's requests, the activity log and the asker's
 // download. The owner is always the credential's account.
 type Handler struct {
-	s *Service
+	s         *Service
+	proposals repository.ProposalRepository
 }
 
-func NewHandler(s *Service) *Handler { return &Handler{s: s} }
+func NewHandler(s *Service, proposals repository.ProposalRepository) *Handler {
+	return &Handler{s: s, proposals: proposals}
+}
 
 func owner(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id, ok := auth.IdentityFromContext(r.Context())
@@ -47,8 +50,9 @@ func Internal(w http.ResponseWriter, where string, err error) {
 	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
-// Waiting handles GET /api/v1/requests: what waits on the owner (3.4). Every
-// client of the owner and the app poll it.
+// Waiting handles GET /api/v1/requests: what waits on the owner (3.4), and
+// the agents' requests to add or change a custom resource. Every client of
+// the owner and the app poll it.
 func (h *Handler) Waiting(w http.ResponseWriter, r *http.Request) {
 	me, ok := owner(w, r)
 	if !ok {
@@ -64,15 +68,33 @@ func (h *Handler) Waiting(w http.ResponseWriter, r *http.Request) {
 		Internal(w, "requests handler", err)
 		return
 	}
+	props, err := h.proposals.Waiting(me)
+	if err != nil {
+		Internal(w, "requests handler", err)
+		return
+	}
 	type ask struct {
 		Username  string `json:"username"`
 		Name      string `json:"name"`
 		CreatedAt string `json:"created_at"`
 	}
 	out := struct {
-		Requests    []WaitingItem `json:"requests"`
-		Connections []ask         `json:"connections"`
-	}{Requests: []WaitingItem{}, Connections: []ask{}}
+		Requests    []WaitingItem  `json:"requests"`
+		Connections []ask          `json:"connections"`
+		Proposals   []ProposalCard `json:"proposals"`
+	}{Requests: []WaitingItem{}, Connections: []ask{}, Proposals: []ProposalCard{}}
+	var live []*repository.Resource
+	if slices.ContainsFunc(props, func(p *repository.Proposal) bool { return p.Kind == "change" }) {
+		if live, err = h.s.resources.List(me); err != nil {
+			Internal(w, "requests handler", err)
+			return
+		}
+	}
+	for _, p := range props {
+		shown := *p
+		shown.Name = ShownName(p, live)
+		out.Proposals = append(out.Proposals, CardOf(&shown))
+	}
 	for _, q := range list {
 		out.Requests = append(out.Requests, WaitingOf(q))
 	}

@@ -80,6 +80,7 @@ func deleteUser(conn *sql.DB, id string) {
 		`DELETE FROM connections WHERE user_low = ? OR user_high = ?;`,
 		`DELETE a FROM actions a JOIN resources x ON x.id = a.resource_id WHERE x.owner_id = ? OR x.owner_id = ?;`,
 		`DELETE FROM resources WHERE owner_id = ? OR owner_id = ?;`,
+		`DELETE FROM proposals WHERE owner_id = ? OR owner_id = ?;`,
 		`DELETE FROM devices WHERE owner_id = ? OR owner_id = ?;`,
 	} {
 		conn.ExecContext(ctx, q, id, id)
