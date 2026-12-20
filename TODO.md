@@ -6,13 +6,19 @@ The one list of what is left. Last change: 2026-12-20. Points about the live ser
 
 | # | What | Why |
 |---|---|---|
-| 1 | Answer `design/proposed-note-edits.md`: 107 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
+| 1 | Answer `design/proposed-note-edits.md`: 132 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
 | 2 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
 | 3 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
 | 4 | Google sign in: try it with your own account on the live site | It is on since 2026-12-19. Linking your account asks for its hop password once, so nobody else can do this try |
 | 5 | Read the privacy page, `https://hop.ashpect.me/privacy.html` (`hop-frontend/public/privacy.html`): it speaks in your name | Google sign in is open to everyone since 2026-12-19: the Google app is "In production", and Google's page links this one. Yours to confirm: an account is deleted by you, by hand, on request through a GitHub issue (issues are public, the page offers no private contact); no ads and nothing sold; the page says nothing about backups or where the server stands |
 | 6 | Take any `CLERK_*` line out of `hop-backend/.env`, and `VITE_CLERK_PUBLISHABLE_KEY` out of `hop-frontend/.env`, by hand, if they hold one | Nothing reads them any more. They are not in git, and nobody else opens them |
 | 7 | Optional: "Verify branding" on the Branding page of the Google client | Until then Google's page says "continue to ashpect.me", not "hop". Google asks for proof that the domain is yours (a DNS record, through Google Search Console). The home page it also asks for, one that says what hop is without a sign in and links the privacy page, is there since 2026-12-20: the landing page. Sign in works without this |
+| 8 | A run that already started when you Revoke, write a deny rule, switch the action off or remove the connection: keep it (it finishes and its result is told, as built) or stop it and send nothing | Built: such a run finishes. Only the asker's take back, the run limit and a lost device stop a run the device took |
+| 9 | The new sentences: `Taken back by the asker.`, `The request ran out of time on the owner's device. Nothing was sent.`, `The result was not picked up within 24 hours.` (the fetch limit's, written by the build), `The owner did not answer in time. Nothing was shared.`, and the task's lines `Allowed. Waiting for its turn on the owner's device.` and `Allowed. Running on the owner's device.`; and `Taken back by the asker.` under an answer in your Activity | Drafts of the cases page and of the build (AT5, PT9) |
+| 10 | Confirm: a one-time run comes back after the asker's take back and after the device's own failure; a write whose version was saved counts as used; a one-time write that keeps running out of time comes back each time, so it can run without end (keep that, or count a write's run once the device took it, as for an ask's question). An ask the device refused keeps its question, since the question counts once the device took the run | As built (AT3, AT4) |
+| 11 | Whether the asker may name a shorter wait than 24 hours | Not built (AT2) |
+| 12 | Room for a large file to be sent back: a longer run limit on the server, or a shorter backstop on the device | Not built: a read whose file is still being sent near the 150 second limit is lost (GT6) |
+| 13 | The foot "Nothing ran and nothing went back." (`04-grants.md` line 130) also shows for an ending after the device had started the run (the run limit, a lost device, a take back while it ran), where something did run: change the note's line (for example, add: or "Nothing went back." when the device had started it), or keep it | Built as the note says |
 
 ## Known small problems in the code
 
@@ -42,15 +48,31 @@ Found by the reviews of the build, all rated low. The ids are entries of `design
 22. An account made with Google cannot connect claude.ai or ChatGPT through hop's own page, which takes a password (G-S5). It can connect Claude Code with Hop.app.
 23. When someone else's password account already has your email, Google asks for that account's password, and you cannot make a Google account with that email. You can still make a password account with another email.
 24. Google sign in needs the app on the server's own address: not with `npm run dev`, and not on `deploy/dev` on a Wi-Fi address (Google takes only https, or http on `127.0.0.1` or `localhost`). Nothing checks `PUBLIC_BASE_URL` at start.
+25. A helper that leaves Claude Code's process group survives the server's stop.
+26. A client killed outright leaves its Claude Code running until Claude Code's own limits end it (16 turns, 0.50 dollars) (GT3).
+27. Agents with no MCP tasks are not told by themselves: they send the same request again (GT1).
+28. A device on Hop 1.0.141 or older gets no stop; its write saves its version before the server takes the result; and its one-time write grant can come back after a run limit, a lost device or a take back although the version was saved, so the write can run again (GT2).
+29. A take back that reaches the server more than a second after the same request sent again ends the new one too (GT4).
+30. A take back that crosses the request's own ending (the owner's Deny, the run limit) leaves that ending standing, and "Did the cancel work?" then reads completed.
+31. Two Claude Code sessions of one person that follow one request: a take back in one ends it for both.
+32. A read whose file is still being sent 150 seconds after the device took it is lost (unchanged) (GT6).
+33. A work answer lost after the server handed out a run, or a device that crashed and came back within 60 seconds: the run ends 150 seconds later as "ran out of time", though it never ran or was cut off.
+34. A new version whose hidden name is longer than 255 bytes cannot be saved.
+35. After Change server, a new version still waiting for the old server's word is deleted.
 
 ## Not tried yet
 
 - `deploy/dev` with a second real computer on the Wi-Fi, on Linux, and with a real key in the container.
 - Hop.app's Connect with the real Claude Code.
+- Claude Code against hop's real `/mcp` on the newer protocol: the trials used a stand-in server (GT5).
+- What Claude Code shows the model for a task result that has `structuredContent` and an `outputSchema`: the trial's completed result had none.
+- Claude Code's desktop app and VS Code, with tasks.
+- A stop of a real `claude -p` run.
+- A Mac asleep during a run.
+- macOS's cleaning of the box root.
 
 ## Later
 
-- **Results sent to the asker's agent by themselves** (decision 31), through channels in Claude Code where it has them.
 - **Custom resources on the client**: how an agent proposes one, and runs outside the box (`design/02-resources.md`). Until that is decided, "Add a custom resource" in Resources opens a pop-up that says "Coming later".
 - **Adding to a request**: your own text goes with it before your agent runs it, and the asker is told. Your words: "that would be cool, to enhance the prompt".
 - **The app**: the full "Add resource" flow, the card behind "Connect more agents", the view of what an agent changed in a prompt, filtering Resources by device, and the phone.
