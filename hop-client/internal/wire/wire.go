@@ -2,6 +2,8 @@
 // MCP tools (docs/internals.md, parts 4 and 5). Both sides paste it.
 package wire
 
+import "encoding/json"
+
 // Needs is what an action needs from the asker.
 type Needs struct {
 	Kind   string  `json:"kind"`             // nothing | question | instruction | params
@@ -96,11 +98,12 @@ type Person struct {
 
 // ClientResource is one resource in PUT /api/v1/client/resources.
 type ClientResource struct {
-	Key     string   `json:"key"` // the client's own key, never a path
-	Name    string   `json:"name"`
-	Kind    string   `json:"kind"`  // file | folder | custom
-	About   string   `json:"about"` // "File · 14 KB"
-	Actions []Action `json:"actions"`
+	Key      string   `json:"key"` // the client's own key, never a path
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"`  // file | folder | custom
+	About    string   `json:"about"` // "File · 14 KB"
+	Actions  []Action `json:"actions"`
+	Proposal string   `json:"proposal,omitempty"` // custom: the id of the proposal whose definition this device runs
 }
 
 // SyncResourcesRequest is the device's whole list.
@@ -177,6 +180,56 @@ type Result struct {
 	Fields     map[string]string `json:"fields,omitempty"`      // fields
 	Reason     string            `json:"reason,omitempty"`      // failed: halted | refused | timeout | run_failed
 	Detail     string            `json:"detail,omitempty"`      // failed: for the owner's log, at most 500 characters
+}
+
+// ProposalIn is POST /api/v1/client/proposals: a draft the device's agent
+// made, as the device sends it (custom resources, contract 5.4).
+type ProposalIn struct {
+	ID      string           `json:"id"`    // made by the device: a UUID in lower case
+	Agent   string           `json:"agent"` // "Claude Code"
+	Kind    string           `json:"kind"`  // add | change
+	Key     string           `json:"key"`   // the device's own key of the resource
+	Name    string           `json:"name"`
+	Server  ProposalServer   `json:"server"`
+	Actions []ProposalAction `json:"actions"`
+}
+
+// ProposalServer is the one MCP server a custom resource uses.
+type ProposalServer struct {
+	Kind string `json:"kind"`           // connector | url
+	Name string `json:"name,omitempty"` // connector: the name Claude Code shows, "claude.ai Google Calendar"
+	URL  string `json:"url,omitempty"`  // url: the server's address
+}
+
+// ProposalAction is one action of a proposal: one call of one tool.
+type ProposalAction struct {
+	Name      string           `json:"name"`
+	Prompt    string           `json:"prompt"`
+	Changes   bool             `json:"changes"`
+	Tool      string           `json:"tool"`      // the tool's own name, as its server lists it: "suggest_time"
+	Arguments json.RawMessage  `json:"arguments"` // the template (contract 2.4)
+	Needs     Needs            `json:"needs"`
+	Limits    map[string]Limit `json:"limits,omitempty"` // by param name: every date and number param has one
+	Gives     Gives            `json:"gives"`
+}
+
+// Limit is what the device allows for one param (decision D-7).
+type Limit struct {
+	DaysBack  *int     `json:"days_back,omitempty"`  // date
+	DaysAhead *int     `json:"days_ahead,omitempty"` // date
+	Least     *float64 `json:"least,omitempty"`      // number
+	Most      *float64 `json:"most,omitempty"`       // number
+}
+
+// ProposalStates is GET /api/v1/client/proposals?ids=...
+type ProposalStates struct {
+	Proposals []ProposalState `json:"proposals"`
+}
+
+// ProposalState is one proposal's state as its device asks.
+type ProposalState struct {
+	ID    string `json:"id"`
+	State string `json:"state"` // waiting | approved | denied | replaced | gone
 }
 
 // OffersArgs is the input of the MCP tool hop_offers.
