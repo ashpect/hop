@@ -93,6 +93,8 @@ func main() {
 		err = client.App(ctx, s, os.Stdin, os.Stdout)
 	case "open":
 		err = client.Open(s, func(u string) error { return exec.Command("/usr/bin/open", u).Run() })
+	case "mcp":
+		err = client.MCP(ctx, s, os.Stdin, os.Stdout)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
