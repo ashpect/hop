@@ -410,3 +410,79 @@ func TestCustoms_SyncApproveDenyGone(t *testing.T) {
 		t.Fatalf("registered %+v", list)
 	}
 }
+
+// watcherWith is a watcher of a hop folder with this store's custom resources.
+func watcherWith(f *fakeServer, folder string, c *Customs) *Watcher {
+	w := watcherFor(f, folder)
+	w.Extra = c.Sync
+	return w
+}
+
+func (f *fakeServer) syncCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.syncs)
+}
+
+func TestWatcher_BadCustomNeverStopsTheFiles(t *testing.T) {
+	f := newFakeServer(t)
+	c := storeFor(t, f)
+	good := liveOf(t, calendarDraft, "p-good")
+	c.update(func(st *customStore) {
+		st.Resources = []customEntry{{Key: ".custom-good", Name: "Calendar", Live: &good}}
+	})
+	folder := hopFolder(t)
+	w := watcherWith(f, folder, c)
+	if err := w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(f.lastSync()); !slices.Equal(got, []string{"atlas", "notes.md", ".custom-good"}) {
+		t.Fatalf("registered %v", got)
+	}
+	// A new custom resource the server refuses: the files go again with the one it took.
+	bad := liveOf(t, printerDraft, "p-bad")
+	c.update(func(st *customStore) {
+		st.Resources = append(st.Resources, customEntry{Key: ".custom-bad", Name: "Office printer", Live: &bad})
+	})
+	f.set(func() { f.refuseKey = ".custom-bad" })
+	n := f.syncCount()
+	if err := w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(f.lastSync()); f.syncCount() != n+2 || !slices.Equal(got, []string{"atlas", "notes.md", ".custom-good"}) {
+		t.Fatalf("%d syncs, then %v", f.syncCount()-n, got)
+	}
+	if last := f.lastSync(); last[2].Proposal != "p-good" || len(last[2].Actions) != 1 {
+		t.Fatalf("the good one changed: %+v", last[2])
+	}
+	// The same refused list is not sent again.
+	if err := w.Once(context.Background()); err != nil || f.syncCount() != n+2 {
+		t.Fatalf("sent again: %d, %v", f.syncCount()-n, err)
+	}
+	// A second 400 sends nothing more.
+	os.WriteFile(filepath.Join(folder, "new.md"), []byte("new"), 0o644)
+	f.set(func() { f.refuseAll = true })
+	n = f.syncCount()
+	if err := w.Once(context.Background()); err == nil || f.syncCount() != n+2 {
+		t.Fatalf("%d syncs, %v", f.syncCount()-n, err)
+	}
+	// Before the server took any list in this process, a refusal sends nothing else.
+	f.set(func() { f.refuseAll = false })
+	w2 := watcherWith(f, folder, c)
+	n = f.syncCount()
+	if err := w2.Once(context.Background()); err == nil || f.syncCount() != n+1 {
+		t.Fatalf("a first list: %d syncs, %v", f.syncCount()-n, err)
+	}
+}
+
+func TestWatcher_StoreUnreadableSendsNothing(t *testing.T) {
+	f := newFakeServer(t)
+	c := storeFor(t, f)
+	p, _ := c.path(".json")
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	os.WriteFile(p, []byte("{not json"), 0o600)
+	w := watcherWith(f, hopFolder(t), c)
+	if err := w.Once(context.Background()); err == nil || f.syncCount() != 0 {
+		t.Fatalf("%d syncs, %v", f.syncCount(), err)
+	}
+}
