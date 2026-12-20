@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -135,11 +136,17 @@ type Watcher struct {
 	Folder string
 	Every  time.Duration
 	Sync   func(ctx context.Context, list []wire.ClientResource) error
+	// Extra is the custom resources, sent in the same whole list. An error
+	// sends nothing that round.
+	Extra func(ctx context.Context) ([]wire.ClientResource, error)
 
-	kick  chan struct{}
-	mu    sync.Mutex
-	items map[string]Item
-	sent  []byte // the list the server last took
+	kick    chan struct{}
+	mu      sync.Mutex
+	items   map[string]Item
+	sent    []byte                // the list the server last took
+	took    []wire.ClientResource // the custom resources of that list
+	refused []byte                // the last list the server refused for a custom resource: not sent again
+	said    string                // that refusal, said once
 }
 
 // Run looks at the hop folder until ctx ends.
@@ -175,19 +182,48 @@ func (w *Watcher) Once(ctx context.Context) error {
 		byKey[it.Name] = it
 	}
 	list := resources(items)
+	var extra []wire.ClientResource
+	if w.Extra != nil {
+		if extra, err = w.Extra(ctx); err != nil {
+			return err
+		}
+		list = append(list, extra...)
+	}
 	data, _ := json.Marshal(list)
 	w.mu.Lock()
 	w.items = byKey
-	same := bytes.Equal(data, w.sent)
+	same := bytes.Equal(data, w.sent) || bytes.Equal(data, w.refused)
+	taken, took := w.sent != nil, w.took
 	w.mu.Unlock()
 	if same {
 		return nil
 	}
-	if err := w.Sync(ctx, list); err != nil {
+	err = w.Sync(ctx, list)
+	var he *HTTPError
+	if err != nil && errors.As(err, &he) && he.Status == http.StatusBadRequest && len(extra) > 0 {
+		// A custom resource the server refuses never stops the files, and
+		// never takes away the custom resources the server took before: a
+		// resource left out goes, with every grant on it.
+		w.mu.Lock()
+		w.refused = data
+		said := w.said == err.Error()
+		w.said = err.Error()
+		w.mu.Unlock()
+		if !taken {
+			return err
+		}
+		if !said {
+			slog.Warn("the server refused a custom resource; the last custom resources it took are kept", "err", err)
+		}
+		extra, list = took, append(resources(items), took...)
+		data, _ = json.Marshal(list)
+		err = w.Sync(ctx, list)
+	}
+	if err != nil {
 		return err
 	}
 	w.mu.Lock()
-	w.sent = data
+	w.sent, w.took = data, extra
 	w.mu.Unlock()
 	slog.Info("registered the hop folder", "resources", len(list))
 	return nil

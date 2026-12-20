@@ -129,15 +129,17 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 	// The watcher and the runner work with one server and one hop folder.
 	// After Change server or a move they start again; the door stays, with its key.
 	for first := true; ; first = false {
-		_, api := door.server()
+		cfg, api := door.server()
 		folder := door.folder()
 		work, stop := context.WithCancel(ctx)
+		// The custom resources live in this device's own store; they go in the same whole list.
+		custom := &Customs{Home: s.Home, DeviceID: cfg.DeviceID, API: api}
 		watcher := &Watcher{Folder: folder, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) error {
 			ctx, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
 			_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, nil)
 			return err
-		}}
+		}, Extra: custom.Sync}
 		if err := watcher.Once(work); signedOut(err) {
 			stop()
 			return ErrSignedOut
@@ -152,11 +154,18 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 				if err := door.report(ctx, state); err != nil {
 					slog.Warn("could not report the agents", "err", err)
 				}
+				if state == "connected" { // hop-device follows this hop binary, home and folder
+					door.agentMu.Lock()
+					door.ensureDevice(ctx)
+					door.agentMu.Unlock()
+				}
 			}
 		}
 		started(first)
+		scoped, _ := runAgent.(agent.Scoped)
 		runner := &Runner{API: api, Folder: folder, Own: watcher.Item, Agent: runAgent, Saved: watcher.Kick, Runs: &door.runs,
-			Limit: RunLimit, Slots: Slots, TempRoot: boxRoot(s.Home), MaxFile: MaxFile, MaxCopy: MaxCopy}
+			Limit: RunLimit, Slots: Slots, TempRoot: boxRoot(s.Home), MaxFile: MaxFile, MaxCopy: MaxCopy,
+			Custom: custom.Live, Scoped: scoped}
 		ended := make(chan error, 1)
 		go func() { ended <- runner.Loop(work) }()
 		select {
@@ -197,19 +206,65 @@ func listenLoopback(addr string) (net.Listener, error) {
 
 // claudeAgent finds Claude Code at each run, so a CLI installed after hop
 // run started is used.
-type claudeAgent struct{ s Settings }
+type claudeAgent struct {
+	s   Settings
+	env []string // the runs' environment in place of os.Environ(); only hop mcp sets it
+}
 
-func (c *claudeAgent) Run(ctx context.Context, j agent.Job) (string, error) {
+// claude is Claude Code, once it is connected and found.
+func (c *claudeAgent) claude() (*agent.Claude, error) {
 	// Only a Claude Code the owner connected through the door may be invoked
 	// (05, step 4 and "Leaving"); connect keeps its key's id in agents.json.
 	if readKeyID(c.s.Home) == "" {
-		return "", refusedError("Claude Code is not connected on this device.")
+		return nil, refusedError("Claude Code is not connected on this device.")
 	}
 	bin, err := agent.FindClaude(c.s.ClaudeBin)
 	if err != nil {
+		return nil, err
+	}
+	env := c.env
+	if env == nil {
+		env = os.Environ()
+	}
+	return &agent.Claude{Bin: bin, Model: c.s.Model, Sandbox: c.s.Sandbox, Environ: env}, nil
+}
+
+func (c *claudeAgent) Run(ctx context.Context, j agent.Job) (string, error) {
+	cl, err := c.claude()
+	if err != nil {
 		return "", err
 	}
-	return (&agent.Claude{Bin: bin, Model: c.s.Model, Sandbox: c.s.Sandbox, Environ: os.Environ()}).Run(ctx, j)
+	return cl.Run(ctx, j)
+}
+
+// Custom runs a custom action, its hook being this hop binary (check-call).
+func (c *claudeAgent) Custom(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
+	cl, err := c.claude()
+	if err != nil {
+		return agent.Record{}, err
+	}
+	if j.Hook, err = hopExe(); err != nil {
+		return agent.Record{}, err
+	}
+	return cl.Custom(ctx, j)
+}
+
+func (c *claudeAgent) Servers(ctx context.Context, dir, tmp string) ([]agent.ServerState, error) {
+	cl, err := c.claude()
+	if err != nil {
+		return nil, err
+	}
+	return cl.Servers(ctx, dir, tmp)
+}
+
+// hopExe is the real path of this hop binary: the hook's program, and what
+// hop-device runs.
+func hopExe() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
 }
 
 // Open is hop open: it opens the app through the door of the running hop run.

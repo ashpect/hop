@@ -534,7 +534,69 @@ func (d *Door) connect(ctx context.Context) error {
 		return err
 	}
 	slog.Info("Claude Code is connected", "as", name)
+	d.ensureDevice(ctx)
 	return d.report(ctx, "connected")
+}
+
+// deviceNames are the names hop-device may take in Claude Code, in order.
+var deviceNames = []string{"hop-device", "hop-device-2", "hop-device-3", "hop-device-4", "hop-device-5"}
+
+// ensureDevice makes sure Claude Code has hop-device: the MCP server hop mcp
+// of this hop binary, with this client's own home and hop folder, through
+// which Claude Code proposes custom resources (contract 6.10). An entry this
+// client did not add is never touched. The caller holds agentMu.
+func (d *Door) ensureDevice(ctx context.Context) {
+	bin, err := agent.FindClaude(d.Settings.ClaudeBin)
+	if err != nil {
+		return
+	}
+	if d.folder() == "" { // hop app before its hop folder: the start check adds it later
+		return
+	}
+	exe, err := hopExe()
+	home, herr := filepath.Abs(d.Settings.Home)
+	folder, ferr := filepath.Abs(d.folder())
+	if err = errors.Join(err, herr, ferr); err != nil {
+		slog.Warn("Claude Code could not add hop-device; custom resources cannot be set up from Claude Code", "err", err)
+		return
+	}
+	e := d.agentEntry()
+	if e.DeviceName != "" && e.DeviceExe == exe && e.DeviceHome == home && e.DeviceFolder == folder {
+		return
+	}
+	if e.DeviceName != "" { // it moved: the entry this client added goes first
+		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", e.DeviceName)
+		d.saveDevice("", "", "", "")
+	}
+	for _, n := range deviceNames {
+		err = d.Exec(ctx, bin, "mcp", "add", "--transport", "stdio", "--scope", "user", n,
+			"-e", "HOP_CLIENT_HOME="+home, "-e", "HOP_FOLDER="+folder, "--", exe, "mcp")
+		if err == nil {
+			if err = d.saveDevice(n, exe, home, folder); err == nil {
+				slog.Info("Claude Code has hop-device", "as", n)
+				return
+			}
+			break
+		}
+		if !strings.Contains(err.Error(), "already exists") {
+			break
+		}
+	}
+	slog.Warn("Claude Code could not add hop-device; custom resources cannot be set up from Claude Code", "err", err)
+}
+
+// removeDevice takes hop-device out of Claude Code, when this client added it.
+func (d *Door) removeDevice(ctx context.Context) {
+	e := d.agentEntry()
+	if e.DeviceName == "" {
+		return
+	}
+	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil {
+		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", e.DeviceName)
+		if err := d.saveDevice("", "", "", ""); err != nil {
+			slog.Warn("agents.json could not be written", "err", err)
+		}
+	}
 }
 
 // disconnect takes hop's own entry out of Claude Code and stops its key. An
@@ -547,6 +609,7 @@ func (d *Door) disconnect(ctx context.Context) error {
 			return fmt.Errorf("could not stop Claude Code's key: %w", err)
 		}
 	}
+	d.removeDevice(ctx) // before the http entry, which goes last
 	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil && name != "" {
 		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
 		name = ""
@@ -585,22 +648,52 @@ func readKeyID(home string) string {
 }
 
 func readEntry(home string) (keyID, name string) {
-	var m map[string]struct {
-		KeyID string `json:"key_id"`
-		Name  string `json:"name"`
-	}
-	data, _ := os.ReadFile(filepath.Join(home, "agents.json"))
-	json.Unmarshal(data, &m)
-	e := m["claude-code"]
+	e := readAgent(home)
 	return e.KeyID, e.Name
 }
 
-func (d *Door) saveEntry(id, name string) error {
+// agentEntry is Claude Code's entry in agents.json: the http entry of
+// Connect, and hop-device with what it runs.
+type agentEntry struct {
+	KeyID        string `json:"key_id"`
+	Name         string `json:"name"`
+	DeviceName   string `json:"device_name,omitempty"`
+	DeviceExe    string `json:"device_exe,omitempty"`
+	DeviceHome   string `json:"device_home,omitempty"`
+	DeviceFolder string `json:"device_folder,omitempty"`
+}
+
+func readAgent(home string) agentEntry {
+	var m map[string]agentEntry
+	data, _ := os.ReadFile(filepath.Join(home, "agents.json"))
+	json.Unmarshal(data, &m)
+	return m["claude-code"]
+}
+
+func (d *Door) agentEntry() agentEntry {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	m := map[string]map[string]string{}
-	if id != "" || name != "" {
-		m["claude-code"] = map[string]string{"key_id": id, "name": name}
+	return readAgent(d.Settings.Home)
+}
+
+// saveEntry keeps the http entry's key id and name; hop-device's keys stay.
+func (d *Door) saveEntry(id, name string) error {
+	return d.saveAgent(func(e *agentEntry) { e.KeyID, e.Name = id, name })
+}
+
+// saveDevice keeps hop-device's name and what it runs; "" for none.
+func (d *Door) saveDevice(name, exe, home, folder string) error {
+	return d.saveAgent(func(e *agentEntry) { e.DeviceName, e.DeviceExe, e.DeviceHome, e.DeviceFolder = name, exe, home, folder })
+}
+
+func (d *Door) saveAgent(change func(*agentEntry)) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	e := readAgent(d.Settings.Home)
+	change(&e)
+	m := map[string]agentEntry{}
+	if e != (agentEntry{}) {
+		m["claude-code"] = e
 	}
 	data, _ := json.Marshal(m)
 	return writePrivate(filepath.Join(d.Settings.Home, "agents.json"), data)

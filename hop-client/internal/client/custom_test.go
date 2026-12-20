@@ -1,0 +1,523 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
+)
+
+// calendarDraft is the contract's worked example 1 (2.2).
+const calendarDraft = `{
+  "name": "Calendar",
+  "server": {"kind": "connector"},
+  "actions": [
+    {
+      "name": "find a free slot",
+      "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time, as YYYY-MM-DDTHH:MM to YYYY-MM-DDTHH:MM, one per line. Never give back titles, people or places.",
+      "changes": false,
+      "tool": "mcp__claude_ai_Google_Calendar__suggest_time",
+      "params": [
+        {"name": "day", "type": "date", "days_back": 0, "days_ahead": 60},
+        {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}
+      ],
+      "arguments": {
+        "attendeeEmails": ["maya@example.com"],
+        "startTime": "{day}T00:00:00",
+        "endTime": "{day+1}T00:00:00",
+        "durationMinutes": "{length:number}",
+        "preferences": {"pageSize": 8}
+      },
+      "fields": [{"name": "slots", "about": "a list of start and end times"}]
+    }
+  ]
+}`
+
+// printerDraft is the contract's worked example 2 (2.3): a url server.
+const printerDraft = `{
+  "name": "Office printer",
+  "server": {"kind": "url", "url": "https://printer.example.com/mcp"},
+  "actions": [
+    {
+      "name": "count pages left",
+      "prompt": "Give back how many pages the tray asked can still print, as a whole number. Give back nothing else.",
+      "changes": false,
+      "tool": "paper_status",
+      "params": [{"name": "tray", "type": "number", "least": 1, "most": 3}],
+      "arguments": {"tray": "{tray:number}", "unit": "pages"},
+      "fields": [{"name": "pages", "about": "a whole number"}]
+    }
+  ]
+}`
+
+func draftOf(t *testing.T, raw string) Draft {
+	t.Helper()
+	d, problem := decodeDraft(json.RawMessage(raw))
+	if problem != "" {
+		t.Fatal(problem)
+	}
+	return d
+}
+
+func ptr(f float64) *float64 { return &f }
+
+func TestDraft_EachRefusal(t *testing.T) {
+	frame := func(s string) string { return s }
+	n1 := func(given string) string {
+		return "this version of hop takes two kinds of MCP server: a claude.ai connector, named by its tools (mcp__claude_ai_<connector>__<tool>), " +
+			"or a server at an https address that needs no sign in. " + given + " is neither. Servers from your own Claude Code settings come later."
+	}
+	cases := []struct {
+		name   string
+		change func(d *Draft)
+		want   string
+	}{
+		{"F1 empty", func(d *Draft) { d.Name = "" }, `the name must be 1 to 60 characters, with no "/".`},
+		{"F1 slash", func(d *Draft) { d.Name = "a/b" }, `the name must be 1 to 60 characters, with no "/".`},
+		{"F1 long", func(d *Draft) { d.Name = strings.Repeat("é", 61) }, `the name must be 1 to 60 characters, with no "/".`},
+		{"F1 control", func(d *Draft) { d.Name = "Cal\x07endar" }, `the name must be 1 to 60 characters, with no "/".`},
+		{"N1 kind", func(d *Draft) { d.Server.Kind = "stdio" }, n1(`The kind "stdio"`)},
+		{"F3", func(d *Draft) { d.Server = DraftServer{Kind: "url", URL: "http://example.com/mcp"} }, "the url must be an https address, such as https://mcp.example.com/mcp."},
+		{"F3 no url", func(d *Draft) { d.Server = DraftServer{Kind: "url"} }, "the url must be an https address, such as https://mcp.example.com/mcp."},
+		{"F4", func(d *Draft) { d.Server.URL = "https://mcp.example.com/mcp" }, "give a url for kind url only."},
+		{"F5 none", func(d *Draft) { d.Actions = nil }, "a resource has 1 to 8 actions."},
+		{"F5 nine", func(d *Draft) {
+			for i := 0; i < 8; i++ {
+				a := d.Actions[0]
+				a.Name = fmt.Sprintf("action %c", 'a'+i)
+				d.Actions = append(d.Actions, a)
+			}
+		}, "a resource has 1 to 8 actions."},
+		{"F6", func(d *Draft) { d.Actions[0].Name = "Find" }, `the action name "Find" must be 1 to 64 characters of a-z, 0-9, spaces, ' and -, starting with a letter.`},
+		{"F6 two spaces", func(d *Draft) { d.Actions[0].Name = "find  it" }, `the action name "find  it" must be 1 to 64 characters of a-z, 0-9, spaces, ' and -, starting with a letter.`},
+		{"F7", func(d *Draft) { d.Actions = append(d.Actions, d.Actions[0]) }, `the action name "find a free slot" is used twice.`},
+		{"F8", func(d *Draft) { d.Actions[0].Prompt = "" }, "the prompt of find a free slot must be 1 to 2000 characters."},
+		{"F8 control", func(d *Draft) { d.Actions[0].Prompt = "a\x00b" }, "the prompt of find a free slot must be 1 to 2000 characters."},
+		{"F9", func(d *Draft) { d.Actions[0].Tool = "suggest_time" }, "the tool of find a free slot must be a tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time."},
+		{"N1 tool", func(d *Draft) { d.Actions[0].Tool = "mcp__github__create_issue" }, n1("mcp__github__create_issue")},
+		{"F11", func(d *Draft) {
+			d.Server = DraftServer{Kind: "url", URL: "https://mcp.example.com/mcp"}
+			d.Actions[0].Tool = "suggest time"
+		}, "the tool of find a free slot must be the tool's own name as its server lists it, such as suggest_time."},
+		{"F12", func(d *Draft) {
+			a := d.Actions[0]
+			a.Name, a.Tool = "find mail", "mcp__claude_ai_Gmail__search"
+			d.Actions = append(d.Actions, a)
+		}, "all actions of one resource use tools of one MCP server: find a free slot uses claude_ai_Google_Calendar and find mail uses claude_ai_Gmail."},
+		{"F13", func(d *Draft) {
+			for i := 0; i < 7; i++ {
+				d.Actions[0].Params = append(d.Actions[0].Params, DraftParam{Name: fmt.Sprintf("p%d", i), Type: "number"})
+			}
+		}, "find a free slot has at most 8 params."},
+		{"F14", func(d *Draft) { d.Actions[0].Params[0].Name = "Day" }, `the param "Day" of find a free slot must be 1 to 40 characters of a-z, 0-9 and _, used once.`},
+		{"F14 twice", func(d *Draft) { d.Actions[0].Params[1].Name = "day" }, `the param "day" of find a free slot must be 1 to 40 characters of a-z, 0-9 and _, used once.`},
+		{"F15", func(d *Draft) { d.Actions[0].Params[0].Type = "text" }, `the param "day" of find a free slot must be of type date, number or one_of. Free text is not taken: a value could carry instructions.`},
+		{"F16", func(d *Draft) { d.Actions[0].Params[1].Choices = nil }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`},
+		{"F16 spaces", func(d *Draft) { d.Actions[0].Params[1].Choices = []string{" 15"} }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`},
+		{"F16 on a date", func(d *Draft) { d.Actions[0].Params[0].Choices = []string{"x"} }, `the param "day" of find a free slot needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`},
+		{"F17", func(d *Draft) { d.Actions[0].Params[1].Least = ptr(1) }, "days_back and days_ahead are for a date param, least and most for a number param."},
+		{"F18", func(d *Draft) { d.Actions[0].Params[0].DaysAhead = ptr(4000) }, "days_back and days_ahead are whole numbers from 0 to 3650."},
+		{"F18 part of a day", func(d *Draft) { d.Actions[0].Params[0].DaysBack = ptr(1.5) }, "days_back and days_ahead are whole numbers from 0 to 3650."},
+		{"F19", func(d *Draft) {
+			d.Actions[0].Params = append(d.Actions[0].Params, DraftParam{Name: "n", Type: "number", Least: ptr(5), Most: ptr(1)})
+		}, "least must be a number not more than most."},
+		{"F19 over the default most", func(d *Draft) {
+			d.Actions[0].Params = append(d.Actions[0].Params, DraftParam{Name: "n", Type: "number", Least: ptr(2000000)})
+		}, "least must be a number not more than most."},
+		{"F20", func(d *Draft) { d.Actions[0].Fields = nil }, "find a free slot needs 1 to 12 fields, each with a name of 1 to 40 characters of a-z, 0-9 and _, used once, and an about of 1 to 100 characters."},
+		{"F20 twice", func(d *Draft) { d.Actions[0].Fields = append(d.Actions[0].Fields, d.Actions[0].Fields[0]) },
+			"find a free slot needs 1 to 12 fields, each with a name of 1 to 40 characters of a-z, 0-9 and _, used once, and an about of 1 to 100 characters."},
+		{"F21", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`["{day}"]`) }, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
+		{"F21 big", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"a": "` + strings.Repeat("x", 8200) + `", "b": "{day}{length}"}`)
+		}, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
+		{"F21 deep", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a": "{day}{length}"}}}}}}}}}`)
+		}, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
+		{"F22", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day", "b": "{length}"}`) },
+			`in the arguments of find a free slot, "{day" is not a placeholder. Write {name}, {name+N}, {name-N} or {name:number} with the name of one of its params (day and length), and {{ or }} for a brace.`},
+		{"F22 stray close", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day}}", "b": "{length}"}`) },
+			`in the arguments of find a free slot, "}" is not a placeholder. Write {name}, {name+N}, {name-N} or {name:number} with the name of one of its params (day and length), and {{ or }} for a brace.`},
+		{"F23", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{dayy}", "b": "{day}{length}"}`) },
+			"in the arguments of find a free slot, {dayy} names no param. Its params are day and length."},
+		{"F23 none", func(d *Draft) {
+			d.Actions[0].Params = []DraftParam{}
+			d.Actions[0].Arguments = json.RawMessage(`{"a": "{day}"}`)
+		}, "in the arguments of find a free slot, {day} names no param. It has no params."},
+		{"F24", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{length+1}", "b": "{day}"}`) },
+			"in the arguments of find a free slot, {length+1} shifts a param that is not a date, or by more than 366 days."},
+		{"F24 far", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day+367}", "b": "{length}"}`) },
+			"in the arguments of find a free slot, {day+367} shifts a param that is not a date, or by more than 366 days."},
+		{"F25", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day:number}", "b": "{length}"}`) },
+			"in the arguments of find a free slot, {day:number} is for a number param, or a one_of whose choices are all numbers."},
+		{"F25 words", func(d *Draft) {
+			d.Actions[0].Params[1].Choices = []string{"short", "long"}
+		}, "in the arguments of find a free slot, {length:number} is for a number param, or a one_of whose choices are all numbers."},
+		{"F26", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "x{length:number}", "b": "{day}"}`) },
+			`in the arguments of find a free slot, "{length:number}" must be the whole string.`},
+		{"F27", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"{day}": "{length}"}`) },
+			"in the arguments of find a free slot, placeholders go in values, not in names."},
+		{"F28", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day}"}`) },
+			"the param length of find a free slot is not used in its arguments. Every param must be used, or the asker's value would change nothing."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := draftOf(t, calendarDraft)
+			c.change(&d)
+			if got := checkDraft(&d); got != frame(c.want) {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+		})
+	}
+	for _, ok := range []string{calendarDraft, printerDraft} {
+		if d := draftOf(t, ok); checkDraft(&d) != "" {
+			t.Errorf("the worked example is refused: %s", checkDraft(&d))
+		}
+	}
+	if _, problem := decodeDraft(json.RawMessage(`{"name": "x", "colour": "red"}`)); problem != `the draft is not the JSON this tool takes: json: unknown field "colour".` {
+		t.Errorf("an unknown key: %s", problem)
+	}
+}
+
+func TestTemplate_FillsTheCalendarExample(t *testing.T) {
+	d := draftOf(t, calendarDraft)
+	got, err := fill(d.Actions[0], map[string]string{"day": "2026-12-21", "length": "30"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"attendeeEmails":["maya@example.com"],"durationMinutes":30,"endTime":"2026-12-22T00:00:00","preferences":{"pageSize":8},"startTime":"2026-12-21T00:00:00"}`
+	if string(got) != want || !sameJSON(got, json.RawMessage(`{"attendeeEmails": ["maya@example.com"], "startTime": "2026-12-21T00:00:00", "endTime": "2026-12-22T00:00:00", "durationMinutes": 30, "preferences": {"pageSize": 8}}`)) {
+		t.Fatalf("filled %s", got)
+	}
+}
+
+func TestTemplate_ShiftNumberAndBraces(t *testing.T) {
+	a := DraftAction{Name: "x", Params: []DraftParam{{Name: "day", Type: "date"}, {Name: "n", Type: "number"}, {Name: "size", Type: "one_of", Choices: []string{"1.50", "2"}}},
+		Arguments: json.RawMessage(`{"back": "{day-1}", "on": "{day+366}", "fixed": 1.0, "big": 12345678901234567890, "n": "{n:number}", "s": "{size:number}", "brace": "{{literal}} {n}", "list": [true, null, "{day}"]}`)}
+	if problem := checkTemplate(a); problem != "" {
+		t.Fatal(problem)
+	}
+	got, err := fill(a, map[string]string{"day": "2026-12-31", "n": "007", "size": "1.50"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"back":"2026-12-30","big":12345678901234567890,"brace":"{literal} 007","fixed":1.0,"list":[true,null,"2026-12-31"],"n":7,"on":"2028-01-01","s":1.5}`
+	if string(got) != want {
+		t.Fatalf("filled %s\nwant   %s", got, want)
+	}
+}
+
+func TestTemplate_Equality(t *testing.T) {
+	same := [][2]string{{`{"a": 1, "b": [1, 2]}`, `{"b":[1,2],"a":1.0}`}, {`{"d": 30}`, `{"d": 3e1}`}}
+	for _, p := range same {
+		if !sameJSON(json.RawMessage(p[0]), json.RawMessage(p[1])) {
+			t.Errorf("%s and %s differ", p[0], p[1])
+		}
+	}
+	differ := [][2]string{{`{"d": "30"}`, `{"d": 30}`}, {`{"a": [1, 2]}`, `{"a": [2, 1]}`}, {`{"a": 1}`, `{"a": 1, "b": null}`}, {`{"a": 1}`, `not json`}}
+	for _, p := range differ {
+		if sameJSON(json.RawMessage(p[0]), json.RawMessage(p[1])) {
+			t.Errorf("%s and %s are the same", p[0], p[1])
+		}
+	}
+}
+
+func TestLimits_DatesAndNumbers(t *testing.T) {
+	today := time.Date(2026, 12, 20, 23, 30, 0, 0, time.Local)
+	params := []DraftParam{{Name: "day", Type: "date", DaysBack: ptr(2), DaysAhead: ptr(60)}, {Name: "n", Type: "number", Least: ptr(-1), Most: ptr(2.5)},
+		{Name: "size", Type: "one_of", Choices: []string{"S", "M"}}}
+	ok := map[string]string{"day": "2026-12-18", "n": "2.5", "size": "M"}
+	if p := valueProblems(params, ok, today); p != "" {
+		t.Fatalf("a good request: %s", p)
+	}
+	cases := map[string][2]string{
+		"day before":   {"2026-12-17", "day must be a date from 2026-12-18 to 2027-02-18."},
+		"day after":    {"2027-02-19", "day must be a date from 2026-12-18 to 2027-02-18."},
+		"day words":    {"tomorrow", "day must be a date such as 2026-12-18."},
+		"day short":    {"2026-1-02", "day must be a date such as 2026-12-18."},
+		"day no day":   {"2026-02-30", "day must be a date such as 2026-12-18."},
+		"n NaN":        {"NaN", "n must be a number."},
+		"n Inf":        {"Inf", "n must be a number."},
+		"n 1e3":        {"1e3", "n must be a number."},
+		"n +5":         {"+5", "n must be a number."},
+		"n over":       {"3", "n must be a number from -1 to 2.5."},
+		"n under":      {"-1.5", "n must be a number from -1 to 2.5."},
+		"size unknown": {"L", "size must be one of: S, M."},
+	}
+	for name, c := range cases {
+		values := map[string]string{"day": ok["day"], "n": ok["n"], "size": ok["size"]}
+		values[strings.Fields(name)[0]] = c[0]
+		if got := valueProblems(params, values, today); got != c[1] {
+			t.Errorf("%s: got %q, want %q", name, got, c[1])
+		}
+	}
+	// A type is checked for every param before any limit.
+	if got := valueProblems(params, map[string]string{"day": "2030-01-01", "n": "x", "size": "M"}, today); got != "n must be a number." {
+		t.Errorf("types first: %q", got)
+	}
+}
+
+func TestSamples(t *testing.T) {
+	today := time.Date(2026, 12, 20, 9, 0, 0, 0, time.Local)
+	got := samples([]DraftParam{{Name: "a", Type: "date", DaysAhead: ptr(60)}, {Name: "b", Type: "date", DaysAhead: ptr(0)},
+		{Name: "c", Type: "number", Least: ptr(0), Most: ptr(1000000)}, {Name: "d", Type: "number", Least: ptr(0), Most: ptr(0)},
+		{Name: "e", Type: "number", Least: ptr(-2.5), Most: ptr(3)}, {Name: "f", Type: "one_of", Choices: []string{"15", "30"}}}, today)
+	want := map[string]string{"a": "2026-12-21", "b": "2026-12-20", "c": "1", "d": "0", "e": "-2.5", "f": "15"}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+// storeFor is the store of a test device.
+func storeFor(t *testing.T, f *fakeServer) *Customs {
+	t.Helper()
+	c := &Customs{Home: t.TempDir(), DeviceID: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94"}
+	if f != nil {
+		c.API = &API{Base: f.URL, Token: deviceToken}
+	}
+	return c
+}
+
+// liveOf is a live definition of a draft, as hop mcp makes it.
+func liveOf(t *testing.T, raw, proposal string) Live {
+	t.Helper()
+	d := draftOf(t, raw)
+	fillDefaults(&d)
+	l := Live{ProposalID: proposal, Draft: d, Server: wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}}
+	if d.Server.Kind == "url" {
+		l.Server = wire.ProposalServer{Kind: "url", URL: d.Server.URL}
+	}
+	for _, a := range d.Actions {
+		tool := a.Tool
+		if d.Server.Kind == "url" {
+			tool = "mcp__custom__" + a.Tool
+		}
+		l.Actions = append(l.Actions, LiveAction{Name: a.Name, Tool: tool, OtherTools: []string{}})
+	}
+	return l
+}
+
+func TestStore_StatesAndLock(t *testing.T) {
+	c := storeFor(t, nil)
+	live := liveOf(t, calendarDraft, "p-0")
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() { // hop mcp adds, the watcher approves: each under the lock
+			defer wg.Done()
+			key := fmt.Sprintf(".custom-%012d", i)
+			if err := c.update(func(st *customStore) {
+				st.Resources = append(st.Resources, customEntry{Key: key, Name: key, Agent: customAgent,
+					Waiting: &Waiting{ProposalID: key, Kind: "add", Def: live}})
+			}); err != nil {
+				t.Error(err)
+			}
+			if err := c.update(func(st *customStore) {
+				for j := range st.Resources {
+					if e := &st.Resources[j]; e.Key == key {
+						def := e.Waiting.Def
+						e.Live, e.Waiting = &def, nil
+					}
+				}
+			}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	st, err := c.read()
+	if err != nil || len(st.Resources) != 20 {
+		t.Fatalf("%d entries, %v", len(st.Resources), err)
+	}
+	for _, e := range st.Resources {
+		if e.Live == nil || e.Waiting != nil {
+			t.Fatalf("%s: %+v", e.Key, e)
+		}
+	}
+	// An entry with neither is removed; the file is the owner's only.
+	c.update(func(st *customStore) { st.Resources[0].Live = nil })
+	if st, _ := c.read(); len(st.Resources) != 19 {
+		t.Fatalf("%d entries", len(st.Resources))
+	}
+	p, _ := c.path(".json")
+	if info, err := os.Stat(p); err != nil || info.Mode().Perm() != 0o600 || filepath.Base(p) != c.DeviceID+".json" {
+		t.Fatalf("%s: %v %v", p, info.Mode(), err)
+	}
+	if info, _ := os.Stat(filepath.Dir(p)); info.Mode().Perm() != 0o700 {
+		t.Fatalf("the folder is %v", info.Mode())
+	}
+}
+
+func TestCustoms_SyncApproveDenyGone(t *testing.T) {
+	f := newFakeServer(t)
+	c := storeFor(t, f)
+	live := liveOf(t, calendarDraft, "")
+	recent, old := time.Now().UTC().Format(time.RFC3339), time.Now().Add(-3*time.Minute).UTC().Format(time.RFC3339)
+	waiting := func(id, sent string) *Waiting {
+		def := live
+		def.ProposalID = id
+		return &Waiting{ProposalID: id, Kind: "add", SentAt: sent, Def: def}
+	}
+	c.update(func(st *customStore) {
+		st.Resources = []customEntry{
+			{Key: ".custom-a", Name: "Calendar", Waiting: waiting("pa", recent)},
+			{Key: ".custom-b", Name: "Denied", Waiting: waiting("pb", recent)},
+			{Key: ".custom-c", Name: "On its way", Waiting: waiting("pc", recent)},
+			{Key: ".custom-d", Name: "Never got there", Waiting: waiting("pd", old)},
+			{Key: ".custom-e", Name: "Still waiting", Waiting: waiting("pe", old)},
+		}
+	})
+	f.set(func() { f.proposals["pa"], f.proposals["pb"], f.proposals["pe"] = "approved", "denied", "waiting" })
+	list, err := c.Sync(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Key != ".custom-a" || list[0].Proposal != "pa" || list[0].Kind != "custom" || list[0].About != "Set up by Claude Code" ||
+		list[0].Name != "Calendar" || len(list[0].Actions) != 1 || list[0].Actions[0].Needs.Kind != "params" || list[0].Actions[0].Gives.Kind != "fields" {
+		t.Fatalf("registered %+v", list)
+	}
+	st, _ := c.read()
+	var keys []string
+	for _, e := range st.Resources {
+		keys = append(keys, e.Key)
+	}
+	if !slices.Equal(keys, []string{".custom-a", ".custom-c", ".custom-e"}) {
+		t.Fatalf("the store keeps %v", keys)
+	}
+	if l, ok := c.Live(".custom-a"); !ok || l.ProposalID != "pa" {
+		t.Fatalf("live: %+v %v", l, ok)
+	}
+	if _, ok := c.Live(".custom-c"); ok {
+		t.Fatal("a waiting one is live")
+	}
+	// A live draft the server would refuse is left out; the others stay.
+	c.update(func(st *customStore) {
+		bad := live
+		bad.Draft.Name = "a/b"
+		st.Resources = append(st.Resources, customEntry{Key: ".custom-z", Name: "a/b", Live: &bad})
+	})
+	if list, _ := c.Sync(context.Background()); len(list) != 1 || list[0].Key != ".custom-a" {
+		t.Fatalf("registered %+v", list)
+	}
+}
+
+// watcherWith is a watcher of a hop folder with this store's custom resources.
+func watcherWith(f *fakeServer, folder string, c *Customs) *Watcher {
+	w := watcherFor(f, folder)
+	w.Extra = c.Sync
+	return w
+}
+
+func (f *fakeServer) syncCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.syncs)
+}
+
+func TestWatcher_BadCustomNeverStopsTheFiles(t *testing.T) {
+	f := newFakeServer(t)
+	c := storeFor(t, f)
+	good := liveOf(t, calendarDraft, "p-good")
+	c.update(func(st *customStore) {
+		st.Resources = []customEntry{{Key: ".custom-good", Name: "Calendar", Live: &good}}
+	})
+	folder := hopFolder(t)
+	w := watcherWith(f, folder, c)
+	if err := w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(f.lastSync()); !slices.Equal(got, []string{"atlas", "notes.md", ".custom-good"}) {
+		t.Fatalf("registered %v", got)
+	}
+	// A new custom resource the server refuses: the files go again with the one it took.
+	bad := liveOf(t, printerDraft, "p-bad")
+	c.update(func(st *customStore) {
+		st.Resources = append(st.Resources, customEntry{Key: ".custom-bad", Name: "Office printer", Live: &bad})
+	})
+	f.set(func() { f.refuseKey = ".custom-bad" })
+	n := f.syncCount()
+	if err := w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(f.lastSync()); f.syncCount() != n+2 || !slices.Equal(got, []string{"atlas", "notes.md", ".custom-good"}) {
+		t.Fatalf("%d syncs, then %v", f.syncCount()-n, got)
+	}
+	if last := f.lastSync(); last[2].Proposal != "p-good" || len(last[2].Actions) != 1 {
+		t.Fatalf("the good one changed: %+v", last[2])
+	}
+	// The same refused list is not sent again.
+	if err := w.Once(context.Background()); err != nil || f.syncCount() != n+2 {
+		t.Fatalf("sent again: %d, %v", f.syncCount()-n, err)
+	}
+	// A second 400 sends nothing more.
+	os.WriteFile(filepath.Join(folder, "new.md"), []byte("new"), 0o644)
+	f.set(func() { f.refuseAll = true })
+	n = f.syncCount()
+	if err := w.Once(context.Background()); err == nil || f.syncCount() != n+2 {
+		t.Fatalf("%d syncs, %v", f.syncCount()-n, err)
+	}
+	// Before the server took any list in this process, a refusal sends nothing else.
+	f.set(func() { f.refuseAll = false })
+	w2 := watcherWith(f, folder, c)
+	n = f.syncCount()
+	if err := w2.Once(context.Background()); err == nil || f.syncCount() != n+1 {
+		t.Fatalf("a first list: %d syncs, %v", f.syncCount()-n, err)
+	}
+}
+
+func TestWatcher_StoreUnreadableSendsNothing(t *testing.T) {
+	f := newFakeServer(t)
+	c := storeFor(t, f)
+	p, _ := c.path(".json")
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	os.WriteFile(p, []byte("{not json"), 0o600)
+	w := watcherWith(f, hopFolder(t), c)
+	if err := w.Once(context.Background()); err == nil || f.syncCount() != 0 {
+		t.Fatalf("%d syncs, %v", f.syncCount(), err)
+	}
+}
+
+func TestWork_FirstLookHasTheCustomResources(t *testing.T) {
+	f := newFakeServer(t)
+	root := t.TempDir()
+	s := Settings{Home: filepath.Join(root, "home"), Folder: filepath.Join(root, "hop"), Door: "127.0.0.1:0",
+		App: filepath.Join(root, "app"), ClaudeBin: filepath.Join(root, "no-claude"), FakeAgent: filepath.Join(root, "agent.json")}
+	os.WriteFile(s.FakeAgent, []byte(`{"answers": []}`), 0o600)
+	if _, err := SignIn(context.Background(), s, f.URL, "MacBook", nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := LoadConfig(s.Home)
+	c := &Customs{Home: s.Home, DeviceID: cfg.DeviceID}
+	live := liveOf(t, calendarDraft, "p-1")
+	c.update(func(st *customStore) { st.Resources = []customEntry{{Key: ".custom-1", Name: "Calendar", Live: &live}} })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := make(chan string, 1)
+	go Run(ctx, s, func(a string) { ready <- a })
+	<-ready
+	f.mu.Lock()
+	first := f.syncs[0]
+	f.mu.Unlock()
+	if got := keys(first); !slices.Equal(got, []string{".custom-1"}) || first[0].Proposal != "p-1" {
+		t.Fatalf("the first look registered %v", got)
+	}
+}
+
+func TestWaitingCountsProposals(t *testing.T) {
+	dt := newDoorTest(t)
+	dt.f.set(func() { dt.f.waitingN, dt.f.asksN, dt.f.proposalsN = 2, 1, 2 })
+	if n, err := dt.d.waiting(context.Background()); n != 5 || err != nil {
+		t.Fatalf("%d waiting, %v", n, err)
+	}
+}

@@ -51,13 +51,15 @@ type Runner struct {
 	Folder   string                        // the hop folder
 	Own      func(key string) (Item, bool) // this device's own list: what it registered
 	Agent    agent.Agent
-	Saved    func()        // a new version was saved in the hop folder
-	Runs     *sync.RWMutex // held for reading while a run goes on, so the hop folder does not move under it; nil for none
-	Limit    time.Duration // RunLimit
-	Slots    int           // Slots
-	TempRoot string        // where boxes are made; "" for the system's temp folder
-	MaxFile  int64         // MaxFile
-	MaxCopy  int64         // MaxCopy
+	Saved    func()                        // a new version was saved in the hop folder
+	Runs     *sync.RWMutex                 // held for reading while a run goes on, so the hop folder does not move under it; nil for none
+	Limit    time.Duration                 // RunLimit
+	Slots    int                           // Slots
+	TempRoot string                        // where boxes are made; "" for the system's temp folder
+	MaxFile  int64                         // MaxFile
+	MaxCopy  int64                         // MaxCopy
+	Custom   func(key string) (Live, bool) // the live definition of a custom resource, from this device's store
+	Scoped   agent.Scoped                  // runs a custom action: Claude Code, or the fake
 
 	saving  sync.Mutex
 	mu      sync.Mutex
@@ -98,7 +100,7 @@ func (r *Runner) check(answerRequests bool, run wire.Run) (Item, *wire.Result) {
 		return refuse("halted", "Answer requests is off on this device.")
 	}
 	if run.Resource.Kind == "custom" {
-		return refuse("refused", "This client does not run custom resources yet.")
+		return Item{}, nil // checkCustom goes on
 	}
 	it, ok := r.Own(run.Resource.Key)
 	if !ok || it.Kind() != run.Resource.Kind {
@@ -136,13 +138,26 @@ func fits(action, need string, in wire.Inputs) string {
 // Handle checks one run and runs it within the time limit.
 func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) wire.Result {
 	it, refusal := r.check(answerRequests, run)
+	custom := run.Resource.Kind == "custom"
+	var live Live
+	var da DraftAction
+	var la LiveAction
+	if refusal == nil && custom {
+		live, da, la, refusal = r.checkCustom(run)
+	}
 	if refusal != nil {
 		return *refusal
 	}
 	limit := r.limitOf(run)
 	runCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	res, err := r.do(runCtx, run.RequestID, it, run.Action.Name, run.Inputs)
+	var res wire.Result
+	var err error
+	if custom {
+		res, err = r.handleCustom(runCtx, live, da, la, run.Inputs)
+	} else {
+		res, err = r.do(runCtx, run.RequestID, it, run.Action.Name, run.Inputs)
+	}
 	var no refusedError
 	switch {
 	case errors.Is(context.Cause(ctx), errStopped): // logged only, never posted

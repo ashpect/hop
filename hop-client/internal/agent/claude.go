@@ -3,7 +3,9 @@ package agent
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -222,3 +224,91 @@ func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	return s
 }
+
+// maxOutput is the most a scoped run may print before it is killed.
+const maxOutput = 8 << 20
+
+// Custom runs a custom action, or its dry run, and gives its record. j.Init
+// sees the first line; when it gives false the run is killed at once.
+func (c *Claude) Custom(ctx context.Context, j CustomJob) (Record, error) {
+	cmd, err := c.ScopedCommand(ctx, j)
+	if err != nil {
+		return Record{}, err
+	}
+	return c.scoped(ctx, cmd, j.Init)
+}
+
+// Servers is the listing run: the MCP servers of a run, by their shown
+// names. It is killed when its first line is read, before any model call.
+func (c *Claude) Servers(ctx context.Context, dir, tmp string) ([]ServerState, error) {
+	cmd, err := c.ScopedCommand(ctx, CustomJob{Dir: dir, Tmp: tmp, Mode: "list"})
+	if err != nil {
+		return nil, err
+	}
+	rec, err := c.scoped(ctx, cmd, func(Record) bool { return false })
+	return rec.Servers, err
+}
+
+// scoped starts cmd and reads its stream into a record, line by line.
+func (c *Claude) scoped(ctx context.Context, cmd *exec.Cmd, onInit func(Record) bool) (Record, error) {
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return Record{}, err
+	}
+	errOut := &capped{max: 64 << 10}
+	cmd.Stderr = errOut
+	if err := cmd.Start(); err != nil {
+		return Record{}, err
+	}
+	first := &capped{max: 4 << 10}
+	limited := &io.LimitedReader{R: io.TeeReader(out, first), N: maxOutput + 1}
+	stopped := false
+	rec, readErr := ReadRecord(limited, func(r Record) bool {
+		if onInit != nil && !onInit(r) {
+			stopped = true
+			return false
+		}
+		return true
+	})
+	if readErr == nil && limited.N <= 0 {
+		readErr = errors.New("the run printed more than 8 MiB")
+	}
+	if stopped || readErr != nil {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	waitErr := cmd.Wait()
+	switch {
+	case ctx.Err() != nil:
+		return rec, ctx.Err()
+	case readErr != nil:
+		return rec, fmt.Errorf("Claude Code stopped: %s", readErr)
+	case rec.Started:
+		return rec, nil
+	}
+	msg := firstLine(first.String())
+	if msg == "" {
+		msg = firstLine(errOut.String())
+	}
+	if msg == "" && waitErr != nil {
+		msg = waitErr.Error()
+	}
+	if msg == "" {
+		msg = "it gave no first line"
+	}
+	return rec, fmt.Errorf("Claude Code stopped: %s", msg)
+}
+
+// capped keeps the first max bytes written to it.
+type capped struct {
+	max int
+	b   bytes.Buffer
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := c.max - c.b.Len(); room > 0 {
+		c.b.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}
+
+func (c *capped) String() string { return c.b.String() }

@@ -1,0 +1,589 @@
+package client
+
+// hop mcp is the MCP server Claude Code starts on this Mac as hop-device
+// (contract part 3): JSON-RPC over standard input and output, one message a
+// line. Its tools set up custom resources: a draft is checked, tried on this
+// Mac with every call stopped before it is sent, kept in this device's store,
+// and sent to the server for the owner to approve.
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/agent"
+	"github.com/conscience-ai/netlayer/hop-client/internal/box"
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
+)
+
+// dryLimit is how long one listing run or dry run of hop mcp may take.
+var dryLimit = 90 * time.Second
+
+const mcpInstructions = "hop-device sets up custom resources on hop for the owner of this Mac. Use hop_propose_resource only after you agreed the resource with the owner."
+
+// proposeSchema is hop_propose_resource's input, word for word (contract 2.1).
+const proposeSchema = `{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "server", "actions"],
+  "properties": {
+    "name": {
+      "type": "string", "minLength": 1, "maxLength": 60,
+      "description": "What the owner calls the resource, such as Calendar."
+    },
+    "replaces": {
+      "type": "string", "maxLength": 60,
+      "description": "Leave out for a new resource. To change one, the name of the custom resource it takes the place of, as hop_device_resources lists it."
+    },
+    "server": {
+      "type": "object", "additionalProperties": false, "required": ["kind"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["connector", "url"], "description": "connector: a claude.ai connector of this Claude Code. url: an MCP server at an https address that needs no sign in."},
+        "url": {"type": "string", "maxLength": 500, "description": "For kind url only: the server's address."}
+      }
+    },
+    "actions": {
+      "type": "array", "minItems": 1, "maxItems": 8,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["name", "prompt", "changes", "tool", "params", "arguments", "fields"],
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9 '-]{0,63}$", "description": "Lower case words, such as find a free slot."},
+          "prompt": {"type": "string", "minLength": 1, "maxLength": 2000, "description": "What the model that runs the action is told: what to give back, and what never to give back."},
+          "changes": {"type": "boolean", "description": "true if the call changes anything (creates, sends, deletes, books), else false."},
+          "tool": {"type": "string", "minLength": 1, "maxLength": 200, "description": "connector: the tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time. url: the tool's own name, such as suggest_time."},
+          "params": {
+            "type": "array", "maxItems": 8,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["name", "type"],
+              "properties": {
+                "name": {"type": "string", "pattern": "^[a-z0-9_]{1,40}$"},
+                "type": {"type": "string", "enum": ["date", "number", "one_of"]},
+                "choices": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 60}},
+                "days_back": {"type": "integer", "minimum": 0, "maximum": 3650},
+                "days_ahead": {"type": "integer", "minimum": 0, "maximum": 3650},
+                "least": {"type": "number"},
+                "most": {"type": "number"}
+              }
+            }
+          },
+          "arguments": {"type": "object", "description": "The tool's arguments as one JSON object, with placeholders for the params."},
+          "fields": {
+            "type": "array", "minItems": 1, "maxItems": 12,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["name", "about"],
+              "properties": {
+                "name": {"type": "string", "pattern": "^[a-z0-9_]{1,40}$"},
+                "about": {"type": "string", "minLength": 1, "maxLength": 100}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`
+
+const proposeAbout = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner in Requests; nothing is shared until they approve it there and switch an action on.
+
+Before you call this, talk with the owner: what to share, which actions, and for each what the asker sends and what comes back. Prefer narrow actions ("find a free slot", not "read my calendar"). Then call this tool once with the whole draft.
+
+The draft:
+- name: what the owner calls the resource, such as "Calendar".
+- replaces: leave it out for a new resource. To change one, give its name (see hop_device_resources) and send the whole new draft. The old one keeps working until the owner approves; then the new one takes its place.
+- server: where the tools are. {"kind": "connector"} for a claude.ai connector of this Claude Code (its tools are named mcp__claude_ai_<connector>__<tool>), or {"kind": "url", "url": "https://..."} for an MCP server at an https address that needs no sign in. Servers from your own Claude Code settings are not taken yet.
+- actions: 1 to 8. Each action is exactly one call of one tool of that server, and nothing else:
+  - name: lower case words, such as "find a free slot".
+  - prompt: what the model that runs the action is told, in the owner's words: what to give back, and what never to give back. The owner reads it before approving.
+  - changes: true if the call changes anything (creates, sends, deletes, books), else false. The owner sees it.
+  - tool: for a connector, the tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time; for a url server, the tool's own name.
+  - params: what the asker sends, [] for nothing. Each is {"name", "type"}: type date, number, or one_of with "choices" (1 to 20). No free text: a value could carry instructions. A date may have days_back and days_ahead (from today; default 0 and 60). A number may have least and most (default 0 and 1000000).
+  - arguments: the tool's arguments as one JSON object, exactly as the call must carry them. Write fixed values as they are. Put a param's value inside a string with {name}; a date shifted by whole days with {name+1} or {name-1}; a number as a JSON number with a string that is only "{name:number}" (for a number param, or a one_of whose choices are all numbers). {{ and }} write a brace. Every param must be used. hop fills the arguments itself for each request: the model never chooses them.
+  - fields: what comes back, 1 to 12, each {"name", "about"}, such as {"name": "slots", "about": "a list of start and end times"}. Each comes back as text.
+
+Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times"}]}]}
+
+hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" in Requests on every device and on the web.`
+
+const resourcesAbout = `Lists the custom resources this Mac has on hop: each with its state (live, waiting for the owner, or live with a change waiting) and its whole draft as hop_propose_resource takes it. Call it before you change one: send the whole new draft with replaces set to its name.`
+
+// mcpTools is the answer of tools/list.
+func mcpTools() map[string]any {
+	return map[string]any{"tools": []map[string]any{
+		{"name": "hop_propose_resource", "description": proposeAbout, "inputSchema": json.RawMessage(proposeSchema)},
+		{"name": "hop_device_resources", "description": resourcesAbout,
+			"inputSchema": json.RawMessage(`{"type": "object", "properties": {}, "additionalProperties": false}`)},
+	}}
+}
+
+// protocols are the versions of MCP hop mcp answers in kind.
+var protocols = []string{"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
+
+// MCP is hop mcp. It ends when stdin ends.
+func MCP(ctx context.Context, s Settings, stdin io.Reader, stdout io.Writer) error {
+	a, err := agentOf(s)
+	if err != nil {
+		return err
+	}
+	if ca, ok := a.(*claudeAgent); ok {
+		// The runs get the environment hop app would have, never the one of
+		// the Claude Code session that started hop mcp (its ANTHROPIC_BASE_URL
+		// would send the dry run's model calls to that session).
+		ca.env = []string{}
+		for _, kv := range os.Environ() {
+			if strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "USER=") {
+				ca.env = append(ca.env, kv)
+			}
+		}
+	}
+	sc, ok := a.(agent.Scoped)
+	if !ok {
+		return errors.New("hop mcp needs an agent that runs custom resources")
+	}
+	m := &mcpServer{s: s, agent: sc, out: stdout, calls: map[string]context.CancelFunc{}}
+	return m.serve(ctx, stdin)
+}
+
+type mcpServer struct {
+	s     Settings
+	agent agent.Scoped
+	wmu   sync.Mutex // one writer
+	out   io.Writer
+	cmu   sync.Mutex
+	calls map[string]context.CancelFunc // each tools/call by its id, until it ends
+}
+
+type rpcIn struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+}
+
+type rpcCall struct {
+	rpcIn
+	ctx context.Context
+}
+
+func (m *mcpServer) send(v map[string]any) {
+	v["jsonrpc"] = "2.0"
+	data, _ := json.Marshal(v)
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	m.out.Write(append(data, '\n'))
+}
+
+func (m *mcpServer) result(id json.RawMessage, result any) {
+	m.send(map[string]any{"id": id, "result": result})
+}
+
+func (m *mcpServer) fail(id json.RawMessage, code int, message string) {
+	m.send(map[string]any{"id": id, "error": map[string]any{"code": code, "message": message}})
+}
+
+// idKey is a request id as a key: the same id, number or string, as sent.
+func idKey(id json.RawMessage) string {
+	var v any
+	json.Unmarshal(id, &v)
+	data, _ := json.Marshal(v)
+	return string(data)
+}
+
+// serve reads stdin: ping and notifications/cancelled are handled at once,
+// every other request one at a time, in order.
+func (m *mcpServer) serve(ctx context.Context, stdin io.Reader) error {
+	base, end := context.WithCancel(ctx)
+	defer end()
+	queue := make(chan rpcCall, 256)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for c := range queue {
+			m.handle(c)
+		}
+	}()
+	r := bufio.NewReader(stdin)
+	for {
+		line, tooLong, err := agent.ReadLine(r, 1<<20)
+		var in rpcIn
+		switch {
+		case len(strings.TrimSpace(string(line))) == 0 && !tooLong:
+		case tooLong || json.Unmarshal(line, &in) != nil:
+			m.fail(json.RawMessage("null"), -32700, "Parse error")
+		case len(in.ID) == 0: // a notification: never answered
+			if in.Method == "notifications/cancelled" {
+				var p struct {
+					RequestID json.RawMessage `json:"requestId"`
+				}
+				json.Unmarshal(in.Params, &p)
+				m.cmu.Lock()
+				if cancel, ok := m.calls[idKey(p.RequestID)]; ok {
+					cancel()
+				}
+				m.cmu.Unlock()
+			}
+		case in.Method == "ping":
+			m.result(in.ID, map[string]any{})
+		case in.Method == "tools/call":
+			callCtx, cancel := context.WithCancel(base)
+			m.cmu.Lock()
+			m.calls[idKey(in.ID)] = cancel
+			m.cmu.Unlock()
+			queue <- rpcCall{in, callCtx}
+		default:
+			queue <- rpcCall{in, base}
+		}
+		if err != nil { // the end of stdin ends every call
+			end()
+			close(queue)
+			<-done
+			return nil
+		}
+	}
+}
+
+func (m *mcpServer) handle(c rpcCall) {
+	switch c.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		json.Unmarshal(c.Params, &p)
+		version := "2025-11-25"
+		if slices.Contains(protocols, p.ProtocolVersion) {
+			version = p.ProtocolVersion
+		}
+		m.result(c.ID, map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
+			"serverInfo": map[string]any{"name": "hop-device", "version": "1"}, "instructions": mcpInstructions})
+	case "tools/list":
+		m.result(c.ID, mcpTools())
+	case "tools/call":
+		defer func() {
+			m.cmu.Lock()
+			if cancel, ok := m.calls[idKey(c.ID)]; ok {
+				cancel()
+				delete(m.calls, idKey(c.ID))
+			}
+			m.cmu.Unlock()
+		}()
+		var p struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		json.Unmarshal(c.Params, &p)
+		var text string
+		var isError, answered bool
+		switch p.Name {
+		case "hop_propose_resource":
+			text, isError, answered = m.propose(c.ctx, p.Arguments)
+		case "hop_device_resources":
+			text, isError = m.resources(c.ctx)
+			answered = c.ctx.Err() == nil
+		default:
+			m.fail(c.ID, -32602, "unknown tool")
+			return
+		}
+		if answered { // a cancelled call gets no reply
+			m.result(c.ID, map[string]any{"content": []map[string]string{{"type": "text", "text": text}}, "isError": isError})
+		}
+	default:
+		m.fail(c.ID, -32601, "Method not found")
+	}
+}
+
+const notSignedIn = "this Mac is not signed in to hop. Sign in in the hop app, then try again."
+
+// resources is hop_device_resources (contract 3.5).
+func (m *mcpServer) resources(ctx context.Context) (string, bool) {
+	cfg, err := LoadConfig(m.s.Home)
+	if err != nil {
+		return notSignedIn, true
+	}
+	c := &Customs{Home: m.s.Home, DeviceID: cfg.DeviceID, API: &API{Base: cfg.Server, Token: cfg.Token}}
+	c.Answers(ctx)
+	st, err := c.read()
+	if err != nil {
+		return "this Mac's store of custom resources cannot be read.", true
+	}
+	if len(st.Resources) == 0 {
+		return "This Mac has no custom resources on hop yet.", false
+	}
+	type item struct {
+		Name         string `json:"name"`
+		State        string `json:"state"`
+		Draft        *Draft `json:"draft,omitempty"`
+		WaitingDraft *Draft `json:"waiting_draft,omitempty"`
+	}
+	items := []item{}
+	for _, e := range st.Resources {
+		it := item{Name: e.Name}
+		if e.Live != nil {
+			it.State, it.Draft = "live", &e.Live.Draft
+		}
+		if e.Waiting != nil {
+			it.WaitingDraft = &e.Waiting.Def.Draft
+			it.State = "waiting for the owner"
+			if e.Live != nil {
+				it.State = "live, with a change waiting for the owner"
+			}
+		}
+		items = append(items, it)
+	}
+	data, _ := json.MarshalIndent(map[string]any{"resources": items}, "", "  ")
+	return "This Mac's custom resources on hop. To change one, call hop_propose_resource with replaces set to its name and the whole new draft.\n\n" + string(data), false
+}
+
+// decision is what a draft becomes: an add with a new key, an add that takes
+// the key of a waiting add, or a change of a live one (3.6 step 4).
+type decision struct {
+	kind     string // add | change
+	index    int    // the entry it goes in; -1 for a new one
+	key      string
+	oldName  string // change: the live one's name
+	replaced bool   // a waiting draft is replaced
+}
+
+// decide checks S1 to S4 against the store, and decides.
+func decide(st customStore, name, replaces string) (decision, string) {
+	if replaces == "" {
+		for _, e := range st.Resources {
+			if slices.Contains(e.names(), name) {
+				return decision{}, fmt.Sprintf(`this Mac already has a custom resource named "%s". To change it, call hop_propose_resource again with replaces set to "%s".`, name, name)
+			}
+		}
+		if len(st.Resources) >= maxCustom {
+			return decision{}, fmt.Sprintf("this Mac has %d custom resources already.", maxCustom)
+		}
+		return decision{kind: "add", index: -1}, ""
+	}
+	i := slices.IndexFunc(st.Resources, func(e customEntry) bool { return e.Name == replaces })
+	if i < 0 {
+		return decision{}, fmt.Sprintf(`this Mac has no custom resource named "%s". Call hop_device_resources to see the ones it has.`, replaces)
+	}
+	for j, e := range st.Resources {
+		if j != i && slices.Contains(e.names(), name) {
+			return decision{}, fmt.Sprintf(`this Mac already has another custom resource named "%s".`, name)
+		}
+	}
+	e := st.Resources[i]
+	d := decision{kind: "add", index: i, key: e.Key, replaced: e.Waiting != nil}
+	if e.Live != nil {
+		d.kind, d.oldName = "change", e.Name
+	}
+	return d, ""
+}
+
+// propose is hop_propose_resource (contract 3.6). answered is false when the
+// call was cancelled: it then sends nothing and gets no reply.
+func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text string, isError, answered bool) {
+	refuse := func(reason string) (string, bool, bool) {
+		if ctx.Err() != nil {
+			return "", false, false
+		}
+		return "hop did not take this draft: " + reason + " Fix it and call hop_propose_resource again.", true, true
+	}
+	d, problem := decodeDraft(args)
+	if problem == "" {
+		problem = checkDraft(&d)
+	}
+	if problem != "" {
+		return refuse(problem)
+	}
+	cfg, err := LoadConfig(m.s.Home)
+	if err != nil {
+		return refuse(notSignedIn)
+	}
+	if m.s.FakeAgent == "" {
+		if readKeyID(m.s.Home) == "" {
+			return refuse("Claude Code is not connected to hop on this Mac. Connect it in the hop app, on this Mac's page in Devices, then try again.")
+		}
+		if _, err := agent.FindClaude(m.s.ClaudeBin); err != nil {
+			return refuse("Claude Code was not found on this Mac.")
+		}
+	}
+	c := &Customs{Home: m.s.Home, DeviceID: cfg.DeviceID, API: &API{Base: cfg.Server, Token: cfg.Token}}
+	c.Answers(ctx)
+	st, err := c.read()
+	if err != nil {
+		return refuse("this Mac's store of custom resources cannot be read.")
+	}
+	replaces := d.Replaces
+	if _, problem := decide(st, d.Name, replaces); problem != "" {
+		return refuse(problem)
+	}
+	fillDefaults(&d)
+
+	// The listing run, for a connector: its shown name, and the others to deny.
+	server := wire.ProposalServer{Kind: "url", URL: d.Server.URL}
+	var deny []string
+	if d.Server.Kind == "connector" {
+		part, _, _ := splitTool(d.Actions[0].Tool)
+		b, err := box.New("")
+		if err != nil {
+			return refuse("this Mac could not make a box for the dry run.")
+		}
+		listCtx, cancel := context.WithTimeout(ctx, dryLimit)
+		states, err := m.agent.Servers(listCtx, b.Dir, b.Tmp)
+		cancel()
+		b.Remove()
+		if ctx.Err() != nil {
+			return "", false, false
+		}
+		if err != nil {
+			return refuse(fmt.Sprintf("the dry run of %s did not end: %s.", d.Actions[0].Name, lineOf(listCtx, err)))
+		}
+		for _, s := range states {
+			if server.Name == "" && shownPart(s.Name) == part && s.Status == "connected" {
+				server = wire.ProposalServer{Kind: "connector", Name: s.Name}
+			} else {
+				deny = append(deny, s.Name)
+			}
+		}
+		if server.Name == "" {
+			return refuse(fmt.Sprintf("Claude Code on this Mac has no connected claude.ai connector for %s. Connect it in Claude Code, then try again.", d.Actions[0].Tool))
+		}
+	}
+
+	// The dry run of each action, one after another.
+	def := Live{Draft: d, Server: server}
+	for _, a := range d.Actions {
+		full := a.Tool
+		if d.Server.Kind == "url" {
+			full = "mcp__custom__" + a.Tool
+		}
+		bd := boundOf(server, full)
+		values := samples(a.Params, now())
+		var said []string
+		for _, p := range a.Params {
+			said = append(said, p.Name+" = "+values[p.Name])
+		}
+		sample, err := fill(a, values)
+		if err != nil {
+			return refuse(fmt.Sprintf("the arguments of %s could not be filled.", a.Name))
+		}
+		b, err := box.New("")
+		if err != nil {
+			return refuse("this Mac could not make a box for the dry run.")
+		}
+		runCtx, cancel := context.WithTimeout(ctx, dryLimit)
+		rec, err := m.agent.Custom(runCtx, agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "dry", Server: runServer(server), Deny: deny,
+			Tool: full, Arguments: sample, Prompt: a.Prompt, Action: a.Name, Fields: a.Fields,
+			Init: func(rec agent.Record) bool { return initDry(rec, bd, a.Name) == "" }})
+		cancel()
+		b.Remove()
+		if ctx.Err() != nil {
+			return "", false, false
+		}
+		if err != nil {
+			return refuse(fmt.Sprintf("the dry run of %s did not end: %s.", a.Name, lineOf(runCtx, err)))
+		}
+		others, problem := checkDry(rec, bd, a, sample, said)
+		if problem != "" {
+			return refuse(problem)
+		}
+		def.Actions = append(def.Actions, LiveAction{Name: a.Name, Tool: full, OtherTools: others})
+	}
+
+	// From here the call is no longer cancelled: it ends as it would.
+	ctx = context.WithoutCancel(ctx)
+	c.Answers(ctx)
+	id := newUUID()
+	def.ProposalID = id
+	var dec decision
+	var before *customEntry
+	err = c.update(func(st *customStore) {
+		if dec, problem = decide(*st, d.Name, replaces); problem != "" {
+			return
+		}
+		w := &Waiting{ProposalID: id, Kind: dec.kind, SentAt: time.Now().UTC().Format(time.RFC3339), Def: def}
+		if dec.index < 0 {
+			dec.key = ".custom-" + randomHex(6)
+			st.Resources = append(st.Resources, customEntry{Key: dec.key, Name: d.Name, Agent: customAgent, Waiting: w})
+			return
+		}
+		e := &st.Resources[dec.index]
+		kept := *e
+		before = &kept
+		e.Waiting = w
+		if e.Live == nil { // a waiting add goes by its newest name
+			e.Name = d.Name
+		}
+	})
+	if problem != "" {
+		return refuse(problem)
+	}
+	if err != nil {
+		slog.Warn("the store of custom resources could not be written", "err", err)
+		return refuse("this Mac could not keep the draft.")
+	}
+
+	in := wire.ProposalIn{ID: id, Agent: customAgent, Kind: dec.kind, Key: dec.key, Name: d.Name, Server: server, Actions: proposalActions(d)}
+	postCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	_, err = c.API.Call(postCtx, "POST", "/api/v1/client/proposals", in, nil)
+	cancel()
+	shown := d.Name
+	if dec.kind == "change" {
+		shown = dec.oldName
+	}
+	var he *HTTPError
+	switch {
+	case err == nil:
+	case errors.As(err, &he) && he.Status >= 400 && he.Status < 500:
+		// The server did not keep it: the store goes back to what it was.
+		if err := c.update(func(st *customStore) {
+			for i := range st.Resources {
+				e := &st.Resources[i]
+				if e.Key != dec.key || e.Waiting == nil || e.Waiting.ProposalID != id {
+					continue
+				}
+				if before == nil {
+					e.Waiting = nil
+				} else {
+					*e = *before
+				}
+			}
+		}); err != nil {
+			slog.Warn("the store of custom resources could not be written", "err", err)
+		}
+		return refuse("the hop server said: " + strings.TrimSuffix(he.Text, ".") + ".")
+	default:
+		slog.Warn("the hop server did not confirm a custom resource; it stays waiting", "name", d.Name, "err", err)
+		return fmt.Sprintf(`hop could not confirm that the hop server got this. If "Claude Code is requesting to %s %s" shows in Requests, it is there; if not, it is dropped in a few minutes and you can call hop_propose_resource again.`, dec.kind, shown), false, true
+	}
+	takes := ""
+	if dec.replaced {
+		takes = " It takes the place of the one that was waiting."
+	}
+	first := fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to add %s" in Requests, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it and switch an action on: every action starts off.`, shown)
+	if dec.kind == "change" {
+		first = fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to change %s" in Requests, on every device and on the web. %s keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`, shown, shown)
+	}
+	slog.Info("a custom resource waits for the owner", "name", d.Name, "kind", dec.kind)
+	return first + takes + "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them in Requests.", false, true
+}
+
+// lineOf is one line on why a run did not end: the CLI's first line, or that
+// it ran out of time.
+func lineOf(ctx context.Context, err error) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "it ran out of time"
+	}
+	return firstLine(strings.TrimPrefix(err.Error(), "Claude Code stopped: "))
+}
+
+// newUUID is a random UUID v4 in lower case.
+func newUUID() string {
+	var b [16]byte
+	rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
