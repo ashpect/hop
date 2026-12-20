@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -186,6 +187,10 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		json.Unmarshal(body, &in)
 		if f.proposalStatus/100 == 4 {
 			http.Error(w, f.proposalText, f.proposalStatus)
+			return
+		}
+		if in.Kind == "change" && !f.liveKey(in.Key) { // as the server: registered, or approved
+			http.Error(w, "there is no custom resource with this key on this device to change", http.StatusBadRequest)
 			return
 		}
 		f.proposalIns = append(f.proposalIns, in)
@@ -368,4 +373,18 @@ func runOf(id, key, kind, action string, on bool, in wire.Inputs) wire.Run {
 	a.On = on
 	return wire.Run{RequestID: id, Resource: wire.RunResource{Key: key, Name: key, Kind: kind}, Action: a, Inputs: in,
 		Deadline: time.Now().Add(150 * time.Second).UTC().Format(time.RFC3339)}
+}
+
+// liveKey is whether a change of key is taken: the last list registered holds
+// a custom resource of it, or a proposal of it was approved. f.mu is held.
+func (f *fakeServer) liveKey(key string) bool {
+	for id, k := range f.proposalKeys {
+		if k == key && f.proposals[id] == "approved" {
+			return true
+		}
+	}
+	if len(f.syncs) == 0 {
+		return false
+	}
+	return slices.ContainsFunc(f.syncs[len(f.syncs)-1], func(r wire.ClientResource) bool { return r.Key == key && r.Kind == "custom" })
 }
