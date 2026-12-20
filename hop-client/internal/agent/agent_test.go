@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
 // realDir is a fresh temp folder with no links in its path, as a box has.
@@ -344,5 +347,53 @@ func TestSandboxIsASecondWall(t *testing.T) {
 		if out, err := sb.run("ls", "/opt/homebrew"); err == nil {
 			t.Errorf("listing /opt/homebrew worked: %q", out)
 		}
+	}
+}
+
+func TestFake_Custom(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "agent.json")
+	os.WriteFile(p, []byte(`{"answers": [], "connectors": [{"name": "claude.ai Google Calendar", "status": "connected"}],
+  "custom": [{"when": "FREE TIMES", "fields": {"slots": "10:00 to 10:30"}, "other_tools": ["create_event"]},
+    {"when": "broken", "dry_args": {"wrong": true}}, {"when": "slow", "sleep_seconds": 30}]}`), 0o600)
+	f, err := LoadFake(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := f.Servers(context.Background(), "", ""); len(s) != 1 || s[0] != (ServerState{"claude.ai Google Calendar", "connected"}) {
+		t.Fatalf("servers %v", s)
+	}
+	tool := "mcp__claude_ai_Google_Calendar__suggest_time"
+	j := CustomJob{Mode: "run", Server: Server{Kind: "connector", Name: "claude.ai Google Calendar"}, Tool: tool,
+		Arguments: json.RawMessage(`{"d":1}`), Prompt: "Find the free times.", Action: "find a free slot", Fields: []wire.Field{{Name: "slots"}}}
+	rec, err := f.Custom(context.Background(), j)
+	if err != nil || !rec.Started || len(rec.Calls) != 1 || rec.Calls[0].Decision != "accept" || rec.Calls[0].Source != "hook" ||
+		string(rec.Calls[0].Input) != `{"d":1}` || string(rec.Done.Structured) != `{"slots":"10:00 to 10:30"}` || !slices.Equal(rec.Tools, []string{tool, "StructuredOutput"}) {
+		t.Fatalf("run: %+v %v", rec, err)
+	}
+	j.Mode = "dry"
+	rec, _ = f.Custom(context.Background(), j)
+	if c := rec.Calls[0]; !c.IsError || c.Decision != "reject" || c.Text != "hop: this is a dry run; the call was not sent" || rec.Done.Denials != 1 ||
+		!slices.Equal(rec.Tools, []string{tool, "StructuredOutput", "mcp__claude_ai_Google_Calendar__create_event"}) {
+		t.Fatalf("dry: %+v", rec)
+	}
+	j.Prompt = "A broken call."
+	if rec, _ = f.Custom(context.Background(), j); string(rec.Calls[0].Input) != `{"wrong": true}` {
+		t.Fatalf("dry_args: %s", rec.Calls[0].Input)
+	}
+	j.Mode, j.Prompt = "run", "Anything."
+	if rec, _ = f.Custom(context.Background(), j); string(rec.Done.Structured) != `{"slots":"fake slots"}` {
+		t.Fatalf("default fields: %s", rec.Done.Structured)
+	}
+	// Init sees the first line; false ends the run there.
+	var seen Record
+	j.Init = func(r Record) bool { seen = r; return false }
+	if rec, _ = f.Custom(context.Background(), j); !seen.Started || rec.Calls != nil || rec.Done != nil {
+		t.Fatalf("init: %+v", rec)
+	}
+	j.Init, j.Action = nil, "slow"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := f.Custom(ctx, j); err == nil {
+		t.Fatal("a sleep outlived its context")
 	}
 }

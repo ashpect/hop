@@ -13,7 +13,19 @@ import (
 // Fake is the agent for tests: it answers from a script (docs/internals.md,
 // part 8.2). It is used only when HOP_FAKE_AGENT names the script.
 type Fake struct {
-	Answers []FakeAnswer `json:"answers"`
+	Answers    []FakeAnswer  `json:"answers"`
+	Connectors []ServerState `json:"connectors"` // what Servers gives
+	CustomRuns []FakeCustom  `json:"custom"`     // how custom runs end
+}
+
+// FakeCustom is how a custom run or dry run ends: the first whose "when"
+// occurs in the job's prompt or action name.
+type FakeCustom struct {
+	When         string            `json:"when"`
+	Fields       map[string]string `json:"fields"`      // a run's answer; default "fake <name>" for each field
+	OtherTools   []string          `json:"other_tools"` // a dry run's other tools of the server, by their own names
+	DryArgs      json.RawMessage   `json:"dry_args"`    // what a dry run's call carries; default the job's arguments
+	SleepSeconds float64           `json:"sleep_seconds"`
 }
 
 // FakeAnswer is one line of the script.
@@ -91,4 +103,65 @@ func (f *Fake) Run(ctx context.Context, j Job) (string, error) {
 		return "", err
 	}
 	return "Done.", out.Close()
+}
+
+// fakeRefusal is what check-call refuse writes, as a dry run's record shows it.
+const fakeRefusal = "hop: this is a dry run; the call was not sent"
+
+// Custom gives the record a scoped run would give when all went right (or a
+// dry run's, refused by the hook), as the script says. It starts nothing.
+func (f *Fake) Custom(ctx context.Context, j CustomJob) (Record, error) {
+	var fc FakeCustom
+	for _, c := range f.CustomRuns {
+		w := strings.ToLower(c.When)
+		if strings.Contains(strings.ToLower(j.Prompt), w) || strings.Contains(strings.ToLower(j.Action), w) {
+			fc = c
+			break
+		}
+	}
+	if fc.SleepSeconds > 0 {
+		select {
+		case <-time.After(time.Duration(fc.SleepSeconds * float64(time.Second))):
+		case <-ctx.Done():
+			return Record{}, ctx.Err()
+		}
+	}
+	if j.Mode != "run" && j.Mode != "dry" {
+		return Record{}, errors.New("the fake agent runs only a run or a dry run")
+	}
+	rec := Record{Started: true, Servers: []ServerState{{j.Server.Name, "connected"}}, Tools: []string{j.Tool, "StructuredOutput"}}
+	if j.Mode == "dry" {
+		part, _, _ := strings.Cut(strings.TrimPrefix(j.Tool, "mcp__"), "__")
+		for _, t := range fc.OtherTools {
+			rec.Tools = append(rec.Tools, "mcp__"+part+"__"+t)
+		}
+	}
+	if j.Init != nil && !j.Init(rec) {
+		return rec, nil
+	}
+	if j.Mode == "dry" {
+		args := j.Arguments
+		if s := strings.TrimSpace(string(fc.DryArgs)); s != "" && s != "null" {
+			args = fc.DryArgs
+		}
+		rec.Calls = []Call{{Tool: j.Tool, Input: args, Answered: true, IsError: true, Text: fakeRefusal, Decision: "reject", Source: "hook"}}
+		rec.Done = &Done{Subtype: "success", Denials: 1}
+		return rec, nil
+	}
+	fields := fc.Fields
+	if fields == nil {
+		fields = map[string]string{}
+		for _, fl := range j.Fields {
+			fields[fl.Name] = "fake " + fl.Name
+		}
+	}
+	structured, _ := json.Marshal(fields)
+	rec.Calls = []Call{{Tool: j.Tool, Input: j.Arguments, Answered: true, Text: `{"ok": true}`, Decision: "accept", Source: "hook"}}
+	rec.Done = &Done{Subtype: "success", Structured: structured}
+	return rec, nil
+}
+
+// Servers gives the script's connectors.
+func (f *Fake) Servers(ctx context.Context, dir, tmp string) ([]ServerState, error) {
+	return f.Connectors, nil
 }

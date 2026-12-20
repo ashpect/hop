@@ -7,11 +7,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
 // Job is one ask or write, run in a box.
@@ -28,6 +31,78 @@ type Job struct {
 // changes the copy in the box, and what it returns is not used.
 type Agent interface {
 	Run(ctx context.Context, j Job) (string, error)
+}
+
+// Scoped is an agent that can run one custom action: one call of one tool of
+// one MCP server, or the dry run of it. Claude and Fake are Scoped.
+type Scoped interface {
+	// Custom runs a custom action, or its dry run, and gives what the run's
+	// record showed. It checks nothing: the client checks the record.
+	Custom(ctx context.Context, j CustomJob) (Record, error)
+	// Servers lists the MCP servers a run would have, by their shown names,
+	// with no model call (the listing run).
+	Servers(ctx context.Context, dir, tmp string) ([]ServerState, error)
+}
+
+// CustomJob is one run of a custom action, or its dry run.
+type CustomJob struct {
+	Dir, Tmp   string          // an empty working folder and the run's own temp folder (box.New)
+	Mode       string          // "list", "dry" or "run"
+	Server     Server          // the one MCP server
+	Deny       []string        // connector: the shown names of every other server, from a listing run
+	Tool       string          // the bound tool's full name in the run: mcp__<server>__<tool>
+	OtherTools []string        // run: the server's other tools by full name, kept out of the run
+	Arguments  json.RawMessage // the filled arguments: exactly what the call must carry
+	Prompt     string          // the approved prompt
+	Action     string          // the action's name
+	Fields     []wire.Field    // the stated fields
+	Hook       string          // the real path of the hop binary, for check-call; "" only for the fake
+	// Init, when not nil, is called with the record once the first line (init)
+	// is read, before the model's first turn; false kills the run at once (its
+	// process group) and Custom gives the record as it is. The client passes its
+	// init checks here (R1 to R4 for a run, DR2, DR3 and DR10 for a dry run).
+	Init func(Record) bool
+}
+
+// Server is the MCP server of a custom resource.
+type Server struct {
+	Kind string // "connector" or "url"
+	Name string // connector: its shown name; url: "custom"
+	URL  string // url only
+}
+
+// ServerState is one MCP server in a run's first line.
+type ServerState struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// Record is what a run's stream showed (contract 6.5).
+type Record struct {
+	Started bool          // the first line (init) came
+	Servers []ServerState // init: every MCP server and its status
+	Tools   []string      // init: every tool the run has
+	Calls   []Call        // every tool call the model made, in order
+	Done    *Done         // the last line; nil when none came
+}
+
+// Call is one tool call and what came of it.
+type Call struct {
+	Tool     string
+	Input    json.RawMessage
+	Answered bool   // a tool_result came for it
+	IsError  bool   // that result is an error: refused, or the tool failed
+	Text     string // that result's text, joined
+	Decision string // tool_result_meta's permission_decision.decision: "accept", "reject" or ""
+	Source   string // its source: "hook", "config" or ""
+}
+
+// Done is the run's last line.
+type Done struct {
+	Subtype    string // "success" for a run that ended by itself
+	IsError    bool
+	Denials    int             // permission_denials
+	Structured json.RawMessage // structured_output; nil when none
 }
 
 // note is added to the agent's system prompt on every run.
