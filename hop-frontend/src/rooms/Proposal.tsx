@@ -2,11 +2,12 @@
 // proposes to add or change, built like a resource's page (hop-design.md 5.8).
 // Each action shows its prompt, what the asker sends, what comes back, the
 // tool in hop's words and the exact call, open: the owner approves on what is
-// shown. Nothing is live yet, so no switch: every action starts off.
+// shown. No switch: while it waits, each action says how it will be, "starts
+// off", or for a change an action that keeps its name keeps its switch (D-8).
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../api/http";
 import type { Proposal } from "../api/types";
-import { useDecideProposal, useDevices, useProposal } from "../lib/queries";
+import { useDecideProposal, useDevices, useProposal, useResources } from "../lib/queries";
 import { useNow } from "../lib/useTick";
 import { deviceState, reachable, upperFirst } from "../lib/words";
 import { CustomAction } from "../ui/CustomAction";
@@ -28,6 +29,7 @@ export function ProposalPage() {
   const navigate = useNavigate();
   const proposal = useProposal(id);
   const devices = useDevices().data?.devices;
+  const resources = useResources().data?.resources;
   const decide = useDecideProposal(() => navigate("/requests"));
   if (proposal.error instanceof ApiError && proposal.error.status === 404)
     return (
@@ -44,6 +46,13 @@ export function ProposalPage() {
   const up = reachable(d);
   const waiting = p.state === "waiting";
   const busy = decide.isPending;
+  const live = resources?.find((r) => r.id === p.resource?.id);
+  /** how an action will be once approved; "" once answered, or while a change's resource loads */
+  const willBe = (name: string) => {
+    if (!waiting || (p.kind === "change" && !resources)) return "";
+    const kept = live?.actions.find((x) => x.name === name);
+    return kept ? (kept.on ? "stays on" : "stays off") : "starts off";
+  };
   return (
     <main className="page wide">
       <BackLink to="/requests">Requests</BackLink>
@@ -71,7 +80,7 @@ export function ProposalPage() {
               <div key={a.name}>
                 <div className="act-head plain">
                   <span className="act-name">{upperFirst(a.name)}</span>
-                  <span className="act-state">starts off</span>
+                  {willBe(a.name) && <span className="act-state">{willBe(a.name)}</span>}
                 </div>
                 <div className="act-body">
                   <CustomAction a={a} s={a} server={p.server_words} callOpen />

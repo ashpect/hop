@@ -19,7 +19,8 @@ const uber = await world.proposal("p-hermes-uber");
 const { resources } = await world.resources();
 
 const page = (p: Proposal | Error, id = p instanceof Error ? "p-gone" : p.id) => {
-  const out = renderPage(<ProposalPage />, { kind: "fixtures" }, [[["proposal", id], p], [["devices"], { devices }]], `/proposals/${id}`, "/proposals/:id");
+  const out = renderPage(<ProposalPage />, { kind: "fixtures" }, [[["proposal", id], p], [["devices"], { devices }], [["resources"], { resources }]],
+    `/proposals/${id}`, "/proposals/:id");
   return { ...out, words: out.words.replace(/&quot;/g, '"') };
 };
 const resourcePage = (r: Resource) =>
@@ -36,7 +37,7 @@ describe("the page of an agent's request", () => {
       "Agent’s internal prompt visible only to you Open the project page and give back a summary of at most five lines. Never give back comments or the names of people. " +
       "Required parameters for agent None. It takes no input. Agent responds with summary a short summary of the page " +
       "Calls notion-fetch in Notion once, the same way each time. " +
-      'The exact call This is what is sent to Notion each time. hop puts the request’s values where {name} stands. { "id": "project-atlas" } ' +
+      'The exact call This is what is sent to Notion each time. { "id": "project-atlas" } ' + // no params: no values to put in
       "Tried on MacBook with sample values. Each call was stopped before it was sent. Prompts are visible only to you. Approve Deny");
     expect(html).toContain('<pre class="call">{\n  &quot;id&quot;: &quot;project-atlas&quot;\n}</pre>');
     expect(html).not.toContain("<details");
@@ -44,10 +45,14 @@ describe("the page of an agent's request", () => {
     expect(html).toContain('href="/requests"');
     expect(html).toMatch(/<button type="button" class="btn btn-main [^"]*">Approve<\/button><button type="button" class="btn-stop [^"]*">Deny<\/button>/);
   });
-  it("a change: its notes above the actions, and what changes something", () => {
+  it("a change: its notes above the actions, what changes something, and each kept action keeps its switch", () => {
     const { words } = page(uber);
     expect(words).toContain("U Uber Set up by Hermes MacBook · online Hermes is requesting to change Uber " +
-      "Uber keeps working as it is until you approve. People who already hold an action keep it. What others may do Get ride status starts off");
+      "Uber keeps working as it is until you approve. People who already hold an action keep it. What others may do Get ride status stays on");
+    expect(words).toContain("Book a cab stays off");
+    expect(words).not.toContain("starts off");
+    const added = { ...uber, actions: [...uber.actions, { ...uber.actions[0], name: "rate the driver" }] };
+    expect(page(added).words).toContain("Rate the driver starts off");
     expect(words).toContain("Required parameters for agent pickup one of Home, Office or Airport drop one of Home, Office or Airport " +
       "Agent responds with fare an amount driver a name eta minutes " +
       "Calls book_ride in Uber once. hop fills in pickup and drop from the request. This action changes something in Uber. " +
@@ -59,7 +64,7 @@ describe("the page of an agent's request", () => {
       ["approved", "Approved."], ["denied", "Denied."], ["replaced", "A newer one from Claude Code took its place."], ["gone", "Its device was removed."]];
     for (const [state, line] of lines) {
       const { words, html } = page({ ...notion, state, decided_at: "2026-12-10T11:00:00Z" });
-      expect(words).toContain(`MacBook · online ${line} What others may do`);
+      expect(words).toContain(`MacBook · online ${line} What others may do Read my project page Agent’s`); // no "starts off": it is answered
       expect(words).not.toContain("is requesting to");
       expect(html).not.toMatch(/>Approve<|>Deny</);
     }

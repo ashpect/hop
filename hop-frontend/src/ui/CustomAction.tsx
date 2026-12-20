@@ -22,7 +22,10 @@ export function CustomAction({ a, s, server, callOpen }: { a: Half; s?: Proposal
   const fields = (s ?? a).gives;
   const call = (
     <>
-      <p>This is what is sent to {server} each time. hop puts the request’s values where {"{name}"} stands.</p>
+      <p>
+        This is what is sent to {server} each time.
+        {s?.param_words.length ? <> hop puts the request’s values where {"{name}"} stands.</> : null}
+      </p>
       <pre className="call">{JSON.stringify(s?.arguments, null, 2)}</pre>
     </>
   );
