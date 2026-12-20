@@ -674,7 +674,7 @@ func (s *appScenario) anotherAccount(t *testing.T) {
 	if strings.Contains(readFile(t, c.log), password) {
 		t.Fatal("the password is in hop app's log")
 	}
-	if left, _ := filepath.Glob(filepath.Join(c.dir, "tmp", "hop-run-*")); len(left) != 0 {
+	if left := c.boxes(); len(left) != 0 {
 		t.Fatalf("boxes left by hop app: %v", left)
 	}
 }

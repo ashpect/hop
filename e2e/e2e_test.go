@@ -494,6 +494,211 @@ func TestE2E(t *testing.T) {
 		}
 	})
 
+	// The asker's agent on the MCP protocol of 2026-07-28 with MCP tasks, the
+	// request's limits and the asker's take back (docs/internals.md, 5.7). A
+	// check of what only a client with the box root and the stop can do is an
+	// error, not the end of the step, so the step still takes back what it
+	// started.
+	var tasksEx02 string // Dev's read on the newer path
+	think := func(more map[string]any) map[string]any {
+		out := map[string]any{"question": "Please think for a long time about these notes."}
+		maps.Copy(out, more)
+		return out
+	}
+	inRoot := func(c *hopClient) []string {
+		got, _ := filepath.Glob(filepath.Join(c.dir, "tmp", "hop-boxes-*", "hop-run-*"))
+		return got
+	}
+	running := func(t *testing.T, who, id string) {
+		t.Helper()
+		eventually(t, 30*time.Second, "the run starts on the device", func() bool {
+			return w.taskGet(who, id)["statusMessage"] == "Allowed. Running on the owner's device."
+		})
+	}
+
+	step("Tasks_WaitAllowFetch_TheSameLinkEveryTime_D31_Ex02", func(t *testing.T) {
+		got := w.taskRequest("dev", "maya", "resume-2026.pdf", "read", nil) // once
+		tasksEx02 = w.taskID(got)
+		equal(t, "the status line", got["statusMessage"], any("Access request not approved yet."))
+		w.decide("maya", w.waitingFor("maya", "dev", "resume-2026.pdf", "read").ID, "allow")
+		var res map[string]any
+		eventually(t, 30*time.Second, "the task completes", func() bool {
+			res = w.taskGet("dev", tasksEx02)
+			return res["status"] != "working"
+		})
+		text, out := completed(t, res)
+		first, _ := out["result"].(map[string]any)
+		contains(t, "told", text, "Here is resume-2026.pdf. Download it within 1 hour: ")
+		again, out2 := completed(t, w.taskGet("dev", tasksEx02))
+		second, _ := out2["result"].(map[string]any)
+		equal(t, "the same text", again, text)
+		equal(t, "the same link", fmt.Sprint(second["url"], " ", second["expires_at"]), fmt.Sprint(first["url"], " ", first["expires_at"]))
+		equal(t, "the file", string(downloadBytes(t, first["url"].(string))), resumeText)
+		equal(t, "it ran once", w.mac.runs(tasksEx02), 1)
+	})
+
+	step("Tasks_SameRequestAgain_TheSameTask_D31", func(t *testing.T) {
+		id := w.taskID(w.taskRequest("sana", "maya", "resume-2026.pdf", "read", nil))
+		equal(t, "the same task", w.taskID(w.taskRequest("sana", "maya", "resume-2026.pdf", "read", nil)), id)
+		cards := 0
+		for _, r := range w.waiting("maya") {
+			if r.Person.Username == "sana" && r.Resource.Name == "resume-2026.pdf" {
+				cards++
+			}
+		}
+		equal(t, "one card", cards, 1)
+		w.decide("maya", id, "allow")
+		eventually(t, 30*time.Second, "the task completes", func() bool { return w.taskGet("sana", id)["status"] == "completed" })
+		equal(t, "one run", w.mac.runs(id), 1)
+	})
+
+	step("Tasks_TakeBackWhileWaiting_TheCardGoes", func(t *testing.T) {
+		id := w.taskID(w.taskRequest("ashish", "maya", "resume-2026.pdf", "read", nil))
+		equal(t, "the card", w.waitingFor("maya", "ashish", "resume-2026.pdf", "read").ID, id)
+		w.takeBack("ashish", id)
+		for _, r := range w.waiting("maya") {
+			if r.ID == id {
+				t.Fatal("the card is still there")
+			}
+		}
+		refused(t, "Allow on the MacBook", w.mac.door("POST", "/api/v1/requests/decide", map[string]string{"request_id": id, "answer": "allow"}),
+			409, "The request was taken back.")
+		got := w.taskGet("ashish", id)
+		equal(t, "the task", fmt.Sprint(got["status"], " ", got["statusMessage"]), "cancelled Taken back by the asker.")
+	})
+
+	step("Tasks_TakeBackARunningAsk_TheDeviceStopsIt_ItsBoxGoes_D39", func(t *testing.T) {
+		id := w.taskID(w.taskRequest("ashish", "maya", "client-notes.md", "ask", think(period("forever"))))
+		w.decide("maya", id, "allow")
+		running(t, "ashish", id)
+		if !soon(20*time.Second, func() bool { return len(inRoot(w.mac)) > 0 }) {
+			t.Errorf("no box in the MacBook's box root: %v", w.mac.boxes())
+		}
+		w.takeBack("ashish", id)
+		if !soon(20*time.Second, func() bool {
+			return len(w.mac.boxes()) == 0 && strings.Contains(readFile(t, w.mac.log), "the server stopped a run")
+		}) {
+			t.Errorf("the MacBook did not stop the run: boxes %v", w.mac.boxes())
+		}
+		if g := w.grantOf("ashish", "client-notes.md", "ask"); g == nil || g.Period != "forever" {
+			t.Errorf("the grant does not stay: %+v", g)
+		}
+		it := w.item(id)
+		if it.State != "failed" || deref(it.Reason) != "taken_back" || it.QuestionNo == nil {
+			t.Errorf("Activity: %s %s, question %v", it.State, deref(it.Reason), it.QuestionNo)
+		}
+	})
+
+	step("Tasks_TakeBackAndRequestAgain_ANewTask_OneCard", func(t *testing.T) {
+		id := w.taskID(w.taskRequest("ashish", "maya", "resume-2026.pdf", "read", nil))
+		w.takeBack("ashish", id)
+		again := w.taskID(w.taskRequest("ashish", "maya", "resume-2026.pdf", "read", nil))
+		if again == id {
+			t.Fatal("the request taken back was joined")
+		}
+		var cards []string
+		for _, r := range w.waiting("maya") {
+			if r.Person.Username == "ashish" && r.Resource.Name == "resume-2026.pdf" {
+				cards = append(cards, r.ID)
+			}
+		}
+		equal(t, "one card, the new one", strings.Join(cards, ","), again)
+		w.decide("maya", again, "deny")
+	})
+
+	step("Tasks_StuckRunEndsAtTheRunLimit_TheOnceRunComesBack_D34", func(t *testing.T) {
+		id := w.taskID(w.taskRequest("sana", "maya", "client-notes.md", "ask", think(nil))) // once
+		w.decide("maya", id, "allow")
+		running(t, "sana", id)
+		w.setBack(t, "sent_at", id, 151)
+		var res map[string]any
+		eventually(t, 20*time.Second, "the run limit ends it", func() bool {
+			res = w.taskGet("sana", id)
+			return res["status"] != "working"
+		})
+		text, out := completed(t, res)
+		equal(t, "told", fmt.Sprint(text, " ", out["state"]), "The request ran out of time on the owner's device. Nothing was sent. failed")
+		if g := w.grantOf("sana", "client-notes.md", "ask"); g == nil || g.Period != "once" {
+			t.Errorf("the once grant is not live again: %+v", g)
+		}
+		if !soon(20*time.Second, func() bool { return len(w.mac.boxes()) == 0 }) {
+			t.Errorf("the box is not gone: %v", w.mac.boxes())
+		}
+	})
+
+	step("Tasks_WriteTakenBackWhileRunning_NoVersionIsSaved", func(t *testing.T) {
+		w.switchAction("maya", "client-notes.md", "write", true)
+		defer w.switchAction("maya", "client-notes.md", "write", false)
+		id := w.taskID(w.taskRequest("priya", "maya", "client-notes.md", "write",
+			map[string]any{"instruction": "Please think for a long time, then note your review."}))
+		w.decide("maya", id, "allow")
+		running(t, "priya", id)
+		w.takeBack("priya", id)
+		if !soon(20*time.Second, func() bool { return len(w.mac.boxes()) == 0 }) {
+			t.Errorf("the box is not gone: %v", w.mac.boxes())
+		}
+		entries, _ := os.ReadDir(w.mac.hop)
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".hop-new-") || strings.HasPrefix(e.Name(), "client-notes.v") {
+				t.Errorf("a version was saved: %s", e.Name())
+			}
+		}
+	})
+
+	step("Tasks_DeviceGoneMidRun_ToldItCannotBeReached_LeftOversGoAtStart_D38", func(t *testing.T) {
+		w.switchAction("maya", "project-atlas", "ask", true)
+		defer w.switchAction("maya", "project-atlas", "ask", false)
+		id := w.taskID(w.taskRequest("sana", "maya", "project-atlas", "ask", think(nil)))
+		w.decide("maya", id, "allow")
+		running(t, "sana", id)
+		eventually(t, 20*time.Second, "a box on the Home server", func() bool { return len(w.home.boxes()) > 0 })
+		w.home.kill()
+		w.setBack(t, "last_seen", w.home.deviceID, 120)
+		var res map[string]any
+		eventually(t, 20*time.Second, "the server ends the run", func() bool {
+			res = w.taskGet("sana", id)
+			return res["status"] != "working"
+		})
+		text, out := completed(t, res)
+		equal(t, "told", fmt.Sprint(text, " ", out["state"]), "The owner's device cannot be reached right now. failed")
+		left := w.home.boxes()
+		if len(left) == 0 {
+			t.Fatal("no box was left by the client killed outright")
+		}
+		w.home.run()
+		if got := w.home.boxes(); len(got) != 0 {
+			t.Errorf("the boxes left are not gone at the start: %v", got)
+		}
+	})
+
+	step("Tasks_AnotherAccountCannotReadTheTask", func(t *testing.T) {
+		res, e := w.task("sana", "tasks/get", map[string]any{"taskId": tasksEx02})
+		if res != nil || e == nil || e["code"] != float64(-32602) || e["message"] != "Failed to retrieve task: Task not found" {
+			t.Fatalf("Sana reads Dev's task: %v %v", res, e)
+		}
+	})
+
+	step("OldProtocol_NoTasks_TheOldAnswers", func(t *testing.T) {
+		req := newRequest(t, "POST", w.url+"/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+			"params": map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "0"}}})
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+w.p["sana"].key)
+		r := send(t, req)
+		if r.status != 200 || !strings.Contains(r.text, `"protocolVersion":"2025-11-25"`) {
+			t.Fatalf("initialize: %d %s", r.status, r.text)
+		}
+		args := map[string]any{"person": "maya", "resource": "resume-2026.pdf", "action": "read"}
+		text, raw, bad := w.mcp("sana", "hop_request", args, "MCP-Protocol-Version", "2025-11-25")
+		var o outcome
+		json.Unmarshal(raw, &o)
+		o.text, o.bad = text, bad
+		told(t, o, "waiting", "Access request not approved yet.")
+		if strings.Contains(string(raw), "taskId") {
+			t.Fatalf("a task on the old protocol: %s", raw)
+		}
+		w.decide("maya", o.ID, "deny")
+	})
+
 	step("Rules_OneSentenceTwoRules_D09", func(t *testing.T) {
 		w.switchAction("maya", "project-atlas", "write", true)
 		c := w.say(sayTwo).shown(t)
@@ -1129,8 +1334,7 @@ func TestE2E(t *testing.T) {
 
 	step("Boxes_AreRemovedAfterEachRun_03", func(t *testing.T) {
 		for _, c := range []*hopClient{w.mac, w.home, w.mac2} {
-			left, _ := filepath.Glob(filepath.Join(c.dir, "tmp", "hop-run-*"))
-			if len(left) != 0 {
+			if left := c.boxes(); len(left) != 0 {
 				t.Fatalf("boxes left on %s: %v", c.ident, left)
 			}
 		}
