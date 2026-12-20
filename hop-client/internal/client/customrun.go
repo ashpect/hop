@@ -238,11 +238,11 @@ func checkRun(rec agent.Record, b bound, filled json.RawMessage, stated []wire.F
 	}
 	fields := map[string]string{}
 	for _, n := range names {
-		var s string
-		if json.Unmarshal(answer[n], &s) != nil {
+		var s *string // a null decodes to nil, never to ""
+		if json.Unmarshal(answer[n], &s) != nil || s == nil {
 			return nil, "The field " + n + " is not text."
 		}
-		fields[n] = s
+		fields[n] = *s
 	}
 	for _, n := range names {
 		if utf8.RuneCountInString(fields[n]) > 2000 {

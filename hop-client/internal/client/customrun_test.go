@@ -248,6 +248,7 @@ func TestCheckRun_EachMiss(t *testing.T) {
 			r.Done.Structured = json.RawMessage(`{"slots": "x", "note": "y", "owner": "maya"}`)
 		}, "The answer does not have exactly the fields slots, note."},
 		{"R14", func(r *agent.Record) { r.Done.Structured = json.RawMessage(`{"slots": ["x"], "note": "y"}`) }, "The field slots is not text."},
+		{"R14 null", func(r *agent.Record) { r.Done.Structured = json.RawMessage(`{"slots": "x", "note": null}`) }, "The field note is not text."},
 		{"R15 field", func(r *agent.Record) {
 			r.Done.Structured, _ = json.Marshal(map[string]string{"slots": strings.Repeat("x", 2001), "note": "y"})
 		}, "The field slots is longer than 2000 characters."},
