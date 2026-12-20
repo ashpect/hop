@@ -703,7 +703,7 @@ Errors: 400 `outcome must be ran or failed`, 400 `kind does not fit what <action
 
 ### A custom resource that Claude Code set up: the agents' requests
 
-On the owner's Mac, Claude Code drafts a custom resource with the owner and calls `hop_propose_resource` of `hop mcp` (`docs/client.md`). The client tries it there with every call stopped, keeps the draft, and sends a copy to the server as a proposal. The owner approves it on any device or the web; the device then registers its own draft. These blocks were run as written against a server of this build, Studio's credential standing in for the device that holds the draft.
+On the owner's Mac, Claude Code drafts a custom resource with the owner and calls `hop_propose_resource` of `hop mcp` (`docs/client.md`). The client tries it there with every call stopped, keeps the draft, and sends a copy to the server as a proposal. The owner approves it on any device or the web; the device then registers its own draft. Studio's credential stands in for the device that holds the draft. Unlike the rest of this file, these blocks were run against a scratch server of this build with Studio registered by hand, not in the story's own run.
 
 `POST /api/v1/client/proposals` (the device credential only, no CORS): the draft, with an id the device made.
 
@@ -788,19 +788,24 @@ Errors of decide: 400 `Invalid JSON payload`, 400 `proposal_id is required`, 400
 
 ```bash
 curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -H "Content-Type: application/json" -d '{"resources": [
+  {"key": "calendar", "name": "Calendar", "kind": "custom", "about": "Set up by hand",
+   "actions": [{"name": "find a free slot",
+     "needs": {"kind": "params", "params": [{"name": "day", "type": "date"}, {"name": "length", "type": "one_of", "choices": ["15 minutes", "30 minutes", "60 minutes"]}]},
+     "gives": {"kind": "fields", "fields": [{"name": "slots", "about": "a list of start and end times"}]}}]},
   {"key": ".custom-5f2c9a1b7e30", "name": "Work calendar", "kind": "custom", "about": "Set up by Claude Code",
    "proposal": "c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55",
    "actions": [{"name": "find a free slot",
      "needs": {"kind": "params", "params": [{"name": "day", "type": "date"}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}]},
      "gives": {"kind": "fields", "fields": [{"name": "slots", "about": "a list of start and end times"}]}}]}]}'
-# {"resources":[{"key":".custom-5f2c9a1b7e30","id":"<uuid>","name":"Work calendar","actions":[{"name":"find a free slot","on":false}]}]}
+# {"resources":[{"key":"calendar","id":"<uuid>","name":"Calendar","actions":[{"name":"find a free slot","on":true}]},
+#   {"key":".custom-5f2c9a1b7e30","id":"<uuid>","name":"Work calendar","actions":[{"name":"find a free slot","on":false}]}]}
 curl -s $HOP/api/v1/resources -H "Authorization: Bearer $MAYA" \
-  | jq -c '.resources[] | {name, about, setup: (.setup | {proposal_id, agent, server_words, approved_at, waiting})}'
+  | jq -c '.resources[] | select(.setup != null) | {name, about, setup: (.setup | {proposal_id, agent, server_words, approved_at, waiting})}'
 # {"name":"Work calendar","about":"Set up by Claude Code","setup":{"proposal_id":"c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55",
 #   "agent":"Claude Code","server_words":"Google Calendar","approved_at":"...","waiting":null}}
 ```
 
-(A real device's whole list holds its files too: this one call stands in for it.) A connection never sees any of it: `hop_offers` shows the action's name, needs and gives as for any resource, never the prompt, the tool, the arguments, the server, the agent or the device.
+The list is the device's whole list, so Studio's Calendar is in it beside the new one (a real device's list holds its files too). A connection never sees any of it: `hop_offers` shows the action's name, needs and gives as for any resource, never the prompt, the tool, the arguments, the server, the agent or the device.
 
 ## `/mcp` on the newer protocol: tasks
 
