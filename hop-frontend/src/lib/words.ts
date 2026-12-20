@@ -187,5 +187,22 @@ export const FILE_ACTION_WORDS: Record<string, string> = {
 export const setRuleText = (p: Person, act_phrase: string, resource: string): string =>
   `Let ${nameOf(p)} ${act_phrase} ${resource} `;
 
+/** an agent's own request (words.Proposal): "Claude Code is requesting to add Calendar" */
+export const proposalSentence = (agent: string, kind: "add" | "change", name: string): Sentence =>
+  join(mark("who", agent), plain(" is requesting to "), mark("act", kind), plain(" "), mark("res", name));
+
+/** the toast after the owner answers an agent's request (custom resources contract 7.3, 7.4) */
+export function proposalAnswered(p: { kind: "add" | "change"; name: string; device: { name: string } }, answer: "approve" | "deny"): string {
+  if (answer === "deny") return "Denied. Nothing changes.";
+  return p.kind === "add"
+    ? `Approved. ${p.name} shows in Resources once ${p.device.name} has it, with every action off.`
+    : `Approved. The new ${p.name} takes the place of the old one once ${p.device.name} has it.`;
+}
+
+/** what "Add a custom resource" says to tell Claude Code: the owner's words,
+    trimmed, with no full stop of their own, or the first idea's */
+export const setUpSentence = (what: string, idea: string): string =>
+  `Set up a custom resource in hop: ${(what.trim() || idea).replace(/[.\s]+$/, "")}.`;
+
 /** "read event titles" as a label: "Read event titles" */
 export const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);

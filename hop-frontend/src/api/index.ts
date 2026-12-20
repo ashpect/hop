@@ -7,7 +7,8 @@ import { makeWorld } from "./fixtures";
 import type {
   ActivityResponse, ConnectionsResponse,
   ConversationResponse, DecideResponse, Device, DeviceDecideResponse, DeviceInfoResponse, DevicesResponse,
-  GoogleOn, GoogleSwapRequest, GoogleSwapResponse, GrantsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, RegisterRequest, RegisterResponse,
+  GoogleOn, GoogleSwapRequest, GoogleSwapResponse, GrantsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, Proposal, ProposalResponse,
+  RegisterRequest, RegisterResponse,
   Resource, ResourcesResponse, RevokeEverythingResponse, RevokeRuleResponse, Rule, RulesResponse, ServerChange, SetupRequest, SetupStatus,
   WaitingResponse,
 } from "./types";
@@ -37,6 +38,11 @@ const real = {
   /* what waits on the owner, and the answer (3.4, 3.5) */
   waiting: () => get<WaitingResponse>(`${V1}/requests`),
   decide: (request_id: string, answer: "allow" | "deny") => post<DecideResponse>(`${V1}/requests/decide`, { request_id, answer }),
+
+  /* the agents' requests: custom resources (contract 5.5) */
+  proposal: (id: string) => get<Proposal>(`${V1}/proposals/detail?id=${encodeURIComponent(id)}`),
+  decideProposal: (proposal_id: string, answer: "approve" | "deny") =>
+    post<ProposalResponse>(`${V1}/proposals/decide`, { proposal_id, answer }),
 
   /* grants (3.6) */
   grants: (q: GrantsQuery = {}) => get<GrantsResponse>(`${V1}/grants${query(q)}`),

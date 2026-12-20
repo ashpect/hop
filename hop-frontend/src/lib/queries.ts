@@ -11,6 +11,7 @@ import type { LoginItem } from "../api/types";
 import { toast } from "../components/Toast";
 import { signOut } from "./auth";
 import { askShell, hasDoor, hasShell, useMode } from "./mode";
+import { proposalAnswered } from "./words";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, refetchInterval: false, staleTime: Infinity });
 export const useWaiting = (enabled = true) => useQuery({ queryKey: ["requests"], queryFn: api.waiting, enabled });
@@ -76,6 +77,22 @@ export function useRevokeGrant<T extends { id: number }>() {
 export function soonestFirst(a: { ends_at: string | null }, b: { ends_at: string | null }): number {
   const x = a.ends_at ?? "9999", y = b.ends_at ?? "9999";
   return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/** one agent's request, any state (custom resources contract 5.5) */
+export const useProposal = (id: string) => useQuery({ queryKey: ["proposal", id], queryFn: () => api.proposal(id) });
+
+/** Approve or Deny an agent's request on any device of the owner or the web.
+    Like useDecide it reads everything again (["requests"], ["resources"] and
+    ["proposal", id] among them); after runs once it is done. */
+export function useDecideProposal(after?: () => void) {
+  return useChange(
+    (v: { id: string; answer: "approve" | "deny" }) => api.decideProposal(v.id, v.answer),
+    ({ proposal: p }, v) => {
+      toast(proposalAnswered(p, v.answer), v.answer === "approve" ? "ok" : "");
+      after?.();
+    },
+  );
 }
 
 /** Allow or Deny on any device of the owner (contract 3.5) */
