@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -484,5 +485,31 @@ func TestWatcher_StoreUnreadableSendsNothing(t *testing.T) {
 	w := watcherWith(f, hopFolder(t), c)
 	if err := w.Once(context.Background()); err == nil || f.syncCount() != 0 {
 		t.Fatalf("%d syncs, %v", f.syncCount(), err)
+	}
+}
+
+func TestWork_FirstLookHasTheCustomResources(t *testing.T) {
+	f := newFakeServer(t)
+	root := t.TempDir()
+	s := Settings{Home: filepath.Join(root, "home"), Folder: filepath.Join(root, "hop"), Door: "127.0.0.1:0",
+		App: filepath.Join(root, "app"), ClaudeBin: filepath.Join(root, "no-claude"), FakeAgent: filepath.Join(root, "agent.json")}
+	os.WriteFile(s.FakeAgent, []byte(`{"answers": []}`), 0o600)
+	if _, err := SignIn(context.Background(), s, f.URL, "MacBook", nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := LoadConfig(s.Home)
+	c := &Customs{Home: s.Home, DeviceID: cfg.DeviceID}
+	live := liveOf(t, calendarDraft, "p-1")
+	c.update(func(st *customStore) { st.Resources = []customEntry{{Key: ".custom-1", Name: "Calendar", Live: &live}} })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := make(chan string, 1)
+	go Run(ctx, s, func(a string) { ready <- a })
+	<-ready
+	f.mu.Lock()
+	first := f.syncs[0]
+	f.mu.Unlock()
+	if got := keys(first); !slices.Equal(got, []string{".custom-1"}) || first[0].Proposal != "p-1" {
+		t.Fatalf("the first look registered %v", got)
 	}
 }

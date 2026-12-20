@@ -1,0 +1,351 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/agent"
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
+)
+
+// scopedSpy counts the scoped runs and listings that reach the agent.
+type scopedSpy struct {
+	mu       sync.Mutex
+	runs     int
+	listings int
+	jobs     []agent.CustomJob
+	inner    agent.Scoped
+}
+
+func (s *scopedSpy) Custom(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
+	s.mu.Lock()
+	s.runs++
+	s.jobs = append(s.jobs, j)
+	s.mu.Unlock()
+	return s.inner.Custom(ctx, j)
+}
+
+func (s *scopedSpy) Servers(ctx context.Context, dir, tmp string) ([]agent.ServerState, error) {
+	s.mu.Lock()
+	s.listings++
+	s.mu.Unlock()
+	return s.inner.Servers(ctx, dir, tmp)
+}
+
+func fakeScoped(t *testing.T, script string) *agent.Fake {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "agent.json")
+	os.WriteFile(p, []byte(script), 0o600)
+	f, err := agent.LoadFake(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+const scopedScript = `{"answers": [],
+  "connectors": [{"name": "claude.ai Google Calendar", "status": "connected"}, {"name": "claude.ai Gmail", "status": "connected"}],
+  "custom": [{"when": "find the free times", "fields": {"slots": "2026-12-21T10:00 to 2026-12-21T10:30"}, "other_tools": ["create_event"]}]}`
+
+// customSetup is a runner with this device's store: Calendar (a connector)
+// and Office printer (a url server), both live.
+type customSetup struct {
+	r      *Runner
+	spy    *scopedSpy
+	agent  *spy
+	c      *Customs
+	f      *fakeServer
+	boxes  string
+	cal    Live
+	printr Live
+}
+
+func newCustomSetup(t *testing.T, script string) *customSetup {
+	t.Helper()
+	s := newSetup(t)
+	c := storeFor(t, s.f)
+	cal, printr := liveOf(t, calendarDraft, "p-cal"), liveOf(t, printerDraft, "p-printer")
+	c.update(func(st *customStore) {
+		st.Resources = []customEntry{{Key: ".custom-cal", Name: "Calendar", Live: &cal}, {Key: ".custom-printer", Name: "Office printer", Live: &printr}}
+	})
+	sp := &scopedSpy{inner: fakeScoped(t, script)}
+	s.r.Custom, s.r.Scoped = c.Live, sp
+	return &customSetup{r: s.r, spy: sp, agent: s.agent, c: c, f: s.f, boxes: s.tempRoot, cal: cal, printr: printr}
+}
+
+// customRun is a run of a custom action as the server hands it out.
+func customRun(id, key string, l Live, action string, on bool, params map[string]string) wire.Run {
+	run := wire.Run{RequestID: id, Resource: wire.RunResource{Key: key, Name: l.Draft.Name, Kind: "custom"},
+		Inputs: wire.Inputs{Params: params}, Deadline: time.Now().Add(150 * time.Second).UTC().Format(time.RFC3339)}
+	for _, a := range l.Draft.Actions {
+		if a.Name == action {
+			run.Action = wire.RunAction{Name: a.Name, Needs: needsOf(a), Gives: givesOf(a), On: on}
+		}
+	}
+	if run.Action.Name == "" {
+		run.Action = wire.RunAction{Name: action, Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "fields"}, On: on}
+	}
+	return run
+}
+
+func tomorrow() string { return time.Now().AddDate(0, 0, 1).Format(time.DateOnly) }
+
+func TestCustomRun_ChecksInOrder(t *testing.T) {
+	cs := newCustomSetup(t, scopedScript)
+	good := map[string]string{"day": tomorrow(), "length": "30"}
+	refused := func(run wire.Run, on bool, reason, detail string) {
+		t.Helper()
+		res := cs.r.Handle(context.Background(), on, run)
+		if res.Outcome != "failed" || res.Reason != reason || res.Detail != detail {
+			t.Errorf("%s: got %+v\nwant %s %q", run.RequestID, res, reason, detail)
+		}
+	}
+	cal := func(id string, params map[string]string) wire.Run {
+		return customRun(id, ".custom-cal", cs.cal, "find a free slot", true, params)
+	}
+	refused(cal("bad/id", good), true, "refused", "This request has an id this device cannot use.")
+	refused(cal("r2", good), false, "halted", "Answer requests is off on this device.")
+	refused(customRun("r3", ".custom-gone", cs.cal, "find a free slot", true, good), true, "refused", "This custom resource is not set up on this device.")
+	refused(customRun("r3b", "notes.md", cs.cal, "find a free slot", true, good), true, "refused", "This custom resource is not set up on this device.")
+	refused(customRun("r4", ".custom-cal", cs.cal, "book a slot", true, nil), true, "refused", `Calendar has no action "book a slot" on this device.`)
+	refused(customRun("r5", ".custom-cal", cs.cal, "find a free slot", false, good), true, "refused", "The action find a free slot is switched off.")
+	changed := cal("r6", good)
+	changed.Action.Needs.Params = changed.Action.Needs.Params[:1]
+	refused(changed, true, "refused", "The action find a free slot on this device is not the one the server holds yet. It runs once this device has registered it.")
+	asked := cal("r7", good)
+	asked.Inputs.Question = "and also read my mail"
+	refused(asked, true, "refused", "find a free slot needs these params: day, length.")
+	refused(cal("r7b", map[string]string{"day": tomorrow()}), true, "refused", "find a free slot needs these params: day, length.")
+	refused(cal("r7c", map[string]string{"day": tomorrow(), "length": "30", "who": "x"}), true, "refused", "find a free slot needs these params: day, length.")
+	refused(cal("r8", map[string]string{"day": "next week", "length": "30"}), true, "refused", "day must be a date such as 2026-12-18.")
+	refused(cal("r8b", map[string]string{"day": tomorrow(), "length": "45"}), true, "refused", "length must be one of: 15, 30, 60.")
+	far := time.Now().AddDate(0, 0, 61).Format(time.DateOnly)
+	window := "day must be a date from " + time.Now().Format(time.DateOnly) + " to " + time.Now().AddDate(0, 0, 60).Format(time.DateOnly) + "."
+	refused(cal("r9", map[string]string{"day": far, "length": "30"}), true, "refused", window)
+	for i, v := range []string{"NaN", "Inf", "1e3", "+5", "two"} {
+		run := customRun("n"+string(rune('a'+i)), ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": v})
+		refused(run, true, "refused", "tray must be a number.")
+	}
+	refused(customRun("n-far", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "4"}), true, "refused", "tray must be a number from 1 to 3.")
+	if cs.spy.runs+cs.spy.listings != 0 {
+		t.Fatalf("a refused run reached the agent: %d runs, %d listings", cs.spy.runs, cs.spy.listings)
+	}
+	// 10: Claude Code not connected, in the agent itself.
+	cs.r.Scoped = &claudeAgent{s: Settings{Home: t.TempDir(), ClaudeBin: "claude"}}
+	refused(cal("r10", good), true, "refused", "Claude Code is not connected on this device.")
+	refused(customRun("r10b", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "2"}), true, "refused", "Claude Code is not connected on this device.")
+}
+
+func TestCustomRun_FakeGivesFields(t *testing.T) {
+	cs := newCustomSetup(t, scopedScript)
+	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
+	if res.Outcome != "ran" || res.Kind != "fields" || len(res.Fields) != 1 || res.Fields["slots"] != "2026-12-21T10:00 to 2026-12-21T10:30" || res.Text != "" {
+		t.Fatalf("got %+v", res)
+	}
+	j := cs.spy.jobs[0]
+	want, _ := fill(cs.cal.Draft.Actions[0], map[string]string{"day": tomorrow(), "length": "30"})
+	if j.Mode != "run" || string(j.Arguments) != string(want) || j.Tool != "mcp__claude_ai_Google_Calendar__suggest_time" ||
+		j.Server.Name != "claude.ai Google Calendar" || len(j.Deny) != 1 || j.Deny[0] != "claude.ai Gmail" || cs.spy.listings != 1 {
+		t.Fatalf("the job: %+v, %d listings", j, cs.spy.listings)
+	}
+	// A url server: no listing, the server named custom.
+	res = cs.r.Handle(context.Background(), true, customRun("r2", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "2"}))
+	if res.Outcome != "ran" || res.Fields["pages"] != "fake pages" || cs.spy.listings != 1 {
+		t.Fatalf("url: %+v, %d listings", res, cs.spy.listings)
+	}
+	if j := cs.spy.jobs[1]; j.Server != (agent.Server{Kind: "url", Name: "custom", URL: "https://printer.example.com/mcp"}) || j.Tool != "mcp__custom__paper_status" ||
+		string(j.Arguments) != `{"tray":2,"unit":"pages"}` {
+		t.Fatalf("url job: %+v %s", j.Server, j.Arguments)
+	}
+}
+
+func TestCustomRun_ListsConnectorsFirst(t *testing.T) {
+	cs := newCustomSetup(t, `{"answers": [], "connectors": [{"name": "claude.ai Google Calendar", "status": "needs-auth"}, {"name": "claude.ai Gmail", "status": "connected"}]}`)
+	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
+	if res.Outcome != "failed" || res.Reason != "run_failed" || res.Detail != "The run did not connect to Google Calendar." || cs.spy.runs != 0 || cs.spy.listings != 1 {
+		t.Fatalf("got %+v, %d runs", res, cs.spy.runs)
+	}
+}
+
+func TestCustomRun_RemovesItsBox(t *testing.T) {
+	cs := newCustomSetup(t, scopedScript)
+	for _, id := range []string{"r1", "r2"} {
+		cs.r.Handle(context.Background(), true, customRun(id, ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
+	}
+	if len(cs.spy.jobs) != 2 || cs.spy.jobs[0].Dir == "" {
+		t.Fatalf("%d runs", len(cs.spy.jobs))
+	}
+	for _, j := range cs.spy.jobs {
+		if _, err := os.Stat(filepath.Dir(j.Dir)); err == nil {
+			t.Fatalf("the box %s is still there", j.Dir)
+		}
+	}
+	if entries, _ := os.ReadDir(cs.boxes); len(entries) != 0 {
+		t.Fatalf("left in the box root: %v", entries)
+	}
+}
+
+// goodRecord is a run's record where every check passes.
+func goodRecord() agent.Record {
+	return agent.Record{Started: true, Servers: []agent.ServerState{{Name: "claude.ai Google Calendar", Status: "connected"}},
+		Tools: []string{"mcp__claude_ai_Google_Calendar__suggest_time", "StructuredOutput"},
+		Calls: []agent.Call{{Tool: "mcp__claude_ai_Google_Calendar__suggest_time", Input: json.RawMessage(`{"d": 30, "a": "x"}`), Answered: true,
+			Text: `{"slots": []}`, Decision: "accept", Source: "hook"}, {Tool: "StructuredOutput", Input: json.RawMessage(`{}`), Answered: true}},
+		Done: &agent.Done{Subtype: "success", Structured: json.RawMessage(`{"slots": "10:00 to 10:30", "note": "none"}`)}}
+}
+
+func TestCheckRun_EachMiss(t *testing.T) {
+	b := boundOf(wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}, "mcp__claude_ai_Google_Calendar__suggest_time")
+	filled := json.RawMessage(`{"a":"x","d":30}`)
+	stated := []wire.Field{{Name: "slots", About: "times"}, {Name: "note", About: "a note"}}
+	if fields, problem := checkRun(goodRecord(), b, filled, stated); problem != "" || fields["slots"] != "10:00 to 10:30" || fields["note"] != "none" {
+		t.Fatalf("a good run: %v %s", fields, problem)
+	}
+	bound := "mcp__claude_ai_Google_Calendar__suggest_time"
+	cases := []struct {
+		name   string
+		change func(r *agent.Record)
+		want   string
+	}{
+		{"R1", func(r *agent.Record) { r.Started = false }, "The run did not start."},
+		{"R2 two", func(r *agent.Record) {
+			r.Servers = append(r.Servers, agent.ServerState{Name: "claude.ai Gmail", Status: "connected"})
+		}, "The run did not connect to Google Calendar."},
+		{"R2 other", func(r *agent.Record) { r.Servers[0].Name = "claude.ai Gmail" }, "The run did not connect to Google Calendar."},
+		{"R2 status", func(r *agent.Record) { r.Servers[0].Status = "pending" }, "The run did not connect to Google Calendar."},
+		{"R3", func(r *agent.Record) { r.Tools = []string{"StructuredOutput"} }, "The run did not have the tool suggest_time."},
+		{"R4 not MCP", func(r *agent.Record) { r.Tools = append(r.Tools, "Bash") }, "The run had another tool: Bash."},
+		{"R4 other server", func(r *agent.Record) { r.Tools = append(r.Tools, "mcp__claude_ai_Gmail__send") }, "The run had another tool: mcp__claude_ai_Gmail__send."},
+		{"R5", func(r *agent.Record) {
+			r.Tools = append(r.Tools, "mcp__claude_ai_Google_Calendar__create_event")
+			r.Calls = append(r.Calls, agent.Call{Tool: "mcp__claude_ai_Google_Calendar__create_event"})
+		}, "The run called another tool: mcp__claude_ai_Google_Calendar__create_event."},
+		{"R6 none", func(r *agent.Record) { r.Calls = r.Calls[1:] }, "The run did not call suggest_time."},
+		{"R6 twice", func(r *agent.Record) { r.Calls = append(r.Calls, r.Calls[0]) }, "The run called suggest_time 2 times."},
+		{"R7", func(r *agent.Record) { r.Calls[0].Input = json.RawMessage(`{"a":"x","d":"30"}`) }, "The run called suggest_time with other arguments than hop gave."},
+		{"R8 config", func(r *agent.Record) { r.Calls[0].Source = "config" }, "The call of suggest_time was not let through by hop’s check."},
+		{"R8 reject", func(r *agent.Record) { r.Calls[0].Decision = "reject" }, "The call of suggest_time was not let through by hop’s check."},
+		{"R9 error", func(r *agent.Record) { r.Calls[0].IsError = true }, "suggest_time gave back an error."},
+		{"R9 no answer", func(r *agent.Record) { r.Calls[0].Answered = false }, "suggest_time gave back an error."},
+		{"R9 big", func(r *agent.Record) { r.Calls[0].Text = strings.Repeat("é", 50001) }, "suggest_time gave back more than the run can read."},
+		{"R9 saved", func(r *agent.Record) {
+			r.Calls[0].Text = "Error: result (116,963 characters) exceeds maximum allowed tokens. Failed to save output to file"
+		}, "suggest_time gave back more than the run can read."},
+		{"R10 none", func(r *agent.Record) { r.Done = nil }, "The run did not end with an answer."},
+		{"R10 subtype", func(r *agent.Record) { r.Done.Subtype = "error_max_turns" }, "The run did not end with an answer."},
+		{"R10 error", func(r *agent.Record) { r.Done.IsError = true }, "The run did not end with an answer."},
+		{"R11", func(r *agent.Record) { r.Done.Denials = 1 }, "A call was refused in the run."},
+		{"R12 none", func(r *agent.Record) { r.Done.Structured = nil }, "The run gave back no fields."},
+		{"R12 list", func(r *agent.Record) { r.Done.Structured = json.RawMessage(`["10:00"]`) }, "The run gave back no fields."},
+		{"R13 missing", func(r *agent.Record) { r.Done.Structured = json.RawMessage(`{"slots": "x"}`) }, "The answer does not have exactly the fields slots, note."},
+		{"R13 more", func(r *agent.Record) {
+			r.Done.Structured = json.RawMessage(`{"slots": "x", "note": "y", "owner": "maya"}`)
+		}, "The answer does not have exactly the fields slots, note."},
+		{"R14", func(r *agent.Record) { r.Done.Structured = json.RawMessage(`{"slots": ["x"], "note": "y"}`) }, "The field slots is not text."},
+		{"R15 field", func(r *agent.Record) {
+			r.Done.Structured, _ = json.Marshal(map[string]string{"slots": strings.Repeat("x", 2001), "note": "y"})
+		}, "The field slots is longer than 2000 characters."},
+		{"R15 all", func(r *agent.Record) { // 2000 characters each, over 30000 bytes only once < takes 6 bytes
+			many := map[string]string{}
+			for _, n := range []string{"a", "b", "c"} {
+				many[n] = strings.Repeat("<", 2000)
+			}
+			r.Done.Structured, _ = json.Marshal(many)
+		}, "The fields are longer than hop can send."},
+	}
+	for _, c := range cases {
+		rec := goodRecord()
+		rec.Calls = append([]agent.Call{}, rec.Calls...)
+		rec.Servers = append([]agent.ServerState{}, rec.Servers...)
+		done := *rec.Done
+		rec.Done = &done
+		c.change(&rec)
+		fields := stated
+		if c.name == "R15 all" {
+			fields = []wire.Field{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+		}
+		if _, got := checkRun(rec, b, filled, fields); got != c.want {
+			t.Errorf("%s: got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+	// R1 to R4 also stop a run on its first line.
+	if initRun(agent.Record{Started: true, Servers: goodRecord().Servers, Tools: []string{bound, "Read"}}, b) != "The run had another tool: Read." {
+		t.Error("the first line's check")
+	}
+	// The url kind: the server is named custom, said by its host.
+	u := boundOf(wire.ProposalServer{Kind: "url", URL: "https://printer.example.com/mcp"}, "mcp__custom__paper_status")
+	if got := initRun(agent.Record{Started: true, Servers: []agent.ServerState{{Name: "cal", Status: "connected"}}}, u); got != "The run did not connect to the server at printer.example.com." {
+		t.Errorf("url: %q", got)
+	}
+}
+
+// dryRecord is a dry run's record where every check passes.
+func dryRecord(args string) agent.Record {
+	return agent.Record{Started: true, Servers: []agent.ServerState{{Name: "claude.ai Google Calendar", Status: "connected"}},
+		Tools: []string{"StructuredOutput", "mcp__claude_ai_Google_Calendar__create_event", "mcp__claude_ai_Google_Calendar__suggest_time"},
+		Calls: []agent.Call{{Tool: "mcp__claude_ai_Google_Calendar__suggest_time", Input: json.RawMessage(args), Answered: true, IsError: true,
+			Text:     "PreToolUse:mcp__claude_ai_Google_Calendar__suggest_time hook error: [/x/hop check-call refuse]: hop: this is a dry run; the call was not sent",
+			Decision: "reject", Source: "hook"}},
+		Done: &agent.Done{Subtype: "success", Denials: 1}}
+}
+
+func TestCheckDry_EachMiss(t *testing.T) {
+	d := draftOf(t, calendarDraft)
+	a := d.Actions[0]
+	values := map[string]string{"day": "2026-12-21", "length": "15"}
+	sample, _ := fill(a, values)
+	said := []string{"day = 2026-12-21", "length = 15"}
+	b := boundOf(wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}, a.Tool)
+	others, problem := checkDry(dryRecord(string(sample)), b, a, sample, said)
+	if problem != "" || len(others) != 1 || others[0] != "mcp__claude_ai_Google_Calendar__create_event" {
+		t.Fatalf("a good dry run: %v %s", others, problem)
+	}
+	cases := []struct {
+		name   string
+		change func(r *agent.Record)
+		want   string
+	}{
+		{"DR2", func(r *agent.Record) { r.Servers = nil }, "the dry run of find a free slot did not connect to Google Calendar."},
+		{"DR2 not started", func(r *agent.Record) { r.Started = false }, "the dry run of find a free slot did not connect to Google Calendar."},
+		{"DR3", func(r *agent.Record) { r.Tools = r.Tools[:2] }, "Google Calendar has no tool suggest_time. Its tools are: create_event."},
+		{"DR10", func(r *agent.Record) { r.Tools = append(r.Tools, "Bash") },
+			"the dry run of find a free slot had a tool that is not of Google Calendar: Bash. hop cannot run it this way."},
+		{"DR4", func(r *agent.Record) { r.Calls = nil }, "the dry run of find a free slot made no call of suggest_time. Check that its prompt and arguments fit the tool."},
+		{"DR5", func(r *agent.Record) { r.Calls[0].Input = json.RawMessage(`{"wrong": true}`) },
+			`the dry run of find a free slot called suggest_time with other arguments than the ones your template gives. hop filled them with day = 2026-12-21 and length = 15 as ` +
+				string(sample) + ` and the call carried {"wrong":true}.`},
+		{"DR6", func(r *agent.Record) {
+			r.Calls = append(r.Calls, agent.Call{Tool: "mcp__claude_ai_Google_Calendar__create_event", Answered: true, IsError: true, Decision: "reject", Source: "hook"})
+		}, "the dry run of find a free slot tried another tool: mcp__claude_ai_Google_Calendar__create_event."},
+		{"DR7 sent", func(r *agent.Record) { r.Calls[0].IsError, r.Calls[0].Decision = false, "accept" },
+			"the dry run of find a free slot was not stopped before the call. hop takes nothing from this draft."},
+		{"DR7 config", func(r *agent.Record) { r.Calls[0].Source = "config" },
+			"the dry run of find a free slot was not stopped before the call. hop takes nothing from this draft."},
+		{"DR9 spawn", func(r *agent.Record) {
+			r.Calls[0].Text = `PreToolUse:x hook error: failed; blocking because onFailure is "block" / Error occurred while executing hook command: failed to spawn ENOENT`
+		}, "the dry run of find a free slot could not start hop's check of the call."},
+	}
+	for _, c := range cases {
+		rec := dryRecord(string(sample))
+		c.change(&rec)
+		if _, got := checkDry(rec, b, a, sample, said); got != c.want {
+			t.Errorf("%s: got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+	// With no params, the values part is left out.
+	p := draftOf(t, printerDraft).Actions[0]
+	p.Params, p.Arguments = []DraftParam{}, json.RawMessage(`{"tray": 1}`)
+	ps, _ := fill(p, nil)
+	pb := boundOf(wire.ProposalServer{Kind: "url", URL: "https://printer.example.com/mcp"}, "mcp__custom__paper_status")
+	rec := agent.Record{Started: true, Servers: []agent.ServerState{{Name: "custom", Status: "connected"}}, Tools: []string{"mcp__custom__paper_status"},
+		Calls: []agent.Call{{Tool: "mcp__custom__paper_status", Input: json.RawMessage(`{"tray": 2}`)}}}
+	if _, got := checkDry(rec, pb, p, ps, nil); got != `the dry run of count pages left called paper_status with other arguments than the ones your template gives. hop filled them as {"tray":1} and the call carried {"tray":2}.` {
+		t.Errorf("no params: %q", got)
+	}
+}

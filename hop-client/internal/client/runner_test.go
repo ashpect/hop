@@ -128,10 +128,12 @@ func TestD24_HaltedRunsNothing(t *testing.T) {
 	s.refused(t, false, runOf("r2", "notes.md", "file", "read", true, wire.Inputs{}), "halted")
 }
 
+// TestD41_RefusesCustom: a custom resource this device's own agent did not
+// set up (one registered by hand, or by another client) is never run.
 func TestD41_RefusesCustom(t *testing.T) {
 	s := newSetup(t)
 	run := runOf("r1", "calendar", "custom", "find a free slot", true, wire.Inputs{Params: map[string]string{"day": "2026-12-18"}})
-	if res := s.refused(t, true, run, "refused"); !strings.Contains(res.Detail, "custom") {
+	if res := s.refused(t, true, run, "refused"); res.Detail != "This custom resource is not set up on this device." {
 		t.Fatalf("detail %q", res.Detail)
 	}
 	// A custom run with the key of a file is still refused.
