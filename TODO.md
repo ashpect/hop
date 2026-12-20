@@ -64,6 +64,8 @@ Found by the reviews of the build, all rated low; 25 to 35 are what the ping-bac
 37. An agent on the older protocol can keep many calls open at once: each waits up to 45 seconds, and a call it closed keeps waiting, since go-sdk does not tell the server. The same request sent again adds no row, so the daily limit of 300 does not count them. It was 110 seconds before this build. One waiting call per request would end it, but a call nobody reads would then take the result from the live one.
 38. Calls of one asker to one owner at the same moment wait for each other through the screen (up to 20 seconds each), so on the older protocol many such calls at once can answer later than 45 seconds after they began, and a take back waits too.
 39. The janitor's sweeps read the whole requests table every 10 seconds: no index on it starts with `state`. An index on `(state, done_at)` through `db.ensureIndex` would make them short; this build made no schema change.
+40. An ending the asker's agent never fetched answers the same request sent again for 24 hours. Seen in the live trial: a new Claude Code session was told "Denied by the owner." at once, for a denial of hours before, and its person read it as a fresh one.
+41. The server logs nothing for a request on `/mcp`, so which protocol a client used cannot be read from its log.
 
 ## Not tried yet
 
