@@ -321,10 +321,7 @@ func TestStart_FixesAMovedHopDevice(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, s, nil) }()
 	exe, _ := hopExe()
-	waitFor(t, "hop-device to be made again", func() bool {
-		data, _ := os.ReadFile(log)
-		return strings.Contains(string(data), "mcp add --transport stdio")
-	})
+	waitFor(t, "hop-device to be made again", func() bool { return readAgent(s.Home).DeviceExe == exe })
 	cancel()
 	<-done
 	data, _ := os.ReadFile(log)

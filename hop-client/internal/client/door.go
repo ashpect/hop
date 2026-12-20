@@ -564,6 +564,9 @@ func (d *Door) ensureDevice(ctx context.Context) {
 	if e.DeviceName != "" && e.DeviceExe == exe && e.DeviceHome == home && e.DeviceFolder == folder {
 		return
 	}
+	// A quit must not stop Claude Code between writing its entry and agents.json
+	// naming it: an entry nobody names is never removed. runCLI caps each call.
+	ctx = context.WithoutCancel(ctx)
 	if e.DeviceName != "" { // it moved: the entry this client added goes first
 		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", e.DeviceName)
 		d.saveDevice("", "", "", "")
