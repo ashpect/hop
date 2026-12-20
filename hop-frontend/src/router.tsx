@@ -13,6 +13,7 @@ import { Home } from "./rooms/Home";
 import { Requests } from "./rooms/Requests";
 import { Resources } from "./rooms/Resources";
 import { ResourcePage } from "./rooms/Resource";
+import { ProposalPage } from "./rooms/Proposal";
 import { People } from "./rooms/People";
 import { PersonPage } from "./rooms/Person";
 import { Rules } from "./rooms/Rules";
@@ -64,6 +65,7 @@ export function AppRoutes() {
           <Route path="/requests" element={<Requests />} />
           <Route path="/resources" element={<Resources />} />
           <Route path="/resources/:id" element={<ResourcePage />} />
+          <Route path="/proposals/:id" element={<ProposalPage />} />
           <Route path="/people" element={<People />} />
           <Route path="/people/:username" element={<PersonPage />} />
           <Route path="/rules" element={<Rules />} />

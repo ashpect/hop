@@ -63,3 +63,13 @@ describe("the landing page", () => {
       expect(renderPage(<AppRoutes />, mode, [], "/").words).not.toContain(HEADLINE);
   });
 });
+
+describe("the page of an agent's request", () => {
+  it("is /proposals/:id, inside the rooms", async () => {
+    const { makeWorld } = await import("./api/fixtures");
+    const p = await makeWorld().api.proposal("p-claude-notion");
+    const { words, html } = renderPage(<AppRoutes />, { kind: "fixtures" }, [[["proposal", p.id], p]], `/proposals/${p.id}`);
+    expect(html).toContain('class="rooms"');
+    expect(words).toContain("Claude Code is requesting to add Notion");
+  });
+});

@@ -1,45 +1,21 @@
 // A resource's page (hop-design.md 6.3, 02-resources.md "A resource's page"):
 // what others may do, each action with its switch; who holds what, with the
 // time left and Revoke; and the last things that happened on it. A custom
-// resource shows its actions as the server has them: what each needs and
-// gives back. Its prompts never reach the server, so none shows here.
-import { useParams } from "react-router-dom";
+// resource that an approved proposal defines shows each action as it was
+// approved: its prompt, read only, and the exact call, folded (custom
+// resources contract 7.5); a change that waits says so, with Review. One with
+// no setup shows what the server has: what each action needs and gives back.
+import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
-import type { Grant, Person, ResourceAction } from "../api/types";
+import type { Grant, Person } from "../api/types";
 import { useActivity, useChange, useDevices, useGrants, useResources, useRevokeGrant, soonestFirst } from "../lib/queries";
 import { ago, pie, timeLeft } from "../lib/time";
 import { useNow } from "../lib/useTick";
-import { FILE_ACTION_WORDS, deviceState, nameOf, paramWords, reachable, upperFirst } from "../lib/words";
+import { FILE_ACTION_WORDS, deviceState, nameOf, reachable, upperFirst } from "../lib/words";
 import { Avatar, Dot, Pie, Thing } from "../ui/marks";
+import { CustomAction } from "../ui/CustomAction";
 import { BackLink, Empty, Failed, StopButton, Switch } from "../ui/parts";
 import { Sentence } from "../ui/Sentence";
-
-function CustomAction({ a }: { a: ResourceAction }) {
-  return (
-    <>
-      <div className="field-group">
-        <span className="field-head">Required parameters for agent</span>
-        {a.needs.kind === "params" ? (
-          a.needs.params?.map((p) => (
-            <span key={p.name} className="field"><code>{p.name}</code>{paramWords(p)}</span>
-          ))
-        ) : (
-          <span className="field">None. It takes no input.</span>
-        )}
-      </div>
-      <div className="field-group">
-        <span className="field-head">Agent responds with</span>
-        {a.gives.kind === "fields" ? (
-          a.gives.fields?.map((f) => (
-            <span key={f.name} className="field"><code>{f.name}</code>{f.about}</span>
-          ))
-        ) : (
-          <span className="field">{a.gives_words}</span>
-        )}
-      </div>
-    </>
-  );
-}
 
 export function ResourcePage() {
   const { id = "" } = useParams();
@@ -65,6 +41,7 @@ export function ResourcePage() {
 
   const d = devices?.find((x) => x.id === r.device.id);
   const up = reachable(d);
+  const setup = r.setup ?? null; // an older server sends none
   // one entry per person, each with the actions they hold here
   const holders: { person: Person; grants: Grant[] }[] = [];
   for (const g of withGone(grants).sort(soonestFirst)) {
@@ -92,6 +69,12 @@ export function ResourcePage() {
         <div className="detail-cols">
           <div className="detail-main">
             <h3 className="h3">What others may do</h3>
+            {setup?.waiting && (
+              <p className="waits">
+                <span>{setup.agent} is requesting to change {r.name}.</span>
+                <Link className="link small" to={`/proposals/${setup.waiting}`}>Review →</Link>
+              </p>
+            )}
             <div className="box">
               {r.actions.map((a) => (
                 <div key={a.name}>
@@ -101,13 +84,22 @@ export function ResourcePage() {
                     <span className="act-state">{a.on ? "on" : "off"}</span>
                   </div>
                   <div className="act-body">
-                    {r.kind === "custom" ? <CustomAction a={a} /> : <p>{FILE_ACTION_WORDS[a.name] ?? a.gives_words}</p>}
+                    {r.kind === "custom" ? (
+                      <CustomAction a={a} s={setup?.actions.find((x) => x.name === a.name)} server={setup?.server_words} callOpen={false} />
+                    ) : <p>{FILE_ACTION_WORDS[a.name] ?? a.gives_words}</p>}
                   </div>
                 </div>
               ))}
             </div>
             {r.kind === "folder" && <p className="note" style={{ fontSize: 13 }}>A folder is one thing. Whatever is inside comes with it.</p>}
-            <p className="note">{r.kind === "custom" ? "Prompts stay on this device." : "Its path stays on this device."}</p>
+            {setup ? (
+              <>
+                <p className="note">To change it, ask {setup.agent}.</p>
+                <p className="note">Prompts are visible only to you.</p>
+              </>
+            ) : (
+              <p className="note">{r.kind === "custom" ? "Prompts stay on this device." : "Its path stays on this device."}</p>
+            )}
           </div>
 
           <div className="detail-side">
