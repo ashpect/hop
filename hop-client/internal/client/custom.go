@@ -1,0 +1,986 @@
+package client
+
+// Custom resources on this device (contract parts 2 and 4): the draft that
+// Claude Code proposes through hop mcp, its checks, the argument template,
+// the limits of each param, and the device's own store of what is live and
+// what waits for the owner.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"math"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
+)
+
+// Draft is a custom resource as hop_propose_resource takes it (contract 2.1).
+type Draft struct {
+	Name     string        `json:"name"`
+	Replaces string        `json:"replaces,omitempty"`
+	Server   DraftServer   `json:"server"`
+	Actions  []DraftAction `json:"actions"`
+}
+
+// DraftServer is where the tools are: a claude.ai connector, or a url.
+type DraftServer struct {
+	Kind string `json:"kind"` // connector | url
+	URL  string `json:"url,omitempty"`
+}
+
+// DraftAction is one action: one call of one tool.
+type DraftAction struct {
+	Name      string          `json:"name"`
+	Prompt    string          `json:"prompt"`
+	Changes   bool            `json:"changes"`
+	Tool      string          `json:"tool"`
+	Params    []DraftParam    `json:"params"`
+	Arguments json.RawMessage `json:"arguments"`
+	Fields    []wire.Field    `json:"fields"`
+}
+
+// DraftParam is one typed param, with its limits (decision D-7). Days are
+// read as numbers so that a part of a day is said plainly (F18).
+type DraftParam struct {
+	Name      string   `json:"name"`
+	Type      string   `json:"type"` // date | number | one_of
+	Choices   []string `json:"choices,omitempty"`
+	DaysBack  *float64 `json:"days_back,omitempty"`
+	DaysAhead *float64 `json:"days_ahead,omitempty"`
+	Least     *float64 `json:"least,omitempty"`
+	Most      *float64 `json:"most,omitempty"`
+}
+
+const (
+	customAgent = "Claude Code"
+	customAbout = "Set up by Claude Code"
+	maxCustom   = 20 // custom resources on one device, live or waiting
+	maxArgs     = 8192
+	maxDepth    = 8
+)
+
+var (
+	actionNameRule = regexp.MustCompile(`^[a-z][a-z0-9 '-]{0,63}$`)
+	fieldNameRule  = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
+	toolPartRule   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	ownToolRule    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	numberRule     = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+	dateRule       = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+	holeRule       = regexp.MustCompile(`^([a-z0-9_]{1,40})(?:([+-])([0-9]+)|(:number))?$`)
+)
+
+// decodeDraft reads the tool's arguments (step 1 of 3.6). It gives the
+// reason of a refusal, or "".
+func decodeDraft(raw json.RawMessage) (Draft, string) {
+	var d Draft
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&d); err != nil {
+		return d, "the draft is not the JSON this tool takes: " + err.Error() + "."
+	}
+	// The server trims names; so does hop, so the store and the server agree.
+	d.Name, d.Replaces = strings.TrimSpace(d.Name), strings.TrimSpace(d.Replaces)
+	return d, ""
+}
+
+// checkDraft is every check of the draft's form, F1 to F28 and N1, in the
+// order of the contract's table.
+func checkDraft(d *Draft) string {
+	if problem := checkForm(d); problem != "" {
+		return problem
+	}
+	for _, a := range d.Actions {
+		if problem := checkTemplate(a); problem != "" {
+			return problem
+		}
+	}
+	return ""
+}
+
+// neither is N1: a kind of MCP server this version does not take.
+func neither(given string) string {
+	return "this version of hop takes two kinds of MCP server: a claude.ai connector, named by its tools (mcp__claude_ai_<connector>__<tool>), " +
+		"or a server at an https address that needs no sign in. " + given + " is neither. Servers from your own Claude Code settings come later."
+}
+
+// checkForm is F1 to F20 and N1: the client's copy of the server's rules
+// (hop-backend/internal/app/client/check.go) and hop mcp's own. The watcher
+// checks every live draft with it before it registers it.
+func checkForm(d *Draft) string {
+	if n := utf8.RuneCountInString(d.Name); n < 1 || n > 60 || strings.Contains(d.Name, "/") || strings.ContainsFunc(d.Name, unicode.IsControl) {
+		return `the name must be 1 to 60 characters, with no "/".`
+	}
+	switch d.Server.Kind {
+	case "connector", "url":
+	default:
+		return neither(fmt.Sprintf("The kind %q", d.Server.Kind))
+	}
+	if d.Server.Kind == "url" && !serverURL(d.Server.URL) {
+		return "the url must be an https address, such as https://mcp.example.com/mcp."
+	}
+	if (d.Server.Kind == "connector") == (d.Server.URL != "") {
+		return "give a url for kind url only."
+	}
+	if len(d.Actions) < 1 || len(d.Actions) > 8 {
+		return "a resource has 1 to 8 actions."
+	}
+	names := map[string]bool{}
+	firstAction, firstPart := "", ""
+	for _, a := range d.Actions {
+		if !actionNameRule.MatchString(a.Name) || strings.Contains(a.Name, "  ") || strings.HasSuffix(a.Name, " ") {
+			return fmt.Sprintf(`the action name "%s" must be 1 to 64 characters of a-z, 0-9, spaces, ' and -, starting with a letter.`, a.Name)
+		}
+		if names[a.Name] {
+			return fmt.Sprintf(`the action name "%s" is used twice.`, a.Name)
+		}
+		names[a.Name] = true
+		if n := utf8.RuneCountInString(a.Prompt); n < 1 || n > 2000 || strings.ContainsFunc(a.Prompt, func(r rune) bool {
+			return unicode.IsControl(r) && r != '\n' && r != '\t'
+		}) {
+			return fmt.Sprintf("the prompt of %s must be 1 to 2000 characters.", a.Name)
+		}
+		if d.Server.Kind == "connector" {
+			part, _, ok := splitTool(a.Tool)
+			if !ok || len(a.Tool) > 200 {
+				return fmt.Sprintf("the tool of %s must be a tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time.", a.Name)
+			}
+			if !strings.HasPrefix(part, "claude_ai_") {
+				return neither(a.Tool)
+			}
+			if firstPart == "" {
+				firstAction, firstPart = a.Name, part
+			} else if part != firstPart {
+				return fmt.Sprintf("all actions of one resource use tools of one MCP server: %s uses %s and %s uses %s.", firstAction, firstPart, a.Name, part)
+			}
+		} else if !ownToolRule.MatchString(a.Tool) {
+			return fmt.Sprintf("the tool of %s must be the tool's own name as its server lists it, such as suggest_time.", a.Name)
+		}
+		if len(a.Params) > 8 {
+			return fmt.Sprintf("%s has at most 8 params.", a.Name)
+		}
+		params := map[string]bool{}
+		for _, p := range a.Params {
+			if problem := checkParam(a.Name, p, params); problem != "" {
+				return problem
+			}
+		}
+		if len(a.Fields) < 1 || len(a.Fields) > 12 || slices.ContainsFunc(a.Fields, badField(a.Fields)) {
+			return fmt.Sprintf("%s needs 1 to 12 fields, each with a name of 1 to 40 characters of a-z, 0-9 and _, used once, and an about of 1 to 100 characters.", a.Name)
+		}
+	}
+	return ""
+}
+
+// checkParam is F14 to F19 for one param.
+func checkParam(action string, p DraftParam, seen map[string]bool) string {
+	if !fieldNameRule.MatchString(p.Name) || seen[p.Name] {
+		return fmt.Sprintf(`the param "%s" of %s must be 1 to 40 characters of a-z, 0-9 and _, used once.`, p.Name, action)
+	}
+	seen[p.Name] = true
+	switch p.Type {
+	case "date", "number", "one_of":
+	default:
+		return fmt.Sprintf(`the param "%s" of %s must be of type date, number or one_of. Free text is not taken: a value could carry instructions.`, p.Name, action)
+	}
+	badChoice := func(c string) bool {
+		n := utf8.RuneCountInString(c)
+		return n < 1 || n > 60 || strings.TrimSpace(c) != c
+	}
+	if (p.Type == "one_of" && (len(p.Choices) < 1 || len(p.Choices) > 20 || slices.ContainsFunc(p.Choices, badChoice))) ||
+		(p.Type != "one_of" && p.Choices != nil) {
+		return fmt.Sprintf(`the param "%s" of %s needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`, p.Name, action)
+	}
+	days, bounds := p.DaysBack != nil || p.DaysAhead != nil, p.Least != nil || p.Most != nil
+	if (days && p.Type != "date") || (bounds && p.Type != "number") {
+		return "days_back and days_ahead are for a date param, least and most for a number param."
+	}
+	for _, v := range []*float64{p.DaysBack, p.DaysAhead} {
+		if v != nil && (*v != math.Trunc(*v) || *v < 0 || *v > 3650) {
+			return "days_back and days_ahead are whole numbers from 0 to 3650."
+		}
+	}
+	if p.Type == "number" {
+		least, most := orDefault(p.Least, 0), orDefault(p.Most, 1000000)
+		if math.IsInf(least, 0) || math.IsNaN(least) || math.IsInf(most, 0) || math.IsNaN(most) || least > most {
+			return "least must be a number not more than most."
+		}
+	}
+	return ""
+}
+
+func badField(all []wire.Field) func(wire.Field) bool {
+	return func(f wire.Field) bool {
+		n, same := utf8.RuneCountInString(f.About), 0
+		for _, g := range all {
+			if g.Name == f.Name {
+				same++
+			}
+		}
+		return !fieldNameRule.MatchString(f.Name) || same > 1 || n < 1 || n > 100
+	}
+}
+
+func orDefault(v *float64, def float64) float64 {
+	if v == nil {
+		return def
+	}
+	return *v
+}
+
+// serverURL is F3: an https address with a host, or a server on this Mac.
+func serverURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || len(s) > 500 || u.Hostname() == "" {
+		return false
+	}
+	if strings.HasPrefix(s, "https://") {
+		return true
+	}
+	return strings.HasPrefix(s, "http://") && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") && u.Port() != ""
+}
+
+// splitTool reads a tool's full name, mcp__<server>__<tool>.
+func splitTool(full string) (part, short string, ok bool) {
+	rest, ok := strings.CutPrefix(full, "mcp__")
+	if !ok {
+		return "", "", false
+	}
+	part, short, ok = strings.Cut(rest, "__")
+	return part, short, ok && toolPartRule.MatchString(part) && toolPartRule.MatchString(short)
+}
+
+// hole is one placeholder of a template string.
+type hole struct {
+	name  string
+	shift int  // days, for a date
+	num   bool // :number
+	text  string
+}
+
+// piece is a template string's literal text, or one placeholder.
+type piece struct {
+	lit  string
+	hole *hole
+}
+
+// pieces reads a template string (contract 2.4). bad is the text from a
+// brace that is not a placeholder, {{ or }}, to the next }, at most 40
+// characters.
+func pieces(s string) (out []piece, bad string) {
+	var lit strings.Builder
+	flush := func() {
+		if lit.Len() > 0 {
+			out = append(out, piece{lit: lit.String()})
+			lit.Reset()
+		}
+	}
+	for i := 0; i < len(s); {
+		switch {
+		case strings.HasPrefix(s[i:], "{{"):
+			lit.WriteByte('{')
+			i += 2
+		case strings.HasPrefix(s[i:], "}}"):
+			lit.WriteByte('}')
+			i += 2
+		case s[i] == '}':
+			return nil, "}"
+		case s[i] == '{':
+			end := strings.IndexByte(s[i+1:], '}')
+			if end < 0 {
+				return nil, cutRunes(s[i:], 40)
+			}
+			text := s[i+1 : i+1+end]
+			m := holeRule.FindStringSubmatch(text)
+			if m == nil {
+				return nil, cutRunes(s[i:i+2+end], 40)
+			}
+			h := &hole{name: m[1], num: m[4] != "", text: text}
+			if m[2] != "" {
+				n, err := strconv.Atoi(m[3])
+				if err != nil {
+					n = math.MaxInt32
+				}
+				if m[2] == "-" {
+					n = -n
+				}
+				h.shift = n
+			}
+			flush()
+			out = append(out, piece{hole: h})
+			i += end + 2
+		default:
+			lit.WriteByte(s[i])
+			i++
+		}
+	}
+	flush()
+	return out, ""
+}
+
+func cutRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// decodeTemplate reads a template, numbers kept as written.
+func decodeTemplate(raw json.RawMessage) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+func depth(v any) int {
+	d := 0
+	switch v := v.(type) {
+	case map[string]any:
+		for _, c := range v {
+			d = max(d, depth(c))
+		}
+		return d + 1
+	case []any:
+		for _, c := range v {
+			d = max(d, depth(c))
+		}
+		return d + 1
+	}
+	return 0
+}
+
+// walk visits every key and every string of a template, keys sorted.
+func walk(v any, key func(string), str func(string)) {
+	switch v := v.(type) {
+	case map[string]any:
+		ks := make([]string, 0, len(v))
+		for k := range v {
+			ks = append(ks, k)
+		}
+		sort.Strings(ks)
+		for _, k := range ks {
+			key(k)
+			walk(v[k], key, str)
+		}
+	case []any:
+		for _, c := range v {
+			walk(c, key, str)
+		}
+	case string:
+		str(v)
+	}
+}
+
+// checkTemplate is F21 to F28 for one action: of every problem in its
+// arguments, the one earliest in the contract's table is said.
+func checkTemplate(a DraftAction) string {
+	var buf bytes.Buffer
+	v, err := decodeTemplate(a.Arguments)
+	obj, isObj := v.(map[string]any)
+	if err != nil || !isObj || json.Compact(&buf, a.Arguments) != nil || buf.Len() > maxArgs || depth(obj) > maxDepth {
+		return fmt.Sprintf("the arguments of %s must be a JSON object of at most %d bytes and %d levels.", a.Name, maxArgs, maxDepth)
+	}
+	types := map[string]DraftParam{}
+	var names []string
+	for _, p := range a.Params {
+		types[p.Name] = p
+		names = append(names, p.Name)
+	}
+	list := "it has none"
+	if len(names) > 0 {
+		list = listWith(names, " and ")
+	}
+	rank, said := 99, ""
+	say := func(r int, s string) {
+		if r < rank {
+			rank, said = r, s
+		}
+	}
+	used := map[string]bool{}
+	in := "in the arguments of " + a.Name + ", "
+	walk(obj, func(k string) {
+		if strings.ContainsAny(k, "{}") {
+			say(27, in+"placeholders go in values, not in names.")
+		}
+	}, func(s string) {
+		ps, bad := pieces(s)
+		if bad != "" {
+			say(22, fmt.Sprintf(`%s"%s" is not a placeholder. Write {name}, {name+N}, {name-N} or {name:number} with the name of one of its params (%s), and {{ or }} for a brace.`, in, bad, list))
+			return
+		}
+		for _, pc := range ps {
+			h := pc.hole
+			if h == nil {
+				continue
+			}
+			p, ok := types[h.name]
+			switch {
+			case !ok:
+				its := "It has no params."
+				if len(names) > 0 {
+					its = "Its params are " + listWith(names, " and ") + "."
+				}
+				say(23, fmt.Sprintf("%s{%s} names no param. %s", in, h.name, its))
+				continue
+			case h.shift != 0 && (p.Type != "date" || h.shift < -366 || h.shift > 366):
+				say(24, fmt.Sprintf("%s{%s} shifts a param that is not a date, or by more than 366 days.", in, h.text))
+			case h.text != h.name && h.shift == 0 && !h.num: // {p+0} or {p-0}
+				say(24, fmt.Sprintf("%s{%s} shifts a param that is not a date, or by more than 366 days.", in, h.text))
+			case h.num && !numeric(p):
+				say(25, fmt.Sprintf("%s{%s:number} is for a number param, or a one_of whose choices are all numbers.", in, h.name))
+			case h.num && len(ps) != 1:
+				say(26, fmt.Sprintf(`%s"{%s:number}" must be the whole string.`, in, h.name))
+			}
+			used[h.name] = true
+		}
+	})
+	if said != "" {
+		return said
+	}
+	for _, p := range a.Params {
+		if !used[p.Name] {
+			return fmt.Sprintf("the param %s of %s is not used in its arguments. Every param must be used, or the asker's value would change nothing.", p.Name, a.Name)
+		}
+	}
+	return ""
+}
+
+// numeric says whether {p:number} may stand for p.
+func numeric(p DraftParam) bool {
+	switch p.Type {
+	case "number":
+		return true
+	case "one_of":
+		return !slices.ContainsFunc(p.Choices, func(c string) bool { return !numberRule.MatchString(c) })
+	}
+	return false
+}
+
+// fill fills an action's template with values that passed their checks.
+// The result is compact JSON, keys sorted.
+func fill(a DraftAction, values map[string]string) (json.RawMessage, error) {
+	v, err := decodeTemplate(a.Arguments)
+	if err != nil {
+		return nil, err
+	}
+	filled, err := fillValue(v, values)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(filled)
+}
+
+func fillValue(v any, values map[string]string) (any, error) {
+	switch v := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, c := range v {
+			f, err := fillValue(c, values)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = f
+		}
+		return out, nil
+	case []any:
+		out := make([]any, len(v))
+		for i, c := range v {
+			f, err := fillValue(c, values)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = f
+		}
+		return out, nil
+	case string:
+		ps, bad := pieces(v)
+		if bad != "" {
+			return nil, errors.New("not a placeholder: " + bad)
+		}
+		var b strings.Builder
+		for _, pc := range ps {
+			h := pc.hole
+			if h == nil {
+				b.WriteString(pc.lit)
+				continue
+			}
+			val, ok := values[h.name]
+			if !ok {
+				return nil, errors.New("no value for " + h.name)
+			}
+			switch {
+			case h.num:
+				f, err := strconv.ParseFloat(val, 64)
+				if err != nil || len(ps) != 1 {
+					return nil, errors.New("not a number: " + h.name)
+				}
+				return json.Number(strconv.FormatFloat(f, 'f', -1, 64)), nil
+			case h.shift != 0:
+				day, err := time.Parse(time.DateOnly, val)
+				if err != nil {
+					return nil, errors.New("not a date: " + h.name)
+				}
+				b.WriteString(day.AddDate(0, 0, h.shift).Format(time.DateOnly))
+			default:
+				b.WriteString(val)
+			}
+		}
+		return b.String(), nil
+	}
+	return v, nil
+}
+
+// sameJSON is the equality of two JSON values: numbers as float64, key
+// order aside.
+func sameJSON(a, b json.RawMessage) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
+}
+
+// sortedJSON is a JSON value as json.Marshal writes it once decoded: keys
+// sorted, compact. A value that is not JSON is given as it is.
+func sortedJSON(raw json.RawMessage) string {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return string(raw)
+	}
+	data, _ := json.Marshal(v)
+	return string(data)
+}
+
+// fillDefaults writes each limit's default into the draft (contract 2.5), so
+// the store and the server copy always say which limits hold.
+func fillDefaults(d *Draft) {
+	d.Replaces = ""
+	for i := range d.Actions {
+		a := &d.Actions[i]
+		if a.Params == nil {
+			a.Params = []DraftParam{}
+		}
+		for j := range a.Params {
+			p := &a.Params[j]
+			set := func(v **float64, def float64) {
+				if *v == nil {
+					*v = &def
+				}
+			}
+			switch p.Type {
+			case "date":
+				set(&p.DaysBack, 0)
+				set(&p.DaysAhead, 60)
+			case "number":
+				set(&p.Least, 0)
+				set(&p.Most, 1000000)
+			}
+		}
+	}
+}
+
+// valueProblems is checks 8 and 9 of a run (contract 6.3): each value fits
+// its type, then each is within its limits. today is this Mac's date.
+func valueProblems(params []DraftParam, values map[string]string, today time.Time) string {
+	for _, p := range params {
+		v := values[p.Name]
+		switch p.Type {
+		case "date":
+			if _, err := time.Parse(time.DateOnly, v); err != nil || !dateRule.MatchString(v) {
+				return p.Name + " must be a date such as 2026-12-18."
+			}
+		case "number":
+			if f, err := strconv.ParseFloat(v, 64); err != nil || !numberRule.MatchString(v) || math.IsInf(f, 0) || math.IsNaN(f) {
+				return p.Name + " must be a number."
+			}
+		case "one_of":
+			if !slices.Contains(p.Choices, v) {
+				return p.Name + " must be one of: " + strings.Join(p.Choices, ", ") + "."
+			}
+		}
+	}
+	day := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	for _, p := range params {
+		v := values[p.Name]
+		switch p.Type {
+		case "date":
+			from, to := day.AddDate(0, 0, -int(orDefault(p.DaysBack, 0))), day.AddDate(0, 0, int(orDefault(p.DaysAhead, 60)))
+			if d, _ := time.Parse(time.DateOnly, v); d.Before(from) || d.After(to) {
+				return fmt.Sprintf("%s must be a date from %s to %s.", p.Name, from.Format(time.DateOnly), to.Format(time.DateOnly))
+			}
+		case "number":
+			least, most := orDefault(p.Least, 0), orDefault(p.Most, 1000000)
+			if f, _ := strconv.ParseFloat(v, 64); f < least || f > most {
+				return fmt.Sprintf("%s must be a number from %s to %s.", p.Name, numberWords(least), numberWords(most))
+			}
+		}
+	}
+	return ""
+}
+
+func numberWords(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+
+// samples are the dry run's values (contract 2.5).
+func samples(params []DraftParam, today time.Time) map[string]string {
+	out := map[string]string{}
+	for _, p := range params {
+		switch p.Type {
+		case "date":
+			day := today
+			if orDefault(p.DaysAhead, 60) >= 1 {
+				day = today.AddDate(0, 0, 1)
+			}
+			out[p.Name] = day.Format(time.DateOnly)
+		case "number":
+			least, most := orDefault(p.Least, 0), orDefault(p.Most, 1000000)
+			if least == 0 && most >= 1 {
+				least = 1
+			}
+			out[p.Name] = numberWords(least)
+		case "one_of":
+			out[p.Name] = p.Choices[0]
+		}
+	}
+	return out
+}
+
+// listWith joins a list as the server's words do: "a, b and c".
+func listWith(xs []string, last string) string {
+	if len(xs) < 2 {
+		return strings.Join(xs, "")
+	}
+	return strings.Join(xs[:len(xs)-1], ", ") + last + xs[len(xs)-1]
+}
+
+// labelOf is the server in words, as the server's ServerWords says it.
+func labelOf(s wire.ProposalServer) string {
+	if s.Kind == "url" {
+		u, _ := url.Parse(s.URL)
+		return "the server at " + u.Hostname()
+	}
+	return strings.TrimPrefix(s.Name, "claude.ai ")
+}
+
+// shownPart is a connector's shown name as it is in its tools' names:
+// claude.ai Google Calendar is claude_ai_Google_Calendar.
+func shownPart(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 128 && (r == '_' || r == '-' || unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			return r
+		}
+		return '_'
+	}, name)
+}
+
+// needsOf and givesOf are what an action needs and gives, as the server holds it.
+func needsOf(a DraftAction) wire.Needs {
+	if len(a.Params) == 0 {
+		return wire.Needs{Kind: "nothing"}
+	}
+	n := wire.Needs{Kind: "params"}
+	for _, p := range a.Params {
+		n.Params = append(n.Params, wire.Param{Name: p.Name, Type: p.Type, Choices: p.Choices})
+	}
+	return n
+}
+
+func givesOf(a DraftAction) wire.Gives { return wire.Gives{Kind: "fields", Fields: a.Fields} }
+
+// proposalActions are the draft's actions as the server keeps them (5.2).
+func proposalActions(d Draft) []wire.ProposalAction {
+	var out []wire.ProposalAction
+	for _, a := range d.Actions {
+		tool := a.Tool
+		if d.Server.Kind == "connector" {
+			_, tool, _ = splitTool(a.Tool)
+		}
+		pa := wire.ProposalAction{Name: a.Name, Prompt: a.Prompt, Changes: a.Changes, Tool: tool, Arguments: a.Arguments,
+			Needs: needsOf(a), Gives: givesOf(a)}
+		for _, p := range a.Params {
+			var l wire.Limit
+			switch p.Type {
+			case "date":
+				back, ahead := int(orDefault(p.DaysBack, 0)), int(orDefault(p.DaysAhead, 60))
+				l.DaysBack, l.DaysAhead = &back, &ahead
+			case "number":
+				least, most := orDefault(p.Least, 0), orDefault(p.Most, 1000000)
+				l.Least, l.Most = &least, &most
+			default:
+				continue
+			}
+			if pa.Limits == nil {
+				pa.Limits = map[string]wire.Limit{}
+			}
+			pa.Limits[p.Name] = l
+		}
+		out = append(out, pa)
+	}
+	return out
+}
+
+// Live is a custom resource's definition on this device: the draft its
+// agent handed in, the server it found, and each action's tools (4.2).
+type Live struct {
+	ProposalID string              `json:"proposal_id"`
+	Draft      Draft               `json:"draft"`
+	Server     wire.ProposalServer `json:"server"`
+	Actions    []LiveAction        `json:"actions"`
+}
+
+// LiveAction is an action's tool as the run names it, and the server's other
+// tools, kept out of a real run.
+type LiveAction struct {
+	Name       string   `json:"name"`
+	Tool       string   `json:"tool"`
+	OtherTools []string `json:"other_tools"`
+}
+
+// Waiting is a draft that waits for the owner.
+type Waiting struct {
+	ProposalID string `json:"proposal_id"`
+	Kind       string `json:"kind"` // add | change
+	SentAt     string `json:"sent_at"`
+	Def        Live   `json:"def"`
+}
+
+type customEntry struct {
+	Key     string   `json:"key"`
+	Name    string   `json:"name"`
+	Agent   string   `json:"agent"`
+	Live    *Live    `json:"live"`
+	Waiting *Waiting `json:"waiting"`
+}
+
+type customStore struct {
+	DeviceID  string        `json:"device_id"`
+	Resources []customEntry `json:"resources"`
+}
+
+// names are the names an entry goes by: its own, and a waiting draft's.
+func (e customEntry) names() []string {
+	out := []string{e.Name}
+	if e.Waiting != nil {
+		out = append(out, e.Waiting.Def.Draft.Name)
+	}
+	return out
+}
+
+// action is a live definition's action by name.
+func (l Live) action(name string) (DraftAction, LiveAction, bool) {
+	i := slices.IndexFunc(l.Draft.Actions, func(a DraftAction) bool { return a.Name == name })
+	j := slices.IndexFunc(l.Actions, func(a LiveAction) bool { return a.Name == name })
+	if i < 0 || j < 0 {
+		return DraftAction{}, LiveAction{}, false
+	}
+	return l.Draft.Actions[i], l.Actions[j], true
+}
+
+// resource is the live definition as the server takes it.
+func (l Live) resource(key string) wire.ClientResource {
+	cr := wire.ClientResource{Key: key, Name: l.Draft.Name, Kind: "custom", About: customAbout, Proposal: l.ProposalID}
+	for _, a := range l.Draft.Actions {
+		cr.Actions = append(cr.Actions, wire.Action{Name: a.Name, Needs: needsOf(a), Gives: givesOf(a)})
+	}
+	return cr
+}
+
+// Customs is this device's custom resources: the store (contract part 4).
+type Customs struct {
+	Home     string // HOP_CLIENT_HOME
+	DeviceID string // config.json's
+	API      *API   // the device's server; set in hop app, hop run and hop mcp
+
+	mu     sync.Mutex
+	warned bool              // the answers could not be read, and that was said
+	left   map[string]string // a live one left out of the registration: name to the problem said
+}
+
+var errNoDevice = errors.New("this device has no id")
+
+func (c *Customs) path(ext string) (string, error) {
+	if c.DeviceID == "" || filepath.Base(c.DeviceID) != c.DeviceID || strings.HasPrefix(c.DeviceID, ".") {
+		return "", errNoDevice
+	}
+	return filepath.Join(c.Home, "custom", c.DeviceID+ext), nil
+}
+
+// read reads the store without the lock: a write is one rename, so it sees
+// the old file or the new one. A missing file is an empty store.
+func (c *Customs) read() (customStore, error) {
+	st := customStore{DeviceID: c.DeviceID}
+	p, err := c.path(".json")
+	if err != nil {
+		return st, err
+	}
+	data, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return st, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &st)
+	}
+	return st, err
+}
+
+// update reads, changes and writes the store under its lock.
+func (c *Customs) update(change func(st *customStore)) error {
+	p, err := c.path(".json")
+	if err != nil {
+		return err
+	}
+	lockPath, _ := c.path(".lock")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close() // the lock goes with the file
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	st, err := c.read()
+	if err != nil {
+		return err
+	}
+	change(&st)
+	st.DeviceID = c.DeviceID
+	st.Resources = slices.DeleteFunc(st.Resources, func(e customEntry) bool { return e.Live == nil && e.Waiting == nil })
+	if st.Resources == nil {
+		st.Resources = []customEntry{}
+	}
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writePrivate(p, append(data, '\n'))
+}
+
+// Answers asks the server about the waiting drafts, makes an approved one
+// live and drops a denied one (steps 1 and 2 below). hop mcp calls it too.
+func (c *Customs) Answers(ctx context.Context) {
+	st, err := c.read()
+	if err != nil {
+		return
+	}
+	var ids []string
+	for _, e := range st.Resources {
+		if e.Waiting != nil {
+			ids = append(ids, e.Waiting.ProposalID)
+		}
+	}
+	if len(ids) == 0 || c.API == nil {
+		return
+	}
+	var states wire.ProposalStates
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err = c.API.Call(ctx, "GET", "/api/v1/client/proposals?ids="+url.QueryEscape(strings.Join(ids, ",")), nil, &states)
+	c.mu.Lock()
+	said := c.warned
+	c.warned = err != nil
+	c.mu.Unlock()
+	if err != nil {
+		if !said {
+			slog.Warn("the answers to custom resources could not be read; trying again", "err", err)
+		}
+		return
+	}
+	if !slices.ContainsFunc(states.Proposals, func(s wire.ProposalState) bool { return s.State != "waiting" }) {
+		return
+	}
+	err = c.update(func(st *customStore) {
+		for _, s := range states.Proposals {
+			for i := range st.Resources {
+				e := &st.Resources[i]
+				if e.Waiting == nil || e.Waiting.ProposalID != s.ID {
+					continue
+				}
+				switch s.State {
+				case "approved":
+					def := e.Waiting.Def
+					e.Live, e.Waiting, e.Name = &def, nil, def.Draft.Name
+					slog.Info("a custom resource is approved", "name", e.Name)
+				case "denied", "replaced":
+					e.Waiting = nil
+				case "gone":
+					// it may be on its way to the server still
+					if sent, err := time.Parse(time.RFC3339, e.Waiting.SentAt); err != nil || time.Since(sent) > 2*time.Minute {
+						e.Waiting = nil
+					}
+				}
+			}
+		}
+	})
+	if err != nil {
+		slog.Warn("the store of custom resources could not be written", "err", err)
+	}
+}
+
+// Sync is Answers, then the live ones as the server takes them. An error
+// only when the store exists and cannot be read or decoded.
+func (c *Customs) Sync(ctx context.Context) ([]wire.ClientResource, error) {
+	c.Answers(ctx)
+	st, err := c.read()
+	if errors.Is(err, errNoDevice) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the store of custom resources cannot be read: %w", err)
+	}
+	var list []wire.ClientResource
+	for _, e := range st.Resources {
+		if e.Live == nil {
+			continue
+		}
+		// a draft the server would refuse would stop the whole registration
+		if problem := checkForm(&e.Live.Draft); problem != "" {
+			c.mu.Lock()
+			if c.left == nil {
+				c.left = map[string]string{}
+			}
+			said := c.left[e.Key] == problem
+			c.left[e.Key] = problem
+			c.mu.Unlock()
+			if !said {
+				slog.Warn("a custom resource is left out of the registration", "name", e.Name, "problem", problem)
+			}
+			continue
+		}
+		list = append(list, e.Live.resource(e.Key))
+	}
+	return list, nil
+}
+
+// Live is the live definition of a key, read from the store without the lock.
+func (c *Customs) Live(key string) (Live, bool) {
+	st, err := c.read()
+	if err != nil {
+		return Live{}, false
+	}
+	for _, e := range st.Resources {
+		if e.Key == key && e.Live != nil {
+			return *e.Live, true
+		}
+	}
+	return Live{}, false
+}

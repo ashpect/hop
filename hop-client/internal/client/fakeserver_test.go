@@ -65,12 +65,21 @@ type fakeServer struct {
 	signoutStatus  int               // its answer, when not 0: as an older server, or one that fails
 	holdRoute      string            // a call of this route says it came on hold, then waits there to be let go
 	hold           chan struct{}
+	refuseKey      string            // a resource sync that holds this key is refused with 400
+	refuseAll      bool              // every resource sync is refused with 400
+	proposals      map[string]string // proposal id to its state
+	proposalKeys   map[string]string // proposal id to its key
+	proposalIns    []wire.ProposalIn // every proposal posted
+	proposalStatus int               // when not 0, the answer of a post: a 5xx keeps the proposal, a 4xx does not
+	proposalText   string
+	proposalGets   int // GET /api/v1/client/proposals
+	proposalsN     int // the agents' requests in GET /api/v1/requests
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
 	f := &fakeServer{token: deviceToken, id: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", answerRequests: true, results: map[string]wire.Result{},
 		accounts: map[string]string{"maya": "maya-password-1"}, stopIDs: map[string]bool{}, takenIDs: map[string]bool{},
-		resultStatus: map[string]int{}, resultPosts: map[string]int{}}
+		resultStatus: map[string]int{}, resultPosts: map[string]int{}, proposals: map[string]string{}, proposalKeys: map[string]string{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -157,6 +166,12 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		var req wire.SyncResourcesRequest
 		json.Unmarshal(body, &req)
 		f.syncs = append(f.syncs, req.Resources)
+		for _, res := range req.Resources {
+			if f.refuseAll || (f.refuseKey != "" && res.Key == f.refuseKey) {
+				http.Error(w, fmt.Sprintf("resource %q: refused by the fake server", res.Name), http.StatusBadRequest)
+				return
+			}
+		}
 		out := wire.SyncResourcesResponse{Resources: []wire.SyncedResource{}}
 		for _, res := range req.Resources {
 			sr := wire.SyncedResource{Key: res.Key, ID: "id-" + res.Key, Name: res.Name}
@@ -164,6 +179,37 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 				sr.Actions = append(sr.Actions, wire.SyncedAction{Name: a.Name})
 			}
 			out.Resources = append(out.Resources, sr)
+		}
+		writeJSON(w, 200, out)
+	case route == "POST /api/v1/client/proposals":
+		var in wire.ProposalIn
+		json.Unmarshal(body, &in)
+		if f.proposalStatus/100 == 4 {
+			http.Error(w, f.proposalText, f.proposalStatus)
+			return
+		}
+		f.proposalIns = append(f.proposalIns, in)
+		replaced := 0
+		for id, key := range f.proposalKeys {
+			if key == in.Key && f.proposals[id] == "waiting" {
+				f.proposals[id], replaced = "replaced", 1
+			}
+		}
+		f.proposals[in.ID], f.proposalKeys[in.ID] = "waiting", in.Key
+		if f.proposalStatus != 0 {
+			http.Error(w, "bad gateway", f.proposalStatus)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"proposal": map[string]any{"id": in.ID, "state": "waiting", "replaced": replaced}})
+	case route == "GET /api/v1/client/proposals":
+		f.proposalGets++
+		out := wire.ProposalStates{Proposals: []wire.ProposalState{}}
+		for _, id := range strings.Split(r.URL.Query().Get("ids"), ",") {
+			state := f.proposals[id]
+			if state == "" {
+				state = "gone"
+			}
+			out.Proposals = append(out.Proposals, wire.ProposalState{ID: id, State: state})
 		}
 		writeJSON(w, 200, out)
 	case route == "PUT /api/v1/client/agents":
@@ -244,7 +290,11 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		for range f.asksN {
 			asks = append(asks, map[string]string{"username": "dev"})
 		}
-		writeJSON(w, 200, map[string]any{"requests": requests, "connections": asks, "path": r.URL.Path, "query": r.URL.RawQuery})
+		proposals := make([]any, 0, f.proposalsN)
+		for range f.proposalsN {
+			proposals = append(proposals, map[string]string{"agent": "Claude Code"})
+		}
+		writeJSON(w, 200, map[string]any{"requests": requests, "connections": asks, "proposals": proposals, "path": r.URL.Path, "query": r.URL.RawQuery})
 	default:
 		http.NotFound(w, r)
 	}
