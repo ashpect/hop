@@ -6,7 +6,7 @@ For Ashish, to read after the overnight build. The notes `00` to `06` and `hop-d
 2. **Gaps** (G): where the build does less than a note says.
 3. **Proposed line changes** (P): a line of a note, and the line the build proposes in its place.
 
-Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews; `T` the ping-back build of 2026-12-20 (the asker told by itself, the time limits on the server, the take back), whose entries give line numbers as of 2026-12-20.
+Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews; `T` the ping-back build of 2026-12-20 (the asker told by itself, the time limits on the server, the take back), whose entries give line numbers as of 2026-12-20; `CR` the custom resources build of 2026-12-20 (Claude Code sets a custom resource up, the owner approves it anywhere, each action one call of one tool), line numbers as of that day too.
 
 The build followed the proposed answer of most open points. Where it did not, or did less, the assumption says so and names the gap.
 
@@ -57,12 +57,30 @@ The build followed the proposed answer of most open points. Where it did not, or
 | AT5 | "Taken back" is the word for the asker's cancel | no |
 | AT6 | Revoke, a deny rule, an action off or a connection removed does not stop a run already taken | yes (your open point) |
 | AT7 | A write's new version appears only after the server took the result | yes |
+| ACR1 | Custom resources come into Version 1 on hop's own client | yes |
+| ACR2 | The server keeps the prompt, for the owner to read | yes |
+| ACR3 | A proposal is approved on any device or the web | yes |
+| ACR4 | A change waits beside the live one; switches and grants of kept actions stay | yes |
+| ACR5 | The asker's values reach the tool's call, not the prompt | no |
+| ACR6 | Actions that change something are allowed, said, and held by hop's check | no (GCR7) |
+| ACR7 | No description line: "Set up by Claude Code" | no |
+| ACR8 | No editing of a prompt in the app | no |
+| ACR9 | Limits of a date and a number live on the device | no |
+| ACR10 | Which MCP servers: a claude.ai connector, or an https server with no sign in | no |
+| ACR11 | "From your agents" is filled, and the menu bar's count includes it | yes |
+| ACR12 | A disconnected Claude Code leaves its custom resources registered; their runs are refused | no |
+| ACR13 | The agent's name on a proposal is a claim | no |
+| ACR14 | A request card of a custom action shows the typed values | yes |
+| ACR15 | Connect adds a second entry to Claude Code, hop-device | yes |
+| ACR16 | Whether an action changes something is the drafting agent's word | no |
 | G1 to G5, G-S1, G-S3 to G-S5, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
 | GR1 to GR14 | Gaps from the reviews, not fixed | see each |
 | GT1 to GT6 | Gaps from the ping-back build | see each |
+| GCR1 to GCR7 | Gaps from the custom resources build | see each |
 | P1 to P9, P-S1 to P-S5, PC1, PC2, PA1 to PA11, PJ1, PF1, PF2 | Proposed lines from the builders | see each |
 | PR1 to PR3 | Proposed lines from the reviews | see each |
 | PT1 to PT12 | Proposed lines from the ping-back build | see each |
+| PCR1 to PCR12 | Proposed lines from the custom resources build | see each |
 
 ## 1. Assumptions
 
@@ -302,6 +320,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: three pages behind the "i" rows on Home: resource sharing, how a hop works, custom resources (`hop-design.md` 6.11). "Add a custom resource" opens a pop-up that says "Coming later": how it reaches the agent is not decided (`02-resources.md`, "the proposal").
 - Proposed: nothing in the notes.
 - Why: your words: "this could be very important part while onboarding".
+- Replaced by ACR1 and D-11: the dialog now says what to tell Claude Code.
 
 **A05-14. Sign in with Google.** Changes the code.
 - Note: `05-onboarding.md` line 19, step 2, and line 118, open point 5.
@@ -379,6 +398,121 @@ Line numbers as of 2026-12-20.
 - The build: the device keeps the new version under a hidden name in the hop folder until the server has taken the result, then puts it in place next to the original. When the server refuses the result, or says stop, it is deleted. A device on Hop 1.0.141 or older still saves it first (GT2).
 - Proposed: add: "The new version shows in the hop folder only once the server has the result."
 - Why: a version saved for a run the server already ended would change the hop folder with nothing told to anyone.
+
+### From the custom resources build
+
+Line numbers as of 2026-12-20. "D-<n>" is a decision of the build's own list (`decisions.md` of 2026-12-20, not in git): your words of that day, and what the build decided where you left it to the build.
+
+**ACR1. Custom resources come into Version 1 on hop's own client.** Changes the code.
+- Note: `00-overview.md` line 113, decision 41, and line 30, the scope row.
+- As it is: "41. The server takes files and custom resources from Version 1, through the same endpoints. Hop's own client runs files and folders only, boxed. The client side of custom resources comes later: how an agent defines one, and open runs." and "| Hop's own client: files and folders, run boxed | The client side of custom resources: how an agent defines one, and open runs |"
+- The build: Claude Code proposes a custom resource through `hop mcp`, the MCP server `hop-device` on the same Mac. The device checks the draft and tries each action with every call stopped before it is sent; the owner approves it on any device or the web; the device then registers it, every action off. Each action is one call of one tool of one MCP server, run scoped: a third way beside boxed and open. Open runs with the whole agent are not built.
+- Proposed: PCR2 and PCR3.
+- Why: D-1, and your words of 2026-12-20: "I should be able to tell my current agent to just add custom resources to hop."
+
+**ACR2. The server keeps the prompt, for the owner to read.** Changes the code.
+- Note: `00-overview.md` line 121; `02-resources.md` lines 21, 136, 138, 184 and 196; `03-client-execution.md` line 12.
+- As it is: "Runs an action. Holds a file path, or the prompt of an action" (00, what the server does not do), "Its prompts are in the device half and never reach the server." (02 line 136) and "The server never holds a path or a prompt, and never runs an action." (03 line 12)
+- The build: the draft goes agent, client, server. The server keeps the whole draft, prompts, tool and exact call included, for the owner to read on any device or the web; a connection never sees any of it. The device runs only its own stored draft (D-2): it never takes the prompt, the tool or the arguments of a run from the server. "Prompts are visible only to you." holds for what hop shows and sends. The run's model holds the prompt and the filled arguments, and a tool's result can talk it into writing them into a field.
+- Proposed: PCR1 and PCR4.
+- Why: D-1. Your words: "you can approve this on any laptop ... we want to create a unified base" and "The main point is the action prompt, which I can see ... in the UI."
+
+**ACR3. A proposal is approved on any device or the web.** Changes the code.
+- Note: `02-resources.md` line 277, open point 13.
+- As it is: "13. **Where the owner approves a prompt.** Prompts stay on the device that holds them, but any device can be used to allow and deny. Proposed: a new resource or a changed prompt can be approved only on the device that holds it. Other devices show "Review on MacBook"."
+- The build: the proposal shows in Requests under "From your agents" on every device of the owner and on the web, with Approve and Review, and any of them answers it. The device that holds the draft learns the answer at its next look (every 3 seconds while its client runs) and makes its own stored draft live.
+- Proposed: "13. **Where the owner approves a prompt.** On any device or the web, as for a request. The device that holds the draft learns the answer and makes it live itself."
+- Why: your words of 2026-12-20: "You can approve this on any laptop."
+
+**ACR4. A change waits beside the live one; the switches and grants of every action that keeps its name stay.** Changes the code.
+- Note: `02-resources.md` lines 91 and 228; `03-client-execution.md` lines 90 and 168; `hop-design.md` lines 361 and 446.
+- As it is: "| Off until you approve it | For custom actions: an agent changed the action's prompt. It stays off until the owner approves the new prompt |" (02 line 91); "- **Any change needs approval again.** If the agent rewrites a prompt, the action goes off: "Hermes changed this prompt on 6 Dec. It stays off until you approve it." The request reads "Hermes is requesting to change Uber", and the page offers Approve and "See what changed"." (02 line 228); "- **The owner approved the prompt.** A changed prompt is off until approved again." (03 line 168); "An action whose prompt changed stays off in red until the owner approves it." (hop-design line 361)
+- The build: a change is a new proposal for the same resource, "Claude Code is requesting to change Calendar". The live one keeps running as it is, with its switches, until the owner approves; then the new definition takes its place, whole (D-8). Every action that keeps its name keeps its switch and grants; an action the change removes goes, with its grants; a new action starts off. Deny drops the draft and nothing changes. No "See what changed". The proposal of a change says it in fixed notes: the live one keeps working until you approve, the new name when it renames the resource, that people keep what they hold, an action that keeps its name and now changes something, and the actions it takes away.
+- Proposed: PCR6, PCR7 and PCR11.
+- Why: your words: "a new edition and a new approval, which overrides it ... there would be an approval once you click it, then only it will swap", and of 2026-12-11: "just review and approve or approve directly".
+
+**ACR5. The asker's values reach the tool's call, not the prompt.**
+- Note: `02-resources.md` lines 196, 200 and 275 (open point 11), and `03-client-execution.md` line 161.
+- As it is: "11. **How the asker's values reach the agent.** They can be written into the prompt where each placeholder is, or handed over beside the prompt. The design conversation had them in the prompt first, and its research then said never to put them there. Proposed: beside the prompt." and "- **The `{placeholders}` in the prompt name which value goes where.** How the values are handed to the agent is open point 11."
+- The build: each action is one call of one tool with an argument template the agent drafts. hop's code fills the call's arguments from the typed values and fixed values: the `{placeholders}` are in the call, not in the prompt. The model gets the filled arguments between marker lines, as data, and never chooses one; hop's check lets only that exact call through, once (D-3).
+- Proposed: "11. **How the asker's values reach the agent.** Answered: they are not handed to the agent. hop's code puts them into the one tool call the action makes, and the agent may make only that call."
+- Why: D-3. The model never chooses an argument.
+
+**ACR6. Actions that change something are allowed, said, and held by hop's check.**
+- Note: `02-resources.md` lines 202 and 276, open point 12.
+- As it is: "12. **Actions that change something,** such as "Book a cab". The design conversation said they should be asked each time. Proposed: such an action can only be allowed once at a time, and its prompt must stop before the last step."
+- The build: any tool may be bound, one that changes something too. The draft says so, and the owner sees "This action changes something in Google Calendar." on the proposal and on the resource's page. The call is held before it is sent by hop's check (a hook of the run whose program is hop itself), which lets only the exact filled call through, once. Such an action can be granted for any period, forever included, and an allow rule can answer for it: every request then makes the call once. "Only once at a time" and "stop before the last step" are not built (GCR7).
+- Proposed: none until GCR7 is answered.
+- Why: D-6.
+
+**ACR7. No description line.**
+- Note: `02-resources.md` line 278, open point 14.
+- As it is: "14. **A description.** In the design conversation each resource had a line of description for others to read. The canvas has none. Proposed: files show only their name. A custom resource carries one line that the agent drafts and the owner approves."
+- The build: no line the agent drafts. A custom resource's about is "Set up by Claude Code", written by the client, for the owner only.
+- Proposed: "14. **A description.** ... Proposed: files show only their name. A custom resource shows "Set up by <agent>" to its owner, and nothing to others."
+- Why: free text from the agent would reach the asker, and nothing else in the draft does.
+
+**ACR8. No editing of a prompt in the app.**
+- Note: `02-resources.md` line 279, open point 15.
+- As it is: "15. **Editing a prompt.** The design conversation has the owner editing an agent's prompt by typing. The canvas shows reading and approving. Proposed: reading and approving first, editing after."
+- The build: the prompt is shown and cannot be typed into, with "To change it, ask Claude Code." under the actions. A change goes through Claude Code (ACR4).
+- Proposed: nothing: it is the note's own proposal.
+- Why: your words of 2026-12-20: "Right now, disable editing [of the prompt in the app]".
+
+**ACR9. Limits of a date and a number live on the device.**
+- Note: `02-resources.md` line 199, and `00-overview.md` line 95, decision 24.
+- As it is: "- **Parameters are typed and limited:** a date, a number, or one of a short list. No free text, so a value cannot carry instructions." and "Before a run the client checks only that the request fits what this device registered and switched on."
+- The build: the draft may limit a date (days back and ahead from today; by default today to 60 days ahead) and a number (a least and a most; by default 0 to 1000000). The device checks them before a run. A value outside fails as refused, and the asker is told "The request could not be completed." The asker's agent does not see the limits (GCR1). This is a check beyond decision 24's "only that the request fits".
+- Proposed: decision 24: "... Before a run the client checks only that the request fits what this device registered and switched on, and, for a custom action, the limits it was set up with."
+- Why: D-7.
+
+**ACR10. Which MCP servers.**
+- Note: `03-client-execution.md` lines 171 and 176.
+- As it is: "- **Fewer tools, where the agent allows it.** The client can start the run with only the tools that one action needs. The design conversation called this "scoped" and rated it as proven for Claude Code." and "- Not checked: whether a run that the client starts can use the accounts the agent is already signed in to, such as the calendar."
+- The build: two kinds. A claude.ai connector of the owner's Claude Code (checked on 2026-12-20: a run the client starts uses it, with every other connector denied by its name), or an MCP server at an https address that needs no sign in. Not servers from the owner's own Claude Code settings (GCR6). The run has exactly one tool, the bound one.
+- Proposed: PCR8.
+- Why: D-5, and the experiments of 2026-12-20.
+
+**ACR11. "From your agents" is filled, and the menu bar's count includes it.** Changes the code.
+- Note: `04-grants.md` lines 131 and 205; `hop-design.md` lines 589 and 590.
+- As it is: "- "From your agents" is for an agent's proposal to add or change a custom resource. That is the client side of custom resources, which comes later (`02-resources.md`). With Hop's own client in Version 1 the list stays empty."
+- The build: Requests shows the agents' requests under "From your agents · n", each card with the square mark, the sentence, the device and when, Approve and Review. The count beside Requests and the menu bar's "N waiting" include them, and the popover has one row, "n from your agents" with Review. Home's count does not (GCR3).
+- Proposed: PCR9 and PCR11.
+- Why: D-14 left the count to the build; it costs one more number.
+
+**ACR12. A disconnected Claude Code leaves its custom resources registered; their runs are refused.**
+- Note: `05-onboarding.md` line 97, and `02-resources.md` line 265, open point 4.
+- As it is: "| Disconnects an agent | That agent can no longer send requests through Hop, and the client can no longer invoke it |" and "4. **A resource that goes away:** a file taken out of the hop folder, a device removed, an agent disconnected. Proposed: the resource leaves the list, the grants on it end, and the rules about it stay as history and answer nothing."
+- The build: the custom resources stay registered with their switches and grants; every run of them is refused ("Claude Code is not connected on this device." in your log; the asker is told "The request could not be completed."), and nothing new can be proposed. Connected again, they run.
+- Proposed: open point 4: "... an agent disconnected (its custom resources stay, and nothing of them runs until it is connected again) ..."
+- Why: a Disconnect that took every custom resource away with its grants could not be undone; the switches and grants are yours.
+
+**ACR13. The agent's name on a proposal is a claim.**
+- Note: `02-resources.md` line 186.
+- As it is: "- In the design so far, a custom resource is set up by an agent the owner connected to Hop. The app shows who: "Set up by Claude Code"."
+- The build: any Claude Code session on the Mac can call `hop-device`; the card says "Claude Code" and the device. hop-device's tools cannot approve. A program that runs as the owner on this Mac, such as a Claude Code session allowed to run commands, can read this device's credential and approve its own proposal, as it can answer grant requests today.
+- Proposed: add: "The agent's name is what the device says. The owner's approval is the check."
+- Why: a session that reads untrusted pages can put a card in Requests; the owner still has to approve it.
+
+**ACR14. A request card of a custom action shows the typed values.** Changes the code.
+- Note: `hop-design.md` lines 326 and 420; `00-overview.md` line 46, decision 32.
+- As it is: "- An Ask card shows the question itself. Other actions show only who and what." (hop-design line 420) and "With it: the device that holds the resource, when it was asked, and the question if it is an ask." (decision 32)
+- The build: a custom action's card shows its typed values under the meta line, `day 2026-12-21 · length 30`.
+- Proposed: hop-design line 420: "- An Ask card shows the question itself. A custom action's card shows the values it was sent. Other actions show only who and what." Decision 32: "... and the question if it is an ask, or the values if it is a custom action."
+- Why: D-12. The values decide what the one call reads or changes.
+
+**ACR15. Connect adds a second entry to Claude Code, hop-device.** Changes the code.
+- Note: `03-client-execution.md` lines 199 and 203; `05-onboarding.md` lines 12, 21 and 33.
+- As it is: "One connection does both jobs: it lets the agent send the owner's requests to other people, and it lets the client invoke the agent to answer theirs." (03 line 199) and "- Connecting adds Hop to Claude Code, so it can send requests to other people." (03 line 203)
+- The build: one Connect still, which writes two entries: the http one, `hop`, for requests, and `hop-device` (`hop mcp` of this Mac's hop binary, with this client's own home and hop folder) for setting up custom resources. Disconnect and a sign out remove both, `hop-device` first. A client that starts while Claude Code is connected adds `hop-device` again when Hop.app or the hop folder moved.
+- Proposed: 03 line 203: "- Connecting adds Hop to Claude Code, so it can send requests to other people, and set up custom resources on this device."
+- Why: D-10. The device must know which agent drafted a resource and that it is on this Mac.
+
+**ACR16. Whether an action changes something is the drafting agent's word.**
+- Note: none; `02-resources.md` line 202 is near.
+- The build: the draft's `changes` is what the agent says, as its name is (ACR13). The proposal's page shows the exact call open, with the values marked where they go; that call, not the prompt, decides what is read or changed (D-3).
+- Proposed: nothing in the notes.
+- Why: hop cannot know what a tool of another server does; it can show the call.
 
 ## 2. Gaps: where the build does less than a note says
 
@@ -671,6 +805,56 @@ Line numbers as of 2026-12-20.
 - Proposed: none; a longer server limit or a shorter device limit is yours to choose (`TODO.md`, Needs Ashish).
 - Why: the cases you approved ask for such room (part 5), and the numbers were kept as they are (AT2).
 
+### From the custom resources build
+
+Line numbers as of 2026-12-20.
+
+**GCR1. The asker is not told the limits.**
+- Note: `02-resources.md` line 199.
+- As it is: "- **Parameters are typed and limited:** a date, a number, or one of a short list. No free text, so a value cannot carry instructions."
+- The build: `hop_offers` shows a custom action's params as before ("day: a date"), without its limits (ACR9). A value outside them is refused on the device, and the asker is told only "The request could not be completed."
+- Proposed: none until you say the asker may see them.
+- Why: the limits are the device's, and the server's copy is for the owner.
+
+**GCR2. A proposal's answer is not in "Answered today" or in Activity.**
+- Note: `hop-design.md`, Requests' "Answered today", and Activity.
+- The build: Approve and Deny of an agent's request show a toast and leave the card; nothing of it is logged. The proposal's page still reads "Approved." or "Denied." by its address.
+- Proposed: none.
+- Why: Activity is the log of requests (decision 20); an agent's request is not one.
+
+**GCR3. Home's count does not include the agents' requests.**
+- Note: `hop-design.md`, Home.
+- The build: the count beside Requests in the top menu and the menu bar's include them (ACR11); Home's card counts people's requests only.
+- Proposed: none.
+- Why: left as the build's contract said.
+
+**GCR4. Custom resources are not carried over a Change server or a new device.**
+- Note: `05-onboarding.md`, "Leaving".
+- The build: the device keeps its custom resources in a store named by its device id. Change server, a sign in of another account, or a removed device signed in again gives a new id, and so an empty store: Claude Code proposes them again. The old file stays on the Mac.
+- Proposed: none.
+- Why: a draft approved on one server means nothing on another.
+
+**GCR5. The Devices page does not say what an agent serves.**
+- Note: `03-client-execution.md` line 225.
+- As it is: "- **Agents on a device.** The device's page lists them, each with its state. An agent can be disconnected there. What an agent serves, as in the canvas's "connected · serves Calendar, Reminders", is the client side of custom resources, which comes later."
+- The build: not shown.
+- Proposed: none until it is built.
+- Why: not in this build.
+
+**GCR6. Not in this build.**
+- Note: `03-client-execution.md` line 250, open point 9, and decisions.md D-14.
+- As it is: "9. **Who may use an open action, later.** Your idea in the design conversation: things that run outside a sandbox are for friends or trusted members only. Proposed: when open runs arrive, the owner marks which connections are trusted, and only they can request an open action."
+- The build: none of these: editing a prompt in the app; a "Try it" run by the owner; a budget for custom actions like ask's; trusted connections for open actions; servers from the owner's own Claude Code settings, and servers with a sign in; more than one tool or call per action; agents other than Claude Code (`TODO.md`, Later).
+- Proposed: none.
+- Why: D-14.
+
+**GCR7. An action that changes something can be granted for any period.** Needs Ashish.
+- Note: `02-resources.md` line 276, open point 12.
+- As it is: "12. **Actions that change something,** such as "Book a cab". The design conversation said they should be asked each time. Proposed: such an action can only be allowed once at a time, and its prompt must stop before the last step."
+- The build: such an action can be granted for any period, forever included, and an allow rule can answer for it; every request then makes the call once (ACR6). "Only once at a time" and "stop before the last step" are not built.
+- Proposed: yours: keep it as built, or allow such an action only once at a time.
+- Why: the call is held by hop's check, but a forever grant makes the change on every request (`TODO.md`, Needs Ashish).
+
 ## 3. Proposed changes to a line of a note
 
 ### From the contract (`docs/internals.md`)
@@ -959,3 +1143,79 @@ Line numbers as of 2026-12-20. Each is from this build.
 - As it is: "- While the owner is asked, the request waits, and the asker's agent is told "Access request not approved yet." After Yes the request runs by itself. The result is pushed to the asker's agent where it can be reached, or it comes with the agent's next request (`00-overview.md`, decision 31)."
 - Proposed: "- While the owner is asked, the request waits, and the asker's agent is told "Access request not approved yet." After Yes the request runs by itself. Hop hands the result to the asker's agent by itself where the agent takes MCP tasks, as Claude Code does; where it does not, it comes with the agent's next request (`00-overview.md`, decision 31)."
 - Why: as PT1.
+
+### From the custom resources build
+
+Line numbers as of 2026-12-20. Each is from this build; "As it is" is copied from the note as it stands.
+
+**PCR1. The server shows a custom action's prompt to its owner.**
+- Note: `00-overview.md` line 121, the Server row's last cell (what it does not do).
+- As it is: "Runs an action. Holds a file path, or the prompt of an action"
+- Proposed: "Runs an action. Holds a file path. Shows the prompt of a custom action to anyone but its owner"
+- Why: ACR2.
+
+**PCR2. The scope row.**
+- Note: `00-overview.md` line 30.
+- As it is: "| Hop's own client: files and folders, run boxed | The client side of custom resources: how an agent defines one, and open runs |"
+- Proposed: "| Hop's own client: files and folders, run boxed; custom resources that Claude Code sets up on the same Mac, each action one call of one tool, run scoped | Custom resources from other agents, and open runs with the whole agent |"
+- Why: ACR1.
+
+**PCR3. Decision 41.**
+- Note: `00-overview.md` line 113.
+- As it is: "41. The server takes files and custom resources from Version 1, through the same endpoints. Hop's own client runs files and folders only, boxed. The client side of custom resources comes later: how an agent defines one, and open runs."
+- Proposed: "41. The server takes files and custom resources from Version 1, through the same endpoints. Hop's own client runs files and folders, boxed, and custom resources that Claude Code proposes and the owner approves: each action one call of one tool, run scoped. Open runs with the whole agent come later."
+- Why: ACR1.
+
+**PCR4. Where a prompt is kept, and what the app says.**
+- Note: `02-resources.md` lines 21, 136 and 138.
+- As it is: "- **Device half:** what stays on the device: the path of a file, the prompt of an action, how it is run." (line 21), "Its prompts are in the device half and never reach the server." (line 136) and "- The app says the same on a resource's page: "Its path stays on this device." For a custom resource: "Prompts stay on this device."" (line 138)
+- Proposed: line 21: "- **Device half:** what stays on the device: the path of a file, how an action is run. The device runs a custom action only as it keeps it; the server keeps a copy of its prompt for the owner to read." Line 136: "Its prompts reach the server only for its owner to read. Nobody else sees them." Line 138: "... For a custom resource: "Prompts are visible only to you.""
+- Why: ACR2.
+
+**PCR5. Custom resources are no longer "client side, later", and run a third way.**
+- Note: `02-resources.md` lines 24, 38, 42, 68 to 78, 154, 184, 214, 216 and 251.
+- As it is: "- **Boxed, open:** the two ways an action runs. Boxed runs on a copy inside a throwaway box. Open runs with the owner's agent." (line 24); "| Custom | Client side, later and not decided. The design so far: an agent the owner connected proposes it, and the owner approves | Whatever the agent defined | Open (client side, later) |" (line 38); "**What Version 1 leaves out is on the client.** Hop's own client knows files and folders only, and runs them boxed. How a client lets an agent define a custom resource, and how it runs one open, comes later and is not decided. The sections on that below are marked "client side, later". They hold the design so far, as the app canvas shows it." (line 42); the table "| | Boxed | Open (client side, later) |" with its rows "Used for", "How it runs", "What the run can reach" and "What holds it in", and "- The asker never learns which of the two ran." (lines 68 to 78); "- Which device holds the resource, which agent serves it, and whether a run is boxed or open." (line 154); "The server's part of this is in Version 1: it holds a custom resource's name, its actions, what each needs and what each gives back, and it decides requests for them like any other. The client's part, which is the prompt and the run, is later." (line 184); "## How an agent registers a resource: the proposal (client side, later)" (line 214); "Not decided. This is the design so far, from the design conversation and the canvas. The server's endpoint that takes the finished resource is in Version 1. Everything before it, on the device, is later." (line 216); "| Hop's own client | Files and folders in the hop folder, with read, ask and write, run boxed | Custom resources: how an agent defines one, and how an open run works. Not decided yet |" (line 251)
+- Proposed: line 24: "- **Boxed, scoped, open:** the ways an action runs. Boxed runs on a copy inside a throwaway box. Scoped makes exactly one call of one tool, with arguments hop fills, and nothing else. Open runs with the owner's agent, later." Line 38: "| Custom | Claude Code proposes it on the device that will run it, and the owner approves it on any device or the web | Whatever the agent defined | Scoped |". Line 42: "**What Version 1 leaves out is on the client.** Hop's own client runs files and folders boxed, and custom resources that Claude Code sets up, scoped. Custom resources from other agents, and open runs, come later." Lines 68 to 78: a third column, "Scoped": used for "Custom resources that Claude Code set up"; how it runs "The device starts the agent with one MCP server and one tool, fills the call's arguments itself from the asker's values, and lets only that call through, once. The agent writes the stated fields from what the call gave back"; what the run can reach "One call of one tool"; what holds it in "The exact call the owner approved, hop's check of the call, typed parameters with limits, and the stated fields"; and "The asker never learns which of them ran." Line 154: "... and whether a run is boxed, scoped or open." Line 184: "... The client's part, the draft and the run, is in Version 1 for Claude Code: the device keeps the draft and runs only that, and the server keeps a copy for the owner to read." Line 214: "## How an agent registers a resource: the proposal". Line 216: "Claude Code does it through hop-device on the device that will run it. Other agents come later." Line 251: "| Hop's own client | Files and folders in the hop folder, with read, ask and write, run boxed. Custom resources that Claude Code sets up, run scoped | Custom resources from other agents, and open runs |"
+- Why: ACR1 and ACR10.
+
+**PCR6. The proposal's steps and rules.**
+- Note: `02-resources.md` lines 220 to 230.
+- As it is: "2. **Draft.** The agent drafts the resource: its name, its actions, and for each action the prompt, the parameters and the response. It hands the draft to the client on its device." (line 221); "3. **Confirm.** The owner reviews it in the app. The draft waits in Requests under "From your agents": "Claude Code is requesting to add Notion", with Approve and Review. Review opens the resource's page, where each action shows its prompt, its parameters and its response." (line 222); "4. **Register.** The device keeps the device half and sends the server half to the server." (line 223); "- **Any change needs approval again.** If the agent rewrites a prompt, the action goes off: "Hermes changed this prompt on 6 Dec. It stays off until you approve it." The request reads "Hermes is requesting to change Uber", and the page offers Approve and "See what changed"." (line 228)
+- Proposed: line 221: "2. **Draft.** The agent drafts the resource with the owner: its name, its one MCP server, its actions, and for each action the prompt, the tool and its exact call, the parameters and the response. It hands the draft to the client on its device, which checks it and tries each action with the call stopped before it is sent." Line 222: "3. **Confirm.** The owner reviews it in the app, on any device or the web. The draft waits in Requests under "From your agents": "Claude Code is requesting to add Notion", with Approve and Review. Review opens the proposal's page, where each action shows its prompt, its parameters, its response and the exact call." Line 223: "4. **Register.** The device keeps the draft and runs only that; the server keeps a copy for the owner to read. Once it is approved, the device registers it." Line 228: "- **Any change needs approval again.** A change is a new proposal for the same resource: "Claude Code is requesting to change Calendar". The live one keeps working as it is until the owner approves; then the new one takes its place, whole. An action that keeps its name keeps its switch and grants; Deny changes nothing."
+- Why: ACR3 and ACR4.
+
+**PCR7. "Off until you approve it" goes.**
+- Note: `02-resources.md` line 91.
+- As it is: "| Off until you approve it | For custom actions: an agent changed the action's prompt. It stays off until the owner approves the new prompt |"
+- Proposed: the row goes.
+- Why: ACR4. A change waits beside the live one; nothing goes off.
+
+**PCR8. The client runs a custom action scoped.**
+- Note: `03-client-execution.md` lines 12, 32, 90, 115 to 120, 154 to 177, 206, 225 and 233.
+- As it is: "- The client is the only part that touches the owner's files. The server never holds a path or a prompt, and never runs an action." (line 12); "... Keeps the device half of each resource. Runs actions, boxed or open. Sends results back |" (line 32); "3. For a custom action, the prompt is the one the owner approved." (line 90); the table "| | Boxed | Open (client side, later) |" (lines 115 to 120); the section "## Open (client side, later)", "Not decided. Hop's own client does not do this in Version 1. ..." with its four steps, what holds an open run in and what it does not give (lines 154 to 177); "- Open, later: the run gets only the tools that action needs." (line 206); "... What an agent serves, as in the canvas's "connected · serves Calendar, Reminders", is the client side of custom resources, which comes later." (line 225); "| Hop's own client | macOS. Files and folders: read, and boxed runs for ask and write | Custom resources and open runs, not decided yet. Other systems |" (line 233)
+- Proposed: line 12: "- The client is the only part that touches the owner's files. The server never holds a path and never runs an action. It keeps a copy of a custom action's prompt for its owner to read; the client runs only its own." Line 32: "... Runs actions, boxed or scoped. ..." Line 90: "3. For a custom action, the definition is the one the owner approved, kept on this device, and each value is within its limits." Lines 115 to 120: the column "Open (client side, later)" becomes "Scoped": used for "Custom resources that Claude Code set up"; reach "One call of one tool of one MCP server, with the arguments hop filled"; held in by "hop's check of the call, the approved prompt, typed parameters with limits, and stated fields"; who thinks "The agent, which may make only that call and write the fields". Lines 154 to 177, a section "## Scoped": "A calendar is a live account and cannot be copied into a box. A custom action runs scoped: 1. The client checks the request against its own definition and the limits. 2. It fills the tool's arguments from the asker's values. 3. It starts the agent with only that MCP server and that tool, and a check of its own that lets exactly that call through, once, before it is sent. 4. It checks the run's record and sends back only the stated fields. What it does not give: what the call returns passes through the agent, which writes the fields." Line 206: "- Scoped: the run gets only the one tool its action calls." Line 225: "... What an agent serves, as in the canvas's "connected · serves Calendar, Reminders", is not shown yet." Line 233: "| Hop's own client | macOS. Files and folders: read, and boxed runs for ask and write. Custom resources that Claude Code sets up, run scoped | Other agents, open runs. Other systems |"
+- Why: ACR1, ACR5 and ACR10.
+
+**PCR9. "From your agents" in `04-grants.md`.**
+- Note: `04-grants.md` lines 131 and 205.
+- As it is: "- "From your agents" is for an agent's proposal to add or change a custom resource. That is the client side of custom resources, which comes later (`02-resources.md`). With Hop's own client in Version 1 the list stays empty." (line 131) and "- Running a custom action in Hop's own client. The server already takes custom resources, and decides requests for them like any other." (line 205, under "Not in Version 1")
+- Proposed: line 131: "- "From your agents" is for an agent's proposal to add or change a custom resource (`02-resources.md`, "the proposal"): the sentence, the device, Approve and Review. Any device or the web can answer it." Line 205: the line goes.
+- Why: ACR1 and ACR11.
+
+**PCR10. Onboarding: a custom resource.**
+- Note: `05-onboarding.md` line 49.
+- As it is: "- Hop's own client does not add a custom resource, such as a calendar, in Version 1. How a client lets an agent set one up is later and not decided. The design so far: the owner asks their agent to set it up, and approves its proposal (`02-resources.md`, "the proposal")."
+- Proposed: "- A custom resource, such as a calendar, is set up by Claude Code: the owner asks it, it drafts the resource with them and tries it on this Mac, and the owner approves its proposal in Requests (`02-resources.md`, "the proposal"). "Add a custom resource" in Resources says what to tell Claude Code."
+- Why: ACR1, and D-11.
+
+**PCR11. The app's lines for a changed prompt, the learn page, and the menu bar's count.**
+- Note: `hop-design.md` lines 361, 446 and 626, and section 6.9 (lines 589 and 590).
+- As it is: "An action whose prompt changed stays off in red until the owner approves it." (line 361); "- A prompt an agent changed keeps its action off, in red, with "Approve"." (line 446); "- "Add a custom resource" opens a pop-up on Resources: "A resource can be anything, go wild." How" and "it reaches the agent is not decided." (lines 625 and 626); ""hop." with the waiting count in the menu bar. The popover: "N waiting", a link "Open hop", then" and "notification rows (5.11) for people, and one line linking to the agents' requests." (lines 589 and 590)
+- Proposed: line 361 goes. Line 446: "- A change an agent proposed shows as "<agent> is requesting to change <name>." with Review above the actions; the live actions keep running as they are until it is approved." Lines 625 and 626: "- "Add a custom resource" opens a pop-up on Resources: "A resource can be anything, go wild." It gives the sentence to say in Claude Code, with Copy, and says that it then waits in Requests." Lines 589 and 590: "... The popover: "N waiting" (people's requests and the agents' together), a link "Open hop", then notification rows (5.11) for people, and one line, "n from your agents" with Review."
+- Why: ACR4, ACR11 and D-11.
+
+**PCR12. The owner's agent also sets up custom resources.**
+- Note: `00-overview.md` line 124, the Owner's agent row.
+- As it is: "| Owner's agent | The owner's device | Does the thinking in a run when the client invokes it. Sends the owner's own requests to other people | Switches an action on. Only the owner does that |"
+- Proposed: "| Owner's agent | The owner's device | Does the thinking in a run when the client invokes it. Sends the owner's own requests to other people. Proposes custom resources on its own device, through hop-device | Switches an action on, or approves its own proposal. Only the owner does that |"
+- Why: ACR1 and ACR13.
