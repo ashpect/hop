@@ -26,7 +26,9 @@ export function Menu() {
   const waiting = (w?.requests.length ?? 0) + (w?.proposals?.length ?? 0); // people's and the agents' own
   const devices = useDevices().data?.devices;
   const online = devices?.filter((d) => d.online).length ?? 0;
-  const here = (to: string) => (to === "/" ? pathname === "/" || pathname.startsWith("/learn") : pathname.startsWith(to));
+  const here = (to: string) =>
+    to === "/" ? pathname === "/" || pathname.startsWith("/learn")
+    : pathname.startsWith(to) || (to === "/requests" && pathname.startsWith("/proposals")); // an agent's request is in Requests
   return (
     <nav aria-label="Rooms" className="menu">
       <div className="menu-left">

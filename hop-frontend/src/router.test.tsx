@@ -70,6 +70,7 @@ describe("the page of an agent's request", () => {
     const p = await makeWorld().api.proposal("p-claude-notion");
     const { words, html } = renderPage(<AppRoutes />, { kind: "fixtures" }, [[["proposal", p.id], p]], `/proposals/${p.id}`);
     expect(html).toContain('class="rooms"');
+    expect(html).toContain('<a class="room" aria-current="page" href="/requests"'); // it is in Requests
     expect(words).toContain("Claude Code is requesting to add Notion");
   });
 });
