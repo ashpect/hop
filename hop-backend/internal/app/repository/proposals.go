@@ -32,8 +32,11 @@ type Proposal struct {
 type ProposalRepository interface {
 	// Add stores a waiting proposal; a waiting one of the same device and key
 	// becomes replaced, in the same transaction. ErrTooMany when 5 others wait
-	// on the device; ErrDuplicate for an id that exists. It gives how many it replaced.
+	// on the device; ErrDuplicate for an id that exists; ErrNotFound for a removed
+	// device. It gives how many it replaced.
 	Add(p *Proposal) (int, error)
+	// HasApproved is whether the device has an approved proposal of this key.
+	HasApproved(deviceID, key string) (bool, error)
 	// Get is one proposal of the owner, any state, or ErrNotFound.
 	Get(ownerID, id string) (*Proposal, error)
 	// Waiting is the owner's waiting proposals, newest first, with their device's name.
@@ -57,9 +60,14 @@ func NewProposalRepository(database *db.DB) ProposalRepository {
 func (r *proposalRepository) Add(p *Proposal) (int, error) {
 	replaced := 0
 	err := inTx(r.conn, "repository.ProposalRepository.Add", func(ctx context.Context, tx *sql.Tx) error {
-		// The device's row first: two drafts of one device are counted one after the other.
+		// The device's row first: two drafts of one device are counted one after
+		// the other, and a device removed meanwhile takes none.
 		var id string
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM devices WHERE id = ? FOR UPDATE;`, p.DeviceID).Scan(&id); err != nil {
+		err := tx.QueryRowContext(ctx, `SELECT id FROM devices WHERE id = ? AND removed_at IS NULL FOR UPDATE;`, p.DeviceID).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
 			return fmt.Errorf("repository.ProposalRepository.Add: device: %w", err)
 		}
 		var others int
@@ -97,6 +105,19 @@ func (r *proposalRepository) Add(p *Proposal) (int, error) {
 		return 0, err
 	}
 	return replaced, nil
+}
+
+func (r *proposalRepository) HasApproved(deviceID, key string) (bool, error) {
+	var one int
+	err := r.conn.QueryRowContext(context.Background(),
+		`SELECT 1 FROM proposals WHERE device_id = ? AND client_key = ? AND state = 'approved' LIMIT 1;`, deviceID, key).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("repository.ProposalRepository.HasApproved: %w", err)
+	}
+	return true, nil
 }
 
 // proposalSelect reads proposals with their device's name, removed or not.

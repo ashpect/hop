@@ -299,6 +299,27 @@ func TestProposals_ChangeNeedsALiveCustomResource(t *testing.T) {
 	check(t, "the card", waitingProposals(t, w.as("maya"))[0]["sentence"].(map[string]any)["text"], "Claude Code is requesting to change Calendar")
 }
 
+// An add the owner approved is live on its device before the device has
+// registered it (hop mcp needs no running client), so a change of it is taken.
+func TestProposals_ChangeOfAnApprovedAddBeforeItIsRegistered(t *testing.T) {
+	w := newWorld(t, nil)
+	add := draft("add", ".custom-5f2c9a1b7e30", "Work calendar")
+	w.propose(w.mac, add)
+	const want = "there is no custom resource with this key on this device to change"
+	if r := w.dev(w.mac).post("/api/v1/client/proposals", draft("change", add.Key, "Work calendar")); r.status != http.StatusBadRequest || r.text != want {
+		t.Errorf("a change while the add waits: %d %q", r.status, r.text)
+	}
+	if r := w.decideProposal(w.as("maya"), add.ID, "approve"); r.status != http.StatusOK {
+		t.Fatalf("approve: %d %s", r.status, r.text)
+	}
+	if r := w.dev(w.home).post("/api/v1/client/proposals", draft("change", add.Key, "Work calendar")); r.status != http.StatusBadRequest || r.text != want {
+		t.Errorf("another device's change of the key: %d %q", r.status, r.text)
+	}
+	w.propose(w.mac, draft("change", add.Key, "Work calendar v2"))
+	cards := waitingProposals(t, w.as("maya"))
+	check(t, "the card", cards[0]["sentence"].(map[string]any)["text"], "Claude Code is requesting to change Work calendar v2")
+}
+
 // An add takes a key no live resource of the device has.
 func TestProposals_AddRefusesAKeyInUse(t *testing.T) {
 	w := newWorld(t, nil)

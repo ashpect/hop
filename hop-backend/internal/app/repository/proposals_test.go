@@ -105,6 +105,19 @@ func TestProposalRepository_AddReplaceDecide(t *testing.T) {
 	if states, _ := repo.States(device, []string{second.ID, third.ID}); states[second.ID] != "approved" || states[third.ID] != "gone" {
 		t.Errorf("after the device is removed: %v", states)
 	}
+	// A draft that comes after the removal waits nowhere.
+	if _, err := repo.Add(proposal(owner, device, ".custom-c")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a draft of a removed device: %v", err)
+	}
+	if list, _ := repo.Waiting(owner); len(list) != 0 {
+		t.Errorf("waiting after the removal: %v", list)
+	}
+	if ok, err := repo.HasApproved(device, ".custom-a"); err != nil || !ok {
+		t.Errorf("has approved: %v %v", ok, err)
+	}
+	if ok, err := repo.HasApproved(device, ".custom-b"); err != nil || ok {
+		t.Errorf("has approved, of a key never approved: %v %v", ok, err)
+	}
 }
 
 // At most 5 proposals wait on a device, also when drafts come at once; a

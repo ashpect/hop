@@ -195,8 +195,15 @@ func (h *Handler) Propose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	i := slices.IndexFunc(list, func(x *repository.Resource) bool { return x.DeviceID == id.DeviceID && x.Key == in.Key })
+	live := i >= 0 && list[i].Kind == "custom"
+	if in.Kind == "change" && i < 0 { // approved, and not yet registered by the device: it is live there
+		if live, err = h.proposals.HasApproved(id.DeviceID, in.Key); err != nil {
+			requests.Internal(w, "proposals handler", err)
+			return
+		}
+	}
 	switch {
-	case in.Kind == "change" && (i < 0 || list[i].Kind != "custom"):
+	case in.Kind == "change" && !live:
 		http.Error(w, "there is no custom resource with this key on this device to change", http.StatusBadRequest)
 		return
 	case in.Kind == "add" && i >= 0:
@@ -211,6 +218,9 @@ func (h *Handler) Propose(w http.ResponseWriter, r *http.Request) {
 	n, err := h.proposals.Add(&repository.Proposal{ID: in.ID, OwnerID: id.UserID, DeviceID: id.DeviceID, Agent: in.Agent,
 		Kind: in.Kind, Key: in.Key, Name: in.Name, Body: b})
 	switch {
+	case errors.Is(err, repository.ErrNotFound): // removed while this was on its way
+		http.Error(w, "unknown or removed device", http.StatusUnauthorized)
+		return
 	case errors.Is(err, repository.ErrTooMany):
 		http.Error(w, "this device has 5 proposals waiting already. Answer them first.", http.StatusConflict)
 		return
