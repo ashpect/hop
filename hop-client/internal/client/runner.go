@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -30,6 +33,16 @@ const (
 	MaxCopy = 500 << 20
 )
 
+// errStopped is the cause that ends a run the server no longer wants.
+var errStopped = errors.New("the server stopped the run")
+
+// idRule is what a request id must be for this device to run it: the id
+// becomes part of a file name (a write's hidden new version).
+var idRule = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
+// postWait is the first wait before a result is handed in again; it doubles.
+var postWait = time.Second
+
 // Runner takes the runs the server hands this device, checks each against
 // this device's own list, and runs it: read hands back a copy, ask and write
 // run the agent in a fresh box.
@@ -46,7 +59,10 @@ type Runner struct {
 	MaxFile  int64         // MaxFile
 	MaxCopy  int64         // MaxCopy
 
-	saving sync.Mutex
+	saving  sync.Mutex
+	mu      sync.Mutex
+	held    map[string]context.CancelCauseFunc // the runs going, by request id, until they end or the server stops them
+	waiting map[string]string                  // a write's hidden new version waiting for the server's word: request id to its name
 }
 
 // needs is what each action of a file or a folder needs from the asker.
@@ -74,6 +90,9 @@ func (r *Runner) check(answerRequests bool, run wire.Run) (Item, *wire.Result) {
 	refuse := func(reason, detail string) (Item, *wire.Result) {
 		res := failed(reason, detail)
 		return Item{}, &res
+	}
+	if !idRule.MatchString(run.RequestID) {
+		return refuse("refused", "This request has an id this device cannot use.")
 	}
 	if !answerRequests {
 		return refuse("halted", "Answer requests is off on this device.")
@@ -120,14 +139,17 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 	if refusal != nil {
 		return *refusal
 	}
-	ctx, cancel := context.WithTimeout(ctx, r.Limit)
+	limit := r.limitOf(run)
+	runCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	res, err := r.do(ctx, it, run.Action.Name, run.Inputs)
+	res, err := r.do(runCtx, run.RequestID, it, run.Action.Name, run.Inputs)
 	var no refusedError
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return failed("timeout", "The run took more than "+durationWords(r.Limit)+".")
-	case ctx.Err() != nil:
+	case errors.Is(context.Cause(ctx), errStopped): // logged only, never posted
+		return failed("stopped", "The server stopped the run.")
+	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
+		return failed("timeout", "The run took more than "+durationWords(limit)+".")
+	case runCtx.Err() != nil:
 		return failed("run_failed", "The run was stopped: hop run is ending.")
 	case errors.As(err, &no):
 		return failed("refused", string(no))
@@ -135,6 +157,19 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 		return failed("run_failed", r.scrub(err.Error()))
 	}
 	return res
+}
+
+// limitOf is a run's time limit: r.Limit, or less, so the run ends 30
+// seconds before the server's deadline (already in this device's clock). The
+// deadline only ever shortens the limit.
+func (r *Runner) limitOf(run wire.Run) time.Duration {
+	limit := r.Limit
+	if deadline, err := time.Parse(time.RFC3339, run.Deadline); err == nil {
+		if d := (time.Until(deadline) - 30*time.Second).Truncate(time.Second); d > 0 && d < limit {
+			limit = d
+		}
+	}
+	return limit
 }
 
 // scrub keeps paths out of what the server gets: it never holds a path
@@ -147,13 +182,14 @@ func (r *Runner) scrub(detail string) string {
 	return detail
 }
 
-func (r *Runner) do(ctx context.Context, it Item, action string, in wire.Inputs) (wire.Result, error) {
+func (r *Runner) do(ctx context.Context, id string, it Item, action string, in wire.Inputs) (wire.Result, error) {
 	src := filepath.Join(r.Folder, it.Name)
 	if action == "read" {
 		return r.read(src, it)
 	}
 	b, err := box.New(r.TempRoot)
 	if err != nil {
+		slog.Warn("a box could not be made", "err", err)
 		return wire.Result{}, errors.New("A box could not be made for the run.")
 	}
 	defer b.Remove()
@@ -190,7 +226,7 @@ func (r *Runner) do(ctx context.Context, it Item, action string, in wire.Inputs)
 	if after == before {
 		return wire.Result{}, errors.New("The run changed nothing, so no new version was saved.")
 	}
-	name, err := r.save(ctx, copied, it)
+	name, err := r.hide(ctx, id, copied, it)
 	if err != nil {
 		return wire.Result{}, errors.New("The new version could not be saved in the hop folder.")
 	}
@@ -229,17 +265,32 @@ func (r *Runner) read(src string, it Item) (wire.Result, error) {
 	return wire.Result{Outcome: "ran", Kind: "file", Name: name, DataBase64: base64.StdEncoding.EncodeToString(data)}, nil
 }
 
-// save puts the changed copy next to the original as its new version, which
-// the watcher then registers as a resource of its own, every action off.
-// The owner's own version is never touched.
-func (r *Runner) save(ctx context.Context, copied string, it Item) (string, error) {
+// hidden is the start of the name a write's new version has until the
+// server took its result: .hop-new-<request id>.<version name>. The watcher
+// skips it, as it skips every name that starts with a dot.
+func hidden(id string) string { return ".hop-new-" + id + "." }
+
+// hiddenVersion reads a name made by hidden: an id that passes idRule, and a
+// usable version name.
+func hiddenVersion(name string) (id, version string, ok bool) {
+	rest, ok := strings.CutPrefix(name, ".hop-new-")
+	if !ok {
+		return "", "", false
+	}
+	id, version, ok = strings.Cut(rest, ".")
+	return id, version, ok && idRule.MatchString(id) && usableName(version)
+}
+
+// hide puts the changed copy next to the original under its hidden name,
+// until the server took the result. The owner's own version is never touched.
+func (r *Runner) hide(ctx context.Context, id, copied string, it Item) (string, error) {
 	r.saving.Lock()
 	defer r.saving.Unlock()
 	name := box.NextVersion(r.Folder, it.Name, it.Folder)
-	dst := filepath.Join(r.Folder, name)
+	dst := filepath.Join(r.Folder, hidden(id)+name)
 	if err := os.Rename(copied, dst); err != nil {
-		// The box is on another disk: copy in under a hidden name the watcher skips.
-		tmp := filepath.Join(r.Folder, ".hop-saving-"+name)
+		// The box is on another disk: copy in under a name of its own, then rename.
+		tmp := filepath.Join(r.Folder, ".hop-saving-"+id+"."+name)
 		os.RemoveAll(tmp)
 		err := box.Copy(ctx, copied, tmp, r.MaxCopy)
 		if err == nil {
@@ -250,17 +301,162 @@ func (r *Runner) save(ctx context.Context, copied string, it Item) (string, erro
 			return "", err
 		}
 	}
+	return name, nil
+}
+
+// place puts the hidden new version of id in place under its name, or under
+// the next free one when that is taken by then. The watcher then registers it
+// as a resource of its own, every action off.
+func (r *Runner) place(id, name string) {
+	r.saving.Lock()
+	defer r.saving.Unlock()
+	src, to := filepath.Join(r.Folder, hidden(id)+name), name
+	info, err := os.Lstat(src)
+	if err == nil {
+		if _, err := os.Lstat(filepath.Join(r.Folder, name)); err == nil {
+			to = box.NextVersion(r.Folder, name, info.IsDir())
+			slog.Warn("a new version was put in place under another name", "request", id, "name", to)
+		}
+		err = os.Rename(src, filepath.Join(r.Folder, to))
+	}
+	if err != nil {
+		slog.Warn("a new version could not be put in place", "request", id)
+		return
+	}
 	if r.Saved != nil {
 		r.Saved()
 	}
-	return name, nil
+	slog.Info("a new version was put in place", "request", id, "name", to)
+}
+
+// drop deletes every hidden new version of id.
+func (r *Runner) drop(id string) {
+	entries, _ := os.ReadDir(r.Folder)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), hidden(id)) {
+			os.RemoveAll(filepath.Join(r.Folder, e.Name()))
+		}
+	}
+}
+
+// clean removes what this home's last hop left when it ended without its own
+// cleanup: boxes in the box root and partial copies in the hop folder. Each
+// hidden new version it finds waits for the server's word. It runs before
+// the first poll, with the home lock held, so no run of this home is alive.
+func (r *Runner) clean() {
+	if r.Runs != nil {
+		r.Runs.RLock()
+		defer r.Runs.RUnlock()
+	}
+	boxes, partial := 0, 0
+	if r.TempRoot != "" && box.CheckRoot(r.TempRoot) == nil { // a missing root holds nothing
+		entries, _ := os.ReadDir(r.TempRoot)
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "hop-run-") {
+				os.RemoveAll(filepath.Join(r.TempRoot, e.Name()))
+				boxes++
+			}
+		}
+	}
+	entries, _ := os.ReadDir(r.Folder)
+	r.mu.Lock()
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".hop-saving-") {
+			os.RemoveAll(filepath.Join(r.Folder, e.Name()))
+			partial++
+		} else if id, version, ok := hiddenVersion(e.Name()); ok {
+			r.waiting[id] = version
+		}
+	}
+	waiting := len(r.waiting)
+	r.mu.Unlock()
+	if boxes+partial+waiting > 0 {
+		slog.Info("left-overs found", "boxes", boxes, "partial copies", partial, "new versions waiting", waiting)
+	}
+}
+
+// named is every id this device holds for the server's word: the runs going
+// and the hidden new versions waiting.
+func (r *Runner) named() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ids := slices.AppendSeq(slices.Collect(maps.Keys(r.held)), maps.Keys(r.waiting))
+	slices.Sort(ids)
+	return ids
+}
+
+// answer acts on the server's word on what this device named: a run it no
+// longer wants is stopped, a waiting new version is put in place or deleted.
+// An id leaves what is named as soon as its step is handed over, whether the
+// step works or not. An old server sends no word, and took every result it
+// was given: every waiting version goes in place.
+func (r *Runner) answer(work wire.Work, wg *sync.WaitGroup) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, id := range work.Stop {
+		if stop, ok := r.held[id]; ok {
+			stop(errStopped)
+			delete(r.held, id)
+		} else if _, ok := r.waiting[id]; ok {
+			delete(r.waiting, id)
+			r.later(wg, func() {
+				r.drop(id)
+				slog.Info("a new version the server did not take was deleted", "request", id)
+			})
+		}
+	}
+	taken := work.Taken
+	if work.Stop == nil && work.Taken == nil {
+		taken = slices.Collect(maps.Keys(r.waiting))
+	}
+	for _, id := range taken {
+		if name, ok := r.waiting[id]; ok {
+			delete(r.waiting, id)
+			r.later(wg, func() { r.place(id, name) })
+		}
+	}
+}
+
+// later runs a step on the hop folder in a goroutine of its own, so the poll
+// never waits on r.saving.
+func (r *Runner) later(wg *sync.WaitGroup, step func()) {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if r.Runs != nil {
+			r.Runs.RLock()
+			defer r.Runs.RUnlock()
+		}
+		step()
+	}()
+}
+
+// localDeadlines puts each run's deadline into this device's clock: the time
+// the server had left, from when its answer came in, so a device clock that
+// is wrong changes nothing. With no now (an old server) a run has no deadline.
+func localDeadlines(work *wire.Work, arrived time.Time) {
+	now, nowErr := time.Parse(time.RFC3339, work.Now)
+	for i, run := range work.Runs {
+		deadline, err := time.Parse(time.RFC3339, run.Deadline)
+		work.Runs[i].Deadline = ""
+		if nowErr == nil && err == nil {
+			work.Runs[i].Deadline = arrived.Add(deadline.Sub(now)).Format(time.RFC3339Nano)
+		}
+	}
 }
 
 // Loop polls the server for runs and runs them, at most Slots at a time,
 // until ctx ends or the server no longer knows this device.
 func (r *Runner) Loop(ctx context.Context) error {
+	if r.TempRoot != "" {
+		defer os.Remove(r.TempRoot) // only when empty
+	}
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	r.mu.Lock()
+	r.held, r.waiting = map[string]context.CancelCauseFunc{}, map[string]string{}
+	r.mu.Unlock()
+	r.clean()
 	slots := make(chan struct{}, r.Slots)
 	backoff := time.Second
 	for ctx.Err() == nil {
@@ -269,9 +465,13 @@ func (r *Runner) Loop(ctx context.Context) error {
 		if free == 0 {
 			wait = 5 // keep reaching the server while every slot is busy, so the device stays online
 		}
+		path := fmt.Sprintf("/api/v1/client/work?wait=%d&max=%d", wait, free)
+		if ids := r.named(); len(ids) > 0 {
+			path += "&running=" + strings.Join(ids, ",")
+		}
 		var work wire.Work
 		pollCtx, cancel := context.WithTimeout(ctx, time.Duration(wait+20)*time.Second)
-		_, err := r.API.Call(pollCtx, "GET", fmt.Sprintf("/api/v1/client/work?wait=%d&max=%d", wait, free), nil, &work)
+		_, err := r.API.Call(pollCtx, "GET", path, nil, &work)
 		cancel()
 		if err != nil {
 			if signedOut(err) {
@@ -288,57 +488,117 @@ func (r *Runner) Loop(ctx context.Context) error {
 			continue
 		}
 		backoff = time.Second
+		localDeadlines(&work, time.Now())
+		r.answer(work, &wg)
 		for _, run := range work.Runs {
+			// The run is named from the next poll on, even while it waits for a slot or a move.
+			runCtx, stop := context.WithCancelCause(ctx)
+			if idRule.MatchString(run.RequestID) { // an unsafe id gets no entry, and Handle refuses it
+				r.mu.Lock()
+				r.held[run.RequestID] = stop
+				r.mu.Unlock()
+			}
 			slots <- struct{}{}
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				defer func() { <-slots }()
+				defer stop(nil)
 				if r.Runs != nil {
 					// ponytail: a run handed out while the folder moves waits, then looks in the old place and fails; the move takes a moment.
 					r.Runs.RLock()
 					defer r.Runs.RUnlock()
 				}
 				started := time.Now()
-				res := r.Handle(ctx, work.Device.AnswerRequests, run)
+				res := r.Handle(runCtx, work.Device.AnswerRequests, run)
+				r.mu.Lock()
+				delete(r.held, run.RequestID)
+				r.mu.Unlock()
 				slog.Info("run", "request", run.RequestID, "resource", run.Resource.Name, "action", run.Action.Name,
 					"outcome", res.Outcome, "reason", res.Reason, "took", time.Since(started).Round(time.Millisecond))
-				r.post(ctx, run.RequestID, res)
+				r.finish(ctx, runCtx, run, res)
 			}()
 		}
 	}
 	return ctx.Err()
 }
 
+// finish hands a run's result in, with the loop's context. A run the server
+// stopped posts nothing. A write's hidden new version goes in place only once
+// the server took the result; any other ending deletes it.
+func (r *Runner) finish(ctx, runCtx context.Context, run wire.Run, res wire.Result) {
+	id, write := run.RequestID, run.Action.Name == "write" && idRule.MatchString(run.RequestID)
+	if errors.Is(context.Cause(runCtx), errStopped) {
+		if write {
+			r.drop(id)
+		}
+		slog.Info("the server stopped a run", "request", id)
+		return
+	}
+	version := write && res.Outcome == "ran" && res.Kind == "version"
+	if write && !version {
+		r.drop(id) // a timeout after the hide, or a failure
+	}
+	handed := r.post(ctx, id, res)
+	if !version {
+		return
+	}
+	switch handed {
+	case postTaken:
+		r.place(id, res.Name)
+	case postRefused:
+		r.drop(id)
+	default: // the server's word on a later poll says
+		r.mu.Lock()
+		r.waiting[id] = res.Name
+		r.mu.Unlock()
+	}
+}
+
+// What became of a result handed in.
+const (
+	postUnknown = iota // 409, five failures, or the loop ended: it may have reached the server
+	postTaken          // 2xx
+	postRefused        // 400, 401, 404 or 413
+)
+
 // post hands a result in, trying again while the server cannot be reached.
-func (r *Runner) post(ctx context.Context, id string, res wire.Result) {
-	for attempt, wait := 0, time.Second; attempt < 5; attempt, wait = attempt+1, wait*2 {
+func (r *Runner) post(ctx context.Context, id string, res wire.Result) int {
+	for attempt, wait := 0, postWait; attempt < 5; attempt, wait = attempt+1, wait*2 {
 		postCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		_, err := r.API.Call(postCtx, "POST", "/api/v1/client/results/"+url.PathEscape(id), res, nil)
 		cancel()
 		var he *HTTPError
-		if err == nil || (errors.As(err, &he) && he.Status < 500) {
-			if err != nil {
-				slog.Warn("the server did not take a result", "request", id, "err", err)
+		if err == nil {
+			return postTaken
+		}
+		if errors.As(err, &he) && he.Status < 500 {
+			slog.Warn("the server did not take a result", "request", id, "err", err)
+			if slices.Contains([]int{400, 401, 404, 413}, he.Status) {
+				return postRefused
 			}
-			return
+			return postUnknown
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return postUnknown
 		case <-time.After(wait):
 		}
 	}
 	slog.Warn("a result could not be handed in", "request", id)
+	return postUnknown
 }
 
 func durationWords(d time.Duration) string {
-	if d >= time.Minute && d%time.Minute == 0 {
-		n := int(d / time.Minute)
-		if n == 1 {
-			return "1 minute"
-		}
-		return fmt.Sprintf("%d minutes", n)
+	switch {
+	case d == time.Minute:
+		return "1 minute"
+	case d > time.Minute && d%time.Minute == 0:
+		return fmt.Sprintf("%d minutes", d/time.Minute)
+	case d == time.Second:
+		return "1 second"
+	case d > 0 && d%time.Second == 0:
+		return fmt.Sprintf("%d seconds", d/time.Second)
 	}
 	return d.String()
 }

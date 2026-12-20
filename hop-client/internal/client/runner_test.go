@@ -72,7 +72,7 @@ func newSetup(t *testing.T) *setup {
 		t.Fatal(err)
 	}
 	sp := &spy{inner: scriptAgent(t)}
-	tempRoot := t.TempDir()
+	tempRoot := filepath.Join(t.TempDir(), "boxes") // made by the first box, closed to others
 	r := &Runner{API: &API{Base: f.URL, Token: deviceToken}, Folder: folder, Own: w.Item, Agent: sp, Saved: w.Kick,
 		Limit: 10 * time.Second, Slots: Slots, TempRoot: tempRoot, MaxFile: MaxFile, MaxCopy: MaxCopy}
 	return &setup{f: f, r: r, w: w, agent: sp, folder: folder, tempRoot: tempRoot}
@@ -228,6 +228,11 @@ func TestWriteSavesANewVersion(t *testing.T) {
 	if res.Outcome != "ran" || res.Kind != "version" || res.Name != "notes.v2.md" {
 		t.Fatalf("got %+v", res)
 	}
+	// Hidden until the server took the result, then put in place.
+	if got := names(t, s.folder); !slices.Equal(got, []string{".hop-new-r1.notes.v2.md", "atlas", "notes.md"}) {
+		t.Fatalf("after the run the hop folder holds %v", got)
+	}
+	s.r.place("r1", res.Name)
 	after, _ := os.ReadFile(filepath.Join(s.folder, "notes.md"))
 	if !bytes.Equal(before, after) {
 		t.Fatal("the owner's version was touched")
@@ -248,6 +253,10 @@ func TestWriteSavesANewVersion(t *testing.T) {
 	if res.Name != "atlas.v2" {
 		t.Fatalf("got %+v", res)
 	}
+	if _, err := os.Stat(filepath.Join(s.folder, ".hop-new-r2.atlas.v2", "NOTES.md")); err != nil {
+		t.Fatalf("the hidden folder version: %v", err)
+	}
+	s.r.place("r2", res.Name)
 	if b, _ := os.ReadFile(filepath.Join(s.folder, "atlas.v2", "NOTES.md")); string(b) != "write a summary\n" {
 		t.Fatalf("NOTES.md holds %q", b)
 	}
@@ -292,7 +301,7 @@ func TestBoxIsRemoved(t *testing.T) {
 		runOf("ok", "notes.md", "file", "ask", true, question),
 		runOf("write", "atlas", "folder", "write", true, wire.Inputs{Instruction: "add a line"}),
 		runOf("fails", "notes.md", "file", "ask", true, wire.Inputs{Question: "please break"}),
-		runOf("no change", "notes.md", "file", "write", true, wire.Inputs{Instruction: "change nothing"}),
+		runOf("no-change", "notes.md", "file", "write", true, wire.Inputs{Instruction: "change nothing"}),
 	}
 	for _, run := range runs {
 		res := s.r.Handle(context.Background(), true, run)
@@ -349,7 +358,7 @@ func TestFourRunsAtATime(t *testing.T) {
 	waitFor(t, "a poll with no free slot", func() bool {
 		s.f.mu.Lock()
 		defer s.f.mu.Unlock()
-		return slices.Contains(s.f.workQueries, "wait=5&max=0")
+		return slices.ContainsFunc(s.f.workQueries, func(q string) bool { return strings.HasPrefix(q, "wait=5&max=0&") })
 	})
 	s.f.mu.Lock()
 	waiting := len(s.f.queue)

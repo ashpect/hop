@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -154,7 +156,7 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 		}
 		started(first)
 		runner := &Runner{API: api, Folder: folder, Own: watcher.Item, Agent: runAgent, Saved: watcher.Kick, Runs: &door.runs,
-			Limit: RunLimit, Slots: Slots, MaxFile: MaxFile, MaxCopy: MaxCopy}
+			Limit: RunLimit, Slots: Slots, TempRoot: boxRoot(s.Home), MaxFile: MaxFile, MaxCopy: MaxCopy}
 		ended := make(chan error, 1)
 		go func() { ended <- runner.Loop(work) }()
 		select {
@@ -168,6 +170,20 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 			<-ended
 		}
 	}
+}
+
+// boxRoot is where the boxes of this home are made: a folder of its own in
+// the system's temp folder, named by the home's real path, so the cleaner at
+// start never meets the boxes of another hop. Only the path is made here.
+func boxRoot(home string) string {
+	if abs, err := filepath.Abs(home); err == nil {
+		home = abs
+	}
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	sum := sha256.Sum256([]byte(home))
+	return filepath.Join(os.TempDir(), "hop-boxes-"+hex.EncodeToString(sum[:])[:16])
 }
 
 // listenLoopback opens the door on 127.0.0.1 and nowhere else.

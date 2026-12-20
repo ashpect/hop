@@ -207,7 +207,7 @@ func TestNextVersion(t *testing.T) {
 }
 
 func TestBoxIsMadeAndRemoved(t *testing.T) {
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "boxes")
 	b, err := New(root)
 	if err != nil {
 		t.Fatal(err)
@@ -222,6 +222,20 @@ func TestBoxIsMadeAndRemoved(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(root); len(left) != 0 {
 		t.Fatalf("left after Remove: %v", left)
+	}
+	if info, err := os.Lstat(root); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("the root New made: %v %v", info, err)
+	}
+}
+
+func TestNextVersionCountsHiddenVersions(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{".hop-new-x.notes.v2.md": "", ".hop-new-9a3e5c7b-1f2d.atlas.v2/": ""})
+	if got := NextVersion(dir, "notes.md", false); got != "notes.v3.md" {
+		t.Fatalf("got %q, want notes.v3.md", got)
+	}
+	if got := NextVersion(dir, "atlas", true); got != "atlas.v3" {
+		t.Fatalf("folder: got %q, want atlas.v3", got)
 	}
 }
 

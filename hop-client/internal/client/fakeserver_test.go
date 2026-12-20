@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ func TestMain(m *testing.M) {
 	openOnMac = func(string) error { return nil } // hop run's door opens Change server's page: never in a test
 	olderDoor = "127.0.0.1:9"                     // never the door of a real hop run on this Mac
 	waitEvery, turnEvery = 50*time.Millisecond, 50*time.Millisecond
+	postWait = 10 * time.Millisecond // a result handed in again: no need to wait a second in a test
 	os.Exit(m.Run())
 }
 
@@ -41,6 +43,12 @@ type fakeServer struct {
 	answerRequests bool                    // the device's switch
 	queue          []wire.Run              // runs waiting for a work poll
 	workQueries    []string                // the query of every work poll
+	workAnswers    []wire.Work             // the answer to each of them
+	old            bool                    // answers the work poll as a server from before stop, taken and now
+	stopIDs        map[string]bool         // ids the work poll answers in stop when the device names them
+	takenIDs       map[string]bool         // ids the work poll answers in taken when the device names them
+	resultStatus   map[string]int          // the status a result of this id gets, when not 0; nothing is recorded
+	resultPosts    map[string]int          // how many times a result of this id was posted
 	syncs          [][]wire.ClientResource // every resource sync
 	agents         [][]wire.Agent
 	results        map[string]wire.Result
@@ -61,7 +69,8 @@ type fakeServer struct {
 
 func newFakeServer(t *testing.T) *fakeServer {
 	f := &fakeServer{token: deviceToken, id: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", answerRequests: true, results: map[string]wire.Result{},
-		accounts: map[string]string{"maya": "maya-password-1"}}
+		accounts: map[string]string{"maya": "maya-password-1"}, stopIDs: map[string]bool{}, takenIDs: map[string]bool{},
+		resultStatus: map[string]int{}, resultPosts: map[string]int{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -166,7 +175,8 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		f.workQueries = append(f.workQueries, r.URL.RawQuery)
 		var work wire.Work
 		work.Device.AnswerRequests = f.answerRequests
-		work.Runs = []wire.Run{}
+		work.Runs, work.Stop, work.Taken = []wire.Run{}, []string{}, []string{}
+		work.Now = time.Now().UTC().Format(time.RFC3339)
 		n := 4
 		if r.URL.Query().Get("max") != "" {
 			n = int(r.URL.Query().Get("max")[0] - '0')
@@ -174,14 +184,33 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		for len(f.queue) > 0 && len(work.Runs) < n {
 			work.Runs, f.queue = append(work.Runs, f.queue[0]), f.queue[1:]
 		}
-		if len(work.Runs) == 0 {
+		if running := r.URL.Query().Get("running"); running != "" && !f.old {
+			for _, id := range strings.Split(running, ",") {
+				if f.stopIDs[id] {
+					work.Stop = append(work.Stop, id)
+				} else if f.takenIDs[id] {
+					work.Taken = append(work.Taken, id)
+				}
+			}
+		}
+		if len(work.Runs)+len(work.Stop)+len(work.Taken) == 0 {
 			f.mu.Unlock()
 			time.Sleep(20 * time.Millisecond) // a short long poll
 			f.mu.Lock()
 		}
+		f.workAnswers = append(f.workAnswers, work)
+		if f.old {
+			writeJSON(w, 200, map[string]any{"device": work.Device, "runs": work.Runs})
+			return
+		}
 		writeJSON(w, 200, work)
 	case strings.HasPrefix(route, "POST /api/v1/client/results/"):
 		id := strings.TrimPrefix(r.URL.Path, "/api/v1/client/results/")
+		f.resultPosts[id]++
+		if status := f.resultStatus[id]; status != 0 {
+			http.Error(w, "the fake server did not take it", status)
+			return
+		}
 		if _, ok := f.results[id]; ok {
 			http.Error(w, "this run already has its result", http.StatusConflict)
 			return
@@ -242,6 +271,29 @@ func (f *fakeServer) result(t *testing.T, id string) wire.Result {
 	}
 	t.Fatalf("no result for %s", id)
 	return wire.Result{}
+}
+
+// named is the ids every work poll named in running, one list a poll.
+func (f *fakeServer) named() [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out [][]string
+	for _, q := range f.workQueries {
+		v, _ := url.ParseQuery(q)
+		var ids []string
+		if running := v.Get("running"); running != "" {
+			ids = strings.Split(running, ",")
+		}
+		out = append(out, ids)
+	}
+	return out
+}
+
+// set changes the fake under its lock.
+func (f *fakeServer) set(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change()
 }
 
 func (f *fakeServer) lastSync() []wire.ClientResource {
