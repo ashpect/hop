@@ -1,6 +1,7 @@
 // /menu, the menu bar popover (hop-design.md 5.11, 6.9): a row for each
 // request with Allow (its clock) and Deny, the question of an ask, a row for
-// each person who asks to connect, and one quiet line when nothing waits.
+// each person who asks to connect, one row for the agents' own requests with
+// Review (custom resources contract 7.9), and one quiet line when nothing waits.
 // The shell's bridge (Open hop, the height) is in lib/mode.test.ts.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -33,9 +34,9 @@ describe("the menu bar popover", () => {
     const w = await makeWorld().api.waiting();
     w.connections = [{ username: "nora", name: "Nora Sen", created_at: "2026-12-16T10:00:00Z" }];
     const { html, words } = popover(w);
-    const n = w.requests.length + 1;
+    const n = w.requests.length + 1 + w.proposals!.length;
     expect(words.startsWith(`${n} waiting Open hop`)).toBe(true);
-    expect(html.match(/class="mrow"/g)).toHaveLength(n);
+    expect(html.match(/class="mrow"/g)).toHaveLength(w.requests.length + 2); // the agents' requests are one row
     for (const r of w.requests) {
       expect(words).toContain(`${r.action} · ${r.resource.name} · ${r.allow_words}`);
       expect(html).toContain(`aria-label="Allow, ${r.allow_words}"`);
@@ -43,6 +44,14 @@ describe("the menu bar popover", () => {
     }
     expect(words.match(/Deny/g)).toHaveLength(w.requests.length);
     expect(words).toContain("Nora Sen wants to connect · @nora Accept Decline");
+  });
+  it("counts the agents' requests, in one row after the people's, with Review", async () => {
+    const w = await makeWorld().api.waiting();
+    const { html, words } = popover({ requests: [], connections: [], proposals: w.proposals!.slice(0, 1) });
+    expect(words).toBe("1 waiting Open hop 1 from your agents Review");
+    expect(html).toContain('<a class="link small" href="/requests">Review</a>');
+    expect(popover(w).words).toMatch(/Decline 2 from your agents Review$/);
+    expect(popover({ requests: [], connections: [], proposals: [] }).words).toBe("Nothing waits on you. Open hop");
   });
   it("shows what an ask asks on one line, the whole of it a click away", async () => {
     const w = await makeWorld().api.waiting();
