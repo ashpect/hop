@@ -1,12 +1,12 @@
 # What is open
 
-The one list of what is left. Last change: 2026-12-20. Points about the live server's safety are in `private/live-server.md`, not in git.
+The one list of what is left. Last change: 2026-12-20, after the custom resources build. Points about the live server's safety are in `private/live-server.md`, not in git.
 
 ## Needs Ashish
 
 | # | What | Why |
 |---|---|---|
-| 1 | Answer `design/proposed-note-edits.md`: 132 entries, 1 seen so far | What the build assumed where a note was silent. Some answers change the code |
+| 1 | Answer `design/proposed-note-edits.md`: 167 entries, 1 seen so far (the custom resources build added ACR1 to ACR16, GCR1 to GCR7 and PCR1 to PCR12) | What the build assumed where a note was silent. Some answers change the code |
 | 2 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
 | 3 | An Apple Developer ID (99 dollars a year) | Without it, macOS blocks the first open of Hop.app on other people's Macs |
 | 4 | Google sign in: try it with your own account on the live site | It is on since 2026-12-19. Linking your account asks for its hop password once, so nobody else can do this try |
@@ -20,10 +20,12 @@ The one list of what is left. Last change: 2026-12-20. Points about the live ser
 | 12 | Room for a large file to be sent back: a longer run limit on the server, or a shorter backstop on the device | Not built: a read whose file is still being sent near the 150 second limit is lost (GT6) |
 | 13 | The foot "Nothing ran and nothing went back." (`04-grants.md` line 130) also shows for an ending after the device had started the run (the run limit, a lost device, a take back while it ran), where something did run: change the note's line (for example, add: or "Nothing went back." when the device had started it), or keep it | Built as the note says |
 | 14 | Your own Activity, as the asker, shows an answer only once your agent was handed it: until then a request that ran shows no answer. Keep that, or show the answer at once and count the one-time run as used whenever it ran | Found by the review: an answer shown before the fetch let the asker read it, take the request back, get the one-time run back and ask again with no card, any number of times. It also showed an answer to someone you had disconnected. Changed so that a run comes back only when nothing reached the asker (AT3) |
+| 15 | An action that changes something (such as booking) can be granted for any period, forever included, and an allow rule can answer for it: every request then makes the call once. Keep that, or allow such an action only once at a time | As built: hop's check lets only the exact approved call through, once per request (GCR7) |
+| 16 | Try a custom resource with your own Claude Code and a real connector: say "Set up a custom resource in hop: my calendar's free times", approve it, switch it on, and have a connection request it | Only the fake agent, and the real CLI against a stand-in server, ran it so far. The dry run of a real connector takes about 11 seconds an action |
 
 ## Known small problems in the code
 
-Found by the reviews of the build, all rated low; 25 to 35 are what the ping-back build (MCP tasks, the server's time limits, the take back) knowingly leaves, and 36 to 39 what its review found and left. The ids are entries of `design/proposed-note-edits.md`.
+Found by the reviews of the build, all rated low; 25 to 35 are what the ping-back build (MCP tasks, the server's time limits, the take back) knowingly leaves, 36 to 39 what its review found and left, and 42 to 48 what the custom resources build left. The ids are entries of `design/proposed-note-edits.md`.
 
 1. A device's own credential can sign in and add another device (GR14).
 2. A revoke in the same instant as a request is decided can miss it (GR14).
@@ -66,11 +68,19 @@ Found by the reviews of the build, all rated low; 25 to 35 are what the ping-bac
 39. The janitor's sweeps read the whole requests table every 10 seconds: no index on it starts with `state`. An index on `(state, done_at)` through `db.ensureIndex` would make them short; this build made no schema change.
 40. An ending the asker's agent never fetched answers the same request sent again for 24 hours. Seen in the live trial: a new Claude Code session was told "Denied by the owner." at once, for a denial of hours before, and its person read it as a fresh one.
 41. The server logs nothing for a request on `/mcp`, so which protocol a client used cannot be read from its log.
+42. A custom resource's draft whose POST never reached the server is dropped only by a later look that asks about it, 2 minutes after it was sent; until then `hop_device_resources` calls it waiting.
+43. `hop mcp` takes a one_of whose choices repeat, and a url with a name and a password in it.
+44. The resource's `setup` is checked against the proposal the device names (approved, of its device and key), but no test sends a proposal that is not approved on the path that writes a change's notes.
+45. A url server's name in words drops its port (`the server at 127.0.0.1`), so two servers on one host read the same.
+46. The learn page "Custom resources" (`/learn/custom`) still shows the design before this build; its words were not checked against the flow.
+47. The toast after Copy in "Add a custom resource" shows under the dialog's dimmed backdrop (as before this build).
+48. The custom resources build's own checks run only with the fake agent and, behind the build tag `claude`, the real CLI against a stand-in server: a real connector's listing run, its deny list and its dry run were run only in the experiments of 2026-12-20.
 
 ## Not tried yet
 
 - `deploy/dev` with a second real computer on the Wi-Fi, on Linux, and with a real key in the container.
-- Hop.app's Connect with the real Claude Code.
+- Hop.app's Connect with the real Claude Code, `hop-device` among it: Claude Code's real handshake with `hop mcp` (`server/discover`, then `initialize` on 2025-11-25) is covered only by a unit test and the experiments.
+- A custom resource end to end with the real Claude Code and a real claude.ai connector (Needs Ashish, 16).
 - Claude Code against hop's real `/mcp` on the newer protocol: the trials used a stand-in server (GT5).
 - What Claude Code shows the model for a task result that has `structuredContent` and an `outputSchema`: the trial's completed result had none.
 - Claude Code's desktop app and VS Code, with tasks.
@@ -80,7 +90,8 @@ Found by the reviews of the build, all rated low; 25 to 35 are what the ping-bac
 
 ## Later
 
-- **Custom resources on the client**: how an agent proposes one, and runs outside the box (`design/02-resources.md`). Until that is decided, "Add a custom resource" in Resources opens a pop-up that says "Coming later".
+- **Custom resources, after this build** (`design/proposed-note-edits.md`, GCR1 to GCR6): editing a prompt in the app; a "Try it" run by the owner; a budget for custom actions, like ask's; trusted connections for open actions; servers from the owner's own Claude Code settings, and servers with a sign in; more than one tool or call per action; agents other than Claude Code; telling the asker the limits of a param; an agent's request in "Answered today", in Activity and in Home's count; carrying custom resources over a Change server; what an agent serves, on the Devices page.
+- A run's fields over 64 KB from another client fail the insert with a 500 (the TEXT column); hop's own client sends at most 30000 bytes.
 - **Adding to a request**: your own text goes with it before your agent runs it, and the asker is told. Your words: "that would be cool, to enhance the prompt".
 - **The app**: the full "Add resource" flow, the card behind "Connect more agents", the view of what an agent changed in a prompt, filtering Resources by device, and the phone.
 - **A notification with Allow and Deny.** Today the menu bar shows a count.
