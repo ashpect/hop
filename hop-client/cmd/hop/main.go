@@ -5,6 +5,8 @@
 //	hop run [--no-browser]                               register the hop folder, run requests, serve the app
 //	hop open                                             open the app through the running hop run
 //	hop app [--no-browser]                               the client inside Hop.app: events on stdout, ends with stdin
+//	hop mcp                                              the MCP server Claude Code starts for this Mac (hop-device): set up custom resources
+//	hop check-call check <binding.json> | refuse         the check of one call of a custom run, for Claude Code's hook
 //
 // Settings: HOP_CLIENT_HOME (--home), HOP_FOLDER (--folder), HOP_DOOR_ADDR
 // (--door), HOP_APP_DIR (--app), HOP_CLAUDE_BIN, HOP_CLAUDE_MODEL,
@@ -32,6 +34,8 @@ const usage = `hop: hop's client for this device.
   hop open                                             open the app
   hop app [--no-browser]                               the client inside Hop.app: the door, the sign in and the work;
                                                        events on stdout, one JSON object a line; ends with stdin
+  hop mcp                                              the MCP server Claude Code starts for this Mac (hop-device): set up custom resources
+  hop check-call check <binding.json> | refuse         the check of one call of a custom run, for Claude Code's hook
 
 Every command takes --home and --folder; run, open and app take --door; run and app take --app.
 hop app's door takes a free port unless --door names one.
@@ -39,6 +43,9 @@ With --no-browser, hop run and hop app open nothing on this Mac: a sign in page 
 `
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "check-call" { // the hook of a custom run: nothing else is set up
+		os.Exit(client.CheckCall(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) < 2 || os.Args[1] == "help" || os.Args[1] == "-h" || os.Args[1] == "--help" {
 		fmt.Print(usage)
 		return
