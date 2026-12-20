@@ -201,6 +201,37 @@ func InitDB(dsn string) (database *DB, err error) {
 		return nil, err
 	}
 
+	// proposals --------
+	// A custom resource an agent on a device drafted, kept for the owner to
+	// read and answer on any device or the web (the custom resources build,
+	// contract 5.1). body is the draft's server and actions as the device sent
+	// them. A row is kept after it is answered and never deleted.
+	// resources.proposal_id is the proposal whose definition the device says
+	// it runs.
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS proposals (
+			id CHAR(36) PRIMARY KEY,
+			owner_id CHAR(36) NOT NULL,
+			device_id CHAR(36) NOT NULL,
+			agent VARCHAR(100) NOT NULL,
+			kind ENUM('add','change') NOT NULL,
+			client_key VARCHAR(255) NOT NULL,
+			name VARCHAR(180) NOT NULL,
+			body MEDIUMTEXT NOT NULL,
+			state ENUM('waiting','approved','denied','replaced','gone') NOT NULL DEFAULT 'waiting',
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			decided_at TIMESTAMP NULL,
+			INDEX idx_proposals_owner (owner_id, state, created_at),
+			INDEX idx_proposals_device (device_id, state),
+			INDEX idx_proposals_key (device_id, client_key, state),
+			FOREIGN KEY (owner_id) REFERENCES users(id),
+			FOREIGN KEY (device_id) REFERENCES devices(id)
+		)`); err != nil {
+		return nil, err
+	}
+	if err = ensureColumn(conn, "resources", "proposal_id", "CHAR(36) NULL"); err != nil {
+		return nil, err
+	}
+
 	// rules --------
 	// One row per accepted rule (01-policy-addition.md, "How rules are
 	// stored"): the owner's answer, given in advance, to a grant request from
