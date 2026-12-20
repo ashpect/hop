@@ -395,10 +395,10 @@ func walk(v any, key func(string), str func(string)) {
 // checkTemplate is F21 to F28 for one action: of every problem in its
 // arguments, the one earliest in the contract's table is said.
 func checkTemplate(a DraftAction) string {
-	var buf bytes.Buffer
 	v, err := decodeTemplate(a.Arguments)
 	obj, isObj := v.(map[string]any)
-	if err != nil || !isObj || json.Compact(&buf, a.Arguments) != nil || buf.Len() > maxArgs || depth(obj) > maxDepth {
+	sent, merr := json.Marshal(a.Arguments) // as the POST sends it: compact, with <, > and & as 6 bytes each
+	if err != nil || !isObj || merr != nil || len(sent) > maxArgs || depth(obj) > maxDepth {
 		return fmt.Sprintf("the arguments of %s must be a JSON object of at most %d bytes and %d levels.", a.Name, maxArgs, maxDepth)
 	}
 	types := map[string]DraftParam{}

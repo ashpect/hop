@@ -140,6 +140,9 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F21 big", func(d *Draft) {
 			d.Actions[0].Arguments = json.RawMessage(`{"a": "` + strings.Repeat("x", 8200) + `", "b": "{day}{length}"}`)
 		}, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
+		{"F21 big as sent, through &", func(d *Draft) { // the POST writes each & as 6 bytes, and the server counts those
+			d.Actions[0].Arguments = json.RawMessage(`{"a": "` + strings.Repeat("&", 1400) + `", "b": "{day}{length}"}`)
+		}, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
 		{"F21 deep", func(d *Draft) {
 			d.Actions[0].Arguments = json.RawMessage(`{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a": "{day}{length}"}}}}}}}}}`)
 		}, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
