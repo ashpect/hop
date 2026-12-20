@@ -1,0 +1,59 @@
+// The buttons of an agent's request and of "Add a custom resource", pressed
+// (custom resources contract 7.3, 7.4, 7.7): which answer each one sends, and
+// what Copy copies. A page rendered to markup has no clicks, so each button
+// keeps its onClick by its words, and the test calls it.
+import type { ReactElement, ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeWorld } from "../api/fixtures";
+import { renderPage } from "../lib/testPage";
+import { AgentCard } from "../ui/AgentCard";
+import { ProposalPage } from "./Proposal";
+import { Resources } from "./Resources";
+
+const pressed = vi.hoisted(() => ({ sent: [] as unknown[], on: new Map<string, () => unknown>() }));
+vi.mock("../lib/queries", async (orig) => ({
+  ...(await orig<typeof import("../lib/queries")>()),
+  useDecideProposal: () => ({ mutate: (v: unknown) => pressed.sent.push(v), isPending: false }),
+}));
+vi.mock("../ui/parts", async (orig) => {
+  const parts = await orig<typeof import("../ui/parts")>();
+  const keep = <P extends { children?: ReactNode; onClick?: (e: never) => unknown }>(Button: (p: P) => ReactElement) => (p: P) => {
+    pressed.on.set(String(p.children), () => p.onClick?.(undefined as never));
+    return Button(p);
+  };
+  return { ...parts, MainButton: keep(parts.MainButton), StopButton: keep(parts.StopButton) };
+});
+
+afterEach(() => {
+  pressed.sent.length = 0;
+  pressed.on.clear();
+  vi.unstubAllGlobals();
+});
+
+const world = makeWorld().api;
+
+describe("an agent's request, answered", () => {
+  it("Approve and Deny on its page send their own answers", async () => {
+    const p = await world.proposal("p-claude-notion");
+    renderPage(<ProposalPage />, { kind: "fixtures" }, [[["proposal", p.id], p]], `/proposals/${p.id}`, "/proposals/:id");
+    pressed.on.get("Approve")!();
+    pressed.on.get("Deny")!();
+    expect(pressed.sent).toEqual([{ id: p.id, answer: "approve" }, { id: p.id, answer: "deny" }]);
+  });
+  it("Approve on its card in Requests approves it", async () => {
+    const card = (await world.waiting()).proposals![1];
+    renderPage(<AgentCard p={card} now={Date.parse(card.created_at)} />, { kind: "fixtures" });
+    pressed.on.get("Approve")!();
+    expect(pressed.sent).toEqual([{ id: card.id, answer: "approve" }]);
+  });
+});
+
+describe("Copy in Add a custom resource", () => {
+  it("copies the sentence without its quotes", async () => {
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    renderPage(<Resources />, { kind: "fixtures" }, [[["resources"], await world.resources()], [["devices"], { devices: [] }]], "/resources?add=custom");
+    await pressed.on.get("Copy")!();
+    expect(writeText).toHaveBeenCalledWith("Set up a custom resource in hop: My calendar, so people can find a free slot.");
+  });
+});
