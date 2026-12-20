@@ -529,6 +529,12 @@ func (s *appScenario) signOutIn(t *testing.T) {
 	}
 	key := c.claudeKey()
 	w.p["nina"].key = key
+	// Connect also adds hop-device, hop mcp of this client, for custom resources.
+	calls := c.claudeCalls()
+	addDevice := "mcp add --transport stdio --scope user hop-device -e HOP_CLIENT_HOME=" + c.home + " -e HOP_FOLDER=" + c.hop + " -- "
+	if last := calls[len(calls)-1]; !strings.HasPrefix(last, addDevice) || !strings.HasSuffix(last, " mcp") {
+		t.Fatalf("Claude Code's last call at Connect: %q", last)
+	}
 	if _, raw, bad := w.mcp("nina", "hop_offers", map[string]any{"person": "dev"}); bad || !strings.Contains(string(raw), `"username":"dev"`) {
 		t.Fatalf("hop_offers with Claude Code's key: %s", raw)
 	}
@@ -552,8 +558,8 @@ func (s *appScenario) signOutIn(t *testing.T) {
 	if cfg := c.config(); cfg.Token != "" || !cfg.Agent || cfg.Folder != c.hop || cfg.DeviceID != old.DeviceID || cfg.Server != w.url {
 		t.Fatalf("config.json after the sign out: token kept %v, agent %v, folder %q, device %q", cfg.Token != "", cfg.Agent, cfg.Folder, cfg.DeviceID)
 	}
-	calls := c.claudeCalls()
-	equal(t, "Claude Code's last call", calls[len(calls)-1], "mcp remove --scope user hop")
+	calls = c.claudeCalls()
+	equal(t, "Claude Code's last two calls", strings.Join(calls[len(calls)-2:], " | "), "mcp remove --scope user hop-device | mcp remove --scope user hop")
 	refused(t, "a call through the door", c.door("GET", "/api/v1/requests", nil), http.StatusConflict, "hop is not set up on this Mac yet")
 	equal(t, "the hop folder is not touched", readFile(t, filepath.Join(c.hop, "nina-notes.md")), movedNotes)
 
@@ -610,8 +616,9 @@ func (s *appScenario) anotherAccount(t *testing.T) {
 		t.Fatalf("sign out: %d %s", r.status, r.text)
 	}
 	s.a.next("state", "setup")
-	if len(c.claudeCalls()) != calls+1 {
-		t.Fatalf("Claude Code's calls at the sign out: %q", c.claudeCalls()[calls:])
+	// Two calls: hop-device goes, then the http entry.
+	if got := c.claudeCalls(); len(got) != calls+2 || got[calls] != "mcp remove --scope user hop-device" {
+		t.Fatalf("Claude Code's calls at the sign out: %q", got[calls:])
 	}
 
 	st := c.setupStatus("POST", "/local/v1/setup", map[string]any{"server": w.url, "new": true, "username": "omar",
@@ -636,7 +643,7 @@ func (s *appScenario) anotherAccount(t *testing.T) {
 	if entries, err := os.ReadDir(folder); err != nil || len(entries) != 0 {
 		t.Fatalf("Omar's new hop folder: %v %v", entries, err)
 	}
-	equal(t, "Claude Code is not called for Omar", len(c.claudeCalls()), calls+1)
+	equal(t, "Claude Code is not called for Omar", len(c.claudeCalls()), calls+2)
 
 	// Through the door, the app sees Omar's things only.
 	writeFile(t, filepath.Join(folder, "omar-plan.md"), "Omar's plan\n")
