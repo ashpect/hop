@@ -87,7 +87,9 @@ func headerName(v string) (string, bool) {
 // modern serves one request of the newer path. Its checks run in the order
 // of 5.7; the credential was checked by the gate, and is read again here.
 func (s *Server) modern(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+	// A question or an instruction is at most 4000 characters, so a megabyte
+	// is far more than any real request. A longer body is a parse error.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	var object map[string]json.RawMessage
 	var c call
 	if err != nil || json.Unmarshal(body, &object) != nil || object == nil || json.Unmarshal(body, &c) != nil {

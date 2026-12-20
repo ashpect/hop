@@ -331,6 +331,8 @@ func TestModernPathErrors(t *testing.T) {
 
 	r := raw(`[{"jsonrpc":"2.0","id":1,"method":"ping"}]`, modernHeader...)
 	check(t, "a parse error", append(rpcErr(r.status, r.body), r.body["id"]), []any{400, -32700, "Parse error", nil})
+	r = raw(`{"jsonrpc":"2.0","id":1,"method":"ping","pad":"`+strings.Repeat("x", 1<<20)+`"}`, modernHeader...)
+	check(t, "a body over a megabyte", rpcErr(r.status, r.body), []any{400, -32700, "Parse error"})
 	r = raw(discover, "MCP-Protocol-Version", "2027-01-01")
 	check(t, "a later version", append(rpcErr(r.status, r.body), r.body["id"], r.body["error"].(map[string]any)["data"]),
 		[]any{400, -32022, "Unsupported protocol version", "d1", map[string]any{"supported": []any{"2026-07-28"}, "requested": "2027-01-01"}})
