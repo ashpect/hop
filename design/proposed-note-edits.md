@@ -348,7 +348,7 @@ Line numbers as of 2026-12-20.
 **AT3. The one-time run comes back when nothing reached the asker and nothing changed in the hop folder.** Changes the code.
 - Note: `04-grants.md` line 89, "How long a grant lasts" (and P-S2).
 - As it is: "Once is also a grant. It is made, it lets one run through, and it is used up. It is recorded like any other grant."
-- The build: the once grant is live again after the run limit, a lost device, a take back, the fetch limit, and a run the device refused or that failed on it. A write whose version was saved counts as used: taken back or not picked up after it ran, its once grant stays used.
+- The build: the once grant is live again after the run limit, a lost device, a take back, the fetch limit, and a run the device refused or that failed on it. A write whose version was saved counts as used: taken back or not picked up after it ran, its once grant stays used. "Nothing reached the asker" holds because the asker's own Activity shows an answer only once their agent was handed it. Known gap: there is one open grant row for each person, resource and action, so when you allowed a second one-time request of the same kind while the first still ran or waited to be fetched, a run that comes back is lost or used up by that second Allow (`TODO.md`, Known small problems).
 - Proposed, added to P-S2's line: "It also comes back when the run ends with nothing sent to the asker and nothing changed in the hop folder: it ran out of time, the device was lost, the asker took it back, or the result was never picked up. A write whose new version was saved counts as used."
 - Why: a once grant used up by a run that gave the asker nothing would leave the person with nothing. A one-time write that keeps running out of time comes back each time, so it can run without end (`TODO.md`, Needs Ashish).
 
@@ -678,7 +678,7 @@ Line numbers as of 2026-12-20.
 **P1. A sentence for a run that outlasts the agent's call.**
 - Note: `04-grants.md` line 133, "What the person asking sees". The table has no row for this.
 - Proposed row: "The request was allowed and is still running | 'The request is still running. Send the same request again to get the result.'"
-- Why: a run may take two minutes, and the agent's call waits at most 110 seconds. With no push, the same request sent again picks the result up and nothing runs twice.
+- Why: a run may take two minutes, and an agent with no MCP tasks gets its answer within 45 seconds of its call. It picks the result up by sending the same request again, and nothing runs twice. An agent with MCP tasks is told by itself (AT1).
 
 **P2. The result sentences of a write and a read.**
 - Note: `04-grants.md` line 137.

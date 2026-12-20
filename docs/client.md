@@ -470,7 +470,7 @@ The app's pages also ask the shell questions with an answer through `window.webk
 
 Key=value lines on standard error. A line names the request, the resource, the action and the outcome, never a question, an answer, the credential or the secret. A failed run's detail (a plain sentence with no path, at most 500 characters) goes to the server, which logs it and does not keep it.
 
-The lines of a stop, a new version and the cleaner, with no path in any of them:
+The lines of a stop, a new version and the cleaner. None holds a question or an answer, and only the error of `a box could not be made` names a path, the box root:
 
 | Line | Keys |
 |---|---|

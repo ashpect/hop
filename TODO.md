@@ -19,10 +19,11 @@ The one list of what is left. Last change: 2026-12-20. Points about the live ser
 | 11 | Whether the asker may name a shorter wait than 24 hours | Not built (AT2) |
 | 12 | Room for a large file to be sent back: a longer run limit on the server, or a shorter backstop on the device | Not built: a read whose file is still being sent near the 150 second limit is lost (GT6) |
 | 13 | The foot "Nothing ran and nothing went back." (`04-grants.md` line 130) also shows for an ending after the device had started the run (the run limit, a lost device, a take back while it ran), where something did run: change the note's line (for example, add: or "Nothing went back." when the device had started it), or keep it | Built as the note says |
+| 14 | Your own Activity, as the asker, shows an answer only once your agent was handed it: until then a request that ran shows no answer. Keep that, or show the answer at once and count the one-time run as used whenever it ran | Found by the review: an answer shown before the fetch let the asker read it, take the request back, get the one-time run back and ask again with no card, any number of times. It also showed an answer to someone you had disconnected. Changed so that a run comes back only when nothing reached the asker (AT3) |
 
 ## Known small problems in the code
 
-Found by the reviews of the build, all rated low; 25 to 35 are what the ping-back build (MCP tasks, the server's time limits, the take back) knowingly leaves. The ids are entries of `design/proposed-note-edits.md`.
+Found by the reviews of the build, all rated low; 25 to 35 are what the ping-back build (MCP tasks, the server's time limits, the take back) knowingly leaves, and 36 to 39 what its review found and left. The ids are entries of `design/proposed-note-edits.md`.
 
 1. A device's own credential can sign in and add another device (GR14).
 2. A revoke in the same instant as a request is decided can miss it (GR14).
@@ -59,6 +60,10 @@ Found by the reviews of the build, all rated low; 25 to 35 are what the ping-bac
 33. A work answer lost after the server handed out a run, or a device that crashed and came back within 60 seconds: the run ends 150 seconds later as "ran out of time", though it never ran or was cut off.
 34. A new version whose hidden name is longer than 255 bytes cannot be saved.
 35. After Change server, a new version still waiting for the old server's word is deleted.
+36. A one-time run that comes back is shared with the next Allow of the same person, resource and action, because there is one open grant row for each: when you allow a second one-time request while the first still runs or waits to be fetched, the first's run that comes back is lost, or is used up by the second Allow, so you are asked again (AT3). A fix keeps the count of one-time runs somewhere other than that one row, which is a schema change.
+37. An agent on the older protocol can keep many calls open at once: each waits up to 45 seconds, and a call it closed keeps waiting, since go-sdk does not tell the server. The same request sent again adds no row, so the daily limit of 300 does not count them. It was 110 seconds before this build. One waiting call per request would end it, but a call nobody reads would then take the result from the live one.
+38. Calls of one asker to one owner at the same moment wait for each other through the screen (up to 20 seconds each), so on the older protocol many such calls at once can answer later than 45 seconds after they began, and a take back waits too.
+39. The janitor's sweeps read the whole requests table every 10 seconds: no index on it starts with `state`. An index on `(state, done_at)` through `db.ensureIndex` would make them short; this build made no schema change.
 
 ## Not tried yet
 

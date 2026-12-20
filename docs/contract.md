@@ -861,7 +861,7 @@ curl -s "$HOP/api/v1/activity?state=denied" -H "Authorization: Bearer $MAYA" | j
 
 An item has `id`, `side`, `person`, `agent`, `resource`, `action`, `act_phrase`, `inputs`, `period`, `period_seconds`, `time_words`, `state`, `reason`, `basis`, `rule`, `grant`, `device`, `question_no` and `budget` (for an ask: "4th of 10 questions this week"), `result` (`{"kind": "text", "text"}`, `{"kind": "fields", "fields"}`, `{"kind": "version", "name"}`, `{"kind": "file", "name"}`), `told` (what the asker was told when it did not go through), `line`, `created_at`, `decided_at`, `done_at`.
 
-On the asker's side (`side=out`), `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are null, and the resource is named as the asker sent it:
+On the asker's side (`side=out`), `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are null, `result` stays null until the asker's agent was handed it, and the resource is named as the asker sent it:
 
 ```bash
 curl -s "$HOP/api/v1/activity?side=out" -H "Authorization: Bearer $DEV" | jq -c '.items[] | select(.action == "find a free slot") | {person: .person.username, resource: .resource.name, state, reason, basis, device, result}'
