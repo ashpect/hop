@@ -80,18 +80,24 @@ const IDEAS: [string, string][] = [
     custom resources build). It starts no run and sends nothing: it says the
     sentence to tell Claude Code, which sets the resource up and sends it to
     Requests. The ideas fill the field. Escape and Close close it, and focus
-    goes back. claudeOff: this Mac's door says Claude Code is not connected. */
+    goes back. What Copy did is said inside the dialog: a toast would sit under
+    its backdrop, where a screen reader does not reach while it is open.
+    claudeOff: this Mac's door says Claude Code is not connected. */
 function CustomAdd({ onClose, claudeOff }: { onClose: () => void; claudeOff: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [what, setWhat] = useState("");
+  const [copied, setCopied] = useState("");
+  const put = (text: string) => {
+    setWhat(text);
+    setCopied(""); // what was copied is no longer the sentence shown
+  };
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
   }, []);
   const say = setUpSentence(what, IDEAS[0][1]);
-  const copy = () =>
-    navigator.clipboard?.writeText(say).then(() => toast("Copied. Paste it in Claude Code.", "ok"), () => toast("Copy it by hand: " + say, "warn")) ??
-    toast("Copy it by hand: " + say, "warn");
+  const byHand = () => setCopied("Copy it by hand: select the sentence above.");
+  const copy = () => navigator.clipboard?.writeText(say).then(() => setCopied("Copied. Paste it in Claude Code."), byHand) ?? byHand();
   return (
     <dialog ref={ref} className="pop" aria-labelledby="pop-h" onClose={onClose}>
       <div className="step-top">
@@ -100,9 +106,9 @@ function CustomAdd({ onClose, claudeOff }: { onClose: () => void; claudeOff: boo
       </div>
       <div className="pop-field">
         <label className="field-label" htmlFor="pop-what">What do you want to share?</label>
-        <textarea id="pop-what" className="input" rows={2} placeholder={IDEAS[0][1]} value={what} onChange={(e) => setWhat(e.target.value)} />
+        <textarea id="pop-what" className="input" rows={2} placeholder={IDEAS[0][1]} value={what} onChange={(e) => put(e.target.value)} />
         <div className="chips">
-          {IDEAS.map(([idea, text]) => <SecondButton key={idea} className="small-btn" onClick={() => setWhat(text)}>{idea}</SecondButton>)}
+          {IDEAS.map(([idea, text]) => <SecondButton key={idea} className="small-btn" onClick={() => put(text)}>{idea}</SecondButton>)}
         </div>
       </div>
       <div className="pop-field">
@@ -114,6 +120,7 @@ function CustomAdd({ onClose, claudeOff }: { onClose: () => void; claudeOff: boo
       <div className="step-acts">
         <MainButton onClick={copy}>Copy</MainButton>
         <button type="button" className="btn-quiet big" onClick={() => ref.current?.close()}>Close</button>
+        <span role="status" className="small-meta">{copied}</span>
         <Link to="/learn/custom" className="link small end">{Icon.info(17)}How it works</Link>
       </div>
     </dialog>
