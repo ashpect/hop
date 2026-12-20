@@ -25,7 +25,7 @@ The one list of what is left. Last change: 2026-12-20, after the custom resource
 
 ## Known small problems in the code
 
-Found by the reviews of the build, all rated low; 25 to 35 are what the ping-back build (MCP tasks, the server's time limits, the take back) knowingly leaves, 36 to 39 what its review found and left, and 42 to 48 what the custom resources build left. The ids are entries of `design/proposed-note-edits.md`.
+Found by the reviews of the build, all rated low; 25 to 35 are what the ping-back build (MCP tasks, the server's time limits, the take back) knowingly leaves, 36 to 39 what its review found and left, and 42 to 47 what the custom resources build left. The ids are entries of `design/proposed-note-edits.md`.
 
 1. A device's own credential can sign in and add another device (GR14).
 2. A revoke in the same instant as a request is decided can miss it (GR14).
@@ -72,9 +72,8 @@ Found by the reviews of the build, all rated low; 25 to 35 are what the ping-bac
 43. `hop mcp` takes a one_of whose choices repeat, and a url with a name and a password in it.
 44. The resource's `setup` is checked against the proposal the device names (approved, of its device and key), but no test sends a proposal that is not approved on the path that writes a change's notes.
 45. A url server's name in words drops its port (`the server at 127.0.0.1`), so two servers on one host read the same.
-46. The learn page "Custom resources" (`/learn/custom`) still shows the design before this build; its words were not checked against the flow.
-47. The toast after Copy in "Add a custom resource" shows under the dialog's dimmed backdrop (as before this build).
-48. The custom resources build's own checks run only with the fake agent and, behind the build tag `claude`, the real CLI against a stand-in server: a real connector's listing run, its deny list and its dry run were run only in the experiments of 2026-12-20.
+46. The toast after Copy in "Add a custom resource" shows under the dialog's dimmed backdrop (as before this build).
+47. The custom resources build's own checks run only with the fake agent and, behind the build tag `claude`, the real CLI against a stand-in server: a real connector's listing run, its deny list and its dry run were run only in the experiments of 2026-12-20.
 
 ## Not tried yet
 
