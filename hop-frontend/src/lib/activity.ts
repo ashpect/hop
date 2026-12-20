@@ -38,6 +38,17 @@ export function preview(i: ActivityItem): string {
   return i.told ?? "Denied by the owner.";
 }
 
+/** the foot of the owner's answer: what never left, that nothing ran, or why
+    a result that ran was not handed over ("Taken back by the asker.") */
+export function foot(i: ActivityItem): string {
+  if (i.side === "out") return "";
+  const o = outcome(i);
+  if (o === "stop" || o === "wait") return "Nothing ran and nothing went back.";
+  if (o !== "ok") return "";
+  const never = i.action === "ask" ? "The file itself never left." : "";
+  return [i.told ?? "", never].filter(Boolean).join(" ");
+}
+
 /** over the question: "Ashish’s agent asked", "Your Claude Code asked" */
 export const askedBy = (i: ActivityItem): string =>
   i.side === "out" ? `Your ${i.agent || "agent"} asked` : `${firstOf(i.person)}’s agent asked`;

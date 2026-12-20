@@ -2,7 +2,7 @@
 // server does (docs/internals.md parts 2 and 3), so every room can be
 // looked at and tried with no server.
 import { describe, expect, it } from "vitest";
-import { makeWorld } from "./fixtures";
+import { makeWorld, told } from "./fixtures";
 
 const NOW = Date.parse("2026-12-10T11:43:00Z");
 const world = () => makeWorld({ now: () => NOW }).api;
@@ -40,6 +40,15 @@ describe("the sample world (hop-design.md 9)", () => {
       "You denied Dev Mehta write on project-atlas",
     ]);
     expect(items[1].rule?.name).toBe("aditya-calendar-read-event-titles-allow-7");
+  });
+});
+
+describe("the told sentences (words.Told)", () => {
+  it("says a take back, a run out of time and a result not picked up word for word", () => {
+    expect(told("taken_back")).toBe("Taken back by the asker.");
+    expect(told("timeout")).toBe("The request ran out of time on the owner's device. Nothing was sent.");
+    expect(told("not_delivered")).toBe("The result was not picked up within 24 hours.");
+    expect(told("something new")).toBe("Denied by the owner.");
   });
 });
 

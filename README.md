@@ -53,7 +53,7 @@ Home starts with two cards and three rows. "Share something." opens your hop fol
 From then on:
 
 - **They request something of yours.** The "hop." in your menu bar shows how many wait. Click it to allow or deny, or open Requests. To answer in advance, write a rule in Rules, such as "let Dev read project-atlas until 6 PM".
-- **You request something of theirs.** Say it to Claude Code, such as "what does dev offer on hop?" or "ask dev's project-atlas on hop what is left to do". If it has to wait for their answer, tell Claude Code to send the same request again later.
+- **You request something of theirs.** Say it to Claude Code, such as "what does dev offer on hop?" or "ask dev's project-atlas on hop what is left to do". If it has to wait for their answer, Claude Code is told by itself when the answer comes, as long as that session stays open or is resumed. You can ask it how the request is going, or to take it back. Other agents send the same request again later.
 
 Closing the window keeps hop running in the menu bar, so your device stays online. Hop opens by itself when you log in; the Hop menu or Settings switches that off. Quit it, and your device is offline.
 

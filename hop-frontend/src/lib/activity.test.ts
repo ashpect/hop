@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { makeWorld } from "../api/fixtures";
 import type { ActivityItem } from "../api/types";
 import {
-  activitySummary, agoShort, answeredBy, askedBy, dayLabel, hopStatus, itemMatches, outcome, preview, questionNo, resultWords, rowWhat, rowWho,
+  activitySummary, agoShort, answeredBy, askedBy, dayLabel, foot, hopStatus, itemMatches, outcome, preview, questionNo, resultWords, rowWhat, rowWho,
 } from "./activity";
 
 const NOW = Date.parse("2026-12-10T11:43:00Z");
@@ -30,6 +30,18 @@ describe("one exchange", () => {
     const waiting = await byId("w-sana-uber");
     expect(outcome(waiting)).toBe("wait");
     expect(preview(waiting)).toBe("Access request not approved yet.");
+  });
+  it("a request taken back while it waited did not go through, with the asker's sentence", async () => {
+    const i = await byId("t-priya-book");
+    expect(preview(i)).toBe("Taken back by the asker.");
+    expect(hopStatus(i)).toEqual(["did not go through", "stop"]);
+  });
+  it("an answer that ran and was taken back keeps the answer, with the sentence under it", async () => {
+    const i = await byId("t-dev-notes");
+    expect(preview(i)).toBe("A fixed monthly fee, reviewed in June.");
+    expect(foot(i)).toBe("Taken back by the asker. The file itself never left.");
+    expect(foot(await byId("h-ashish-notes"))).toBe("The file itself never left.");
+    expect(foot(await byId("a-dev-atlas"))).toBe("Nothing ran and nothing went back.");
   });
   it("Hop out: the owner's own agent asked someone else", async () => {
     const i = await byId("o-ashish-design");

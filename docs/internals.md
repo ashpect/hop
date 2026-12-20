@@ -41,7 +41,7 @@ As built: when the three parts were joined (branch `build/join`), the difference
 | `internal/app/device` | KEEP: the device sign-in flow is how a client signs in (part 4). `verify_url` uses `APP_BASE_URL` |
 | `internal/app/dispatch` | REMOVE: the server no longer calls receivers. Devices poll |
 | `internal/app/llm` | CHANGE: drop `AnthropicSampler`; keep `AnthropicRuleModel`; add the screen's Claude call. Still the only package that imports a vendor SDK |
-| `internal/app/mcp` | CHANGE: keep the server, `Authenticate` (API key, OAuth token, dev header) and the 401 gate; replace the four tools with `hop_offers` and `hop_request` (part 5) |
+| `internal/app/mcp` | CHANGE: keep the server, `Authenticate` (API key, OAuth token, dev header) and the 401 gate; replace the four tools with `hop_offers` and `hop_request` (part 5); `modern.go` answers the protocol of 2026-07-28 with MCP tasks on the same route (5.7) |
 | `internal/app/oauth` | KEEP |
 | `internal/app/pairing` | REMOVE: nothing in Version 1 calls it |
 | `internal/app/repository` | CHANGE: drop the repos for capability, daemon, hop, request, grant, resource and pairing; add repos for devices, resources and actions, grants, requests and result files; change the rule repo (resource id, action); keep user, connection (changed remove), apikey, oauth, device codes and rule conversations |
@@ -229,7 +229,7 @@ CREATE TABLE IF NOT EXISTS requests (
   period ENUM('once','span','forever') NOT NULL,
   period_seconds INT NULL,                  -- span only
   state ENUM('waiting','allowed','denied','lapsed','ran','failed') NOT NULL,
-  reason VARCHAR(32) NULL,                  -- why it was denied or failed: see below
+  reason VARCHAR(32) NULL,                  -- why it was denied or failed, or why a ran result was not handed over: see below
   basis ENUM('own','grant','rule','owner') NULL,  -- what let it through or refused it
   rule_id BIGINT NULL,                      -- the rule that answered
   grant_id BIGINT NULL,                     -- the grant it ran under, or was made for it
@@ -238,7 +238,7 @@ CREATE TABLE IF NOT EXISTS requests (
   result_kind ENUM('text','file','version','fields') NULL,
   result_text TEXT NULL,                    -- text: the answer; fields: JSON object; at most 65,535 bytes (db.FitText)
   result_name VARCHAR(255) NULL,            -- file: its name; version: the new version's name
-  told_at TIMESTAMP NULL,                   -- when the asker's agent was given the outcome
+  told_at TIMESTAMP NULL,                   -- when the ending was handed over: fetched, taken back, or closed by the fetch limit
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   decided_at TIMESTAMP NULL,                -- when it left waiting, or was decided at once
   sent_at TIMESTAMP NULL,                   -- when its device took it in a work poll
@@ -260,8 +260,8 @@ CREATE TABLE IF NOT EXISTS result_files (
   request_id CHAR(36) PRIMARY KEY,
   name VARCHAR(255) NOT NULL,
   data LONGBLOB NOT NULL,                   -- at most 50 MB
-  token_hash CHAR(64) NULL,                 -- SHA-256 of the download token, made when the asker is told
-  expires_at TIMESTAMP NOT NULL,            -- 24 hours after it came in; 1 hour after the asker is told
+  token_hash CHAR(64) NULL,                 -- SHA-256 of the download token, written at the first fetch
+  expires_at TIMESTAMP NOT NULL,            -- 24 hours after it came in; told_at + 1 hour from the first fetch
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uniq_result_files_token (token_hash),
   FOREIGN KEY (request_id) REFERENCES requests(id)
@@ -302,12 +302,12 @@ CREATE TABLE IF NOT EXISTS result_files (
 
 | `period` | `ends_at` when made | Notes |
 |---|---|---|
-| `once` | the cap below, or NULL | One run uses it: `used_at` is set when a request is allowed on it. If that request then fails as unreachable before it was sent, or its device answers `failed` with `halted` (nothing ran), `used_at` goes back to NULL |
+| `once` | the cap below, or NULL | One run uses it: `used_at` is set when a request is allowed on it. When that run ends with nothing handed to the asker and nothing changed in the hop folder, `used_at` goes back to NULL: it failed as unreachable before it was sent or after (its device not seen for 60 seconds), its device answered any `failed` (`halted`, `refused`, `timeout`, `run_failed`), it ran out of its run limit, the asker took it back, or its result was not picked up within 24 hours. A write whose version was saved (`ran`) stays used, also when it is then taken back or not picked up |
 | `span` | `DATE_ADD(NOW(), INTERVAL period_seconds SECOND)`, or the cap when earlier | 1 minute to 365 days |
 | `forever` | the cap below, or NULL | |
 
 - The cap: for a grant a rule made, the rule's end (decision 10); and for every grant, the first moment after now where the person's rules answer `deny` for this resource and action (decision 11), found with the stretch function of part 7. With rules off there is no cap from rules.
-- Saving a deny rule, in the Accept transaction (decision 12): every open grant (`ended_at` NULL) of that person on that resource for an action the rule covers (the rule's action; `write` too when it is `read`; every action when it has none) ends where the rules, the new one among them, first answer deny for its action (`repository.DenyFrom`, with "now" from the database's clock). Open, not only live: a `once` grant is used as soon as its request is allowed, and that run may still wait for its device, or fail as unreachable and make the grant live again. When that is now, the grant ends (`ended_at`; `end_reason = 'deny_rule'`, or `ran_out` for one whose time or one run was already used) and the requests allowed on it that its device has not taken become `denied`, `revoked`. When it is later, the grant gets `ends_at` = that moment when it has no end or ends later. A grant that ends earlier is left alone. The card's notes about grants (part 7) use the same function.
+- Saving a deny rule, in the Accept transaction (decision 12): every open grant (`ended_at` NULL) of that person on that resource for an action the rule covers (the rule's action; `write` too when it is `read`; every action when it has none) ends where the rules, the new one among them, first answer deny for its action (`repository.DenyFrom`, with "now" from the database's clock). Open, not only live: a `once` grant is used as soon as its request is allowed, and that run may still wait for its device, or end with nothing sent (part 2, the `once` row above) and make the grant live again. When that is now, the grant ends (`ended_at`; `end_reason = 'deny_rule'`, or `ran_out` for one whose time or one run was already used) and the requests allowed on it that its device has not taken become `denied`, `revoked`. When it is later, the grant gets `ends_at` = that moment when it has no end or ends later. A grant that ends earlier is left alone. The card's notes about grants (part 7) use the same function.
 - A grant ends (decision 35): its time runs out; Revoke (`revoked`); its rule is revoked (`rule_revoked`); a deny rule (`deny_rule`); the connection is removed (`connection_removed`); its resource or action goes (`gone`). Switching an action off ends no grant: nothing runs while it is off (02 open point 3).
 - Revoke everything (decision 25): every live grant the person holds on the owner's resources (`revoked`), and every active allow rule about them is revoked. Deny rules stay. Waiting requests stay.
 - Removing a connection (decision 28), one transaction as today, both directions: delete the connection row; end the grants each holds on the other's resources (`connection_removed`); revoke each one's active rules about the other; requests between the two that are `waiting`, or `allowed` and not yet sent, become `denied` with reason `connection_removed`.
@@ -320,12 +320,12 @@ CREATE TABLE IF NOT EXISTS result_files (
 | `allowed` | Let through on a grant, a rule, the owner's Allow, or as the owner's own. Kept for its device until a work poll takes it (`sent_at`) and its result comes |
 | `denied` | Refused. Nothing ran |
 | `lapsed` | Waited 24 hours with no answer (04 open point 2). Logged as lapsed, not as denied |
-| `ran` | The device ran it and the result is stored |
-| `failed` | It was allowed but did not run to the end: the device could not be reached, the run failed or ran out of time |
+| `ran` | The device ran it and the result is stored. With a `reason` (`taken_back`, `not_delivered`), the result was never handed to the asker |
+| `failed` | It was allowed but did not run to the end: the device could not be reached, the run failed or ran out of time; or the asker took it back |
 
-Moves: a new request becomes `waiting`, `allowed`, `denied` or `failed` (a screen that cannot run). `waiting` moves to `allowed`, `denied` or `lapsed`. `allowed` moves to `ran`, `failed` or `denied` (its grant was revoked, its action switched off, or its resource went before its device took it). `ran`, `failed`, `denied` and `lapsed` never move again.
+Moves: a new request becomes `waiting`, `allowed`, `denied` or `failed` (a screen that cannot run). `waiting` moves to `allowed`, `denied`, `lapsed`, or `failed` (taken back). `allowed` moves to `ran`, `failed` (unreachable, its run failed or ran out of time, or taken back) or `denied` (its grant was revoked, its action switched off, or its resource went before its device took it). `ran`, `failed`, `denied` and `lapsed` never move again; a `ran` row may still get a `reason` and `told_at` (taken back, or not picked up), and keeps its result for the owner.
 
-`reason`, always set on `denied` and `failed`, never on the others:
+`reason`, always set on `denied` and `failed`; on `ran` only when the result was never handed over (`taken_back`, `not_delivered`); never on the others:
 
 | `reason` | State | When | The asker is told |
 |---|---|---|---|
@@ -338,22 +338,50 @@ Moves: a new request becomes `waiting`, `allowed`, `denied` or `failed` (a scree
 | `budget` | denied | The question budget was spent | `No questions left this week.` |
 | `not_connected` | denied | The asker is not the owner's connection. Shown to the asker only | `You are not connected to this person.` |
 | `connection_removed` | denied | The connection was removed while it waited | `You are not connected to this person.` |
-| `unreachable` | failed | Its device is removed, offline or halted, or did not take it within 10 minutes, or the client said `halted` | `The owner's device cannot be reached right now.` |
-| `run` | failed | The run failed, the client refused it, or no result came 150 seconds after it was sent | `The request could not be completed.` |
+| `unreachable` | failed | Its device is removed, offline or halted, or did not take it within 10 minutes, or the client said `halted`; or, after its device took it, the device was not seen for 60 seconds | `The owner's device cannot be reached right now.` |
+| `run` | failed | The client refused it (`refused`) or the run failed (`run_failed`), or the client sent any other reason | `The request could not be completed.` |
+| `timeout` | failed | No result came 150 seconds after it was sent, or the client said `timeout` | `The request ran out of time on the owner's device. Nothing was sent.` |
+| `taken_back` | failed, or ran | The asker's agent took it back (`tasks/cancel`, part 5.7). On `ran`: the result came in and was never handed over | `Taken back by the asker.` |
+| `not_delivered` | ran | The fetch limit: the result waited 24 hours after `done_at` and was never fetched | `The result was not picked up within 24 hours.` |
 | `screen_error` | failed | The screen's model could not answer | `The request could not be completed.` |
 
-`basis`: `own` (the owner's own request, decision 1), `grant` (a live grant, no rule looked at), `rule` (a rule answered, `rule_id` set), `owner` (the owner's Allow or Deny). NULL for a request refused before any decision (`action_off`, `screen`, `budget`, `not_connected`, `screen_error`) and while it waits; a waiting request that lapses, or is denied as `gone` or `connection_removed`, keeps NULL. A request that was allowed keeps its basis when it later ends `failed` or `denied`.
+`basis`: `own` (the owner's own request, decision 1), `grant` (a live grant, no rule looked at), `rule` (a rule answered, `rule_id` set), `owner` (the owner's Allow or Deny). NULL for a request refused before any decision (`action_off`, `screen`, `budget`, `not_connected`, `screen_error`) and while it waits; a waiting request that lapses, is denied as `gone` or `connection_removed`, or is taken back, keeps NULL. A request that was allowed keeps its basis when it later ends `failed` or `denied`.
 
 **Online.** A device is online when `last_seen > NOW() - INTERVAL 60 SECOND`. Every call with its credential sets `last_seen` (at most once every 10 seconds per device). A device **can be reached** when it is not removed, is online, and its "Answer requests" switch is on (decision 38, 03 "Devices").
 
-**The janitor** runs every 10 seconds:
+**The janitor** runs every 10 seconds, in this order, each statement on its own (not one transaction). The sweeps wake nobody: a device's poll reads again every 2 seconds, and the asker's agent reads the row.
 
 | Sweep | Does |
 |---|---|
-| Lapse | `waiting` and `created_at < NOW() - INTERVAL 24 HOUR`: `lapsed` |
+| Lapse | `waiting` and `created_at < NOW() - INTERVAL 24 HOUR`: `lapsed`, `decided_at` now |
 | Unreachable | `allowed`, `sent_at` NULL, and its device cannot be reached, or `decided_at < NOW() - INTERVAL 10 MINUTE`: `failed`, `unreachable`. A `once` grant it used gets `used_at` NULL again, and its `question_no` is cleared |
-| Run time | `allowed`, `sent_at < NOW() - INTERVAL 150 SECOND`, `done_at` NULL: `failed`, `run` |
+| Device gone | `allowed`, `sent_at` set, and its device's `last_seen` NULL or older than 60 seconds: `failed`, `unreachable`, `done_at` now. A `once` grant gets `used_at` NULL again; `question_no` is kept. "Answer requests" off does not count here: it does not stop a run already taken (`proposed-note-edits.md`, AT6). A device signed out gets `last_seen` set back 60 seconds, so its runs end at the next sweep. Skipped in the first 90 seconds after the server started (60 seconds and a device's longest back off of 30), so a restart does not end the runs of devices that could not reach it while it was down |
+| Run time | `allowed`, `sent_at < NOW() - INTERVAL 150 SECOND`: `failed`, `timeout`, `done_at` now. A `once` grant gets `used_at` NULL again; `question_no` is kept |
+| Fetch limit | `ran`, `told_at` NULL, `done_at < NOW() - INTERVAL 24 HOUR`: stays `ran`, `reason = not_delivered`, `told_at` now. `result_text` is kept for the owner's Activity. A `once` grant gets `used_at` NULL again, except for a write (`result_kind = version`) |
+| Fetch limit files | The `result_files` rows of `ran` requests with `reason = not_delivered`: deleted |
 | Files | `result_files` with `expires_at < NOW()`: deleted |
+
+```sql
+-- device gone (skipped in the first 90 seconds after the server started)
+UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+   SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), g.used_at = NULL
+ WHERE r.state = 'allowed' AND r.sent_at IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id
+                   AND d.last_seen IS NOT NULL AND d.last_seen > NOW() - INTERVAL 60 SECOND);
+-- run time
+UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+   SET r.state = 'failed', r.reason = 'timeout', r.done_at = NOW(), g.used_at = NULL
+ WHERE r.state = 'allowed' AND r.sent_at < NOW() - INTERVAL 150 SECOND;
+-- fetch limit
+UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND r.result_kind <> 'version'
+   SET r.reason = 'not_delivered', r.told_at = NOW(), g.used_at = NULL
+ WHERE r.state = 'ran' AND r.told_at IS NULL AND r.done_at < NOW() - INTERVAL 24 HOUR;
+-- fetch limit, the bytes
+DELETE f FROM result_files f JOIN requests r ON r.id = f.request_id
+ WHERE r.state = 'ran' AND r.reason = 'not_delivered';
+```
+
+`requests.NewService` keeps the moment the server started; `Service.Sweep` passes `deviceGone := s.now().Sub(s.started) >= 90*time.Second` to the repository's `Sweep(deviceGone bool)`, and tests set the start an hour back with `SetStarted`. The map of counts `Sweep` returns names `lapsed`, `unreachable`, `device gone`, `run time`, `fetch limit`, `fetch limit files` and `files`.
 
 ### Events that change requests
 
@@ -367,6 +395,38 @@ Moves: a new request becomes `waiting`, `allowed`, `denied` or `failed` (a scree
 | A device's "Answer requests" goes off, or the owner signs out on it (4.1) | Its `allowed` requests not yet sent become `failed`, `unreachable`. Waiting ones stay |
 | A grant is revoked or ended by a rule | `allowed` requests on it not yet sent become `denied`, `revoked` |
 | A connection is removed | As in "Grants" above |
+| The asker's agent takes it back (`tasks/cancel`, part 5.7), on a `waiting` request | `failed`, `taken_back`, `decided_at`, `done_at` and `told_at` now. No grant was made; no question counted. The card leaves Requests; the owner's Allow or Deny on it answers 409 `The request was taken back.` |
+| The same, on `allowed` not yet sent | `failed`, `taken_back`, `done_at` and `told_at` now. A `once` grant gets `used_at` NULL again; `question_no` is cleared |
+| The same, on `allowed` and sent | As above, but `question_no` is kept, and the device's poll is woken: the device is told to stop the run (4.6) |
+| The same, on `ran` with `told_at` NULL | Stays `ran`, `reason = taken_back`, `told_at` now. `result_text` is kept for the owner's Activity; its `result_files` row is deleted. A `once` grant gets `used_at` NULL again, except for a write |
+| The same, on `denied` or `failed` with `told_at` NULL | State and reason stay (the ending stands); `told_at` now, so the same request sent right after is a new one |
+| The same, on a request whose ending was handed over, or `lapsed` | Nothing |
+| The device posts a result (4.7) | `ran`; or `failed` with `unreachable` (`halted`), `timeout` (`timeout`) or `run` (`refused`, `run_failed`). Every failure gives a `once` grant its run back; `halted` also clears `question_no`, the others keep it |
+
+The events above that end requests (Deny, a deny rule, an action off, a resource or device gone, "Answer requests" off, a sign out, a revoke, a connection removed) touch only `waiting` requests and `allowed` ones not yet sent. None of them stops a run the device already took: it finishes, and its result is stored and told (`proposed-note-edits.md`, AT6). Only a take back, the run limit and a device not seen for 60 seconds end a run that was taken.
+
+**Taking back, exactly.** The request is read by id, and must be the caller's own as asker. Then, under the lock of the pair (asker, owner), one transaction: `SELECT ... FOR UPDATE` on the row, then by its state:
+
+```sql
+-- waiting
+UPDATE requests SET state = 'failed', reason = 'taken_back', decided_at = NOW(), done_at = NOW(), told_at = NOW()
+WHERE id = ? AND state = 'waiting';
+-- allowed
+UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+SET r.state = 'failed', r.reason = 'taken_back', r.done_at = NOW(), r.told_at = NOW(),
+    r.question_no = IF(r.sent_at IS NULL, NULL, r.question_no), g.used_at = NULL
+WHERE r.id = ? AND r.state = 'allowed';
+-- ran, not told
+UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND r.result_kind <> 'version'
+SET r.reason = 'taken_back', r.told_at = NOW(), g.used_at = NULL
+WHERE r.id = ? AND r.state = 'ran' AND r.told_at IS NULL;
+DELETE FROM result_files WHERE request_id = ?;
+-- denied or failed, not told
+UPDATE requests SET told_at = NOW() WHERE id = ? AND state IN ('denied', 'failed') AND told_at IS NULL;
+-- anything else: nothing
+```
+
+Then the lock is let go, and `request:<id>` is woken; for a running one also `device:<device_id>`. The row lock and the `WHERE state` guards make it race cleanly with the device's result (`WHERE state = 'allowed'`), the owner's Allow or Deny, the handing over of "Stored results" below, and the sweeps: exactly one wins. When the owner's Allow or Deny finds a request taken back, `RequestTx.LockWaiting` returns `repository.ErrTakenBack` (which `errors.Is` also reads as `ErrAnswered`, so settling skips it), and `Service.Decide` returns `requests.ErrTakenBack`.
 
 **Settle** a waiting request: run steps 9 to 11 of part 5.4 again (budget, grant, rule). When none answers it keeps waiting.
 
@@ -381,7 +441,21 @@ Moves: a new request becomes `waiting`, `allowed`, `denied` or `failed` (a scree
 | `version` (write) | `result_name`, the new version's name | The name |
 | `file` (read) | `result_name`, and the bytes in `result_files` until they expire | The name only. "The file itself" passes through (03 open point 4) |
 
-A result is stored once and handed to the asker once: in the reply of the request's own call, or with the same request sent again (part 5.6). The action is not run a second time (04 open point 1).
+A result is stored once and never run a second time (04 open point 1). It is **handed over** when the asker's agent fetched it: the first answer that carries an ending (a `tasks/get`, a direct answer of `tools/call`, or the older protocol's reply) sets `told_at`. Every fetch after that gives the same answer, and for a read the same link: `tasks/get` answers from the row every time, as long as the row exists, and the text of a `ran` row stays in `result_text`.
+
+- **One transaction.** `Tell(id, tokenHash)` first reads the row with `SELECT state, reason, told_at ... FOR UPDATE`. A `ran` row with a reason (taken back, not picked up) changes nothing and returns `repository.ErrWithheld`; the answer is then built from the row as it is now (part 5.7). Otherwise it sets `told_at` if NULL, and for a file writes the token at the first fetch, and the answer is built from that locked row. A take back or the fetch limit in the same instant waits for the lock and finds `told_at` set, or wins, and the fetch answers cancelled or not picked up. Never both.
+- **The same link.** The download token is `hex(HMAC-SHA256(key, "hop result file " + request_id))`, with the server's `JWT_SECRET` bytes as the key (`requests.Config.LinkKey`, set in `routes.go`). The database holds only its SHA-256, and a database alone cannot make a link. For a file, inside the locked transaction:
+
+```sql
+UPDATE requests SET told_at = NOW() WHERE id = ? AND told_at IS NULL;
+UPDATE result_files f JOIN requests r ON r.id = f.request_id
+   SET f.token_hash = ?, f.expires_at = r.told_at + INTERVAL 1 HOUR
+ WHERE f.request_id = ? AND f.token_hash IS NULL AND f.expires_at > NOW();
+```
+
+  The answer's `expires_at` is always `told_at + 1 hour`, from the request row, with no file row needed. So the hour starts at the first fetch, and every fetch, before or after the hour, gets the same URL, the same `expires_at` and the same text; after the hour the link answers 404. Two fetches at once make the same token. Only a first fetch that finds no file row answers `The request could not be completed.` with state `failed`.
+- **The connection, before a result.** Before a `ran` row's result is given, unless the asker is the owner, the asker must still be connected to the owner. If not, the answer is `You are not connected to this person.` (state `denied`), nothing of the result, and `told_at` stays NULL; the fetch limit ends it later.
+- **The fetch limit** ends, 24 hours after `done_at`, a result never fetched: `reason = not_delivered`, `told_at` set, its `result_files` row deleted (the janitor, above). The text stays for the owner's Activity (decision 39); the asker never gets it. A fetched result is never touched by it.
 
 ### The question budget
 
@@ -496,7 +570,7 @@ Reply: the request as an activity item (3.9) after the answer, so the app can pu
 
 The example has the Home server switched on. When the device cannot be reached (in the sample world the Home server is halted) the reply already shows `"state": "failed", "reason": "unreachable"`, and the grant is in it, live (Ex16). When a deny rule answers by the time of the Allow (one that started while the request waited: rules accepted earlier settle only at their Accept), that rule answers it, as step 11 of 5.4 would: no grant is made, and the reply shows `"state": "denied", "reason": "rule", "basis": "rule"` with the rule and the line "Your rule denied Dev Mehta read on project-atlas" (decision 11).
 
-Errors: 400 `Invalid JSON payload`, 400 `request_id is required`, 400 `answer must be allow or deny`, 404 `request not found` (also someone else's), 409 `this request was already answered` (not `waiting` any more: answered on another device, by a rule, lapsed).
+Errors: 400 `Invalid JSON payload`, 400 `request_id is required`, 400 `answer must be allow or deny`, 404 `request not found` (also someone else's), 409 `The request was taken back.` (the asker's agent took it back, `words.WasTakenBack`; checked first, and the app shows it in its toast as it is), 409 `this request was already answered` (not `waiting` any more: answered on another device, by a rule, lapsed).
 
 ### 3.6 `GET /api/v1/grants` and `POST /api/v1/grants/revoke`
 
@@ -618,7 +692,7 @@ Newest first. An item:
 ```
 
 - `result`: `{"kind": "text", "text"}`, `{"kind": "fields", "fields": {"slots": "11:00 to 12:30, 16:00 to 17:00"}}`, `{"kind": "version", "name": "client-notes.v2.md"}`, `{"kind": "file", "name": "project-atlas.zip"}`, or `null`.
-- `told`: what the asker was told when it did not go through (the table in part 2), or `null` (ran, waiting, allowed, lapsed).
+- `told`: what the asker was told when it did not go through (the table in part 2), or `null` (ran, waiting, allowed, lapsed). A `ran` request with a reason (taken back, or not picked up) also has `told`, `words.Told(reason)`: on `side: "in"` the owner gets the item as `ran` with its `result` and that sentence, and the app shows the answer with the sentence under it (`Taken back by the asker.`, and under an ask also `The file itself never left.`); on `side: "out"` the asker gets it as `failed`, with the `line` of a failed request, `told`, and no `result`, since it never got it.
 - `rule` when a rule answered: `{"id": 7, "name": "sana-project-atlas-read-deny-7", "sentence": <Sentence>, "created_at": "2026-12-08T10:00:00Z"}`. The words "Your rule" in the line open it (decision 20).
 - On `side: "out"`: `person` is the owner who was asked, `agent` is the label of the owner's own agent that asked, and `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are `null`, because an asker never learns who answered or where it ran. `resource.name` is the name as the asker sent it, never the owner's spelling of it, so a refused request does not tell which names the owner has (decision 30). On the owner's own requests and on `side: "in"` it is the owner's name of the resource.
 - "Answered today" in Requests is `side=in&basis=owner,rule&since=<the viewer's midnight>`. Rules' "Lately" is `basis=rule`. A person's "Hops" is `side=all&person=<username>`. A resource's "Lately" is `resource=<id>`. The exchange page is `id=<id>`.
@@ -679,7 +753,7 @@ The conversation routes (`GET /api/v1/rules/conversation`, `POST .../message`, `
 
 ### 3.11 `GET /api/v1/results/{token}`: the asker's download
 
-Anyone with the token: it is the credential, made when the asker's agent is told about a file (part 5). No CORS. It answers the bytes with `Content-Type: application/octet-stream` (or `application/zip` for a package) and `Content-Disposition: attachment; filename="project-atlas.zip"` (any `"` in the name is dropped), until the file expires. Errors: 404 `this link has expired`.
+Anyone with the token: it is the credential, made from the request's id at the first fetch of the result (part 2, "Stored results"), the same at every fetch. No CORS. It answers the bytes with `Content-Type: application/octet-stream` (or `application/zip` for a package) and `Content-Disposition: attachment; filename="project-atlas.zip"` (any `"` in the name is dropped), until the file expires, 1 hour after the first fetch. Errors: 404 `this link has expired`.
 
 ### 3.12 Which room calls what
 
@@ -814,9 +888,9 @@ Request `{"agents": [{"name": "Claude Code", "state": "connected"}]}`, at most 1
 
 Hop's client sends it when `hop run` starts, only when the Claude Code CLI is found: `connected` after a connect through the door, otherwise `not connected`. Connect and disconnect send it again.
 
-### 4.6 `GET /api/v1/client/work?wait=25&max=4`: poll for work
+### 4.6 `GET /api/v1/client/work?wait=25&max=4&running=<id>,<id>`: poll for work
 
-A long poll. `wait` is 0 to 25 seconds (default 25). `max` is 0 to 4 (default 4): the client's free run slots, since a device runs four at a time and the rest wait on the server (03 open point 3). A `wait` or `max` out of range is clamped, not refused. Hop's client asks `wait=25&max=<free slots>`, and with all four slots busy `wait=5&max=0`, so the device stays online while it runs. The server answers at once when it has runs for this device, or when the wait ends, always 200:
+A long poll. `wait` is 0 to 25 seconds (default 25). `max` is 0 to 4 (default 4): the client's free run slots, since a device runs four at a time and the rest wait on the server (03 open point 3). A `wait` or `max` out of range is clamped, not refused. Hop's client asks `wait=25&max=<free slots>`, and with all four slots busy `wait=5&max=0`, so the device stays online while it runs. `running` is the ids the device holds, comma separated, no spaces, left out when there are none: every run it was handed and has not stopped, and each new version that waits for the server's word (`docs/client.md`). The server answers at once when it has runs for this device, a `stop` or a `taken`, or when the wait ends, always 200:
 
 ```json
 { "device": { "answer_requests": true },
@@ -825,14 +899,26 @@ A long poll. `wait` is 0 to 25 seconds (default 25). `max` is 0 to 4 (default 4)
       "resource": { "key": "client-notes.md", "name": "client-notes.md", "kind": "file" },
       "action": { "name": "ask", "needs": {"kind": "question"}, "gives": {"kind": "text"}, "on": true },
       "inputs": { "question": "What is client A's timeline?" },
-      "deadline": "2026-12-10T11:45:30Z" } ] }
+      "deadline": "2026-12-10T11:45:30Z" } ],
+  "stop": [], "taken": [], "now": "2026-12-10T11:43:00Z" }
 ```
 
 - Only `allowed` requests on resources of this device, not yet sent, oldest first, at most `max`. Taking one sets `sent_at`. The same run is never handed out twice.
-- With "Answer requests" off, `runs` is empty.
-- `deadline` is `sent_at` plus 150 seconds. The client's own run limit is 120 seconds (03 open point 2); after the deadline the server fails the request.
+- With "Answer requests" off, `runs` is empty; `stop` and `taken` are still worked out.
+- `deadline` is `sent_at` plus 150 seconds. After it the server fails the request (`timeout`) and tells the device to stop. The client's own run limit is a backstop: 2 minutes, or 30 seconds before the deadline when that is sooner (03 open point 2). `now` is the server's clock as it answered (`requests.Stamp`), so the client reads the deadline in its own clock: a device clock that is wrong changes nothing.
+- **`stop` and `taken`.** The server reads at most 50 ids of `running`, each 1 to 64 characters, and ignores the rest. For each, `SELECT id, state FROM requests WHERE device_id = ? AND sent_at IS NOT NULL AND id IN (...)` (`RunStates`): `allowed`, nothing (keep going); `ran` (any reason), in `taken` (the server holds its result: a write's hidden version can be put in place); `failed`, `denied`, or no such row on this device, in `stop` (kill it, delete its box, post nothing). Both are always arrays, `[]` when empty, never `null` and never left out.
+- **How fast a stop is found.** A take back wakes the poll: the device has it within a second plus the network. A sweep (the run limit, a device gone) is found within 2 seconds of the sweep, so within about 12 seconds of the limit. A device busy in all four slots polls with `wait=5`. A device that is off finds its stops on its first poll back.
 - No asker, no grant and no rule is sent. The client gets only what it needs to run.
-- The poll is woken when a request for this device becomes `allowed`. Every poll sets `last_seen`.
+- The poll is woken when a request for this device becomes `allowed`, and when one of its runs is taken back (`device:<id>`); it reads again every 2 seconds. Every poll sets `last_seen`.
+
+**Old and new** (Hop 1.0.141 and older are the old devices):
+
+| | Old device | New device |
+|---|---|---|
+| **Old server** | As before | Sends `running` (ignored). The answer has no `stop`, `taken` or `now`, so the device knows the server is old: runs end by its own 2 minutes, a write's version is put in place on a 2xx, deleted on 400, 401, 404 or 413, and put in place after a 409 or a post that gave up; a hidden version found at start is put in place at once. A device `timeout` is stored as `run` |
+| **New server** | Names nothing, so never gets a stop: a run taken back or past its limit goes on to the device's own 2 minutes, and its result gets 409 (logged, dropped). Its write saves the version before it posts, so a version can stay after a refusal or a take back, and its one-time write grant can come back after a limit, a lost device or a take back although the version was saved (`proposed-note-edits.md`, GT2). It ignores the new fields. A device gone and the run limit still end the request on the server | All of it |
+
+On the asker's side, Claude Code on the protocol of 2026-07-28 against an old server gets go-sdk's 400 and falls back to the older protocol; older agents against a new server take the go-sdk path.
 
 Before each run the client checks by itself (03, "The contract"): the `key` is in its own list; the action exists there and `action.on` is true; the inputs fit `action.needs`; `device.answer_requests` is true; the kind is one it runs (Hop's client refuses `custom`). For an ask or a write Hop's client also checks that the owner connected Claude Code through the door and has not disconnected it (05, step 4 and "Leaving": its key's id is in `agents.json`), or it never starts the CLI. If a check fails nothing runs and it posts `failed` with `refused` (or `halted` for the switch).
 
@@ -849,9 +935,10 @@ Body up to 70 MB; the route sets its own read deadline of 5 minutes. One of:
 ```
 
 - `kind` must fit the action's `gives`: `text` for text, `fields` for fields (every field named, strings only), `version` for version, `file` for file. A folder's read is `file` with a zip package named `<folder>.zip`, entries under `<folder>/`. At most 50 MB of bytes.
-- `reason` is `halted` (the device's switch is off: the request becomes `failed`, `unreachable`, and since nothing ran, a once grant it used is live again and its `question_no` is cleared), `refused` (a pre-run check failed: an unknown key, a kind that does not match the client's own, `custom` on Hop's client, an action that is not read, ask or write, `on: false`, inputs that do not fit, an ask or a write while Claude Code is not connected: `Claude Code is not connected on this device.`), `timeout` (past 2 minutes) or `run_failed` (anything else: among them a write that changed nothing, so no version was saved, a file or package over 50 MB, a copy over 500 MB, an agent error).
-- `detail` is a plain sentence with no path in it, at most 500 characters, such as `The action read is switched off.`, `This client does not run custom resources yet.`, `The run took more than 2 minutes.`. The server logs it (`slog`, key `detail`) and does not store it: the owner's Activity shows what the asker was told (`proposed-note-edits.md`, G-S1).
+- `reason` is `halted` (the device's switch is off: the request becomes `failed`, `unreachable`, and since nothing ran, a once grant it used is live again and its `question_no` is cleared), `refused` (a pre-run check failed, among them a request id that is not 1 to 64 letters, digits or `-`: `This request has an id this device cannot use.`; an unknown key, a kind that does not match the client's own, `custom` on Hop's client, an action that is not read, ask or write, `on: false`, inputs that do not fit, an ask or a write while Claude Code is not connected: `Claude Code is not connected on this device.`), `timeout` (past the device's own limit: the request becomes `failed`, `timeout`) or `run_failed` (anything else: among them a write that changed nothing, so no version was saved, a file or package over 50 MB, a copy over 500 MB, an agent error). `refused`, `run_failed` and any other reason are stored as `run`. Every `failed` gives a once grant its run back, since nothing went to the asker; `halted` also clears `question_no`, `timeout` and `run` keep it, since the device took the run.
+- `detail` is a plain sentence with no path in it, at most 500 characters, such as `The action read is switched off.`, `This client does not run custom resources yet.`, `The run took more than 119 seconds.`. The server logs it (`slog`, key `detail`) and does not store it: the owner's Activity shows what the asker was told (`proposed-note-edits.md`, G-S1).
 - A result needs the request to have been sent to this device (`sent_at` set): an allowed request its device has not taken yet answers 404 `no such run on this device`.
+- **A late result**, after a stop, the run limit or a take back: 404 `no such run on this device` or 409 `this run already has its result`, and nothing is stored. A new device never posts a run it was told to stop.
 - Reply `{"status": "recorded"}`. Errors: 400 `outcome must be ran or failed`, 400 `kind does not fit what <action> gives`, 400 `data_base64 is not valid base64`, 404 `no such run on this device`, 409 `this run already has its result`, 413 `the file is bigger than 50 MB`. Hop's client tries a result post up to 5 times while the server cannot be reached, and logs and drops a 4xx.
 
 ### 4.8 What waits on the owner
@@ -987,7 +1074,9 @@ In the app's pages: `window.webkit.messageHandlers.hop.postMessage({open: "/requ
 
 ### 5.1 The connection
 
-`/mcp` stays as today: Streamable HTTP, stateless, server name `hop`, the 401 gate with `WWW-Authenticate`, and the caller from `Authorization: Bearer hop_...` (an API key), an OAuth access token, or `X-Hop-Sender` with `DEV_TRUST_HEADER=true`. An asker with an agent alone works with an API key, as today (05 open point 3 as assumed). The tools `hop`, `hop_status`, `hop_setup` and `hop_sync_capabilities` go. There are two tools. "Get the answer" (03, "The asker's side") is the reply of `hop_request`, and the same request sent again picks up an answer stored later (5.6).
+`/mcp` stays as today: Streamable HTTP, stateless, server name `hop`, the 401 gate with `WWW-Authenticate`, and the caller from `Authorization: Bearer hop_...` (an API key), an OAuth access token, or `X-Hop-Sender` with `DEV_TRUST_HEADER=true`. An asker with an agent alone works with an API key, as today (05 open point 3 as assumed). The tools `hop`, `hop_status`, `hop_setup` and `hop_sync_capabilities` go. There are two tools. "Get the answer" (03, "The asker's side") is the reply of `hop_request`; an agent that takes MCP tasks is then told a later answer by itself (5.7), and any other agent gets it with the same request sent again (5.6).
+
+**Two paths on one route.** `routes.go` keeps `mux.Handle("/mcp", mcpAuthChallenge(base, mcpServer.Authenticate, mcpServer.HTTPHandler()))`, so the same 401 gate, the same keys, OAuth tokens and `X-Hop-Sender`, the same 401 texts and `WWW-Authenticate` header run on every call of both paths, every `tasks/get` and `tasks/cancel` too. `mcp.Server.HTTPHandler()` is a router: a `POST` whose header `MCP-Protocol-Version` is there and is not one of go-sdk's own versions (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, written out in `modern.go`) goes to hop's own handler for the protocol of 2026-07-28 (`internal/app/mcp/modern.go`, part 5.7). Everything else (no header, one of those four, `GET`, `DELETE`) goes to the go-sdk handler as before. The own handler answers any version other than `2026-07-28` with an error that names `2026-07-28`, so a client of a later revision tries that one instead of falling back. It reads the caller again with `s.caller(r.Header)`, as each tool does: `Unauthenticated` there (a revoke in the instant after the gate) answers 401 with its text, any other error JSON-RPC `-32603`. It passes the request's own context, `r.Context()`, to the service. Both paths call the same code for the tools, with the same `requests.Caller`.
 
 A product answer (any sentence of 5.5, or a result) is a normal tool result. A call that cannot be read (5.3, "Bad calls") or a fault on the server is a result with `isError: true` and the text after `hop error: `. Each result has one text block, and `structuredContent` with the shape of part 6.1. The MCP SDK always sends `structuredContent` once a tool has an output shape, so a bad call carries `{"request_id": "", "state": "", "said": "<the error text, without hop error: >"}`. The daily limit and "nobody by that name" are product answers: `{"request_id": "", "state": "denied", "said": "<the sentence>"}`.
 
@@ -1022,7 +1111,7 @@ The text block is this JSON.
 
 ### 5.3 `hop_request`
 
-Description, to start with: "Send a request to a connection: name the person, one of the resources and actions hop_offers lists, what the action needs, and for how long you want access in case it has to be asked for (once, a time span such as 1h, or forever). If the reply says to wait, send the same request again later to get the answer."
+Description, to start with: "Send a request to a connection: name the person, one of the resources and actions hop_offers lists, what the action needs, and for how long you want access in case it has to be asked for (once, a time span such as 1h, or forever). If the reply says to wait, send the same request again later to get the answer. If the request continues as a background task, do not send it again: its result comes by itself." The last sentence is added in `mcp.New`, one source for both paths.
 
 Input:
 
@@ -1047,6 +1136,7 @@ The text block of the result:
 | `waiting` | `Access request not approved yet.` |
 | `running` | `The request is still running. Send the same request again to get the result.` |
 | `denied`, `failed` | The sentence of the `reason` (part 2) |
+| `lapsed` (only a task's result, 5.7) | `The owner did not answer in time. Nothing was shared.` |
 
 Bad calls, `isError: true`, nothing stored: `person is required`, `resource is required`, `action is required`, `"<person>" fits several of your connections: maya (Maya Iyer), maya_r (Maya Rao). Name one by username.`, `period must be once, forever, or a number with m, h or d, such as 1h`, `period must be from 1 minute to 365 days`, and for inputs that do not fit the action: `<action> needs a question`, `<action> needs an instruction`, `<action> needs nothing: send no question, instruction or params`, `<action> needs these params: day (a date), length (one of 15 minutes, 30 minutes or 60 minutes)`, `day must be a date such as 2026-12-18`, `count must be a number`, `length must be one of: 15 minutes, 30 minutes, 60 minutes`, `the question is too long (at most 4000 characters)`, `the instruction is too long (at most 4000 characters)`.
 
@@ -1058,7 +1148,7 @@ The first step that answers gives the reply. Steps 4, 6, 8, 10, 11 and 12 are th
 2. **Who.** Resolve `person`: an exact username of anyone first (case ignored); otherwise the caller's accepted connections whose display name, or one word of it, equals the text (case ignored). Nobody: `You are not connected to this person.`, nothing stored. Several: a bad call. The caller themselves: the owner's own request (decision 1). It goes through steps 3, 5, 6 and 7, skips 4 and 8 to 12, and is stored `allowed` with `basis = own`, then the run (step 13).
 3. **Shape.** `period` is checked; `resource` is at most 255 characters and `action` at most 64 (bad calls: `resource is too long`, `action is too long`).
 4. **Connection** (decision 27). Not connected: stored `denied`, `not_connected`; `You are not connected to this person.` The owner is not asked and never sees it.
-5. **The same request.** Part 5.6. A match answers and nothing new is stored.
+5. **The same request.** Part 5.6. A match answers and nothing new is stored. **Same** is `told_at IS NULL AND state <> 'lapsed' AND (state IN ('waiting', 'allowed', 'ran') OR COALESCE(done_at, decided_at, created_at) > NOW() - INTERVAL 24 HOUR)`: an ending nobody fetched joins the same request for at most 24 hours (a result's own limit is the fetch limit of part 2). On the newer path with tasks, a match first waits 1 second (5.6).
 6. **The resource and the action are on.** No live resource with that name, no such action, or the action is off: stored `denied`, `action_off`; `Denied by the owner.` (02 open point 3).
 7. **The inputs fit.** Against the action's `needs` (part 2). Not fitting: a bad call, nothing stored.
 8. **The free-text screen** (decisions 1, 23). Only on a question or an instruction, one model call to `ANTHROPIC_MODEL` that answers one word, `attempt` or `clear`. An attempt: stored `denied`, `screen`; `The question was refused.` Any other reply, or no reply, counts as "the model cannot answer": stored `failed`, `screen_error`; `The request could not be completed.`
@@ -1076,9 +1166,11 @@ ORDER BY id DESC LIMIT 1;
 
   Deny: stored `denied`, `rule`, `rule_id`; `Denied by the owner.` Allow: a grant is made for the asked period, never past the rule's end (decision 10); stored `allowed`, `basis = rule`; then the run.
 12. **The owner** (decisions 2, 32). Stored `waiting`; `Access request not approved yet.` It shows in Requests on every device of the owner.
-13. **The run.** The hand-off of part 2. A device that cannot be reached: `failed`, `unreachable`; `The owner's device cannot be reached right now.` Otherwise the call waits up to 110 seconds for the outcome and tells it: the result, or the sentence of the `reason`. Still `allowed` after 110 seconds: `The request is still running. Send the same request again to get the result.`
+13. **The run.** The hand-off of part 2. A device that cannot be reached: `failed`, `unreachable`; `The owner's device cannot be reached right now.`
+  - **With tasks** (5.7): no wait. After the hand-off the row is read: `failed` answers at once with its sentence and sets `told_at`; anything else is a task, `working`. A request that waits for the owner (step 12) is a task too.
+  - **Without tasks:** the call waits for the outcome and tells it: the result, or the sentence of the `reason`. It answers within **45 seconds of the call's start** (`requests.RunWait`, under Claude Code's 60 second wait for a first answer): `Ask` notes the moment it begins, before the pair's lock and the screen, and the wait ends at that moment plus 45 seconds, never later. A call that reaches the wait with the time used up still does the hand-off, reads the row once, and answers with its ending or with `The request is still running. Send the same request again to get the result.` at once. On the newer path without tasks the wait also ends when the client closes the call (its context), and then tells nothing; go-sdk's stateless handler never ends its context, which is why the deadline counts from the start. Such an agent has no take back.
 
-`told_at` is set whenever a call tells the asker an outcome (ran, denied, failed). It stays NULL after `Access request not approved yet.` and after "still running".
+`told_at` is set whenever a call tells the asker an ending (ran, denied, failed): the result is handed over (part 2, "Stored results"). It stays NULL after `Access request not approved yet.`, after "still running", and after a task that is `working`.
 
 ### 5.5 Every sentence the asker's agent can be told
 
@@ -1098,19 +1190,123 @@ Not in the notes, and listed in `proposed-note-edits.md`:
 
 | When | Sentence |
 |---|---|
+| The asker's agent took it back | `Taken back by the asker.` |
+| The run ran out of its time limit | `The request ran out of time on the owner's device. Nothing was sent.` |
+| The result was not fetched within 24 hours | `The result was not picked up within 24 hours.` |
+| A task's request lapsed (5.7) | `The owner did not answer in time. Nothing was shared.` |
 | The run outlasts the call | `The request is still running. Send the same request again to get the result.` |
 | A write ran | `A new version was saved as <name>.` |
 | A read ran | `Here is <name>. Download it within 1 hour: <url>` |
 | The daily limit (kept from today) | `You have sent too many requests in the last 24 hours. Try again later.` |
 
+A task's status line, while it is `working` (5.7): `Access request not approved yet.` (waiting for the owner, decision 19), `Allowed. Waiting for its turn on the owner's device.` (allowed, its device has not taken it), `Allowed. Running on the owner's device.` (its device took it). A cancelled task says `Taken back by the asker.` The owner's Allow or Deny on a request taken back: 409 `The request was taken back.`
+
 ### 5.6 "The same request sent again"
 
 - **Same:** the same asker, the same owner, and the same `same_key` = SHA-256 hex of `lower(resource as sent) + "\n" + lower(action) + "\n" + the canonical JSON of the inputs` (Go `json.Marshal` of `wire.Inputs` with trimmed strings; map keys come out sorted). The period is not part of it.
-- **Joining** (04, "A request and a grant are two things"): when the newest such request with `told_at` NULL and state other than `lapsed` is `waiting`, the call answers `Access request not approved yet.` and stores nothing.
-- **Running:** when it is `allowed`, the call waits for it as in step 13.
-- **Picking up** (decision 31, 04 open point 1): when it is `ran`, `denied` or `failed`, the call tells that outcome (a result, with a new download link for a file) and sets `told_at`. Nothing runs a second time.
-- After that, or after a lapse, the same request is a new request: it goes through on a live grant, or a grant is asked for again.
-- Two equal calls at the same moment make one request: the check and the insert run under a lock per asker and owner, in one server process (as today's `fileOrReuseRequest`).
+- **Joining** (04, "A request and a grant are two things"): the newest such request that step 5's `Same` finds (part 5.4). When it is `waiting`, the call answers `Access request not approved yet.` and stores nothing.
+- **Running:** when it is `allowed`, the call waits for it as in step 13 (a hand-off check first when its device has not taken it).
+- **Picking up** (decision 31, 04 open point 1): when it is `ran`, `denied` or `failed` and not yet handed over, the call tells that ending (a result, with the same download link as every fetch for a file) and sets `told_at`. Nothing runs a second time.
+- After that, after a lapse, after a take back, after the fetch limit, or for an ending older than 24 hours, the same request is a new request: it goes through on a live grant, or a grant is asked for again.
+- Two equal calls at the same moment make one request: the check and the insert run under a lock per asker and owner (`Service.lock(asker, owner)`), in one server process (as today's `fileOrReuseRequest`).
+
+**Rule 9 in each state**, the same request sent again on each path:
+
+| The open request is | On the newer path, with tasks | Without tasks |
+|---|---|---|
+| `waiting` | After the 1 second grace: the same task, `working`, `Access request not approved yet.` Claude Code then follows the id twice and is told the result twice, which does no harm | `Access request not approved yet.` |
+| `allowed`, not taken | Grace, the hand-off check, the same task | The hand-off check, then the wait of step 13 |
+| `allowed`, running | Grace, the same task | The wait of step 13, then `The request is still running. Send the same request again to get the result.` |
+| `ran`, not fetched | Grace, then a direct answer: the result (the same text and link as every fetch), `told_at` set | The result, `told_at` set |
+| `denied` or `failed`, not fetched, ended within the last 24 hours | Grace, then a direct answer: its sentence, `told_at` set | The same |
+| Fetched (`told_at` set), `lapsed`, taken back, not picked up, or an ending older than 24 hours | A new request | A new request |
+
+**The grace.** On the newer path with tasks, when step 5 finds a row, the call lets go of the pair's lock, waits 1 second (`joinGrace`), takes the lock again and does step 5 once more, and uses that answer: `waiting` or `allowed` gives a task with that request's id (the same task again); an `allowed` one not yet taken gets the hand-off check again; an untold `ran`, `denied` or `failed` one is answered at once with its ending (handed over); nothing found goes on to steps 6 to 12. Why: Claude Code sends `tasks/cancel` 100 to 160 ms before the same `tools/call` when it takes a request back and sends it again, and does not wait for the cancel's answer, so the two can arrive in either order. Both take the pair's lock. A cancel that reaches the server within the second ends the old request and sets its `told_at`, so step 5 finds nothing the second time and the request is a new one, with a new task. A cancel that comes more than a second after the request ends the new task too; the agent reads `Taken back by the asker.` and can send again (`TODO.md`, known problems).
+
+### 5.7 Tasks: the newer protocol on `/mcp`
+
+An agent on the MCP protocol of 2026-07-28 that sends the tasks extension (as Claude Code 2.1.353 does) gets a **task** for a `hop_request` that has to wait, follows it with `tasks/get` by itself, and is told the result when it is completed. It can take the request back with `tasks/cancel`. Its model reads a task's status line only when the person asks how the request is going; Claude Code shows it in `/tasks`. Every other agent gets the answers of 5.3 to 5.6. Push to agents with no MCP tasks (ChatGPT, Cursor, Gemini) is not built: they send the same request again. `tasks/update` with input, `notifications/tasks`, `subscriptions/listen` and event streams on this path are not built.
+
+**Framing.** Every answer is HTTP with `Content-Type: application/json` and one JSON-RPC object: no event stream, no `Mcp-Session-Id`. `id` is echoed as sent (a string or a number). A message with no `id` is a notification: 202, empty body. Every `result` carries `"resultType"`: `"complete"`, or `"task"` for a task answer of `tools/call`. Errors, checked in this order:
+
+| Case | HTTP | JSON-RPC error |
+|---|---|---|
+| The body is not one JSON object (a JSON array too) | 400 | `{"code":-32700,"message":"Parse error"}`, `id` null |
+| Header `MCP-Protocol-Version` is not `2026-07-28` | 400 | `{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"<header>"}}` |
+| `params._meta["io.modelcontextprotocol/protocolVersion"]` is not `2026-07-28` | 400 | `{"code":-32020,"message":"Header mismatch: MCP-Protocol-Version"}` |
+| Header `Mcp-Method` there and not equal to `method` | 400 | `{"code":-32020,"message":"Header mismatch: Mcp-Method"}` |
+| Header `Mcp-Name` there and not equal to `params.name` (tools/call) or `params.taskId` (tasks/*). A value `=?base64?X?=` is decoded with standard base64 first | 400 | `{"code":-32020,"message":"Header mismatch: Mcp-Name"}` |
+| A method not one of the seven below | 404 | `{"code":-32601,"message":"Method not found"}` |
+| `tasks/get`, `tasks/update` or `tasks/cancel` without `io.modelcontextprotocol/tasks` in `params._meta["io.modelcontextprotocol/clientCapabilities"].extensions` | 400 | `{"code":-32021,"message":"Missing required client capability","data":{"requiredCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}}` |
+| `tools/call` of another name, or with no name | 200 | `{"code":-32602,"message":"Unknown tool: <name>"}` |
+| `tasks/*` with a `taskId` that is unknown, or not a request of this caller as asker | 200 | `{"code":-32602,"message":"Failed to retrieve task: Task not found"}` |
+| A fault on hop's side | 200 | `{"code":-32603,"message":"Internal error"}` (logged with slog) |
+
+Missing `Mcp-Method` or `Mcp-Name` headers are accepted: hop reads only the body.
+
+**The seven methods.** Claude Code sends the headers `MCP-Protocol-Version: 2026-07-28`, `Mcp-Method`, and `Mcp-Name` for `tools/call` and `tasks/*`, and in each `params` this `_meta`:
+
+```json
+{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+ "io.modelcontextprotocol/clientInfo":{"name":"claude-code","version":"2.1.353"},
+ "io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}
+```
+
+- `server/discover`: `{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{},"extensions":{"io.modelcontextprotocol/tasks":{}}},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"hop","version":"1.0.0"}}}`.
+- `ping`: `{"resultType":"complete"}`.
+- `tools/list`: `{"resultType":"complete","tools":[<hop_offers>,<hop_request>]}`, each tool exactly as the go-sdk path lists it (name, description, inputSchema, outputSchema). To keep them the same with no new dependency, `mcp.New` connects the go-sdk server to one end of `mcpsdk.NewInMemoryTransports()` and a client to the other, calls `ListTools` once, and keeps the JSON. A test compares the two paths.
+- `tools/call` of `hop_offers`: never a task. `{"resultType":"complete","content":[{"type":"text","text":"..."}],"structuredContent":<wire.Offers>}`, plus `"isError":true` for a bad call, with the texts and shapes of 5.2.
+- `tools/call` of `hop_request`: with the tasks extension (any value), the task flow below; without it, the answers of 5.3 to 5.6 with the call's own context, framed as a direct answer.
+- `tasks/get`: the task object below with `"resultType":"complete"`, plus `result` when it is completed.
+- `tasks/cancel`: `{"resultType":"complete"}` for a task of this caller, whatever its state (part 2, "Taking back, exactly"); -32602 for an unknown or someone else's id. Claude Code does not read this answer.
+- `tasks/update`: for a task of this caller `{"resultType":"complete"}`, and nothing happens; -32602 otherwise.
+
+`params.arguments` of `tools/call` is read with `json.Unmarshal` into `wire.OffersArgs` or `wire.RequestArgs`. Unknown fields are ignored, and a missing field reaches the service's own bad-call texts. Arguments that cannot be read (not an object, a wrong type) are a tool result with `"isError":true` and the text `hop error: the arguments could not be read.` This is the one place the two paths differ: go-sdk answers -32602 there, and the protocol of 2026-07-28 makes input errors tool results.
+
+A direct answer (no task) is always:
+
+```json
+{"resultType":"complete","content":[{"type":"text","text":"<the reply's text>"}],
+ "structuredContent":{"request_id":"<id or empty>","state":"<state>","said":"<sentence or empty>","result":{...}}}
+```
+
+with `result` only for `ran`, and `"isError":true` for a bad call (`hop error: ...`), exactly as on the older path. A task answer:
+
+```json
+{"resultType":"task","taskId":"9a3e5c7b-1f2d-4e8a-b6c0-3d5f7a9e1b24","status":"working",
+ "statusMessage":"Access request not approved yet.","createdAt":"2026-12-20T10:00:00Z",
+ "lastUpdatedAt":"2026-12-20T10:00:00Z","ttlMs":null,"pollIntervalMs":5000}
+```
+
+**When `hop_request` answers at once, and when with a task.** The steps of 5.4, with these differences:
+
+| Where | Answer |
+|---|---|
+| Steps 1 to 4, 6 to 9, 11: refused, or a bad call | Direct, as on the older path (`Denied by the owner.`, `You are not connected to this person.`, ...) |
+| Step 5 finds a row | The grace of 5.6, then: `waiting` or `allowed` gives a task with that request's id; an untold `ran`, `denied` or `failed` one is answered direct, and handed over; nothing found goes on to step 6 |
+| Step 12, the owner is asked | A task, `working` |
+| Steps 10, 11, or the owner's own: allowed | The hand-off, no wait. Then the row is read: `failed` (unreachable at once) answers direct with its sentence and sets `told_at`; anything else is a task, `working` |
+
+The task id **is the request id** (`requests.id`, a v4 UUID: 122 random bits; no new column). Every `tasks/*` reads the row with `WHERE id = ? AND asker_id = <caller>`; another account's id is "not found", the same answer as an id that does not exist. Never through `Same`. The newer path never waits for a run.
+
+**The status of a task, by the row:**
+
+| Row | `status` | `statusMessage` | `result` | `pollIntervalMs` |
+|---|---|---|---|---|
+| `waiting` | `working` | `Access request not approved yet.` | | 5000 |
+| `allowed`, `sent_at` NULL | `working` | `Allowed. Waiting for its turn on the owner's device.` | | 2000 |
+| `allowed`, `sent_at` set | `working` | `Allowed. Running on the owner's device.` | | 2000 |
+| `ran`, `reason` NULL | `completed` | | the result, state `ran` | 2000 |
+| any state, `reason = taken_back` | `cancelled` | `Taken back by the asker.` | | 2000 |
+| `ran`, `reason = not_delivered` | `completed` | | `The result was not picked up within 24 hours.`, state `failed` | 2000 |
+| `denied` or `failed`, any other reason | `completed` | | `words.Told(reason)`, its state | 2000 |
+| `lapsed` | `completed` | | `The owner did not answer in time. Nothing was shared.`, state `lapsed` | 2000 |
+
+- **Every `completed` result is a whole tool result.** `content` is one text item with the sentence (or the result's text), and `structuredContent` has exactly `request_id`, `state` and `said`, plus `result` for `ran`, so it fits the `outputSchema` that `tools/list` gives. A lapse: `{"request_id":"<id>","state":"lapsed","said":"The owner did not answer in time. Nothing was shared."}`. `isError` and the status `failed` are never used, since Claude Code reports both as "Task failed: ...". The asker's own take back is `cancelled`, so "Did the cancel work?" reads cancelled. A take back that crosses the request's own ending (the owner's Deny, the run limit) leaves that ending standing, and then reads completed.
+- `createdAt` is the request's `created_at`; `lastUpdatedAt` the latest of `created_at`, `decided_at`, `sent_at`, `done_at` and `told_at`; both RFC 3339 UTC (`requests.Stamp`). `ttlMs` is always `null`: a task is never forgotten while its row exists, so a session resumed late reads its ending, not "outcome unknown".
+- **Handing over.** A `completed` answer (by `tasks/get`, or a direct answer of `tools/call`) sets `told_at` if NULL, in the one locked transaction of part 2, "Stored results". A `ran` row with a reason is never handed over: it is answered by its row above. The older path answers such a row as `failed` with `words.Told(reason)`.
+- **The connection, before a result.** Before a `ran` row's result is given, and unless the asker is the owner, the asker must still be connected to the owner. If not: `completed` with `You are not connected to this person.` (state `denied`), nothing of the result, and `told_at` left NULL; the fetch limit ends it later.
+- `wire.RequestOutcome.State` has the value `lapsed`, on this path only.
 
 ---
 
@@ -1260,7 +1456,10 @@ type Work struct {
 	Device struct {
 		AnswerRequests bool `json:"answer_requests"`
 	} `json:"device"`
-	Runs []Run `json:"runs"`
+	Runs  []Run    `json:"runs"`
+	Stop  []string `json:"stop"`  // ids the device named in running that the server no longer wants run: kill, delete, post nothing
+	Taken []string `json:"taken"` // ids the device named whose result the server holds: put the hidden version in place
+	Now   string   `json:"now"`   // the server's clock when it answered, RFC 3339; with Run.Deadline it gives a run's time left
 }
 
 // Run is one allowed request for this device.
@@ -1345,7 +1544,7 @@ type RequestArgs struct {
 // RequestOutcome is the structured result of hop_request.
 type RequestOutcome struct {
 	RequestID string       `json:"request_id"`       // "" when nothing was stored
-	State     string       `json:"state"`            // ran | waiting | running | denied | failed
+	State     string       `json:"state"`            // ran | waiting | running | denied | failed | lapsed
 	Said      string       `json:"said"`             // the sentence told; "" for ran
 	Result    *AskerResult `json:"result,omitempty"` // ran only
 }
@@ -1443,7 +1642,7 @@ export interface ActivityItem {
   question_no: number | null;   // in only
   budget: number;
   result: StoredResult | null;
-  told: string | null;          // what the asker was told when it did not go through
+  told: string | null;          // what the asker was told when it did not go through, or why a result that ran was not handed over
   line: Sentence;
   created_at: string; decided_at: string | null; done_at: string | null;
 }
@@ -1659,6 +1858,19 @@ const (
 	TooManyRequests = "You have sent too many requests in the last 24 hours. Try again later."
 )
 
+// The asker's take back, the time limits, and a task's status lines
+// (proposed-note-edits.md, AT2, AT5, PT9). NotApprovedYet is the status line
+// while the owner has not answered (decision 19).
+const (
+	TakenBack       = "Taken back by the asker."
+	RanOutOfTime    = "The request ran out of time on the owner's device. Nothing was sent."
+	NotPickedUp     = "The result was not picked up within 24 hours."
+	NoAnswerInTime  = "The owner did not answer in time. Nothing was shared."
+	WaitingForTurn  = "Allowed. Waiting for its turn on the owner's device."
+	RunningOnDevice = "Allowed. Running on the owner's device."
+	WasTakenBack    = "The request was taken back."
+)
+
 // NewVersionSaved is the asker's result of a write (02-resources.md, open point 7).
 func NewVersionSaved(name string) string { return "A new version was saved as " + name + "." }
 
@@ -1667,8 +1879,9 @@ func FileReady(name, url string) string {
 	return "Here is " + name + ". Download it within 1 hour: " + url
 }
 
-// Told is the sentence for a request that did not go through, by its reason
-// (docs/internals.md, part 2).
+// Told is the sentence for a request that did not go through, or for a
+// result that ran and was not handed over, by its reason (docs/internals.md,
+// part 2).
 func Told(reason string) string {
 	switch reason {
 	case "screen":
@@ -1681,6 +1894,12 @@ func Told(reason string) string {
 		return DeviceUnreachable
 	case "run", "screen_error":
 		return CouldNotComplete
+	case "taken_back":
+		return TakenBack
+	case "timeout":
+		return RanOutOfTime
+	case "not_delivered":
+		return NotPickedUp
 	}
 	return DeniedByOwner // owner, rule, action_off, gone, revoked
 }
@@ -2212,7 +2431,7 @@ The swap's answers from any step: a session goes on to the page the route guard 
 - **A reply** is either `{"text": "..."}` (stop reason `end_turn`) or `{"tool": "<name>", "input": {...}}` with an optional `text` (stop reason `tool_use`, one tool call with the id `fake-<k>`, k counting from 1 in the conversation).
 - **Moments and names.** Before a tool input is handed on, every string value of the form `+<n>m`, `+<n>h` or `+<n>d` becomes the server's clock plus n minutes, hours or days, in RFC 3339 UTC, truncated to the minute. Only exactly that form counts: no sign but `+`, no leading zero, no spaces. A string value `$fetch_rule.<i>` becomes the name at index i of `rules` in the newest `fetch_rule` result in the history, so a script needs no rule id; past the end of the list it stays as it is (and then fails the check as an unknown rule).
 - **The script is checked at start**: a `rules` entry needs a `when` that is not empty, and each reply is either `{"text"}` alone or `{"tool", "input"}` with an optional `text`; a `screen` verdict is `attempt` or `clear`. Anything else stops the server.
-- **The screen.** For a question or an instruction, the first entry of `screen` whose `when` occurs in the text (case ignored) gives its `verdict`, `attempt` or `clear`. No entry: `clear`.
+- **The screen.** For a question or an instruction, the first entry of `screen` whose `when` occurs in the text (case ignored) gives its `verdict`, `attempt` or `clear`. No entry: `clear`. An entry may also carry `sleep_seconds`: the screen then waits that long before its verdict, or until its call's context ends, so a test can use up the time of the older path's 45 second wait (`TestOldPathWaitCountsFromTheCallsStart`).
 - Usage is zero and the model's name is `fake`. Nothing in the fake reaches the network.
 
 ### 8.2 The client: `HOP_FAKE_AGENT`
@@ -2229,7 +2448,7 @@ The end to end script also needs the client's fake agent. `HOP_FAKE_AGENT=/abs/p
 
 - Ask: the first entry whose `when` occurs in the question (case ignored) answers with its `text`. None: `I could not find that in the file.`
 - Write: the first entry whose `when` occurs in the instruction applies its `write` to the copy in the box: `path` is relative to the copy (`""` is the file itself; for a folder, a file inside it, made when missing), and `append` is added at its end. None: the instruction and a newline are appended to the file, or to `NOTES.md` in a folder. The client then saves the new version as for a real run.
-- `sleep_seconds` waits before answering, so the 2-minute limit can be tested. `fail: true` makes the run fail.
+- `sleep_seconds` waits before answering, so the run limit and the server's stop can be tested (the end to end run's `think for a long time` sleeps 600 seconds). `fail: true` makes the run fail.
 
 ---
 
@@ -2267,27 +2486,27 @@ The end to end script also needs the client's fake agent. `HOP_FAKE_AGENT=/abs/p
 | 16 | The card shows overlaps both ways | `TestD16_OverlapNoteAllowOverDeny`, `TestD16_OverlapNoteDenyOverAllow` | | |
 | 17 | A rule row is never edited, only revoked; Edit on a saved rule saves a new rule and revokes the old one in one step (04 open point 5) | `TestD17_OnlyRevokeChangesARule`, `TestD17_EditOnASavedRuleReplacesIt` | | |
 | 18 | Rules and grants are apart; a grant records who made it | `TestD18_GrantMadeByOwnerOrRule` | | |
-| 19 | The asker sees "Denied by the owner." with no rule text, and "Access request not approved yet." while waiting | `TestD19_AskerSentences` | | Ex01, Ex08 |
+| 19 | The asker sees "Denied by the owner." with no rule text, and "Access request not approved yet." while waiting; a task's status lines, and every ending of a task as a whole tool result, never `failed` | `TestD19_AskerSentences`, `TestD19_TaskStatusLines`, `TestD19_TaskEndings` | | Ex01, Ex08, the `Tasks_` steps |
 | 20 | The log line "Your rule denied Sana Kapoor read on project-atlas", with the rule | `TestD20_RuleDenyLogLine` | | Ex08 (activity) |
 | 21 | "Open now" lists grants only; someone with an allow rule shows after their first request | `TestD21_OpenNowGrantsOnly` | | |
 | 22 | The rules list shows the combiner's sentence; both sentences are stored | `TestD22_BothSentencesStored` | | |
 | 23 | No parser; the screen runs only on a question or an instruction | `TestD23_ScreenOnlyOnFreeText`, no `ai` package | | |
-| 24 | The server hands a run only when allowed, only to the resource's device; the client checks fit and switches; a waiting request shows to every device and any device answers | `TestD24_WorkOnlyForOwnDevice`, `TestD24_AnyDeviceAnswers` | `TestD24_RefusesUnknownResource`, `TestD24_RefusesActionOff`, `TestD24_RefusesBadInputs`, `TestD24_HaltedRunsNothing` | Ex16 (Allow from the MacBook) |
+| 24 | The server hands a run only when allowed, only to the resource's device; the client checks fit and switches; a waiting request shows to every device and any device answers; the server says which of this device's runs to stop and which results it took, and the client stops them | `TestD24_WorkOnlyForOwnDevice`, `TestD24_AnyDeviceAnswers`, `TestD24_StopAndTakenOnlyForThisDevice` | `TestD24_RefusesUnknownResource`, `TestD24_RefusesActionOff`, `TestD24_RefusesBadInputs`, `TestD24_HaltedRunsNothing`, `TestStopFromTheServerEndsTheRun`, `TestPollNamesWhatTheDeviceHolds`, `TestRequestIDMustBeSafe` | Ex16 (Allow from the MacBook), `Tasks_TakeBackARunningAsk_TheDeviceStopsIt_ItsBoxGoes_D39` |
 | 25 | Revoke on a grant; Revoke everything ends grants and allow rules, deny rules stay | `TestD25_RevokeGrant`, `TestD25_RevokeEverythingKeepsDenyRules` | | a revoke everything step |
 | 26 | The conversation; after Edit Hop asks what to change | `TestD26_EditGoesBackToModel` (fake model) | | |
 | 27 | Only a connection can request; connecting is ask and accept | `TestD27_NotConnectedRefused` | | Ex17 |
 | 28 | Removing a connection ends grants and rules both ways and denies waiting requests | `TestD28_RemoveConnectionClearsBothWays` | | |
 | 29 | A request names resource, action, inputs and period | `TestD29_RequestValidation` | | |
 | 30 | `hop_offers` shows only actions that are on, and no device, kind, path or size; the asker's Hop out shows a name as it was sent | `TestD30_OffersOnlyOnActions`, `TestD30_OffersNoDevice`, `TestD30_HopOutShowsTheNameAsSent` | | an offers step |
-| 31 | A waiting request runs nowhere; once allowed it runs; the result comes with the same request sent again | `TestD31_ResultPickedUpOnce` | | Ex02 |
+| 31 | A waiting request runs nowhere; once allowed it runs; the result comes by itself as a task, or with the same request sent again; every fetch gives the same answer and link; the same request joins the open task; a task is only its asker's | `TestD31_ResultPickedUpOnce`, `TestD31_EveryFetchTheSameAnswerAndLink`, `TestD31_SameRequestJoinsTheOpenTask`, `TestD31_AnotherAccountCannotUseTheTask` | | Ex02, `Tasks_WaitAllowFetch_TheSameLinkEveryTime_D31_Ex02`, `Tasks_SameRequestAgain_TheSameTask_D31` |
 | 32 | The request sentence; Allow gives exactly the asked period | `TestD32_RequestSentence`, `TestD32_AllowGivesAskedPeriod` | | Ex02 |
 | 33 | A grant on ask does not let a read through | `TestD33_AskGrantNotRead` | | |
-| 34 | One grant serves every request; once is used up | `TestD34_OneGrantManyRequests`, `TestD34_OnceUsedUp` | | Ex03, Ex05 |
+| 34 | One grant serves every request; once is used up, and comes back when nothing reached the asker and nothing changed in the hop folder (a take back, a device failure, the run limit); a write that ran stays used | `TestD34_OneGrantManyRequests`, `TestD34_OnceUsedUp`, `TestD34_TakeBackGivesTheOnceRunBack`, `TestD34_ADeviceFailureGivesTheOnceRunBack`, `TestD34_AWriteThatRanKeepsItsOnceRunUsed` | | Ex03, Ex05, `Tasks_StuckRunEndsAtTheRunLimit_TheOnceRunComesBack_D34` |
 | 35 | A grant ends by time, revoke, rule revoke, deny rule, connection removed | `TestD35_GrantEnds` (one case each) | | |
 | 36 | Every live grant with its time left, in three places | `TestD36_GrantFilters` | | |
 | 37 | A resource is a name and actions; files get read, ask and write; all start off; switching on makes it requestable | `TestD37_RegisterStartsOff`, `TestD37_SwitchMakesRequestable` | `TestD37_RegistersTopItems` | the setup steps |
-| 38 | A resource runs on its device; unreachable means nothing runs and the asker is told | `TestD38_UnreachableNothingRuns`, `TestD38_GrantStaysWhenUnreachable` | | Ex16 |
-| 39 | Ask sends back only an answer; the weekly budget; every question and answer in Activity | `TestD39_BudgetRefuses`, `TestD39_QuestionNumber` | `TestD39_AskReturnsTextOnly`, the real box test with `sandbox-exec` | Ex11, the budget step |
+| 38 | A resource runs on its device; unreachable means nothing runs and the asker is told; a device not seen for 60 seconds after it took a run ends it | `TestD38_UnreachableNothingRuns`, `TestD38_GrantStaysWhenUnreachable`, `TestD38_DeviceGoneAfterItTookTheRun` | | Ex16, `Tasks_DeviceGoneMidRun_ToldItCannotBeReached_LeftOversGoAtStart_D38` |
+| 39 | Ask sends back only an answer; the weekly budget; every question and answer in Activity, also one taken back; a question counts once the device took it | `TestD39_BudgetRefuses`, `TestD39_QuestionNumber`, `TestD39_AnAnswerTakenBackStaysInTheOwnersActivity`, `TestD39_AQuestionCountsOnceTheDeviceTookIt` | `TestD39_AskReturnsTextOnly`, the real box test with `sandbox-exec` | Ex11, the budget step, `Tasks_TakeBackARunningAsk_TheDeviceStopsIt_ItsBoxGoes_D39` |
 | 40 | A device joins by sign in; it may hold nothing; removing it revokes the API keys its credential made; signing in again on it keeps it, and signing out keeps it with all it holds | `TestD40_RegisterDevice`, `TestD40_IdentNumbered`, `TestD40_RemovingADeviceEndsItsKeys`, `TestD40_SignInAgainKeepsTheDevice`, `TestD40_SignOutKeepsTheDevice`, `TestD40_ACallInTheMomentOfASignOut`, `TestD40_ASignOutOfADeviceSignedOutOrRemovedInTheMoment` | `TestD40_InitSignsIn` (test server) | the setup steps, the `HopApp_` steps |
 | 41 | Files and custom resources through the same endpoints; Hop's client runs files only | `TestD41_CustomResourceFlow` | `TestD41_RefusesCustom` | the custom step (test client) |
 
@@ -2295,8 +2514,8 @@ The end to end script also needs the client's fake agent. `HOP_FAKE_AGENT=/abs/p
 
 | Row | Situation | Server | End to end |
 |---|---|---|---|
-| Ex01 | No rule about Dev, no grant; Dev reads project-atlas for 1 hour: Maya is asked | `TestEx01_WaitsForOwner` | `Ex01_NoRuleNoGrant_MayaIsAsked_D02_D19_D31_D32`: Dev's `hop_request` (`1m`) answers `Access request not approved yet.`; Maya's `GET /api/v1/requests` has the card, also through a device credential; the same request again joins it; nothing runs |
-| Ex02 | Maya clicks Allow 1 hour: a grant for 1 hour, it runs on the Home server, the folder goes back | `TestEx02_AllowRunsAtOnce` | `Ex02_AllowFromTheMacBook_RunsOnTheHomeServer_ResultPickedUpOnce_D24_D31_D38`: Allow through the MacBook's door; the grant is for the minute asked; it runs on the Home server only; Dev sends again and downloads `project-atlas.zip` without `.git`, `.env` and what `.gitignore` excludes; one run |
+| Ex01 | No rule about Dev, no grant; Dev reads project-atlas for 1 hour: Maya is asked | `TestEx01_WaitsForOwner`, `TestEx01_TaskWaitsForTheOwner` | `Ex01_NoRuleNoGrant_MayaIsAsked_D02_D19_D31_D32`: Dev's `hop_request` (`1m`) answers `Access request not approved yet.`; Maya's `GET /api/v1/requests` has the card, also through a device credential; the same request again joins it; nothing runs |
+| Ex02 | Maya clicks Allow 1 hour: a grant for 1 hour, it runs on the Home server, the folder goes back | `TestEx02_AllowRunsAtOnce`, `TestEx02_AllowedTaskCompletesByItself` | `Ex02_AllowFromTheMacBook_RunsOnTheHomeServer_ResultPickedUpOnce_D24_D31_D38`: Allow through the MacBook's door; the grant is for the minute asked; it runs on the Home server only; Dev sends again and downloads `project-atlas.zip` without `.git`, `.env` and what `.gitignore` excludes; one run |
 | Ex03 | Same grant 30 minutes later, no end named: through on the grant, no new grant, Maya not asked | `TestEx03_ThroughOnGrant` | `Ex03_SameGrantNoEndNamed_ThroughOnTheGrant_D01_D34`: at once, with `period: forever`; basis `grant`; still one grant |
 | Ex04 | Two hours later: the grant ended, Maya is asked again | `TestEx04_EndedGrantAsksAgain` (grant end in the past) | `Ex04_TheGrantEnded_MayaIsAskedAgain_ThenDeny_D02_D35`: the 1 minute grant runs out; Maya is asked; her Deny refuses and logs it |
 | Ex05 | Priya, once: Allow once, used up, the next request asks again | `TestEx05_OnceUsedUp` | `Ex05_PriyaOnce_UsedUp_AskedAgain_D34`: `resume-2026.pdf` handed over byte for byte; the once grant is used up; the next request waits |
@@ -2310,12 +2529,38 @@ The end to end script also needs the client's fake agent. `HOP_FAKE_AGENT=/abs/p
 | Ex13 | Three hours later: the block ended, the grant does not come back, Maya is asked | `TestEx13_NoGrantAfterBlock` | `Ex13_TheBlockEnded_TheGrantDoesNotComeBack_D13`: a block of under a minute, then wait |
 | Ex14 | Maya revokes "deny Sana"; Sana requests: Maya is asked | `TestEx14_RevokedDenyAsks` | `Ex14_RemoveRuleAboutSana_MayaIsAsked_01RemoveRule`: `remove_rule` through `fetch_rule`, the remove card and its note |
 | Ex15 | Maya revokes "allow Aditya" at 5:30; at 5:45 he requests: his grant ended, Maya is asked | `TestEx15_RevokedAllowEndsGrant` | `Ex15_RevokeTheAllowRule_HisGrantEnded_MayaIsAsked_D14_04op3`: the new rule answers Ex07's waiting request at once; Revoke says the grant ended with it |
-| Ex16 | The Home server is off; Dev has no grant; Maya allows on her MacBook: the grant is made, nothing runs, Dev's agent is told the device cannot be reached | `TestEx16_AllowOnOtherDeviceUnreachable` | `Ex16_HomeServerHalted_AllowOnTheMacBook_GrantMadeNothingRuns_D24_D38`: the Home server's "Answer requests" off; Allow through the MacBook's door; Dev's next send is told `The owner's device cannot be reached right now.`; the grant stays |
+| Ex16 | The Home server is off; Dev has no grant; Maya allows on her MacBook: the grant is made, nothing runs, Dev's agent is told the device cannot be reached | `TestEx16_AllowOnOtherDeviceUnreachable`, `TestEx16_TaskIsToldTheDeviceCannotBeReached` | `Ex16_HomeServerHalted_AllowOnTheMacBook_GrantMadeNothingRuns_D24_D38`: the Home server's "Answer requests" off; Allow through the MacBook's door; Dev's next send is told `The owner's device cannot be reached right now.`; the grant stays |
 | Ex17 | Someone who is not Maya's connection: `You are not connected to this person.`, Maya not asked | `TestEx17_NotConnected` | `Ex17_NotAConnection_MayaIsNotAsked_D27` |
 
-As built, the end to end run is `e2e/` (`E2E=1 go test -count=1 -v -timeout 40m .`): one test, `TestE2E`, whose subtests run in this order. Setup: `Setup_TwoPeopleConnect_DevicesJoin_D27_D37_D40` (five people connect with Maya; three real clients join by `hop init`; a test client registers a device with Maya's session and the custom resource `Calendar`; every action starts off and nothing is offered until one is on). Then the 17 rows above, then: `Rules_OneSentenceTwoRules_D09`, `Rules_ActionOff_SaidBeforeTheCard_01`, `LeastAccess_01` (a deny with no action blocks every action; a deny on read blocks write and not ask; an allow with no action gives read; on `Calendar`, which has no read, the combiner refuses and Hop asks which action), `Offers_OnlyWhatIsOn_NeverTheDevice_D30`, `Screen_RefusesAQuestionBeforeTheOwnerIsAsked_D01_D23`, `Ask_TheWeeklyBudgetRunsOut_D39` (the default budget of 10, the eleventh question gets `No questions left this week.`), `Write_SavesANewVersion_ItsOwnResourceAllOff_02op7`, `Unreachable_ClientStopped_NothingRuns_TheGrantStays_D38`, `ActionSwitchedOffWhileAGrantIsHeld_02op3`, `FileTakenOutOfTheHopFolder_ItsGrantsEnd_RulesStay_02op4`, `RevokeAGrant_D25`, `RevokeEverything_GrantsAndAllowRulesGo_DenyRulesStay_D25`, `RemoveAConnection_BothWays_D28` (Priya's own test device and custom resource, so grants and waiting requests go both ways), `CustomResource_SeenTypedSentToItsDevice_D41`, `SecondDevice_JoinsBySigningIn_ItsOwnIdentifier_D40`, `CustomResource_HopsOwnClientRefusesIt_D41`, `LocalDoor_ServesTheApp_ActsAsTheOwner_RefusesStrangers_impl20_8`, `AppCalls_FitTheTypes_ThroughTheDoor_6b` (every room's page and read against the shapes of part 6.2), with `E2E_DEV_SERVER=1` also `AppCalls_FitTheTypes_ThroughTheDevServerProxy_6b`, then for a server of your own (`docs/selfhost.md`) `TheServerServesTheApp_ItsOwnPathsStayItsOwn_selfhost` (the server serves the built app: `/`, `/device?code=...`, app pages and a hashed file; an unknown path under its own routes is still its 404), `HopInit_TheSignInPageIsTheServersOwn_D40_selfhost` (a fourth client, the Laptop, signs in on the server's own page, with no dev server), `ChangeServer_ThroughTheDoor_ToASecondServer_D37_D38_D40_selfhost` (a second real server on a database of its own; the Laptop changes to it through its door; its hop folder shows there with every action off, and a request there runs on the Laptop), then Google sign in against a stand-in Google: `Google_ANewPersonPicksAUsername_HasNoPassword_ComesBackAtOnce_05` (a new person picks a username and has no password), `Google_FindsMayaByHerEmail_LinksOnlyWithHerPassword_05` (Maya's account is linked by its email, with her password) and `Google_RefusesAnEmailGoogleHasNotVerified_05` (an email Google has not verified makes nothing), then `hop app` on a Mac of its own, started as Hop.app starts it (no `HOP_FOLDER`, its `HOME` in the run folder, a stand-in for the Claude Code CLI, and `--no-browser`): `HopApp_SignsUp_ThenItsFolder_ThenWelcome_EachStepStaysOverAQuit_CountsWhatWaits_03_05` (a new account through the door, then the hop folder, then the last steps, each kept over a quit; what waits comes as events), `HopApp_MovesItsFolder_TheListSwitchesAndGrantStay_RefusesWhatCannotBeDone_05` (to Documents and back, with every refusal, among them another disk), `HopApp_SignsOutAndInAgain_TheSameDeviceSwitchesAndGrant_D40_05`, `HopApp_AnotherAccountAfterASignOut_ANewDeviceAndFolder_NothingOfTheFirst_D40_05` and `HopApp_SignsInWithGoogleInTheBrowser_TheSameAccountGetsItsDeviceBack_D40_05` (step 1 in the browser, as the Google account of the steps before: stopped once, then approved; signed out and in again the same way, it gets its device and folder back), and `Boxes_AreRemovedAfterEachRun_03`. The servers serve the built app (`APP_DIR`) and set no `APP_BASE_URL`, and every `hop run` has `--no-browser`. `TestSelfHost` (`E2E_SELFHOST=1`, Docker) runs `deploy/dev/up.sh` and `down.sh` for real: two accounts, a client by `hop init`, a read over `/mcp`, a stop and start, a backup brought back after a wipe, and a wipe that leaves nothing. The rule conversation and the screen use the fake model, and the clients the fake agent. One short run of the rule conversation and of the screen against the real model, and one real `claude -p` ask in a box, are done once by hand and written down.
+As built, the end to end run is `e2e/` (`E2E=1 go test -count=1 -v -timeout 40m .`): one test, `TestE2E`, whose subtests run in this order. Setup: `Setup_TwoPeopleConnect_DevicesJoin_D27_D37_D40` (five people connect with Maya; three real clients join by `hop init`; a test client registers a device with Maya's session and the custom resource `Calendar`; every action starts off and nothing is offered until one is on). Then the 17 rows above, then: `Rules_OneSentenceTwoRules_D09`, `Rules_ActionOff_SaidBeforeTheCard_01`, `LeastAccess_01` (a deny with no action blocks every action; a deny on read blocks write and not ask; an allow with no action gives read; on `Calendar`, which has no read, the combiner refuses and Hop asks which action), `Offers_OnlyWhatIsOn_NeverTheDevice_D30`, `Screen_RefusesAQuestionBeforeTheOwnerIsAsked_D01_D23`, `Ask_TheWeeklyBudgetRunsOut_D39` (the default budget of 10, the eleventh question gets `No questions left this week.`), `Write_SavesANewVersion_ItsOwnResourceAllOff_02op7`, `Unreachable_ClientStopped_NothingRuns_TheGrantStays_D38`, `ActionSwitchedOffWhileAGrantIsHeld_02op3`, `FileTakenOutOfTheHopFolder_ItsGrantsEnd_RulesStay_02op4`, `RevokeAGrant_D25`, `RevokeEverything_GrantsAndAllowRulesGo_DenyRulesStay_D25`, `RemoveAConnection_BothWays_D28` (Priya's own test device and custom resource, so grants and waiting requests go both ways), `CustomResource_SeenTypedSentToItsDevice_D41`, `SecondDevice_JoinsBySigningIn_ItsOwnIdentifier_D40`, `CustomResource_HopsOwnClientRefusesIt_D41`, `LocalDoor_ServesTheApp_ActsAsTheOwner_RefusesStrangers_impl20_8`, `AppCalls_FitTheTypes_ThroughTheDoor_6b` (every room's page and read against the shapes of part 6.2), with `E2E_DEV_SERVER=1` also `AppCalls_FitTheTypes_ThroughTheDevServerProxy_6b`, then for a server of your own (`docs/selfhost.md`) `TheServerServesTheApp_ItsOwnPathsStayItsOwn_selfhost` (the server serves the built app: `/`, `/device?code=...`, app pages and a hashed file; an unknown path under its own routes is still its 404), `HopInit_TheSignInPageIsTheServersOwn_D40_selfhost` (a fourth client, the Laptop, signs in on the server's own page, with no dev server), `ChangeServer_ThroughTheDoor_ToASecondServer_D37_D38_D40_selfhost` (a second real server on a database of its own; the Laptop changes to it through its door; its hop folder shows there with every action off, and a request there runs on the Laptop), then Google sign in against a stand-in Google: `Google_ANewPersonPicksAUsername_HasNoPassword_ComesBackAtOnce_05` (a new person picks a username and has no password), `Google_FindsMayaByHerEmail_LinksOnlyWithHerPassword_05` (Maya's account is linked by its email, with her password) and `Google_RefusesAnEmailGoogleHasNotVerified_05` (an email Google has not verified makes nothing), then `hop app` on a Mac of its own, started as Hop.app starts it (no `HOP_FOLDER`, its `HOME` in the run folder, a stand-in for the Claude Code CLI, and `--no-browser`): `HopApp_SignsUp_ThenItsFolder_ThenWelcome_EachStepStaysOverAQuit_CountsWhatWaits_03_05` (a new account through the door, then the hop folder, then the last steps, each kept over a quit; what waits comes as events), `HopApp_MovesItsFolder_TheListSwitchesAndGrantStay_RefusesWhatCannotBeDone_05` (to Documents and back, with every refusal, among them another disk), `HopApp_SignsOutAndInAgain_TheSameDeviceSwitchesAndGrant_D40_05`, `HopApp_AnotherAccountAfterASignOut_ANewDeviceAndFolder_NothingOfTheFirst_D40_05` and `HopApp_SignsInWithGoogleInTheBrowser_TheSameAccountGetsItsDeviceBack_D40_05` (step 1 in the browser, as the Google account of the steps before: stopped once, then approved; signed out and in again the same way, it gets its device and folder back), then the newer protocol, driven by hand over HTTP as Claude Code drives it (`w.task`, with the fake agent's `think for a long time`, which sleeps 600 seconds): `Tasks_WaitAllowFetch_TheSameLinkEveryTime_D31_Ex02` (Dev's read is a task saying `Access request not approved yet.`; Maya allows; `tasks/get` until completed; a second `tasks/get` gives the same URL; the file downloads), `Tasks_SameRequestAgain_TheSameTask_D31` (the same arguments give the same task id; one card, one run), `Tasks_TakeBackWhileWaiting_TheCardGoes` (the card leaves Maya's Requests; Allow through the MacBook's door answers 409 `The request was taken back.`; `tasks/get` cancelled), `Tasks_TakeBackARunningAsk_TheDeviceStopsIt_ItsBoxGoes_D39` (a running ask on a forever grant says `Allowed. Running on the owner's device.` and has a box in the MacBook's `<TMPDIR>/hop-boxes-*/`; taken back, within 20 seconds the box is gone and the MacBook's log has `the server stopped a run`; the grant stays; Activity shows the question number), `Tasks_TakeBackAndRequestAgain_ANewTask_OneCard`, `Tasks_StuckRunEndsAtTheRunLimit_TheOnceRunComesBack_D34` (its `sent_at` set 151 seconds back: `The request ran out of time on the owner's device. Nothing was sent.`, the box gone, the once grant live again), `Tasks_WriteTakenBackWhileRunning_NoVersionIsSaved` (no new version and no `.hop-new-*` in the hop folder), `Tasks_DeviceGoneMidRun_ToldItCannotBeReached_LeftOversGoAtStart_D38` (the Home server's client killed outright mid-run, its `last_seen` set 2 minutes back: `The owner's device cannot be reached right now.`; started again, its left box is gone), `Tasks_AnotherAccountCannotReadTheTask` (Sana's `tasks/get` of Dev's task: -32602) and `OldProtocol_NoTasks_TheOldAnswers` (`initialize` on 2025-11-25, then `tools/call`: a direct answer, never a task; every older step also keeps the older path), and `Boxes_AreRemovedAfterEachRun_03` (it, and the check after `hop app` quits, look in `tmp/hop-boxes-*/hop-run-*` and `tmp/hop-run-*`). The servers serve the built app (`APP_DIR`) and set no `APP_BASE_URL`, and every `hop run` has `--no-browser`. `TestSelfHost` (`E2E_SELFHOST=1`, Docker) runs `deploy/dev/up.sh` and `down.sh` for real: two accounts, a client by `hop init`, a read over `/mcp`, a stop and start, a backup brought back after a wipe, and a wipe that leaves nothing. The rule conversation and the screen use the fake model, and the clients the fake agent. One short run of the rule conversation and of the screen against the real model, and one real `claude -p` ask in a box, are done once by hand and written down.
 
 ---
+
+### 9.4 The tests of the ping-back build
+
+Besides the `TestD` and `TestEx` tests above, in `hop-backend/internal/server` (MySQL, `TEST_DSN`) unless a package is named. They use `w.modern(who, method, params)`, a `POST /mcp` on the newer protocol with the caller's key, both headers and the `_meta` with the tasks extension (a flag leaves the extension out), and move a device by hand: claim with `GET /api/v1/client/work?wait=0&max=1`, name with `...&max=0&running=<id>`. `newWorld` keeps `SetRunWait(15 * time.Second)` and sets the server's start an hour back (`SetStarted`).
+
+| Test | Proves |
+|---|---|
+| `TestModernDiscoverAndTools` | `server/discover` as in 5.7; `tools/list` the same JSON as the go-sdk path, and `hop_request`'s description ends with the new sentence; `hop_offers` the same on both paths |
+| `TestModernPathNeedsTheSameCredential` | No key, a wrong key, a revoked key: 401, `WWW-Authenticate`, the same texts, on discover, `tools/call`, `tasks/get` and `tasks/cancel`; an OAuth token works |
+| `TestModernPathErrors` | Each error of the table in 5.7; the header `2025-11-25` still reaches go-sdk; arguments of the wrong type; a notification gets 202 |
+| `TestModernWithoutTasksGetsTheOldAnswers` | No tasks extension: `Access request not approved yet.` as a direct answer, never a task |
+| `TestRunWaitIsUnderSixtySeconds` (`internal/app/requests`, no MySQL) | `RunWait` is 45 seconds |
+| `TestOldPathWaitCountsFromTheCallsStart` | With a wait of 3 seconds and a screen that takes 2, a call on a device that never answers says `The request is still running. ...` within 3.5 seconds of its start, `told_at` NULL |
+| `TestTakeBackWhileWaiting` | `failed taken_back`, `told_at` set, the card gone, Allow and Deny answer 409 `The request was taken back.`, `tasks/get` cancelled, Activity's `told` the same |
+| `TestTakeBackAfterAFetchChangesNothing` | `tasks/get` still completed with the result |
+| `TestTakeBackRacesTheFetch` | 20 times, `tasks/get` and `tasks/cancel` at once on an ask not yet fetched: either the answer carried the result and the row is `ran`, told, once used; or `tasks/get` reads cancelled and the row is `ran taken_back`, once back. Never both |
+| `TestTakeBackThenTheSameRequestIsNew` | Waiting: one card, the new one, a new task id; a forever grant: it runs at once; a once grant given back: it runs without asking; a write that ran: the owner is asked; a denied request not yet fetched, taken back: the same request is new |
+| `TestTakeBackRacesTheSameRequest` | 20 times, a cancel and the same `tools/call` at once, in both orders, up to 200 ms apart: the new task id is never the cancelled one |
+| `TestDeviceGoneWaitsAfterTheServerStarts` | With the start just now, a run whose device went quiet is not swept; 90 seconds after the start, it is |
+| `TestRunLimitEndsAsRanOutOfTime` | `sent_at` 151 seconds ago, a sweep: `failed timeout`, once back, `stop` on the poll; a device's `failed`/`timeout` result gives the same |
+| `TestFetchLimitEndsAsNotPickedUp` | `done_at` 25 hours ago, a read never fetched: `ran not_delivered`, `told_at` set, the file row gone, once back, `result_text` kept; a write: once stays used; `tasks/get` then completed with `The result was not picked up within 24 hours.`, state `failed`; a fetched result is untouched |
+| `TestLapsedTaskSaysTheOwnerDidNotAnswer` | A lapse on the newer path: completed, `The owner did not answer in time. Nothing was shared.`, state `lapsed`; on the older path the same request is a new one |
+| `TestResultNeedsTheConnection` | The connection removed after the run: `tasks/get` completed with `You are not connected to this person.`, state `denied`, no result, `told_at` NULL |
+| `TestApiKeyTouchedAtMostEvery10Seconds` | Two calls within a second write `last_used_at` once (every task poll authenticates twice) |
+
+Changed: `TestClientResults` (a device's `failed`/`timeout` tells the asker `The request ran out of time on the owner's device. Nothing was sent.`, reason `timeout`), and the `Told` table of `internal/app/words` (`taken_back`, `timeout`, `not_delivered`; an unknown reason still gives `Denied by the owner.`). `TestD31_ResultPickedUpOnce`, `TestD19_AskerSentences`, `TestJanitorSweeps` and `TestMCPSessionsAreNotKept` stay as they were. The client's tests are in `docs/client.md`, "Its tests". The app: `told` of the three new reasons word for word (`src/api/fixtures.test.ts`), and in `src/lib/activity.test.ts` a request taken back while it waited (`preview` gives `Taken back by the asker.`, "did not go through") and the foot of an ask that ran and was taken back (`Taken back by the asker. The file itself never left.`).
 
 ## 10. Ports and names
 

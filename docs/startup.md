@@ -282,10 +282,13 @@ Constants in the code, not settings.
 | A request waits for the owner 24 hours, then lapses | server |
 | An allowed request that its device has not taken fails as "cannot be reached" when the device is not reachable, or after 10 minutes | server |
 | A device is online when it called in the last 60 seconds | server |
-| A run has 2 minutes on the client; the server fails it 150 seconds after handing it out | client, server |
+| The asker's call answers within 45 seconds of its start, for an agent with no MCP tasks; an agent that takes MCP tasks gets a task at once, with no wait | server |
+| The device stops a run at 2 minutes, or 30 seconds before the server's deadline when that is sooner | client |
+| The server ends a run 150 seconds after handing it out, or 60 seconds after it last heard from the device (not in the first 90 seconds after the server starts), and tells the device to stop | server |
 | A device runs 4 requests at a time; the rest wait on the server | client |
 | A read hands back at most 50 MB; a box copy is at most 500 MB | client |
-| A download link works 1 hour from when the asker is told; the bytes are kept until then, or 24 hours after the read when the asker is not told by then | server |
+| A result waits 24 hours to be fetched, then it ends as not picked up | server |
+| A download link works 1 hour from the first fetch; every fetch gives the same link | server |
 | 300 requests from one asker in 24 hours | server |
 | 200 rule messages from one owner in 24 hours | server |
 | 10 wrong passwords for one account from one address in 15 minutes, or 100 from any | server |

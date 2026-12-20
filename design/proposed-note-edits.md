@@ -6,7 +6,7 @@ For Ashish, to read after the overnight build. The notes `00` to `06` and `hop-d
 2. **Gaps** (G): where the build does less than a note says.
 3. **Proposed line changes** (P): a line of a note, and the line the build proposes in its place.
 
-Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews.
+Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews; `T` the ping-back build of 2026-12-20 (the asker told by itself, the time limits on the server, the take back), whose entries give line numbers as of 2026-12-20.
 
 The build followed the proposed answer of most open points. Where it did not, or did less, the assumption says so and names the gap.
 
@@ -32,7 +32,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A03-6 | "Run tests to run commands" read as runs in the sandbox | no |
 | A03-7 | A device's identifier is fixed | yes (GR9) |
 | A03-8 | The asker names a username; two matches get both | yes (GR5) |
-| A04-1 | No push: the result comes with the next same request | no |
+| A04-1 | No push: the result comes with the next same request (superseded by AT1) | no |
 | A04-2 | A request waits 24 hours, then lapses | no |
 | A04-3 | A rule accepted while a request waits answers it | yes (GF1) |
 | A04-4 | The four sentences | no (P3) |
@@ -50,10 +50,19 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A05-15 | One account for one email: the password once to link | yes |
 | A05-16 | An account made with Google has no password | yes |
 | A05-17 | Hop.app signs in with Google in the browser | yes |
+| AT1 | Tasks, not channels: an agent that takes MCP tasks is told the result by itself | yes |
+| AT2 | The numbers: 24 hours, 10 minutes, 150 seconds and 2 minutes, a fetch limit of 24 hours, a link of 1 hour, 45 seconds | yes |
+| AT3 | A one-time run comes back when nothing reached the asker and nothing changed | yes |
+| AT4 | An ask's question counts once the device took the run | yes |
+| AT5 | "Taken back" is the word for the asker's cancel | no |
+| AT6 | Revoke, a deny rule, an action off or a connection removed does not stop a run already taken | yes (your open point) |
+| AT7 | A write's new version appears only after the server took the result | yes |
 | G1 to G5, G-S1, G-S3 to G-S5, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
 | GR1 to GR14 | Gaps from the reviews, not fixed | see each |
+| GT1 to GT6 | Gaps from the ping-back build | see each |
 | P1 to P9, P-S1 to P-S5, PC1, PC2, PA1 to PA11, PJ1, PF1, PF2 | Proposed lines from the builders | see each |
 | PR1 to PR3 | Proposed lines from the reviews | see each |
+| PT1 to PT12 | Proposed lines from the ping-back build | see each |
 
 ## 1. Assumptions
 
@@ -318,6 +327,59 @@ The build followed the proposed answer of most open points. Where it did not, or
 - Proposed: nothing. Decision 40 holds: the owner signs in, by way of the browser.
 - Why: Google's rule for apps that show web pages in their own window.
 
+### From the ping-back build
+
+Line numbers as of 2026-12-20.
+
+**AT1. Tasks, not channels.** Changes the code.
+- Note: `00-overview.md` line 45, decision 31. Supersedes A04-1.
+- As it is: "If the asker's agent was already told to wait, Hop pushes the result to it, where the agent has a way to be reached (to be tried: channels in Claude Code). Where the agent has no such way, it gets the result the next time it sends the request."
+- The build: an agent that takes MCP tasks gets a task, and is told the result by itself. The task's status line ("Access request not approved yet." while the owner has not answered) shows in Claude Code's `/tasks`, and the agent reads it out when the person asks how the request is going. Other agents as before: they get the result the next time they send the request (GT1).
+- Proposed: see PT1, PT4, PT8, PT11 and PT12.
+- Why: the trials of 2026-12-19 and 2026-12-20 with Claude Code, and your "makes sense". Claude Code on the MCP protocol of 2026-07-28 follows a task by itself and can take it back; channels were not built.
+
+**AT2. The numbers.** Changes the code.
+- Note: `04-grants.md` line 212, open point 2, and `03-client-execution.md` line 243, open point 2.
+- As it is: "Proposed: 24 hours. Then it lapses, and it is logged as lapsed, not as denied." and "Proposed: two minutes for a run, and no network in a box. A network switch for one resource, for things like running a project's tests, can come later."
+- The build: a request waits 24 hours for the owner; an allowed request waits 10 minutes for its turn on the device; a run has 150 seconds on the server from when the device took it, and 2 minutes on the device as a backstop; a new fetch limit of 24 hours after the result came in; a download link works 1 hour from the first fetch; an agent with no tasks gets its answer within 45 seconds of the call's start. The asker cannot name a shorter wait.
+- Proposed: settle the numbers as built, with PT7 for the run.
+- Why: the numbers stay as they were; the fetch limit is new, so a result nobody comes for is not kept for ever. 45 seconds stays under Claude Code's 60 second wait for a first answer.
+
+**AT3. The one-time run comes back when nothing reached the asker and nothing changed in the hop folder.** Changes the code.
+- Note: `04-grants.md` line 89, "How long a grant lasts" (and P-S2).
+- As it is: "Once is also a grant. It is made, it lets one run through, and it is used up. It is recorded like any other grant."
+- The build: the once grant is live again after the run limit, a lost device, a take back, the fetch limit, and a run the device refused or that failed on it. A write whose version was saved counts as used: taken back or not picked up after it ran, its once grant stays used.
+- Proposed, added to P-S2's line: "It also comes back when the run ends with nothing sent to the asker and nothing changed in the hop folder: it ran out of time, the device was lost, the asker took it back, or the result was never picked up. A write whose new version was saved counts as used."
+- Why: a once grant used up by a run that gave the asker nothing would leave the person with nothing. A one-time write that keeps running out of time comes back each time, so it can run without end (`TODO.md`, Needs Ashish).
+
+**AT4. An ask's question counts once the device took the run.** Changes the code.
+- Note: `04-grants.md` line 110.
+- As it is: "Each person has a weekly budget of questions. A question past the budget is refused until the week turns."
+- The build: a question counts in the week once the owner's device took the run, even if no answer arrived (it ran out of time, the device was lost, the asker took it back, or the device refused it). A question no device took (unreachable before its turn) does not count.
+- Proposed: add: "A question counts once the owner's device has taken it, answered or not."
+- Why: once the device took it, Claude Code may already have read the file for it.
+
+**AT5. "Taken back" is the word for the asker's cancel.**
+- Note: `hop-design.md` line 168, which keeps "Cancel" off the screens.
+- As it is: "| Revoke, then "Revoked" with "Undo" | Remove access, Cancel |"
+- The build: the asker's agent can take a request back. It is told, and the owner's Activity shows, "Taken back by the asker." A result that ran and was then taken back or not picked up keeps its answer in the owner's Activity, with that sentence under it.
+- Proposed: settle it as built.
+- Why: "Cancel" stays off every screen; "taken back" says who did it.
+
+**AT6. A running request is not stopped by Revoke, a deny rule, an action off or a connection removed.** Changes the code if you say stop.
+- Note: `04-grants.md` line 153.
+- As it is: "A rule change does not stop a request that is already running. It finishes. What a new rule does to a request that waits is open point 3."
+- The build: as the note says, for every one of them: a run the device already took finishes, and its result is stored and told. Removing a device and "Answer requests" off do not stop it either. Only the asker's take back, the run limit and a lost device stop a run the device took.
+- Proposed: keep the note, or "... It is stopped, and nothing is sent." Your open point (`TODO.md`, Needs Ashish).
+- Why: the server can now tell a device to stop a run; whether a change of the owner's should use that is yours.
+
+**AT7. A write's new version appears only after the server took the result.** Changes the code.
+- Note: `02-resources.md` line 268, open point 7.
+- As it is: "Proposed: the asker is told that a new version was saved. The owner sees it on the resource's page and chooses to keep it or drop it."
+- The build: the device keeps the new version under a hidden name in the hop folder until the server has taken the result, then puts it in place next to the original. When the server refuses the result, or says stop, it is deleted. A device on Hop 1.0.141 or older still saves it first (GT2).
+- Proposed: add: "The new version shows in the hop folder only once the server has the result."
+- Why: a version saved for a run the server already ended would change the hop folder with nothing told to anyone.
+
 ## 2. Gaps: where the build does less than a note says
 
 ### From the contract (`docs/internals.md`)
@@ -563,6 +625,52 @@ The build followed the proposed answer of most open points. Where it did not, or
 - `hop init` takes a plain `http://` server address for a remote server, and opens the server's `verify_url` as it is (rev-client-box 4).
 - Three texts of the server still carry a long dash: the reserved username error, `that device code has expired ... start again`, and the OAuth consent and error pages.
 
+### From the ping-back build
+
+Line numbers as of 2026-12-20.
+
+**GT1. Agents with no MCP tasks are not told by themselves.**
+- Note: `00-overview.md` line 45, decision 31.
+- As it is: "If the asker's agent was already told to wait, Hop pushes the result to it, where the agent has a way to be reached (to be tried: channels in Claude Code)."
+- The build: only an agent that takes MCP tasks is told by itself. Others (ChatGPT, Cursor, Gemini) still send the same request again, and get an answer within 45 seconds of the call's start.
+- Proposed: PT1.
+- Why: tasks are the one way an agent can be reached that was tried.
+
+**GT2. A device on Hop 1.0.141 or older gets no stop.** Changes the code if you want it fixed.
+- Note: `03-client-execution.md` line 98, and `02-resources.md` line 268, open point 7.
+- As it is: "Execute and the news of waiting requests reach the client over its own connection to the server: pushed by the server, or picked up when the client polls."
+- The build: such a device names no run in its poll, so it never gets a stop: a run taken back or past its limit goes on to the device's own 2 minutes, and its result is refused. Its write saves the new version before the server takes the result, and its one-time write grant can come back after a run limit, a lost device or a take back although the version was saved, so the write can run again. The server cannot tell an old device's write apart.
+- Proposed: no change to the note. A fix (the server remembers which runs a new device named) was not asked for.
+- Why: an old device ignores what it does not know, so new servers work with it.
+
+**GT3. A client killed outright leaves its Claude Code running.**
+- Note: `03-client-execution.md` line 127.
+- As it is: "It is destroyed after the run."
+- The build: the next start of the client removes the box it left, but nothing looks for a Claude Code it left running; Claude Code's own limits end it (16 turns, 0.50 dollars). A helper that leaves Claude Code's process group also survives a stop.
+- Proposed: PT5.
+- Why: finding such a process safely is not built.
+
+**GT4. A take back more than a second after the same request sent again ends the new one.**
+- Note: `04-grants.md` line 75.
+- As it is: "When the owner allows it, the request runs by itself. The asker does not have to send it again to make it run."
+- The build: Claude Code sends the take back 100 to 160 ms before the same request again, and does not wait for its answer. The server waits 1 second before the new request joins an open one, so a take back within that second ends the old one and the new one is a new request. A take back that reaches the server later ends the new one too; the agent is told "Taken back by the asker." and can send again.
+- Proposed: no change to the note.
+- Why: the take back names only the task, so the server cannot tell which send it meant.
+
+**GT5. The newer path was not tried with the real Claude Code against hop itself.**
+- Note: `00-overview.md` line 45, decision 31.
+- As it is: "(to be tried: channels in Claude Code)"
+- The build: the trials ran Claude Code against stand-in servers that answered as hop now does. Also not tried: what Claude Code shows the model for a task result with `structuredContent`, Claude Code's desktop app and VS Code (`TODO.md`, Not tried yet).
+- Proposed: none until it is tried.
+- Why: hop's own `/mcp` speaks the newer protocol only from this build.
+
+**GT6. No room in the run limit for a large file to be sent back.**
+- Note: `03-client-execution.md` line 243, open point 2.
+- As it is: "Proposed: two minutes for a run, and no network in a box."
+- The build: the server ends a run 150 seconds after the device took it. A read whose file is still being sent near that limit is lost, as before; the numbers were kept as they are.
+- Proposed: none; a longer server limit or a shorter device limit is yours to choose (`TODO.md`, Needs Ashish).
+- Why: the cases you approved ask for such room (part 5), and the numbers were kept as they are (AT2).
+
 ## 3. Proposed changes to a line of a note
 
 ### From the contract (`docs/internals.md`)
@@ -775,3 +883,79 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: it also marks allow rules that already ran out as revoked, so the Ended list then says "revoked on" for a rule that had run out, and the count includes it.
 - Proposed: "... and every allow rule about them that still answers."
 - Why: noted by the join; a rule that ran out answers nothing to revoke.
+
+### From the ping-back build
+
+Line numbers as of 2026-12-20. Each is from this build.
+
+**PT1. Decision 31: the result by itself, through MCP tasks.**
+- Note: `00-overview.md` line 45, decision 31.
+- As it is: "31. The server keeps every request. With no grant it runs nowhere. Once a grant covers it, the server sends it to the device that holds the resource, that device runs it, and the result goes back to the asker. If the asker's agent was already told to wait, Hop pushes the result to it, where the agent has a way to be reached (to be tried: channels in Claude Code). Where the agent has no such way, it gets the result the next time it sends the request."
+- Proposed: "31. The server keeps every request. With no grant it runs nowhere. Once a grant covers it, the server sends it to the device that holds the resource, that device runs it, and the result goes back to the asker. If the asker's agent was already told to wait, Hop hands it the result by itself where the agent takes MCP tasks, as Claude Code does. Where it does not, it gets the result the next time it sends the request."
+- Why: AT1.
+
+**PT2. Decision 38: a run ends when its device is lost.**
+- Note: `00-overview.md` line 110, decision 38.
+- As it is: "38. A resource lives on one device, and its requests run there. Any device of the owner can answer a request. When the device that holds the resource cannot be reached, nothing runs, and the asker is told so. The asker's agent sends the request again later."
+- Proposed: "38. A resource lives on one device, and its requests run there. Any device of the owner can answer a request. When the device that holds the resource cannot be reached, nothing runs, and the asker is told so. A run it took ends when the server has not heard from it for 60 seconds. The asker's agent sends the request again later."
+- Why: a device that went away in the middle of a run would otherwise hold the request until the run limit, and the asker would be told it ran out of time.
+
+**PT3. The server's word to stop comes back in the poll.**
+- Note: `03-client-execution.md` line 98.
+- As it is: "- Execute and the news of waiting requests reach the client over its own connection to the server: pushed by the server, or picked up when the client polls."
+- Proposed: "- Execute and the news of waiting requests reach the client over its own connection to the server: pushed by the server, or picked up when the client polls. The server's word to stop a run it no longer wants comes back the same way, in the answer to the client's poll."
+- Why: the device names the runs it holds in its poll, and the server answers which to stop.
+
+**PT4. The result by itself, and the asker can take a request back.**
+- Note: `03-client-execution.md` line 109.
+- As it is: "When a request had to wait for the owner and is then allowed, the result is pushed to the asker's agent, where the agent has a way to be reached. To be tried: channels in Claude Code. Where it has none, the agent gets the result with its next request (`00-overview.md`, decision 31)."
+- Proposed: "When a request had to wait for the owner and is then allowed, Hop hands the result to the asker's agent by itself where the agent takes MCP tasks, as Claude Code does. Where it does not, the agent gets the result with its next request (`00-overview.md`, decision 31). The asker's agent can take a request back. Then it ends, and nothing more is sent."
+- Why: AT1, and the take back of MCP tasks.
+
+**PT5. When a box is destroyed.**
+- Note: `03-client-execution.md` line 127.
+- As it is: "For each ask or write the client makes a fresh box: a throwaway sandbox that holds a copy of the resource and nothing else. It has no network. It is destroyed after the run. Each request gets its own box, so many can run at the same time."
+- Proposed: "For each ask or write the client makes a fresh box: a throwaway sandbox that holds a copy of the resource and nothing else. It has no network. It is destroyed after the run, when the server says stop, or at the next start if the client died. Each request gets its own box, so many can run at the same time."
+- Why: a stop deletes the box at once, and the client removes what it left behind when it starts (GT3).
+
+**PT6. Open point 1: a run that ran out of time has its own sentence.**
+- Note: `03-client-execution.md` line 242, open point 1.
+- As it is: "1. **A run fails or runs out of time.** Proposed: the asker is told "The request could not be completed." The owner sees it in Activity."
+- Proposed: "1. **A run fails or runs out of time.** Proposed: the asker is told "The request could not be completed." for a run that failed; a run that ran out of time: "The request ran out of time on the owner's device. Nothing was sent." The owner sees it in Activity."
+- Why: the asker can tell a run that failed from one that ran out of time, and knows nothing was sent (A03-1).
+
+**PT7. Open point 2: the run limit is the server's.**
+- Note: `03-client-execution.md` line 243, open point 2.
+- As it is: "2. **Limits for each run.** Proposed: two minutes for a run, and no network in a box. A network switch for one resource, for things like running a project's tests, can come later."
+- Proposed: "2. **Limits for each run.** The server's limit is 150 seconds from when the device took the run; the device stops it at two minutes as a backstop. No network in a box. A network switch for one resource, for things like running a project's tests, can come later."
+- Why: AT2. The server ends the request and tells the device to stop; the device's own limit is only for when the server cannot be heard.
+
+**PT8. While it waits, and the result by itself.**
+- Note: `04-grants.md` lines 74 to 77.
+- As it is: "- While it waits, the asker's agent is told "Access request not approved yet." It does not hang. The server keeps the request, and nothing runs." "- When the owner allows it, the request runs by itself. The asker does not have to send it again to make it run." "- **The result is pushed to the asker's agent,** where the agent has a way to be reached. To be tried: channels in Claude Code." "- Where the agent has no such way, it gets the result of that run the next time it sends the request (open point 1)."
+- Proposed: lines 74 and 75 stay; lines 76 and 77 become: "- An agent that takes MCP tasks gets a task, and is told the result by itself. The task's status line ("Access request not approved yet." while the owner has not answered) shows in Claude Code's /tasks, and the agent reads it out when the person asks how the request is going. Other agents get the result the next time they send the request."
+- Why: AT1.
+
+**PT9. Four more rows of what the person asking sees.**
+- Note: `04-grants.md` lines 135 to 142, "What the person asking sees".
+- As it is: the table "| Situation | Their agent is told |", with the rows "| Allowed | The result |", "| Waiting for the owner | "Access request not approved yet." |", "| A deny rule answered | "Denied by the owner." No rule text |", "| The owner clicked Deny | "Denied by the owner." |", "| They are not the owner's connection | "You are not connected to this person." |" and "| The device that holds the resource cannot be reached | That the owner's device cannot be reached. The agent sends the request again later |".
+- Proposed, rows added: "| They took it back | "Taken back by the asker." |", "| It ran out of time | "The request ran out of time on the owner's device. Nothing was sent." |", "| The owner did not answer in 24 hours | "The owner did not answer in time. Nothing was shared." |", "| The result waited 24 hours | "The result was not picked up within 24 hours." |".
+- Why: AT2 and AT5. An agent that follows a task is told every ending by itself, so each needs its sentence. "The result was not picked up within 24 hours." is the build's own draft.
+
+**PT10. Example Ex16 with tasks.**
+- Note: `04-grants.md` line 197, example Ex16.
+- As it is: "| The Home server is switched off. Dev holds no grant | Dev requests read on project-atlas, and Maya clicks Allow on her MacBook | The grant is made. Nothing runs. Dev's agent is told the device cannot be reached, and sends the request again later |"
+- Proposed: "| The Home server is switched off. Dev holds no grant | Dev requests read on project-atlas, and Maya clicks Allow on her MacBook | The grant is made. Nothing runs. Dev's agent is told the device cannot be reached, by itself where it takes tasks; it sends the request again later |"
+- Why: AT1. An agent that follows the task is told by itself, with no request sent again.
+
+**PT11. Open point 1 of `04-grants.md` is answered.**
+- Note: `04-grants.md` line 211, open point 1.
+- As it is: "1. **No push, so the agent gets the result with its next request.** You said the push is the aim, and this is the fallback. Proposed: the result of the request that already ran is handed over, and the action is not run a second time."
+- Proposed: "1. **Answered: MCP tasks where the agent takes them; otherwise the next request.** The result of the request that already ran is handed over, and the action is not run a second time."
+- Why: AT1. A04-1 settled the fallback; this build adds the push where the agent takes tasks.
+
+**PT12. The flow diagram's line about the result.**
+- Note: `06-flow-diagram.md` line 59.
+- As it is: "- While the owner is asked, the request waits, and the asker's agent is told "Access request not approved yet." After Yes the request runs by itself. The result is pushed to the asker's agent where it can be reached, or it comes with the agent's next request (`00-overview.md`, decision 31)."
+- Proposed: "- While the owner is asked, the request waits, and the asker's agent is told "Access request not approved yet." After Yes the request runs by itself. Hop hands the result to the asker's agent by itself where the agent takes MCP tasks, as Claude Code does; where it does not, it comes with the agent's next request (`00-overview.md`, decision 31)."
+- Why: as PT1.

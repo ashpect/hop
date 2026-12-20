@@ -340,14 +340,18 @@ At most 10. `state` is `connected` or `not connected`. Errors: 400 `at most 10 a
 
 ### `GET /api/v1/client/work`: poll for work
 
-A long poll. `wait` is 0 to 25 seconds (default 25), `max` 0 to 4 (default 4); a value out of range is clamped. It answers at once when there is work. Every poll makes the device online.
+A long poll. `wait` is 0 to 25 seconds (default 25), `max` 0 to 4 (default 4); a value out of range is clamped. `running` names the runs the device holds, and the new versions that wait for the server's word, comma separated, no spaces; the server reads at most 50 ids of 1 to 64 characters and ignores the rest. It answers at once when there is work, or a `stop` or a `taken`. Every poll makes the device online.
 
 ```bash
 curl -s "$HOP/api/v1/client/work?wait=0" -H "Authorization: Bearer $STUDIO"
-# {"device":{"answer_requests":true},"runs":[]}
+# {"device":{"answer_requests":true},"runs":[],"stop":[],"taken":[],"now":"2026-12-20T10:00:00Z"}
+curl -s "$HOP/api/v1/client/work?wait=0&max=0&running=no-such-run" -H "Authorization: Bearer $STUDIO"
+# {"device":{"answer_requests":true},"runs":[],"stop":["no-such-run"],"taken":[],"now":"2026-12-20T10:00:01Z"}
 ```
 
-A run, when there is one, is shown further down. It carries only what the client needs: the request's id, the resource's key, name and kind, the action with its switch, the inputs, and a deadline 150 seconds ahead. Never who asked, a grant or a rule. With "Answer requests" off, `runs` is empty.
+A run, when there is one, is shown further down. It carries only what the client needs: the request's id, the resource's key, name and kind, the action with its switch, the inputs, and a deadline 150 seconds ahead. Never who asked, a grant or a rule. With "Answer requests" off, `runs` is empty; `stop` and `taken` are still answered.
+
+Each id in `running` that this device was handed: still `allowed`, nothing (keep going); `ran`, in `taken` (the server holds its result: a write's new version can be put in place); `failed` or `denied`, or no such run on this device, in `stop` (kill it, delete its box, post nothing). `stop` and `taken` are always arrays, `[]` when empty. `now` is the server's clock as it answered: with a run's `deadline` it gives the time left, whatever the device's own clock says. A take back wakes the poll at once; a run past its limit, or whose device was not heard from for 60 seconds, is in `stop` within about 2 seconds of the janitor's sweep. A client that names nothing (Hop 1.0.141 and older) never gets a stop, and ignores the new fields.
 
 ### `POST /api/v1/client/results/{request_id}`
 
@@ -420,7 +424,7 @@ The key is shown once; the server keeps its hash. `POST /api/v1/keys/revoke` wit
 
 ## `/mcp`: the asker's agent
 
-Streamable HTTP, stateless: each call is one JSON-RPC message, and the reply is an event stream. Two tools: `hop_offers` and `hop_request` (decisions 29 to 32). To connect Claude Code as an asker:
+Streamable HTTP, stateless: each call is one JSON-RPC message, and the reply is an event stream. Two tools: `hop_offers` and `hop_request` (decisions 29 to 32). A call that carries `MCP-Protocol-Version: 2026-07-28` (the newer protocol, which Claude Code speaks) goes to hop's own handler on the same route, with plain JSON replies and MCP tasks: "`/mcp` on the newer protocol", below. To connect Claude Code as an asker:
 
 ```text
 claude mcp add --transport http --scope user hop http://127.0.0.1:3931/mcp --header "Authorization: Bearer <hop_ key>"
@@ -510,14 +514,18 @@ The reply is one sentence, or the result. The order of checks: the daily limit (
 | Past the budget | `No questions left this week.` |
 | The device cannot be reached | `The owner's device cannot be reached right now.` |
 | A run that failed | `The request could not be completed.` |
-| The run outlasts the call (110 seconds) | `The request is still running. Send the same request again to get the result.` |
+| The run outlasts the call (45 seconds after the call began) | `The request is still running. Send the same request again to get the result.` |
+| The run ran out of time on the device | `The request ran out of time on the owner's device. Nothing was sent.` |
+| The agent took it back (newer protocol) | `Taken back by the asker.` |
+| The result was not fetched within 24 hours | `The result was not picked up within 24 hours.` |
+| The owner did not answer in 24 hours (newer protocol; on the older one the same request is then a new one) | `The owner did not answer in time. Nothing was shared.` |
 | A read ran | `Here is <name>. Download it within 1 hour: <link>` |
 | A write ran | `A new version was saved as <name>.` |
 | An ask ran | the answer |
 | A custom action ran | its fields, as one JSON object |
 | 300 requests in 24 hours | `You have sent too many requests in the last 24 hours. Try again later.` |
 
-A request that waits is kept. When the owner allows it, the server makes the grant and hands the request to the device at once. The agent gets the result the next time it sends the same request (same person, resource, action and inputs; the period does not count), and nothing runs twice. A request waits 24 hours, then lapses.
+A request that waits is kept. When the owner allows it, the server makes the grant and hands the request to the device at once. An agent that takes MCP tasks gets a task, and is told the result by itself (below). Any other agent gets the result the next time it sends the same request (same person, resource, action and inputs; the period does not count), and nothing runs twice. A request waits 24 hours, then lapses; a result waits 24 hours to be fetched. Every fetch gives the same answer, and for a read the same link.
 
 A call that cannot be read is an error result (`isError: true`), and nothing is kept: `person is required`, `period must be once, forever, or a number with m, h or d, such as 1h`, `ask needs a question`, and the like.
 
@@ -571,7 +579,7 @@ curl -s -X POST $HOP/api/v1/requests/decide -H "Authorization: Bearer $MAYA" \
 # {"state":"allowed","basis":"owner","grant":{"period":"span","made_by":"owner","live":true},"line":"You allowed Dev Mehta to read project-atlas"}
 ```
 
-The reply is the request as an Activity item (below). When the device cannot be reached it already says `"state": "failed", "reason": "unreachable"`, and the grant stays (decision 38). When a deny rule answers by the time of the Allow, the rule answers it: `denied`, no grant. Errors: 400 `request_id is required`, 400 `answer must be allow or deny`, 404 `request not found`, 409 `this request was already answered`.
+The reply is the request as an Activity item (below). When the device cannot be reached it already says `"state": "failed", "reason": "unreachable"`, and the grant stays (decision 38). When a deny rule answers by the time of the Allow, the rule answers it: `denied`, no grant. Errors: 400 `request_id is required`, 400 `answer must be allow or deny`, 404 `request not found`, 409 `The request was taken back.` (the asker's agent took it back), 409 `this request was already answered`.
 
 The MacBook takes the run at once and sends the folder back. Dev's agent sends the same request again and gets it:
 
@@ -582,7 +590,7 @@ mcp $DEV_KEY hop_request '{"person": "maya", "resource": "project-atlas", "actio
 
 ### `GET /api/v1/results/{token}`: the download
 
-The token in the address is the credential. One hour from when the agent was told; the bytes are kept at most 24 hours.
+The token in the address is the credential. It works for one hour from the first fetch of the result, and every fetch, before or after that hour, gives the same link and the same text. A result nobody fetches within 24 hours of the run is not picked up: its bytes are deleted.
 
 ```bash
 curl -s -o /tmp/hop-try/project-atlas.zip -w '%{http_code} %{content_type}\n' "$(grep -o 'http://[^ ]*' $OUT)"
@@ -670,7 +678,8 @@ curl -s "$HOP/api/v1/client/work?wait=5&max=4" -H "Authorization: Bearer $STUDIO
 #       "inputs": {"params": {"day": "2026-12-18", "length": "30 minutes"}},
 #       "deadline": "..."
 #     }
-#   ]
+#   ],
+#   "stop": [], "taken": [], "now": "..."
 # }
 RUN=$(jq -r '.runs[0].request_id' $OUT)
 curl -s -X POST $HOP/api/v1/client/results/$RUN -H "Authorization: Bearer $STUDIO" \
@@ -685,9 +694,116 @@ A result is one of:
 | `outcome` | Body |
 |---|---|
 | `ran` | `{"kind": "text", "text"}`, `{"kind": "fields", "fields": {...}}` (every field named, strings), `{"kind": "version", "name"}`, or `{"kind": "file", "name", "data_base64"}` (at most 50 MB). The kind must fit what the action gives |
-| `failed` | `{"reason", "detail"}`. `reason`: `halted` (the switch is off: the asker is told the device cannot be reached, and a once grant is not used up), `refused` (a check before the run failed), `timeout`, or `run_failed`. `detail` is a plain sentence the server logs and does not keep |
+| `failed` | `{"reason", "detail"}`. `reason`: `halted` (the switch is off: the asker is told the device cannot be reached), `refused` (a check before the run failed), `timeout` (the run ran out of time: the asker is told `The request ran out of time on the owner's device. Nothing was sent.`), or `run_failed`. `detail` is a plain sentence the server logs and does not keep |
 
-Errors: 400 `outcome must be ran or failed`, 400 `kind does not fit what <action> gives`, 400 `data_base64 is not valid base64`, 404 `no such run on this device` (also one the device was never handed), 409 `this run already has its result`, 413 `the file is bigger than 50 MB`.
+Every `failed` gives a once grant its run back, since nothing went to the asker. `halted` also takes the question out of the week's count; after `refused`, `timeout` or `run_failed` the question counts, since the device took the run.
+
+Errors: 400 `outcome must be ran or failed`, 400 `kind does not fit what <action> gives`, 400 `data_base64 is not valid base64`, 404 `no such run on this device` (also one the device was never handed), 409 `this run already has its result` (also a result that comes after the request ended: taken back, past its limit, or its device lost; nothing is stored), 413 `the file is bigger than 50 MB`.
+
+## `/mcp` on the newer protocol: tasks
+
+A `POST /mcp` whose header `MCP-Protocol-Version` is there and is not one of the older versions (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`) goes to hop's own handler. It speaks the protocol of 2026-07-28 only. The same credentials and the same 401 answers as above hold for every call, a `tasks/get` and a `tasks/cancel` too. Each reply is one JSON object (`Content-Type: application/json`), never an event stream, and there is no session. A call with no `id` is a notification: 202, no body. Every `result` has `resultType`: `complete`, or `task` when `hop_request` answers with a task.
+
+A small function: the call's `params` get the `_meta` the protocol asks for, with the tasks extension.
+
+```bash
+META='{"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}'
+# task <key> <method> <params as JSON>
+task() {
+  jq -nc --arg m "$2" --argjson p "$3" --argjson meta "$META" \
+    '{jsonrpc: "2.0", id: 1, method: $m, params: ($p + {_meta: $meta})}' |
+  curl -s -X POST $HOP/mcp -H "Authorization: Bearer $1" -H "Content-Type: application/json" \
+    -H "MCP-Protocol-Version: 2026-07-28" -H "Mcp-Method: $2" -d @-
+}
+task $DEV_KEY server/discover '{}' | jq -c .result
+# {"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{},"extensions":{"io.modelcontextprotocol/tasks":{}}},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"hop","version":"1.0.0"}}}
+```
+
+The methods are `server/discover`, `ping`, `tools/list` (the same two tools as the older protocol, word for word), `tools/call`, `tasks/get`, `tasks/update` (it changes nothing) and `tasks/cancel`. `hop_offers` always answers at once.
+
+**`hop_request` answered with a task.** Dev's once write on `client-notes.md` was used, so a new write waits for Maya. With the tasks extension, the call answers at once with a task whose id is the request's id:
+
+```bash
+task $DEV_KEY tools/call '{"name": "hop_request", "arguments": {"person": "maya", "resource": "client-notes.md", "action": "write", "instruction": "add a line that you reviewed it"}}' | tee $OUT | jq .result
+# {
+#   "resultType": "task", "taskId": "<uuid>", "status": "working",
+#   "statusMessage": "Access request not approved yet.",
+#   "createdAt": "...", "lastUpdatedAt": "...", "ttlMs": null, "pollIntervalMs": 5000
+# }
+TASK=$(jq -r .result.taskId $OUT)
+```
+
+Claude Code follows the task with `tasks/get` by itself, and tells its model the result when it is completed. `statusMessage` is what Claude Code shows in `/tasks`, and what its model reads out when the person asks how the request is going:
+
+| The request | `status` | `statusMessage` | `pollIntervalMs` |
+|---|---|---|---|
+| Waits for the owner | `working` | `Access request not approved yet.` | 5000 |
+| Allowed, not yet taken by the device | `working` | `Allowed. Waiting for its turn on the owner's device.` | 2000 |
+| Allowed, running on the device | `working` | `Allowed. Running on the owner's device.` | 2000 |
+| Taken back by the asker | `cancelled` | `Taken back by the asker.` | 2000 |
+| Every other ending | `completed`, with `result` | | 2000 |
+
+A `completed` task's `result` is a whole tool result: one text item with the result or the sentence, and `structuredContent` with `request_id`, `state` and `said`, and `result` for a run. A lapse is `state` `lapsed` with `The owner did not answer in time. Nothing was shared.`; a result that was not fetched within 24 hours is `state` `failed` with `The result was not picked up within 24 hours.` Never `failed` as a status, and never `isError`. `ttlMs` is always `null`: a task is kept as long as its request.
+
+**Take it back.** `tasks/cancel` ends a request that waits or runs (the device is told to stop it), or a result not yet fetched. Its answer is always `{"resultType":"complete"}`; a request whose ending was already fetched stays as it was.
+
+```bash
+task $DEV_KEY tasks/cancel "{\"taskId\": \"$TASK\"}" | jq -c .result
+# {"resultType":"complete"}
+task $DEV_KEY tasks/get "{\"taskId\": \"$TASK\"}" | jq -c '.result | {status, statusMessage}'
+# {"status":"cancelled","statusMessage":"Taken back by the asker."}
+curl -s $HOP/api/v1/requests -H "Authorization: Bearer $MAYA" | jq --arg id "$TASK" '[.requests[] | select(.id == $id)] | length'
+# 0
+```
+
+The card has left Maya's Requests. Her Allow or Deny on it, from a page opened before, answers 409 `The request was taken back.`
+
+**A result that comes by itself.** Dev's ask, the same as before, is a new request, since its result was fetched. It runs at once on the grant of 7 days: the task answers at once, and its result comes when the MacBook has answered.
+
+```bash
+task $DEV_KEY tools/call '{"name": "hop_request", "arguments": {"person": "maya", "resource": "client-notes.md", "action": "ask", "question": "What is client A'"'"'s timeline?", "period": "7d"}}' | tee $OUT | jq -r .result.statusMessage
+# Allowed. Waiting for its turn on the owner's device.      (or Allowed. Running on the owner's device.)
+TASK=$(jq -r .result.taskId $OUT)
+sleep 3; task $DEV_KEY tasks/get "{\"taskId\": \"$TASK\"}" | jq .result
+# {
+#   "resultType": "complete", "taskId": "<uuid>", "status": "completed",
+#   "createdAt": "...", "lastUpdatedAt": "...", "ttlMs": null, "pollIntervalMs": 2000,
+#   "result": {"content": [{"type": "text", "text": "Client A launches on 14 March."}],
+#              "structuredContent": {"request_id": "<uuid>", "state": "ran", "said": "",
+#                                    "result": {"kind": "text", "text": "Client A launches on 14 March."}}}
+# }
+```
+
+Every `tasks/get` after that gives the same answer; for a read, the same link. The same request sent again while one is open gets the same task back, after a wait of 1 second (so a take back sent just before it is seen first); once the result was fetched, it is a new request.
+
+**Someone else's task, and the errors.** A task is only the asker's: another account, even the owner whose resource it is, gets "not found", as for an id that does not exist.
+
+```bash
+MAYA_KEY=$(curl -s -X POST $HOP/api/v1/keys -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
+  -d '{"label": "Maya script"}' | jq -r .key)
+task $MAYA_KEY tasks/get "{\"taskId\": \"$TASK\"}" | jq -c .error
+# {"code":-32602,"message":"Failed to retrieve task: Task not found"}
+(META='{"io.modelcontextprotocol/protocolVersion": "2026-07-28"}'; task $DEV_KEY tasks/get "{\"taskId\": \"$TASK\"}" | jq -c .error)
+# {"code":-32021,"message":"Missing required client capability","data":{"requiredCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}}      (400)
+curl -s -X POST $HOP/mcp -H "Authorization: Bearer $DEV_KEY" -H "Content-Type: application/json" \
+  -H "MCP-Protocol-Version: 2027-01-01" -d '{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}' | jq -c .error
+# {"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2027-01-01"}}      (400)
+```
+
+| Case | HTTP | Error |
+|---|---|---|
+| The body is not one JSON object | 400 | -32700 `Parse error` |
+| `MCP-Protocol-Version` is not `2026-07-28` | 400 | -32022 `Unsupported protocol version`, with the versions supported |
+| `_meta` does not carry the version `2026-07-28` | 400 | -32020 `Header mismatch: MCP-Protocol-Version` |
+| `Mcp-Method` is there and is not the method; `Mcp-Name` is there and is not the tool or the task id | 400 | -32020 `Header mismatch: Mcp-Method`, `Header mismatch: Mcp-Name` |
+| Another method | 404 | -32601 `Method not found` |
+| `tasks/*` without the tasks extension | 400 | -32021 `Missing required client capability` |
+| Another tool | 200 | -32602 `Unknown tool: <name>` |
+| A task id that is unknown or not the caller's | 200 | -32602 `Failed to retrieve task: Task not found` |
+| A fault on hop's side | 200 | -32603 `Internal error` |
+
+Arguments of the wrong type are a tool result with `isError: true` and `hop error: the arguments could not be read.` A `hop_request` with no tasks extension gets the older protocol's answers, framed as a direct result.
 
 ## Grants
 
