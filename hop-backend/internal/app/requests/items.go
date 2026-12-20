@@ -71,9 +71,9 @@ func LiveOf(p *repository.Proposal, list []*repository.Resource) *repository.Res
 
 // ShownName is the name a proposal's card shows: for a change, the live
 // resource's name; else, or when it is gone, the draft's name.
-func ShownName(p *repository.Proposal, list []*repository.Resource) string {
-	if x := LiveOf(p, list); p.Kind == "change" && x != nil {
-		return x.Name
+func ShownName(p *repository.Proposal) string {
+	if p.Kind == "change" && p.LiveName != "" {
+		return p.LiveName
 	}
 	return p.Name
 }

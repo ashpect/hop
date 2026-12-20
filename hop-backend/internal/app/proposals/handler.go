@@ -102,7 +102,7 @@ func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository
 	b := bodyOf(p)
 	sw := words.ServerWords(b.Server)
 	shown := *p
-	shown.Name = requests.ShownName(p, live)
+	shown.Name = requests.ShownName(p)
 	out := Out{ProposalCard: requests.CardOf(&shown), State: p.State, DecidedAt: requests.StampOf(p.DecidedAt),
 		Server: b.Server, ServerWords: sw, Actions: ActionsOut(b.Server, b.Actions), Notes: []string{},
 		TriedWords: words.TriedWords(p.DeviceName)}

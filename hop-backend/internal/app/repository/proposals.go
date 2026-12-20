@@ -26,6 +26,7 @@ type Proposal struct {
 	Body                                                             []byte
 	CreatedAt                                                        time.Time
 	DecidedAt                                                        *time.Time
+	LiveName                                                         string // the live custom resource of its device and key; "" for none
 }
 
 // ProposalRepository persists the proposals table.
@@ -120,10 +121,12 @@ func (r *proposalRepository) HasApproved(deviceID, key string) (bool, error) {
 	return true, nil
 }
 
-// proposalSelect reads proposals with their device's name, removed or not.
+// proposalSelect reads proposals with their device's name, removed or not,
+// and the name of the live custom resource of their device and key.
 const proposalSelect = `SELECT p.id, p.owner_id, p.device_id, d.name, p.agent, p.kind, p.client_key, p.name, p.state, p.body,
-	UNIX_TIMESTAMP(p.created_at), UNIX_TIMESTAMP(p.decided_at)
-	FROM proposals p JOIN devices d ON d.id = p.device_id WHERE `
+	UNIX_TIMESTAMP(p.created_at), UNIX_TIMESTAMP(p.decided_at), COALESCE(x.name, '')
+	FROM proposals p JOIN devices d ON d.id = p.device_id
+	LEFT JOIN resources x ON x.live_key = CONCAT(p.device_id, '/', p.client_key) AND x.kind = 'custom' WHERE `
 
 func (r *proposalRepository) load(where string, args ...any) ([]*Proposal, error) {
 	rows, err := r.conn.QueryContext(context.Background(), proposalSelect+where+`;`, args...)
@@ -138,7 +141,7 @@ func (r *proposalRepository) load(where string, args ...any) ([]*Proposal, error
 		var created int64
 		var decided sql.NullInt64
 		if err := rows.Scan(&p.ID, &p.OwnerID, &p.DeviceID, &p.DeviceName, &p.Agent, &p.Kind, &p.Key, &p.Name, &p.State, &body,
-			&created, &decided); err != nil {
+			&created, &decided, &p.LiveName); err != nil {
 			return nil, err
 		}
 		p.Body, p.CreatedAt, p.DecidedAt = []byte(body), fromUnix(created), unixTime(decided)

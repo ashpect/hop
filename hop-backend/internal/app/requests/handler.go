@@ -83,16 +83,9 @@ func (h *Handler) Waiting(w http.ResponseWriter, r *http.Request) {
 		Connections []ask          `json:"connections"`
 		Proposals   []ProposalCard `json:"proposals"`
 	}{Requests: []WaitingItem{}, Connections: []ask{}, Proposals: []ProposalCard{}}
-	var live []*repository.Resource
-	if slices.ContainsFunc(props, func(p *repository.Proposal) bool { return p.Kind == "change" }) {
-		if live, err = h.s.resources.List(me); err != nil {
-			Internal(w, "requests handler", err)
-			return
-		}
-	}
 	for _, p := range props {
 		shown := *p
-		shown.Name = ShownName(p, live)
+		shown.Name = ShownName(p)
 		out.Proposals = append(out.Proposals, CardOf(&shown))
 	}
 	for _, q := range list {
