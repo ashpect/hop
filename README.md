@@ -7,6 +7,7 @@ Hop lets other people's agents use what you share, only as far as you allow.
 - **Only a grant lets a request through.** With no grant, your newest rule that covers the moment answers for you. With no rule, the request waits and you are asked: Allow makes a grant for the time asked, Deny refuses.
 - **A rule is your answer given in advance.** You type it in plain English ("let Dev read project-atlas until 6 PM"), hop shows it on a card in fixed words, and nothing is saved until you click Accept.
 - **Your device runs it.** An allowed request runs on the device that holds the resource. Ask and write run Claude Code in a fresh box: a throwaway copy, wrapped in macOS's sandbox. Ask sends back only the answer.
+- **Claude Code can set up a custom resource for you**, such as your calendar's free times. It talks it over with you, tries each action on your Mac without sending anything, and the draft waits in Requests for you to approve on any device or the web. Each action then runs as one exact call of one tool, the call you saw before you approved it.
 
 ## Set up hop on your Mac
 

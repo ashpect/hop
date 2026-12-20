@@ -27,6 +27,7 @@ Hop lets other people's agents use what a person shares, only as far as that per
 - **A device** is one install of the client, set up when the owner signs in on it. **The client** on each device registers that device's resources, runs the requests the server hands it, and serves the app. The owner's app is the UI for the client.
 - **A request** is only the asking: an agent asks for one action on one resource of one of its owner's connections. The server decides. Only a grant lets a request through. With no grant, the newest rule that covers the moment answers for the owner; with no rule the request waits and the owner is asked. Allow makes a grant, Deny refuses. A rule is the owner's answer given in advance to a grant request.
 - An allowed request runs on the device that holds the resource. Read hands back a copy. Ask and write run Claude Code in a fresh box: a throwaway copy of the resource, wrapped in macOS's sandbox. Ask sends back only an answer; write saves a new version next to the original.
+- A custom resource is set up by Claude Code on the Mac that will run it, through `hop mcp` (the MCP server `hop-device` that Connect adds to Claude Code): it checks and dry-runs the draft there, and the server keeps a copy as an agent's request that the owner approves on any device or the web. Each action then runs as one call of one tool of one MCP server, with arguments hop's code fills from the typed values, let through by hop's own hook (`hop check-call`).
 - The asker's agent talks to the server over MCP (`/mcp`, the tools `hop_offers` and `hop_request`). An agent that takes MCP tasks (Claude Code, on the protocol of 2026-07-28) is answered with a task, is told the result by itself, and can take the request back; any other agent gets a result that had to wait the next time it sends the same request.
 
 Every access check and decision is the server's. The client checks a run against its own list before it runs it, and runs nothing else.
@@ -35,9 +36,9 @@ Every access check and decision is the server's. The client checks a run against
 
 | Path | What |
 |---|---|
-| `hop-backend/` | The server, Go: accounts, Google sign in, connections, devices, resources, requests, grants, rules and the rule conversation, the free-text screen, `/mcp`, OAuth. Go commands for it run from here |
+| `hop-backend/` | The server, Go: accounts, Google sign in, connections, devices, resources, requests, grants, rules and the rule conversation, the agents' drafts of custom resources, the free-text screen, `/mcp`, OAuth. Go commands for it run from here |
 | `hop-mac/` | The Mac app, `Hop.app`: a small Swift shell (the window, the menu bar item) with the client and the app's pages inside it. It starts `hop app` and shows its door. `build.sh` makes `build/Hop.app` and `build/Hop.dmg`. `hop-mac/README.md` |
-| `hop-client/` | The client, Go with the standard library only: one binary, `hop` (`hop app` inside the Mac app; `hop init`, `hop run`, `hop open` in a terminal), the box, the Claude Code connector, the local door that serves the app |
+| `hop-client/` | The client, Go with the standard library only: one binary, `hop` (`hop app` inside the Mac app; `hop init`, `hop run`, `hop open` in a terminal; `hop mcp`, which Claude Code starts to set up custom resources, and `hop check-call`, the hook of a custom run), the box, the Claude Code connector, the local door that serves the app |
 | `hop-frontend/` | The app: React, Vite, TypeScript. Through the client's door, on its own with a sign in, or with the sample world (`VITE_FIXTURES=1`) |
 | `e2e/` | The end to end run: a Go module, standard library only. A real server, real clients, every example of `04-grants.md` |
 | `design/` | What hop should be: the notes `00` to `06`, `hop-design.md`, `proposed-note-edits.md` (what the build assumed, and proposed line changes, for Ashish to answer), and `app-canvas/`, the screens of the app as designed. The app is built to them |
@@ -83,7 +84,7 @@ mysql -uroot -e "DROP DATABASE IF EXISTS hop_test; CREATE DATABASE hop_test"
 (cd hop-client && export GOFLAGS=-mod=readonly && go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./... -count=1)
 (cd hop-frontend && npm run build && npx vitest run && npm run lint)
 hop-mac/build.sh --no-dmg && build/Hop.app/Contents/MacOS/Hop --check hop-mac/check-child.sh
-(cd e2e && E2E=1 go test -count=1 -v -timeout 40m .)     # about 6 minutes, ports 3951 to 3957
+(cd e2e && E2E=1 go test -count=1 -v -timeout 40m .)     # about 7 minutes, ports 3951 to 3957
 ```
 
 Build tags that CI never runs: `live` and `phoenix` in `hop-backend/internal/app/rules` (the real model, paid; Phoenix in Docker), and `claude` in `hop-client/internal/agent` (the real Claude Code CLI). Each file says at its top how to run it.
