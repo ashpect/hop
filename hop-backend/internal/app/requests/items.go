@@ -162,7 +162,10 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		// own Activity shows it as a request that did not go through.
 		out.State = "failed"
 		out.Line = words.Line(side, "failed", it.Basis, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds)
-	case it.State == "ran":
+	case it.State == "ran" && (side == "in" || it.ToldAt != nil):
+		// The asker sees a result only once their agent was handed it, so a
+		// take back or the fetch limit gives a once run back for an answer
+		// nobody read.
 		out.Result = resultOf(&it.Request)
 	}
 	return out

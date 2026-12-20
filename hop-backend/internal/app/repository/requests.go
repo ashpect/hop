@@ -764,8 +764,10 @@ func (r *requestRepository) Finish(id string, f Finished) error {
 			return err
 		}
 		if f.Failed == "" && f.Kind == "file" {
+			// Kept an hour past the fetch limit, so a first fetch before that
+			// sweep always finds the file; the sweep deletes it at 24 hours.
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO result_files (request_id, name, data, expires_at) VALUES (?, ?, ?, NOW() + INTERVAL 24 HOUR);`,
+				`INSERT INTO result_files (request_id, name, data, expires_at) VALUES (?, ?, ?, NOW() + INTERVAL 25 HOUR);`,
 				id, f.Name, f.Data); err != nil {
 				return fmt.Errorf("repository.RequestRepository.Finish: file: %w", err)
 			}

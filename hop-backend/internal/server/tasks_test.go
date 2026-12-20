@@ -524,8 +524,12 @@ func TestD31_EveryFetchTheSameAnswerAndLink(t *testing.T) {
 	w.exec(`UPDATE requests SET told_at = told_at - INTERVAL 2 HOUR WHERE id = ?`, id)
 	w.exec(`UPDATE result_files SET expires_at = expires_at - INTERVAL 2 HOUR WHERE request_id = ?`, id)
 	w.e.server.requests.Sweep()
-	third, _ := ending(t, w.taskGet("dev", id))
+	third, out3 := ending(t, w.taskGet("dev", id))
 	check(t, "after the hour, the same text", third, first)
+	// The end is counted from the first fetch, which moved 2 hours back.
+	end, _ := time.Parse(time.RFC3339, out["result"].(map[string]any)["expires_at"].(string))
+	check(t, "after the hour, the end of the first fetch", out3["result"].(map[string]any)["expires_at"],
+		end.Add(-2*time.Hour).UTC().Format(time.RFC3339))
 	check(t, "the link is gone", w.e.send(http.MethodGet, strings.TrimPrefix(link, w.e.url), nil).status, http.StatusNotFound)
 }
 
@@ -617,17 +621,19 @@ func TestD34_TakeBackGivesTheOnceRunBack(t *testing.T) {
 	taken := w.taskOf("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "Taken?"})
 	run := w.claim(w.mac)
 	polled := make(chan wire.Work, 1)
-	start := time.Now()
 	go func() {
 		var got wire.Work
 		json.Unmarshal([]byte(w.dev(w.mac).get("/api/v1/client/work?wait=10&max=0&running="+taken).text), &got)
 		polled <- got
 	}()
 	time.Sleep(300 * time.Millisecond)
+	back := time.Now()
 	w.takeBack("ashish", taken)
 	got := <-polled
-	if took := time.Since(start); took > 3*time.Second {
-		t.Errorf("the stop took %s: the poll was not woken", took)
+	// The poll reads again every 2 seconds anyway: only the wake answers
+	// within a second of the take back.
+	if took := time.Since(back); took > time.Second {
+		t.Errorf("the stop took %s after the take back: the poll was not woken", took)
 	}
 	check(t, "the stop", []any{got.Stop, got.Taken}, []any{[]string{taken}, []string{}})
 	check(t, "taken", []any{w.row(taken), w.onceRun(taken)}, []any{"failed taken_back told 1", "back"})
@@ -673,6 +679,11 @@ func TestD39_AnAnswerTakenBackStaysInTheOwnersActivity(t *testing.T) {
 	w.on("client-notes.md", "read", "ask")
 	read := w.ranUnfetched("priya", "client-notes.md", "read", nil, w.mac)
 	ask := w.ranUnfetched("ashish", "client-notes.md", "ask", map[string]any{"question": "When is the launch?"}, w.mac)
+	outOf := func(id string) map[string]any {
+		return w.as("ashish").get("/api/v1/activity?side=out&id=" + id).body["items"].([]any)[0].(map[string]any)
+	}
+	before := outOf(ask)
+	check(t, "Ashish's Activity before a fetch: no answer", []any{before["state"], before["result"]}, []any{"ran", nil})
 	w.takeBack("priya", read)
 	w.takeBack("ashish", ask)
 	check(t, "the read", []any{w.row(read), w.onceRun(read), w.one(`SELECT COUNT(*) FROM result_files WHERE request_id = ?`, read)},
@@ -682,7 +693,7 @@ func TestD39_AnAnswerTakenBackStaysInTheOwnersActivity(t *testing.T) {
 	in := w.activity("side=in&id=" + ask)[0]
 	check(t, "Maya's Activity", []any{in["state"], in["result"], in["told"], in["question_no"]},
 		[]any{"ran", map[string]any{"kind": "text", "text": "Client A's launch is planned for 14 March."}, takenBack, 1})
-	out := w.as("ashish").get("/api/v1/activity?side=out&id=" + ask).body["items"].([]any)[0].(map[string]any)
+	out := outOf(ask)
 	check(t, "Ashish's Activity", []any{out["state"], out["result"], out["told"]}, []any{"failed", nil, takenBack})
 	check(t, "the tasks", []any{w.taskGet("priya", read)["status"], w.taskGet("ashish", ask)["status"]}, []any{"cancelled", "cancelled"})
 }
@@ -696,6 +707,8 @@ func TestTakeBackAfterAFetchChangesNothing(t *testing.T) {
 	w.takeBack("ashish", id)
 	again, _ := ending(t, w.taskGet("ashish", id))
 	check(t, "still the result", []any{again, w.row(id)}, []any{first, "ran - told 1"})
+	out := w.as("ashish").get("/api/v1/activity?side=out&id=" + id).body["items"].([]any)[0].(map[string]any)
+	check(t, "Ashish's Activity after the fetch", out["result"], map[string]any{"kind": "text", "text": first})
 }
 
 // A fetch and a take back at the same moment: one of them wins, never both.
@@ -892,6 +905,10 @@ func TestFetchLimitEndsAsNotPickedUp(t *testing.T) {
 	write := w.ranUnfetched("dev", "client-notes.md", "write", map[string]any{"instruction": "Add a line"}, w.mac)
 	fetched := w.ranUnfetched("ashish", "client-notes.md", "read", nil, w.mac)
 	ending(t, w.taskGet("ashish", fetched))
+	// A first fetch in the seconds between the 24 hours and the sweep must
+	// still find the file.
+	check(t, "the file outlives the fetch limit", w.one(`SELECT f.expires_at > r.done_at + INTERVAL 24 HOUR
+		FROM result_files f JOIN requests r ON r.id = f.request_id WHERE r.id = ?`, read), "1")
 	for _, id := range []string{read, write, fetched} {
 		w.exec(`UPDATE requests SET done_at = NOW() - INTERVAL 25 HOUR WHERE id = ?`, id)
 	}
@@ -931,6 +948,8 @@ func TestResultNeedsTheConnection(t *testing.T) {
 	check(t, "told", []any{text, out}, []any{"You are not connected to this person.",
 		map[string]any{"request_id": id, "state": "denied", "said": "You are not connected to this person."}})
 	check(t, "nothing handed over", w.row(id), "ran - untold 1")
+	item := w.as("dev").get("/api/v1/activity?side=out&id=" + id).body["items"].([]any)[0].(map[string]any)
+	check(t, "nor in Dev's Activity", []any{item["state"], item["result"]}, []any{"ran", nil})
 }
 
 // D24: the poll tells a device to stop only its own runs the server no
@@ -975,7 +994,8 @@ func TestD24_StopAndTakenOnlyForThisDevice(t *testing.T) {
 		ids = append(ids, uuid.NewString())
 	}
 	work, _, _ = poll(1, append(ids, ran)...)
-	check(t, "at most 50 ids, of at most 64 characters", []any{len(work.Stop), work.Taken}, []any{50, []string{}})
+	check(t, "at most 50 ids, of at most 64 characters", []any{len(work.Stop), work.Taken, slices.Contains(work.Stop, ids[0])},
+		[]any{50, []string{}, false})
 }
 
 // A key's last use is written at most once every 10 seconds.
