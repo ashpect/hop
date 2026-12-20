@@ -8,8 +8,9 @@ import (
 
 // janitorEvery is how often the janitor sweeps (docs/internals.md, part
 // 2): waiting requests lapse after 24 hours, allowed ones whose device
-// cannot be reached fail, runs past their deadline fail, and expired files
-// go.
+// cannot be reached fail, runs whose device was not seen for 60 seconds or
+// past their deadline fail, results not fetched in 24 hours are not handed
+// over, and expired files go.
 const janitorEvery = 10 * time.Second
 
 // startJanitor runs the sweeps for the life of the process. A plain detached

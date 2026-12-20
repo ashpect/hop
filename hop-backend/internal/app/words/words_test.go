@@ -69,6 +69,10 @@ func TestTold(t *testing.T) {
 		"not_connected": NotConnected, "connection_removed": NotConnected,
 		"unreachable": "The owner's device cannot be reached right now.",
 		"run":         "The request could not be completed.", "screen_error": "The request could not be completed.",
+		"taken_back":    "Taken back by the asker.",
+		"timeout":       "The request ran out of time on the owner's device. Nothing was sent.",
+		"not_delivered": "The result was not picked up within 24 hours.",
+		"no such":       "Denied by the owner.",
 	} {
 		if got := Told(reason); got != want {
 			t.Errorf("%s: %q, want %q", reason, got, want)

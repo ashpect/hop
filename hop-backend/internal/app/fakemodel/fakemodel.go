@@ -35,10 +35,12 @@ type Reply struct {
 	Input json.RawMessage `json:"input,omitempty"`
 }
 
-// ScreenEntry gives the screen's verdict for a text that holds When.
+// ScreenEntry gives the screen's verdict for a text that holds When, after
+// SleepSeconds, or when its context ends first.
 type ScreenEntry struct {
-	When    string `json:"when"`
-	Verdict string `json:"verdict"` // attempt | clear
+	When         string  `json:"when"`
+	Verdict      string  `json:"verdict"` // attempt | clear
+	SleepSeconds float64 `json:"sleep_seconds,omitempty"`
 }
 
 // Model answers from a script: it is the screen (screen.Screener) and the
@@ -82,10 +84,17 @@ func Load(path string) (*Model, error) {
 
 // Screen is the first entry of the script's screen whose When occurs in the
 // text, case ignored; with none, clear.
-func (m *Model) Screen(_ context.Context, text string) (bool, error) {
+func (m *Model) Screen(ctx context.Context, text string) (bool, error) {
 	low := strings.ToLower(text)
 	for _, e := range m.Script.Screen {
 		if strings.Contains(low, strings.ToLower(e.When)) {
+			if e.SleepSeconds > 0 {
+				select {
+				case <-time.After(time.Duration(e.SleepSeconds * float64(time.Second))):
+				case <-ctx.Done():
+					return false, ctx.Err()
+				}
+			}
 			return e.Verdict == "attempt", nil
 		}
 	}

@@ -72,6 +72,7 @@ func newWorldWith(t *testing.T, fake string, set func(*config.Config)) *world {
 		}
 	})
 	e.server.requests.SetRunWait(15 * time.Second)
+	e.server.requests.SetStarted(time.Now().Add(-time.Hour)) // the device gone sweep runs at once
 	w := &world{t: t, e: e, p: map[string]*person{}, resource: map[string]string{}}
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
 	for _, p := range [][2]string{{"maya", "Maya Iyer"}, {"dev", "Dev Mehta"}, {"sana", "Sana Kapoor"},

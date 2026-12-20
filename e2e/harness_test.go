@@ -5,7 +5,8 @@ package e2e
 // server with the fake model, real clients with their own homes and hop
 // folders and the fake agent, and a test client for custom resources. Every
 // step goes through the server's HTTP API, the real /mcp endpoint, or a
-// client's local door. Nothing reads the database.
+// client's local door. Nothing reads the database; two steps move a moment
+// of a row back (setBack), for a limit they cannot wait for.
 
 import (
 	"bufio"
@@ -17,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -294,6 +296,22 @@ func mysql(t *testing.T, sql string) {
 	}
 }
 
+// setBack moves a moment of one row of this run's database back by seconds:
+// a run's sent_at (its run limit), or a device's last_seen (a device not
+// heard from).
+func (w *world) setBack(t *testing.T, column, id string, seconds int) {
+	t.Helper()
+	table := map[string]string{"sent_at": "requests", "last_seen": "devices"}[column]
+	if table == "" || !regexp.MustCompile(`^[0-9a-f-]{36}$`).MatchString(id) {
+		t.Fatalf("setBack moves only sent_at or last_seen of one row, not %s of %q", column, id)
+	}
+	sql := fmt.Sprintf("UPDATE %s SET %s = NOW() - INTERVAL %d SECOND WHERE id = '%s'", table, column, seconds, id)
+	cmd := exec.Command("mysql", "-uroot", "-h127.0.0.1", "-P3306", w.db, "-e", sql)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("mysql %q: %v\n%s", sql, err, b)
+	}
+}
+
 func writeJSON(t *testing.T, path string, v any) {
 	t.Helper()
 	b, _ := json.MarshalIndent(v, "", "  ")
@@ -317,6 +335,18 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// soon waits for ok up to limit, and says whether it came.
+func soon(limit time.Duration, ok func() bool) bool {
+	end := time.Now().Add(limit)
+	for !ok() {
+		if time.Now().After(end) {
+			return false
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return true
 }
 
 // eventually waits for ok, or fails the test naming what it waited for.
@@ -462,13 +492,17 @@ type outcome struct {
 }
 
 // mcp calls one of the asker's tools over the real /mcp endpoint with who's
-// API key: one JSON-RPC call, answered as an event stream (stateless).
-func (w *world) mcp(who, tool string, args map[string]any) (string, json.RawMessage, bool) {
+// API key: one JSON-RPC call, answered as an event stream (stateless), with
+// the headers given as name, value pairs.
+func (w *world) mcp(who, tool string, args map[string]any, headers ...string) (string, json.RawMessage, bool) {
 	w.t.Helper()
 	req := newRequest(w.t, "POST", w.url+"/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
 		"params": map[string]any{"name": tool, "arguments": args}})
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Authorization", "Bearer "+w.p[who].key)
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
 	r := send(w.t, req)
 	if r.status != 200 {
 		w.t.Fatalf("mcp %s: %d %s", tool, r.status, r.text)
@@ -523,6 +557,89 @@ func (w *world) request(who, owner, resource, action string, more map[string]any
 }
 
 func period(p string) map[string]any { return map[string]any{"period": p} }
+
+// ---- MCP tasks: the protocol of 2026-07-28, sent by hand as Claude Code sends it ----
+
+// task is one request of the newer path as who, with the tasks extension:
+// the answer's result, or its error.
+func (w *world) task(who, method string, params map[string]any) (result, rpcErr map[string]any) {
+	w.t.Helper()
+	p := map[string]any{"_meta": map[string]any{"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+		"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "claude-code", "version": "2.1.353"},
+		"io.modelcontextprotocol/clientCapabilities": map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/tasks": map[string]any{}}}}}
+	maps.Copy(p, params)
+	req := newRequest(w.t, "POST", w.url+"/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": p})
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+w.p[who].key)
+	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+	req.Header.Set("Mcp-Method", method)
+	if name, ok := params["name"].(string); ok {
+		req.Header.Set("Mcp-Name", name)
+	}
+	if id, ok := params["taskId"].(string); ok {
+		req.Header.Set("Mcp-Name", id)
+	}
+	r := send(w.t, req)
+	var out struct {
+		Result map[string]any `json:"result"`
+		Error  map[string]any `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(r.text), &out); err != nil || r.header.Get("Content-Type") != "application/json" {
+		w.t.Fatalf("%s on the newer path: %d %s", method, r.status, r.text)
+	}
+	return out.Result, out.Error
+}
+
+// taskRequest is hop_request as who on the newer path: a task, or a direct answer.
+func (w *world) taskRequest(who, owner, resource, action string, more map[string]any) map[string]any {
+	w.t.Helper()
+	args := map[string]any{"person": owner, "resource": resource, "action": action}
+	maps.Copy(args, more)
+	res, e := w.task(who, "tools/call", map[string]any{"name": "hop_request", "arguments": args})
+	if e != nil || res == nil {
+		w.t.Fatalf("hop_request on the newer path: %v", e)
+	}
+	return res
+}
+
+// taskID is the id of a task that waits on the owner, or fails.
+func (w *world) taskID(res map[string]any) string {
+	w.t.Helper()
+	id, _ := res["taskId"].(string)
+	if res["resultType"] != "task" || res["status"] != "working" || id == "" {
+		w.t.Fatalf("not a task that works: %v", res)
+	}
+	return id
+}
+
+func (w *world) taskGet(who, id string) map[string]any {
+	w.t.Helper()
+	res, e := w.task(who, "tasks/get", map[string]any{"taskId": id})
+	if e != nil || res == nil {
+		w.t.Fatalf("tasks/get %s: %v", id, e)
+	}
+	return res
+}
+
+func (w *world) takeBack(who, id string) {
+	w.t.Helper()
+	if res, e := w.task(who, "tasks/cancel", map[string]any{"taskId": id}); e != nil || res["resultType"] != "complete" {
+		w.t.Fatalf("tasks/cancel %s: %v %v", id, res, e)
+	}
+}
+
+// completed is the text and the outcome of a completed task.
+func completed(t *testing.T, res map[string]any) (string, map[string]any) {
+	t.Helper()
+	r, _ := res["result"].(map[string]any)
+	content, _ := r["content"].([]any)
+	out, _ := r["structuredContent"].(map[string]any)
+	if res["status"] != "completed" || len(content) != 1 || out == nil {
+		t.Fatalf("not completed: %v", res)
+	}
+	text, _ := content[0].(map[string]any)["text"].(string)
+	return text, out
+}
 
 // told checks what the asker's agent was told.
 func told(t *testing.T, o outcome, state, said string) {
@@ -1027,6 +1144,20 @@ func (c *hopClient) run() {
 
 func (c *hopClient) stop() { c.proc.stop() }
 
+// kill ends the client outright, as a crash would: it cleans nothing up.
+func (c *hopClient) kill() {
+	c.proc.cmd.Process.Kill()
+	<-c.proc.done
+}
+
+// boxes is the boxes in the client's temp folder: in its box root, and bare,
+// as clients before the box root made them.
+func (c *hopClient) boxes() []string {
+	inRoot, _ := filepath.Glob(filepath.Join(c.dir, "tmp", "hop-boxes-*", "hop-run-*"))
+	bare, _ := filepath.Glob(filepath.Join(c.dir, "tmp", "hop-run-*"))
+	return append(inRoot, bare...)
+}
+
 // runs counts the runs this client was handed for one request.
 func (c *hopClient) runs(id string) int {
 	return strings.Count(readFile(c.w.t, c.log), "msg=run request="+id+" ")
@@ -1235,6 +1366,7 @@ func fakeAgentScript() map[string]any {
 	return map[string]any{"answers": []any{
 		map[string]any{"when": "timeline", "text": "Client A's launch is planned for 14 March."},
 		map[string]any{"when": "add a line", "write": map[string]any{"path": "", "append": "Reviewed by Dev.\n"}},
-		map[string]any{"when": "take your time", "text": "The notes are short.", "sleep_seconds": 6}, // a run long enough to try a move of the hop folder
+		map[string]any{"when": "take your time", "text": "The notes are short.", "sleep_seconds": 6},    // a run long enough to try a move of the hop folder
+		map[string]any{"when": "think for a long time", "text": "Done thinking.", "sleep_seconds": 600}, // a run that only a stop or a limit ends
 	}}
 }

@@ -7,7 +7,7 @@ package requests
 
 import (
 	"context"
-	"crypto/rand"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -37,12 +37,26 @@ const (
 	perDay = 300
 	// screenLimit is how long the screen's model call may take.
 	screenLimit = 20 * time.Second
+	// joinGrace is how long the same request sent again on the newer path
+	// waits before it joins the open one (2.4): a take back sent just before
+	// it reaches the pair's lock first.
+	joinGrace = time.Second
+	// deviceGoneAfterStart is how long after a start the server waits
+	// before it ends the runs of a device it has not heard from: 60
+	// seconds, plus a device's longest back off of 30.
+	deviceGoneAfterStart = 90 * time.Second
 )
+
+// RunWait is how long the old path's call may take, counted from its start,
+// before it answers that the request is still running: under the 60 seconds
+// Claude Code waits for a first byte.
+const RunWait = 45 * time.Second
 
 // The service's errors carry the exact HTTP texts.
 var (
-	ErrNotFound = errors.New("request not found")
-	ErrAnswered = errors.New("this request was already answered")
+	ErrNotFound  = errors.New("request not found")
+	ErrAnswered  = errors.New("this request was already answered")
+	ErrTakenBack = errors.New(words.WasTakenBack)
 )
 
 // Caller is the asker's agent: its account and the label of the API key it
@@ -70,11 +84,13 @@ type Service struct {
 	rulesOn   bool
 	budget    int
 	baseURL   string
+	linkKey   []byte
 	Hub       *Hub
 
 	locks   sync.Map // asker/owner -> *sync.Mutex
 	now     func() time.Time
-	runWait time.Duration // how long a call waits for a run's outcome
+	started time.Time     // when the server started, for the device gone sweep
+	runWait time.Duration // how long a call may take for a run's outcome, from its start
 	tick    time.Duration // how often a waiting call reads the request again
 }
 
@@ -83,17 +99,23 @@ type Config struct {
 	RulesEnabled  bool
 	AskBudget     int
 	PublicBaseURL string
+	// LinkKey makes a read's download link from its request id: the same
+	// link at every fetch, and none from the database alone.
+	LinkKey []byte
 }
 
 func NewService(users repository.UserRepository, conns repository.ConnectionRepository,
 	resources repository.ResourceRepository, reqs repository.RequestRepository, scr screen.Screener, cfg Config) *Service {
 	return &Service{users: users, conns: conns, resources: resources, reqs: reqs, screen: scr,
 		rulesOn: cfg.RulesEnabled, budget: cfg.AskBudget, baseURL: strings.TrimRight(cfg.PublicBaseURL, "/"),
-		Hub: NewHub(), now: time.Now, runWait: 110 * time.Second, tick: time.Second}
+		linkKey: cfg.LinkKey, Hub: NewHub(), now: time.Now, started: time.Now(), runWait: RunWait, tick: time.Second}
 }
 
-// SetRunWait changes how long a call waits for a run, for tests.
+// SetRunWait changes how long a call may take for a run, for tests.
 func (s *Service) SetRunWait(d time.Duration) { s.runWait = d }
+
+// SetStarted changes when the server started, for tests.
+func (s *Service) SetStarted(t time.Time) { s.started = t }
 
 // Budget is the weekly question budget.
 func (s *Service) Budget() int { return s.budget }
@@ -158,56 +180,104 @@ func (s *Service) lock(askerID, ownerID string) func() {
 	return mu.Unlock
 }
 
-// Ask is hop_request: the order of checks of docs/internals.md, 5.4. The
-// first step that answers gives the reply.
+// Ask is hop_request on the old path: the order of checks of
+// docs/internals.md, 5.4. The first step that answers gives the reply. A
+// request let through is waited for until RunWait after the call began.
 func (s *Service) Ask(ctx context.Context, c Caller, a wire.RequestArgs) Reply {
+	start := time.Now()
+	q, own, reply := s.shape(c, a)
+	if q == nil {
+		return reply
+	}
+	reply, row := s.ask(ctx, q, own, false)
+	switch {
+	case row == nil:
+		return reply
+	case row.State == "waiting":
+		return said(row.ID, "waiting", words.NotApprovedYet)
+	}
+	return s.await(ctx, row, start.Add(s.runWait))
+}
+
+// AskTask is hop_request from an agent that takes MCP tasks (2.4): a request
+// that has to wait is answered with its task, and the call never waits for
+// a run. A nil task is a direct answer.
+func (s *Service) AskTask(ctx context.Context, c Caller, a wire.RequestArgs) (Reply, *Task) {
+	q, own, reply := s.shape(c, a)
+	if q == nil {
+		return reply, nil
+	}
+	reply, row := s.ask(ctx, q, own, true)
+	if row == nil {
+		return reply, nil
+	}
+	if row.State == "allowed" && row.SentAt == nil {
+		s.handOff(row)
+	}
+	cur, err := s.reqs.Get(row.ID)
+	if err != nil {
+		return fault("task", err), nil
+	}
+	if cur.State != "waiting" && cur.State != "allowed" { // the device cannot be reached
+		return s.tell(cur), nil
+	}
+	t, err := s.taskOf(cur)
+	if err != nil {
+		return fault("task", err), nil
+	}
+	return Reply{}, t
+}
+
+// shape is steps 1 to 4: the limit, who, the shape of the call, and the
+// connection. A nil request is answered by reply.
+func (s *Service) shape(c Caller, a wire.RequestArgs) (q *repository.Request, own bool, reply Reply) {
 	person := strings.TrimSpace(a.Person)
 	if person == "" {
-		return bad("person is required")
+		return nil, false, bad("person is required")
 	}
 	// 1. The limit.
 	n, err := s.reqs.CountLastDay(c.ID)
 	if err != nil {
-		return fault("count", err)
+		return nil, false, fault("count", err)
 	}
 	if n >= perDay {
-		return said("", "denied", words.TooManyRequests)
+		return nil, false, said("", "denied", words.TooManyRequests)
 	}
 	// 2. Who.
 	found, err := s.Match(c.ID, person)
 	if err != nil {
-		return fault("match", err)
+		return nil, false, fault("match", err)
 	}
 	switch {
 	case len(found) == 0:
-		return said("", "denied", words.NotConnected)
+		return nil, false, said("", "denied", words.NotConnected)
 	case len(found) > 1:
 		var names []string
 		for _, u := range found {
 			names = append(names, u.Username+" ("+words.Name(Person(u.Username, u.Name))+")")
 		}
-		return bad(fmt.Sprintf("%q fits several of your connections: %s. Name one by username.", person, strings.Join(names, ", ")))
+		return nil, false, bad(fmt.Sprintf("%q fits several of your connections: %s. Name one by username.", person, strings.Join(names, ", ")))
 	}
 	owner := found[0]
-	own := owner.ID == c.ID
+	own = owner.ID == c.ID
 	// 3. Shape.
 	resource, action := strings.TrimSpace(a.Resource), strings.TrimSpace(a.Action)
 	switch {
 	case resource == "":
-		return bad("resource is required")
+		return nil, false, bad("resource is required")
 	case action == "":
-		return bad("action is required")
+		return nil, false, bad("action is required")
 	case len(resource) > 255:
-		return bad("resource is too long")
+		return nil, false, bad("resource is too long")
 	case len(action) > 64:
-		return bad("action is too long")
+		return nil, false, bad("action is too long")
 	}
 	period, seconds, problem := Period(a.Period)
 	if problem != "" {
-		return bad(problem)
+		return nil, false, bad(problem)
 	}
 	in := Clean(a)
-	q := &repository.Request{ID: uuid.NewString(), AskerID: c.ID, OwnerID: owner.ID, Agent: c.Agent,
+	q = &repository.Request{ID: uuid.NewString(), AskerID: c.ID, OwnerID: owner.ID, Agent: c.Agent,
 		ResourceName: resource, Action: action, Inputs: in, SameKey: SameKey(resource, action, in),
 		Period: period, Seconds: seconds}
 
@@ -215,33 +285,32 @@ func (s *Service) Ask(ctx context.Context, c Caller, a wire.RequestArgs) Reply {
 	if !own {
 		ok, err := s.conns.AreConnected(c.ID, owner.ID)
 		if err != nil {
-			return fault("connection", err)
+			return nil, false, fault("connection", err)
 		}
 		if !ok {
-			return s.refuse(q, "not_connected", "")
+			return nil, false, s.refuse(q, "not_connected", "")
 		}
 	}
-
-	unlock := s.lock(c.ID, owner.ID)
-	reply, run := s.ask(ctx, q, own)
-	unlock()
-	if run != nil {
-		return s.await(ctx, run)
-	}
-	return reply
+	return q, own, Reply{}
 }
 
-// ask is steps 5 to 12, under the pair's lock. A request that was let
-// through comes back as run, for step 13 outside the lock.
-func (s *Service) ask(ctx context.Context, q *repository.Request, own bool) (Reply, *repository.Request) {
+// ask is steps 5 to 12, under the pair's lock. A request that waits or was
+// let through comes back as row, for the caller to answer; grace is the
+// newer path's wait before it joins an open request (2.4).
+func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace bool) (Reply, *repository.Request) {
+	unlock := s.lock(q.AskerID, q.OwnerID)
+	defer func() { unlock() }()
 	// 5. The same request sent again.
 	same, err := s.reqs.Same(q.AskerID, q.OwnerID, q.SameKey)
+	if grace && err == nil {
+		unlock()
+		time.Sleep(joinGrace)
+		unlock = s.lock(q.AskerID, q.OwnerID)
+		same, err = s.reqs.Same(q.AskerID, q.OwnerID, q.SameKey)
+	}
 	switch {
 	case err == nil:
-		switch same.State {
-		case "waiting":
-			return said(same.ID, "waiting", words.NotApprovedYet), nil
-		case "allowed":
+		if same.State == "waiting" || same.State == "allowed" {
 			return Reply{}, same
 		}
 		return s.tell(same), nil
@@ -297,10 +366,7 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own bool) (Rep
 	}); err != nil {
 		return fault("decide", err), nil
 	}
-	switch q.State {
-	case "waiting":
-		return said(q.ID, "waiting", words.NotApprovedYet), nil
-	case "allowed":
+	if q.State == "waiting" || q.State == "allowed" {
 		return Reply{}, q
 	}
 	return s.told(q), nil
@@ -437,14 +503,15 @@ func (s *Service) handOff(q *repository.Request) {
 	s.Hub.Wake("device:" + q.DeviceID)
 }
 
-// await is step 13: the hand-off, then the call waits for the outcome.
-func (s *Service) await(ctx context.Context, q *repository.Request) Reply {
+// await is step 13 on the old path: the hand-off, then the call waits for
+// the outcome until deadline. A call past it still does the hand-off, reads
+// the request once, and answers at once.
+func (s *Service) await(ctx context.Context, q *repository.Request, deadline time.Time) Reply {
 	if q.SentAt == nil {
 		s.handOff(q)
 	}
 	sub := s.Hub.Subscribe("request:" + q.ID)
 	defer s.Hub.Unsubscribe("request:"+q.ID, sub)
-	deadline := time.Now().Add(s.runWait)
 	for {
 		cur, err := s.reqs.Get(q.ID)
 		if err != nil {
@@ -466,52 +533,199 @@ func (s *Service) await(ctx context.Context, q *repository.Request) Reply {
 	}
 }
 
-// tell gives the asker the outcome of a request that ran, was denied or
-// failed, and records that it was told (5.6): a result goes out once.
+// tell is a direct answer with the ending of a request that ran, was denied
+// or failed, handed over (5.6). A result that is withheld is told as a
+// request that did not go through.
 func (s *Service) tell(q *repository.Request) Reply {
+	r, withheld, err := s.hand(q)
+	switch {
+	case err != nil:
+		return fault("tell", err)
+	case withheld != nil:
+		return said(q.ID, "failed", words.Told(withheld.Reason))
+	}
+	return r
+}
+
+// hand gives the asker the ending of a request that ran, was denied or
+// failed, and records that it was handed over (3.5). A result is handed only
+// to someone still connected to its owner. withheld is the row as it now
+// is, for a result that ran and is never handed over: taken back, or not
+// picked up.
+func (s *Service) hand(q *repository.Request) (reply Reply, withheld *repository.Request, err error) {
+	if q.State == "ran" && q.Reason != "" {
+		return Reply{}, q, nil
+	}
 	if q.State != "ran" {
-		if _, err := s.reqs.Tell(q.ID, ""); err != nil {
-			return fault("tell", err)
+		h, err := s.reqs.Tell(q.ID, "")
+		if err != nil {
+			return Reply{}, nil, err
 		}
-		return said(q.ID, q.State, words.Told(q.Reason))
+		q.ToldAt = &h.At
+		return said(q.ID, q.State, words.Told(q.Reason)), nil, nil
+	}
+	if q.AskerID != q.OwnerID {
+		ok, err := s.conns.AreConnected(q.AskerID, q.OwnerID)
+		if err != nil {
+			return Reply{}, nil, err
+		}
+		if !ok { // nothing is handed over: the fetch limit ends it later
+			return said(q.ID, "denied", words.NotConnected), nil, nil
+		}
 	}
 	res := &wire.AskerResult{Kind: q.ResultKind}
-	text := q.ResultText
-	token := ""
+	text, hash := q.ResultText, ""
 	switch q.ResultKind {
 	case "fields":
 		if err := json.Unmarshal([]byte(q.ResultText), &res.Fields); err != nil {
-			return fault("tell fields", err)
+			return Reply{}, nil, err
 		}
 	case "version":
 		res.Name, text = q.ResultName, words.NewVersionSaved(q.ResultName)
 	case "file":
-		b := make([]byte, 32)
-		if _, err := rand.Read(b); err != nil {
-			return fault("tell file", err)
-		}
-		token = hex.EncodeToString(b)
+		token := s.linkToken(q.ID)
 		res.Name, res.URL = q.ResultName, s.baseURL+"/api/v1/results/"+token
 		text = words.FileReady(q.ResultName, res.URL)
+		sum := sha256.Sum256([]byte(token))
+		hash = hex.EncodeToString(sum[:])
 	default:
 		res.Text = q.ResultText
 	}
-	hash := ""
-	if token != "" {
-		sum := sha256.Sum256([]byte(token))
-		hash = hex.EncodeToString(sum[:])
+	h, err := s.reqs.Tell(q.ID, hash)
+	if errors.Is(err, repository.ErrWithheld) { // a take back or the fetch limit got there first
+		cur, err := s.reqs.Get(q.ID)
+		return Reply{}, cur, err
 	}
-	expires, err := s.reqs.Tell(q.ID, hash)
 	if err != nil {
-		return fault("tell", err)
+		return Reply{}, nil, err
 	}
+	q.ToldAt = &h.At
 	if q.ResultKind == "file" {
-		if expires == nil { // the file waited longer than it is kept
-			return said(q.ID, "failed", words.CouldNotComplete)
+		if h.NoFile { // the file waited longer than it is kept
+			return said(q.ID, "failed", words.CouldNotComplete), nil, nil
 		}
-		res.ExpiresAt = expires.Format(time.RFC3339)
+		res.ExpiresAt = h.At.Add(time.Hour).UTC().Format(time.RFC3339)
 	}
-	return Reply{Text: text, Outcome: wire.RequestOutcome{RequestID: q.ID, State: "ran", Result: res}}
+	return Reply{Text: text, Outcome: wire.RequestOutcome{RequestID: q.ID, State: "ran", Result: res}}, nil, nil
+}
+
+// linkToken is a read's download token: the same at every fetch, made from
+// the request id with the server's key.
+func (s *Service) linkToken(id string) string {
+	m := hmac.New(sha256.New, s.linkKey)
+	m.Write([]byte("hop result file " + id))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// Task is a request as the asker's agent follows it with MCP tasks (2.5).
+type Task struct {
+	ID        string
+	Status    string // working | completed | cancelled
+	Message   string // the status line; "" for none
+	Result    *Reply // completed only
+	PollMs    int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// taskOf is the task of a request, by its row (2.5). An ending is handed
+// over as it is read.
+func (s *Service) taskOf(q *repository.Request) (*Task, error) {
+	t := &Task{ID: q.ID, PollMs: 2000, CreatedAt: q.CreatedAt}
+	ending := func(r Reply) {
+		t.Status, t.Result = "completed", &r
+	}
+	switch {
+	case q.Reason == "taken_back":
+		t.Status, t.Message = "cancelled", words.TakenBack
+	case q.State == "waiting":
+		t.Status, t.Message, t.PollMs = "working", words.NotApprovedYet, 5000
+	case q.State == "allowed" && q.SentAt == nil:
+		t.Status, t.Message = "working", words.WaitingForTurn
+	case q.State == "allowed":
+		t.Status, t.Message = "working", words.RunningOnDevice
+	case q.State == "ran" && q.Reason == "not_delivered":
+		ending(said(q.ID, "failed", words.NotPickedUp))
+	case q.State == "lapsed":
+		h, err := s.reqs.Tell(q.ID, "")
+		if err != nil {
+			return nil, err
+		}
+		q.ToldAt = &h.At
+		ending(said(q.ID, "lapsed", words.NoAnswerInTime))
+	default:
+		r, withheld, err := s.hand(q)
+		if err != nil {
+			return nil, err
+		}
+		if withheld != nil {
+			return s.taskOf(withheld)
+		}
+		ending(r)
+	}
+	t.UpdatedAt = q.CreatedAt
+	for _, at := range []*time.Time{q.DecidedAt, q.SentAt, q.DoneAt, q.ToldAt} {
+		if at != nil && at.After(t.UpdatedAt) {
+			t.UpdatedAt = *at
+		}
+	}
+	return t, nil
+}
+
+// mine is a request of the caller as the asker, or ErrNotFound: another
+// account's request is not found either.
+func (s *Service) mine(c Caller, id string) (*repository.Request, error) {
+	q, err := s.reqs.Get(id)
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+		return nil, ErrNotFound
+	case err != nil:
+		return nil, fmt.Errorf("requests.Service.mine: %w", err)
+	case q.AskerID != c.ID:
+		return nil, ErrNotFound
+	}
+	return q, nil
+}
+
+// Mine is ErrNotFound unless the request is the caller's, as its asker.
+func (s *Service) Mine(c Caller, id string) error {
+	_, err := s.mine(c, id)
+	return err
+}
+
+// Task is tasks/get: the caller's request as a task, its ending handed over
+// when it has one. ErrNotFound for another account's request.
+func (s *Service) Task(c Caller, id string) (*Task, error) {
+	q, err := s.mine(c, id)
+	if err != nil {
+		return nil, err
+	}
+	t, err := s.taskOf(q)
+	if err != nil {
+		return nil, fmt.Errorf("requests.Service.Task: %w", err)
+	}
+	return t, nil
+}
+
+// TakeBack is tasks/cancel (3.3): the asker takes the request back. It ends
+// a request that waits or is allowed, and closes an ending the asker was not
+// handed; a device running it is told to stop at its next poll.
+func (s *Service) TakeBack(c Caller, id string) error {
+	q, err := s.mine(c, id)
+	if err != nil {
+		return err
+	}
+	unlock := s.lock(c.ID, q.OwnerID)
+	device, err := s.reqs.TakeBack(id)
+	unlock()
+	if err != nil {
+		return fmt.Errorf("requests.Service.TakeBack: %w", err)
+	}
+	s.Hub.Wake("request:" + id)
+	if device != "" {
+		s.Hub.Wake("device:" + device)
+	}
+	return nil
 }
 
 // Decide is the owner's Allow or Deny on a request that waits (decision 32),
@@ -574,6 +788,8 @@ func (s *Service) Decide(ownerID, id string, allow bool) error {
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		return ErrNotFound
+	case errors.Is(err, repository.ErrTakenBack):
+		return ErrTakenBack
 	case errors.Is(err, repository.ErrAnswered):
 		return ErrAnswered
 	case err != nil:
@@ -616,9 +832,11 @@ func (s *Service) SettleWaiting(ownerID, askerID, resourceID, action string) {
 	}
 }
 
-// Sweep runs the janitor's sweeps once.
+// Sweep runs the janitor's sweeps once. The runs of a device the server has
+// not heard from end only once the server has run for 90 seconds, so a
+// restart does not end the runs of devices that could not reach it.
 func (s *Service) Sweep() {
-	done, err := s.reqs.Sweep()
+	done, err := s.reqs.Sweep(s.now().Sub(s.started) >= deviceGoneAfterStart)
 	if err != nil {
 		slog.Error("janitor", "err", err)
 	}

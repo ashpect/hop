@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/conscience-ai/netlayer/internal/app/auth"
@@ -147,16 +148,18 @@ func whole(v string, lo, hi, def int) int {
 	return min(max(n, lo), hi)
 }
 
-// Work handles GET /api/v1/client/work?wait=25&max=4: a long poll that
-// answers at once when there are runs for this device, or when the wait
-// ends (4.6). Only allowed requests on this device's resources, each handed
-// out once; none while "Answer requests" is off.
+// Work handles GET /api/v1/client/work?wait=25&max=4&running=<id>,<id>: a
+// long poll that answers at once when there are runs for this device, or
+// runs it named to stop or whose result was taken, or when the wait ends
+// (4.6). Only allowed requests on this device's resources, each handed out
+// once; none while "Answer requests" is off.
 func (h *Handler) Work(w http.ResponseWriter, r *http.Request) {
 	id := caller(r)
 	q := r.URL.Query()
 	wait := time.Duration(whole(q.Get("wait"), 0, 25, 25)) * time.Second
 	wait = min(wait, h.maxWait)
 	most := whole(q.Get("max"), 0, 4, 4)
+	held := runIDs(q.Get("running"))
 	sub := h.hub.Subscribe("device:" + id.DeviceID)
 	defer h.hub.Unsubscribe("device:"+id.DeviceID, sub)
 	deadline := time.Now().Add(wait)
@@ -167,15 +170,30 @@ func (h *Handler) Work(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var out wire.Work
-		out.Device.AnswerRequests, out.Runs = d.AnswerRequests, []wire.Run{}
+		out.Device.AnswerRequests, out.Runs, out.Stop, out.Taken = d.AnswerRequests, []wire.Run{}, []string{}, []string{}
 		if d.AnswerRequests {
 			if out.Runs, err = h.reqs.Claim(id.DeviceID, most); err != nil {
 				requests.Internal(w, "client handler", err)
 				return
 			}
 		}
+		states, err := h.reqs.RunStates(id.DeviceID, held)
+		if err != nil {
+			requests.Internal(w, "client handler", err)
+			return
+		}
+		for _, run := range held {
+			switch states[run] {
+			case "allowed":
+			case "ran":
+				out.Taken = append(out.Taken, run)
+			default: // failed, denied, or not a run of this device
+				out.Stop = append(out.Stop, run)
+			}
+		}
 		left := time.Until(deadline)
-		if len(out.Runs) > 0 || left <= 0 {
+		if len(out.Runs) > 0 || len(out.Stop) > 0 || len(out.Taken) > 0 || left <= 0 {
+			out.Now = requests.Stamp(time.Now())
 			requests.WriteJSON(w, out)
 			return
 		}
@@ -186,6 +204,23 @@ func (h *Handler) Work(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// runIDs is the ids a device names in running: at most 50, each 1 to 64
+// characters; the rest is ignored.
+func runIDs(v string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, run := range strings.Split(v, ",") {
+		if len(out) == 50 {
+			break
+		}
+		if len(run) >= 1 && len(run) <= 64 && !seen[run] {
+			seen[run] = true
+			out = append(out, run)
+		}
+	}
+	return out
 }
 
 // Result handles POST /api/v1/client/results/{request_id}: what came out of
@@ -226,9 +261,13 @@ func (h *Handler) Result(w http.ResponseWriter, r *http.Request) {
 	}
 	f := repository.Finished{Kind: res.Kind, Text: res.Text, Name: res.Name}
 	if res.Outcome == "failed" {
-		f.Failed = "run"
-		if res.Reason == "halted" {
+		switch res.Reason {
+		case "halted":
 			f.Failed = "unreachable"
+		case "timeout":
+			f.Failed = "timeout"
+		default:
+			f.Failed = "run"
 		}
 		slog.Info("a run did not complete", "request_id", reqID, "reason", res.Reason, "detail", cut(res.Detail, 500))
 	} else {

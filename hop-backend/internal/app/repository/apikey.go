@@ -21,7 +21,8 @@ type ApiKeyRepository interface {
 	// Revoke marks a key dead, scoped to userID so a caller can only revoke
 	// their own. Idempotent: revoking an absent/already-revoked key is success.
 	Revoke(id, userID string) error
-	// TouchLastUsed records liveness after a successful authentication.
+	// TouchLastUsed records liveness after a successful authentication, at
+	// most once every 10 seconds: a task's poll authenticates twice.
 	TouchLastUsed(id string) error
 }
 
@@ -100,7 +101,8 @@ func (r *apiKeyRepository) Revoke(id, userID string) error {
 func (r *apiKeyRepository) TouchLastUsed(id string) error {
 	_, err := r.conn.ExecContext(
 		context.Background(),
-		`UPDATE api_keys SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?;`,
+		`UPDATE api_keys SET last_used_at = CURRENT_TIMESTAMP
+		 WHERE id = ? AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL 10 SECOND);`,
 		id,
 	)
 	return err

@@ -1,15 +1,19 @@
 // Package mcp is the asker's side of hop (03-client-execution.md, "The
 // asker's side"): an agent reads what a connection offers with hop_offers,
 // and sends a request with hop_request, whose reply is the answer. The same
-// request sent again picks up an answer stored later.
+// request sent again picks up an answer stored later. An agent on the MCP
+// protocol of 2026-07-28 that takes MCP tasks is answered with a task
+// instead, and is told the result by itself (modern.go).
 package mcp
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,8 +28,9 @@ import (
 
 // Server is hop's MCP endpoint: Streamable HTTP, stateless, server name hop.
 type Server struct {
-	deps Deps
-	mcp  *mcpsdk.Server
+	deps  Deps
+	mcp   *mcpsdk.Server
+	tools json.RawMessage // the tools as the go-sdk path lists them, for the newer path
 }
 
 // Deps is what the tools need, injected by routes.go.
@@ -55,19 +60,59 @@ func New(deps Deps) *Server {
 		Name: "hop_request",
 		Description: "Send a request to a connection: name the person, one of the resources and actions hop_offers lists, " +
 			"what the action needs, and for how long you want access in case it has to be asked for (once, a time span " +
-			"such as 1h, or forever). If the reply says to wait, send the same request again later to get the answer.",
+			"such as 1h, or forever). If the reply says to wait, send the same request again later to get the answer. " +
+			"If the request continues as a background task, do not send it again: its result comes by itself.",
 	}, s.request)
 	s.mcp = m
+	tools, err := listTools(m)
+	if err != nil {
+		panic(fmt.Errorf("mcp.New: %w", err)) // the two tools are fixed: this fails only on a broken build
+	}
+	s.tools = tools
 	return s
 }
 
+// listTools is tools/list of the go-sdk server, through a client on an
+// in-memory pipe: the newer path lists the same JSON.
+func listTools(m *mcpsdk.Server) (json.RawMessage, error) {
+	ctx := context.Background()
+	st, ct := mcpsdk.NewInMemoryTransports()
+	ss, err := m.Connect(ctx, st, nil)
+	if err != nil {
+		return nil, fmt.Errorf("mcp.listTools: %w", err)
+	}
+	defer ss.Close()
+	cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "hop", Version: "1.0.0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		return nil, fmt.Errorf("mcp.listTools: %w", err)
+	}
+	defer cs.Close()
+	res, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("mcp.listTools: %w", err)
+	}
+	return json.Marshal(res.Tools)
+}
+
+// sdkVersions are the protocol versions go-sdk answers itself.
+var sdkVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+
 // HTTPHandler is mounted at /mcp. Stateless: every tool reads the caller
-// from its own request's headers, so no session is kept.
+// from its own request's headers, so no session is kept. A POST that names
+// a protocol version go-sdk does not know goes to the newer path
+// (modern.go); anything else to go-sdk, as before.
 func (s *Server) HTTPHandler() http.Handler {
-	return mcpsdk.NewStreamableHTTPHandler(
+	sdk := mcpsdk.NewStreamableHTTPHandler(
 		func(*http.Request) *mcpsdk.Server { return s.mcp },
 		&mcpsdk.StreamableHTTPOptions{Stateless: true},
 	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if v := r.Header.Get("MCP-Protocol-Version"); r.Method == http.MethodPost && v != "" && !slices.Contains(sdkVersions, v) {
+			s.modern(w, r)
+			return
+		}
+		sdk.ServeHTTP(w, r)
+	})
 }
 
 // toolError is a call that could not be read, or a fault on hop's side.
@@ -100,26 +145,32 @@ func (s *Server) whoCalls(req *mcpsdk.CallToolRequest) (requests.Caller, *mcpsdk
 // offers is hop_offers (docs/internals.md, 5.2): what each person the text
 // names offers the caller (decision 30).
 func (s *Server) offers(_ context.Context, req *mcpsdk.CallToolRequest, in wire.OffersArgs) (*mcpsdk.CallToolResult, wire.Offers, error) {
-	out := wire.Offers{People: []wire.Offer{}}
 	c, fail := s.whoCalls(req)
 	if fail != nil {
-		return fail, out, nil
+		return fail, wire.Offers{People: []wire.Offer{}}, nil
 	}
+	res, out := s.offersFor(c, in)
+	return res, out, nil
+}
+
+// offersFor is hop_offers for a caller, on either path.
+func (s *Server) offersFor(c requests.Caller, in wire.OffersArgs) (*mcpsdk.CallToolResult, wire.Offers) {
+	out := wire.Offers{People: []wire.Offer{}}
 	text := strings.TrimSpace(in.Person)
 	if text == "" {
-		return toolError("person is required"), out, nil
+		return toolError("person is required"), out
 	}
 	found, err := s.deps.Requests.Match(c.ID, text)
 	if err != nil {
 		slog.Error("hop_offers", "err", err)
-		return toolError("something went wrong on hop's side. Try again in a moment."), out, nil
+		return toolError("something went wrong on hop's side. Try again in a moment."), out
 	}
 	for _, u := range found {
 		if u.ID != c.ID {
 			ok, err := s.deps.Connections.AreConnected(c.ID, u.ID)
 			if err != nil {
 				slog.Error("hop_offers", "err", err)
-				return toolError("something went wrong on hop's side. Try again in a moment."), out, nil
+				return toolError("something went wrong on hop's side. Try again in a moment."), out
 			}
 			if !ok {
 				continue
@@ -128,16 +179,16 @@ func (s *Server) offers(_ context.Context, req *mcpsdk.CallToolRequest, in wire.
 		list, err := s.deps.Resources.List(u.ID)
 		if err != nil {
 			slog.Error("hop_offers", "err", err)
-			return toolError("something went wrong on hop's side. Try again in a moment."), out, nil
+			return toolError("something went wrong on hop's side. Try again in a moment."), out
 		}
 		p := requests.Person(u.Username, u.Name)
 		out.People = append(out.People, wire.Offer{Username: p.Username, Name: p.Name, Resources: resources.Offered(list)})
 	}
 	if len(out.People) == 0 {
-		return textResult(words.NotConnected), out, nil
+		return textResult(words.NotConnected), out
 	}
 	b, _ := json.Marshal(out) // the tool's own shapes: they always encode
-	return textResult(string(b)), out, nil
+	return textResult(string(b)), out
 }
 
 // request is hop_request (5.3): the order of checks of 5.4 runs in the

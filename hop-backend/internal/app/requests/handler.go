@@ -114,7 +114,7 @@ func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
-	case errors.Is(err, ErrAnswered):
+	case errors.Is(err, ErrTakenBack), errors.Is(err, ErrAnswered):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case err != nil:

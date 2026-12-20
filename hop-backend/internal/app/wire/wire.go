@@ -137,7 +137,10 @@ type Work struct {
 	Device struct {
 		AnswerRequests bool `json:"answer_requests"`
 	} `json:"device"`
-	Runs []Run `json:"runs"`
+	Runs  []Run    `json:"runs"`
+	Stop  []string `json:"stop"`  // ids the device named in running that the server no longer wants run: kill, delete, post nothing
+	Taken []string `json:"taken"` // ids the device named whose result the server holds: put the hidden version in place
+	Now   string   `json:"now"`   // the server's clock when it answered, RFC 3339; with Run.Deadline it gives a run's time left
 }
 
 // Run is one allowed request for this device.
@@ -222,7 +225,7 @@ type RequestArgs struct {
 // RequestOutcome is the structured result of hop_request.
 type RequestOutcome struct {
 	RequestID string       `json:"request_id"`       // "" when nothing was stored
-	State     string       `json:"state"`            // ran | waiting | running | denied | failed
+	State     string       `json:"state"`            // ran | waiting | running | denied | failed | lapsed
 	Said      string       `json:"said"`             // the sentence told; "" for ran
 	Result    *AskerResult `json:"result,omitempty"` // ran only
 }
