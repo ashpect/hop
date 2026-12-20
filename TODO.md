@@ -14,7 +14,7 @@ The one list of what is left. Last change: 2026-12-20. Points about the live ser
 | 6 | Take any `CLERK_*` line out of `hop-backend/.env`, and `VITE_CLERK_PUBLISHABLE_KEY` out of `hop-frontend/.env`, by hand, if they hold one | Nothing reads them any more. They are not in git, and nobody else opens them |
 | 7 | Optional: "Verify branding" on the Branding page of the Google client | Until then Google's page says "continue to ashpect.me", not "hop". Google asks for proof that the domain is yours (a DNS record, through Google Search Console). The home page it also asks for, one that says what hop is without a sign in and links the privacy page, is there since 2026-12-20: the landing page. Sign in works without this |
 | 8 | A run that already started when you Revoke, write a deny rule, switch the action off or remove the connection: keep it (it finishes and its result is told, as built) or stop it and send nothing | Built: such a run finishes. Only the asker's take back, the run limit and a lost device stop a run the device took |
-| 9 | The new sentences: `Taken back by the asker.`, `The request ran out of time on the owner's device. Nothing was sent.`, `The result was not picked up within 24 hours.` (the fetch limit's, written by the build), `The owner did not answer in time. Nothing was shared.`, and the task's lines `Allowed. Waiting for its turn on the owner's device.` and `Allowed. Running on the owner's device.`; and `Taken back by the asker.` under an answer in your Activity | Drafts of the cases page and of the build (AT5, PT9) |
+| 9 | The new sentences: `Taken back by the asker.`, `The request ran out of time on the owner's device. Nothing was sent.`, `The result was not picked up within 24 hours.` (the fetch limit's, written by the build), `The owner did not answer in time. Nothing was shared.`, the task's lines `Allowed. Waiting for its turn on the owner's device.` and `Allowed. Running on the owner's device.`, and `The request was taken back.` when you answer a request taken back; and `Taken back by the asker.` under an answer in your Activity | Drafts of the cases page and of the build (AT5, PT9) |
 | 10 | Confirm: a one-time run comes back after the asker's take back and after the device's own failure; a write whose version was saved counts as used; a one-time write that keeps running out of time comes back each time, so it can run without end (keep that, or count a write's run once the device took it, as for an ask's question). An ask the device refused keeps its question, since the question counts once the device took the run | As built (AT3, AT4) |
 | 11 | Whether the asker may name a shorter wait than 24 hours | Not built (AT2) |
 | 12 | Room for a large file to be sent back: a longer run limit on the server, or a shorter backstop on the device | Not built: a read whose file is still being sent near the 150 second limit is lost (GT6) |
@@ -22,7 +22,7 @@ The one list of what is left. Last change: 2026-12-20. Points about the live ser
 
 ## Known small problems in the code
 
-Found by the reviews of the build, all rated low. The ids are entries of `design/proposed-note-edits.md`.
+Found by the reviews of the build, all rated low; 25 to 35 are what the ping-back build (MCP tasks, the server's time limits, the take back) knowingly leaves. The ids are entries of `design/proposed-note-edits.md`.
 
 1. A device's own credential can sign in and add another device (GR14).
 2. A revoke in the same instant as a request is decided can miss it (GR14).
