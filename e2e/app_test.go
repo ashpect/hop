@@ -35,10 +35,25 @@ var (
 	sMe       = shape{"id": "string", "username": "string", "name": "string", "email": "string", "timezone": "string"}
 	sConnRow  = shape{"username": "string", "name": "string", "state": "string", "created_at": "string",
 		"accepted_at": "string|null", "last_asked_at": "string|null"}
+	// The agents' requests: custom resources Claude Code set up (types.ts,
+	// ProposalCard, Proposal, ProposalAction and Setup).
+	sProposalCard = shape{"id": "string", "agent": "string", "kind": "string", "name": "string", "device": sIDName,
+		"sentence": sSentence, "created_at": "string"}
+	sProposalServer = shape{"kind": "string", "name?": "string", "url?": "string"}
+	sProposalAction = shape{"name": "string", "prompt": "string", "changes": "bool", "tool": "string", "arguments": "object",
+		"needs": "object", "limits?": "object", "gives": "object", "param_words": list{shape{"name": "string", "words": "string"}},
+		"needs_words": "string", "gives_words": "string", "tool_words": "string", "changes_words": "string"}
+	sProposal = shape{"id": "string", "agent": "string", "kind": "string", "name": "string", "device": sIDName,
+		"sentence": sSentence, "created_at": "string", "state": "string", "decided_at": "string|null",
+		"resource": nullable{sIDName}, "server": sProposalServer, "server_words": "string",
+		"actions": list{sProposalAction}, "notes": list{"string"}, "tried_words": "string"}
+	sSetup = shape{"proposal_id": "string", "agent": "string", "server": sProposalServer, "server_words": "string",
+		"actions": list{sProposalAction}, "approved_at": "string", "waiting": "string|null"}
 	sWaiting = shape{"requests": list{shape{"id": "string", "person": sPerson, "resource": sIDName, "device": sIDName,
 		"action": "string", "act_phrase": "string", "inputs": "object", "period": "string", "period_seconds": "number|null",
 		"time_words": "string", "allow_words": "string", "sentence": sSentence, "created_at": "string"}},
-		"connections": list{shape{"username": "string", "name": "string", "created_at": "string"}}}
+		"connections": list{shape{"username": "string", "name": "string", "created_at": "string"}},
+		"proposals?":  list{sProposalCard}}
 	sActivityItem = shape{"id": "string", "side": "string", "person": sPerson, "agent": "string",
 		"resource": shape{"id": "string|null", "name": "string"}, "action": "string", "act_phrase": "string",
 		"inputs": "object", "period": "string", "period_seconds": "number|null", "time_words": "string",
@@ -54,7 +69,7 @@ var (
 	sResource = shape{"id": "string", "name": "string", "kind": "string", "about": "string", "device": sIDName,
 		"actions": list{shape{"name": "string", "needs": "object", "gives": "object", "on": "bool", "held": "number",
 			"needs_words": "string", "gives_words": "string"}},
-		"shared": "number", "last_accessed_at": "string|null", "created_at": "string"}
+		"shared": "number", "last_accessed_at": "string|null", "created_at": "string", "setup?": nullable{sSetup}}
 	sResources = shape{"resources": list{sResource}}
 	sDevices   = shape{"devices": list{shape{"id": "string", "ident": "string", "name": "string", "online": "bool",
 		"last_seen": "string|null", "answer_requests": "bool", "agents": list{shape{"name": "string", "state": "string"}},
@@ -226,7 +241,7 @@ func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 	// Every room's page is the app.
 	for _, p := range []string{"/", "/welcome", "/requests", "/resources", "/resources/" + resID, "/people", "/people/dev",
 		"/rules", "/rules?rule=1", "/activity", "/activity/" + itemID, "/devices", "/devices/" + dev, "/devices/add",
-		"/settings", "/learn/sharing", "/learn/hop", "/learn/custom"} {
+		"/settings", "/learn/sharing", "/learn/hop", "/learn/custom", "/proposals/" + w.proposalID} {
 		status, text := get(p)
 		if status != 200 || !strings.Contains(text, `<div id="root"></div>`) {
 			t.Errorf("the page %s: %d %.80s", p, status, text)
@@ -260,6 +275,12 @@ func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 		{"An exchange", "/api/v1/activity?side=all&id=" + itemID, sActivity},
 		{"An exchange", "/api/v1/activity?resource=" + resID + "&person=dev&limit=50", sActivity},
 		{"An exchange", "/api/v1/grants?person=dev&resource=" + resID, sGrants},
+	}
+	if w.proposalID != "" { // the custom resources steps ran: their proposal's page reads it
+		reads = append(reads, struct {
+			room, path string
+			want       shape
+		}{"A proposal", "/api/v1/proposals/detail?id=" + url.QueryEscape(w.proposalID), sProposal})
 	}
 	seen := map[string]int{}
 	for _, r := range reads {

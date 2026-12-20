@@ -72,20 +72,21 @@ type person struct {
 
 // world is one end to end run: the server, Maya's devices and the people.
 type world struct {
-	t         *testing.T // the scenario running now
-	top       *testing.T // the whole run: its clean-ups end the processes
-	root, tmp string
-	url       string
-	db        string
-	server    *proc
-	p         map[string]*person
-	mac       *hopClient // Maya's MacBook: client-notes.md, resume-2026.pdf, design-drafts
-	home      *hopClient // Maya's Home server: project-atlas
-	mac2      *hopClient // a second device named MacBook, holding nothing
-	studio    *testDevice
-	app       string
-	agentPath string
-	google    *standIn // the stand-in Google every server of the run signs in with
+	t          *testing.T // the scenario running now
+	top        *testing.T // the whole run: its clean-ups end the processes
+	root, tmp  string
+	url        string
+	db         string
+	server     *proc
+	p          map[string]*person
+	mac        *hopClient // Maya's MacBook: client-notes.md, resume-2026.pdf, design-drafts
+	home       *hopClient // Maya's Home server: project-atlas
+	mac2       *hopClient // a second device named MacBook, holding nothing
+	studio     *testDevice
+	app        string
+	agentPath  string
+	google     *standIn // the stand-in Google every server of the run signs in with
+	proposalID string   // the agents' request of the custom resources steps, which walkApp walks
 }
 
 // proc is a process this run started; it is stopped by its process id.
@@ -745,7 +746,58 @@ type resource struct {
 		On   bool   `json:"on"`
 		Held int    `json:"held"`
 	} `json:"actions"`
-	Shared int `json:"shared"`
+	Shared int     `json:"shared"`
+	Setup  *setupJ `json:"setup"` // a custom resource Claude Code set up: what its device runs
+}
+
+// proposalCard is one of the agents' requests in Requests (ProposalCard).
+type proposalCard struct {
+	ID     string `json:"id"`
+	Agent  string `json:"agent"`
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Device struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"device"`
+	Sentence sentence `json:"sentence"`
+}
+
+// proposalAction is one action of a proposal or a setup, with hop's words.
+type proposalAction struct {
+	Name       string         `json:"name"`
+	Prompt     string         `json:"prompt"`
+	Changes    bool           `json:"changes"`
+	Tool       string         `json:"tool"`
+	Arguments  map[string]any `json:"arguments"`
+	ParamWords []struct {
+		Name  string `json:"name"`
+		Words string `json:"words"`
+	} `json:"param_words"`
+	ToolWords    string `json:"tool_words"`
+	ChangesWords string `json:"changes_words"`
+}
+
+// proposalJ is one proposal as its page reads it (Proposal).
+type proposalJ struct {
+	proposalCard
+	State    string `json:"state"`
+	Resource *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"resource"`
+	ServerWords string           `json:"server_words"`
+	Actions     []proposalAction `json:"actions"`
+	Notes       []string         `json:"notes"`
+	TriedWords  string           `json:"tried_words"`
+}
+
+// setupJ is the proposal a custom resource runs (Setup).
+type setupJ struct {
+	ProposalID string           `json:"proposal_id"`
+	Agent      string           `json:"agent"`
+	Actions    []proposalAction `json:"actions"`
+	Waiting    *string          `json:"waiting"`
 }
 
 type device struct {
@@ -825,6 +877,45 @@ func (w *world) waitingFor(who, asker, resource, action string) waitingRequest {
 	}
 	w.t.Fatalf("no request of %s on %s %s waits on %s", asker, action, resource, who)
 	return waitingRequest{}
+}
+
+// proposals is the agents' requests that wait on who (GET /api/v1/requests).
+func (w *world) proposals(who string) []proposalCard {
+	w.t.Helper()
+	var out struct {
+		Proposals []proposalCard `json:"proposals"`
+	}
+	w.as(who, "GET", "/api/v1/requests", nil).shaped(w.t, sWaiting).decode(w.t, &out)
+	return out.Proposals
+}
+
+// proposal is one proposal as its page reads it.
+func (w *world) proposal(who, id string) proposalJ {
+	w.t.Helper()
+	var p proposalJ
+	w.as(who, "GET", "/api/v1/proposals/detail?id="+url.QueryEscape(id), nil).shaped(w.t, sProposal).decode(w.t, &p)
+	return p
+}
+
+// decideProposal is Approve or Deny of a proposal, through via: a person's
+// web session (a username) or a client's local door (a *hopClient).
+func (w *world) decideProposal(via any, id, answer string) proposalJ {
+	w.t.Helper()
+	body := map[string]string{"proposal_id": id, "answer": answer}
+	var r reply
+	switch v := via.(type) {
+	case string:
+		r = w.as(v, "POST", "/api/v1/proposals/decide", body)
+	case *hopClient:
+		r = v.door("POST", "/api/v1/proposals/decide", body)
+	default:
+		w.t.Fatalf("decide a proposal through %T", via)
+	}
+	var out struct {
+		Proposal proposalJ `json:"proposal"`
+	}
+	r.shaped(w.t, shape{"proposal": sProposal}).decode(w.t, &out)
+	return out.Proposal
 }
 
 func (w *world) decide(who, id, answer string) activityItem {
@@ -1202,6 +1293,116 @@ func (c *hopClient) door(method, path string, body any) reply {
 	return send(t, req)
 }
 
+// ---- hop mcp: hop-device, as Claude Code starts it on the device ----
+
+// mcpSession is one hop mcp started as Claude Code starts hop-device: JSON-RPC
+// over its standard input and output, one message a line.
+type mcpSession struct {
+	c     *hopClient
+	in    io.WriteCloser
+	lines chan []byte
+	ended chan struct{}
+	kill  func() error
+	id    int
+}
+
+// deviceMCP starts hop mcp for the client, with its settings; its log goes
+// to the client's log. It is stopped at the end of the run.
+func (c *hopClient) deviceMCP() *mcpSession {
+	t := c.w.t
+	t.Helper()
+	logFile, err := os.OpenFile(c.log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(c.w.tmp, "bin", "hop-client"), "mcp")
+	cmd.Dir, cmd.Env, cmd.Stderr = c.dir, c.env(), logFile
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	m := &mcpSession{c: c, in: in, lines: make(chan []byte, 64), ended: make(chan struct{}), kill: cmd.Process.Kill}
+	go func() {
+		sc := bufio.NewScanner(out)
+		sc.Buffer(make([]byte, 1<<20), 8<<20)
+		for sc.Scan() {
+			m.lines <- append([]byte(nil), sc.Bytes()...)
+		}
+		close(m.lines)
+		cmd.Wait()
+		logFile.Close()
+		close(m.ended)
+	}()
+	c.w.top.Cleanup(m.stop)
+	return m
+}
+
+// call sends one request and reads lines until the reply with its id, for
+// 30 seconds at most.
+func (m *mcpSession) call(method string, params any) (result, rpcErr map[string]any) {
+	t := m.c.w.t
+	t.Helper()
+	m.id++
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.id, "method": method, "params": params})
+	if _, err := m.in.Write(append(b, '\n')); err != nil {
+		t.Fatalf("hop mcp %s: %v", method, err)
+	}
+	limit := time.After(30 * time.Second)
+	for {
+		select {
+		case line, ok := <-m.lines:
+			if !ok {
+				t.Fatalf("hop mcp ended before it answered %s", method)
+			}
+			var msg struct {
+				ID     any            `json:"id"`
+				Result map[string]any `json:"result"`
+				Error  map[string]any `json:"error"`
+			}
+			if err := json.Unmarshal(line, &msg); err != nil {
+				t.Fatalf("hop mcp wrote a line that is not JSON: %s", line)
+			}
+			if msg.ID == float64(m.id) {
+				return msg.Result, msg.Error
+			}
+		case <-limit:
+			t.Fatalf("hop mcp did not answer %s in 30 seconds", method)
+		}
+	}
+}
+
+// notify sends a notification, which is never answered.
+func (m *mcpSession) notify(method string) {
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": method})
+	m.in.Write(append(b, '\n'))
+}
+
+// tool is tools/call of one of hop-device's tools: its text, and isError.
+func (m *mcpSession) tool(name string, args any) (string, bool) {
+	t := m.c.w.t
+	t.Helper()
+	res, e := m.call("tools/call", map[string]any{"name": name, "arguments": args})
+	content, _ := res["content"].([]any)
+	if e != nil || len(content) != 1 {
+		t.Fatalf("%s: %v %v", name, res, e)
+	}
+	text, _ := content[0].(map[string]any)["text"].(string)
+	isError, _ := res["isError"].(bool)
+	return text, isError
+}
+
+// stop ends standard input, as Claude Code does when it quits, and waits.
+func (m *mcpSession) stop() {
+	m.in.Close()
+	select {
+	case <-m.ended:
+	case <-time.After(10 * time.Second):
+		m.kill()
+		<-m.ended
+	}
+}
+
 // ---- a test client: a device that registers custom resources ----
 
 type run struct {
@@ -1369,5 +1570,15 @@ func fakeAgentScript() map[string]any {
 		map[string]any{"when": "take your time", "text": "The notes are short.", "sleep_seconds": 6},    // a run long enough to try a move of the hop folder
 		map[string]any{"when": "think for a long time", "text": "Done thinking.", "sleep_seconds": 600}, // a run that only a stop or a limit ends
 		map[string]any{"when": "think a while", "sleep_seconds": 8},                                     // a write that saves its version 8 seconds in, unless stopped
-	}}
+	},
+		// Custom resources (custom_test.go): the connectors a listing run finds,
+		// and how a scoped run ends; the first entry whose words are in the
+		// action's prompt or name is taken.
+		"connectors": []any{map[string]any{"name": "claude.ai Google Calendar", "status": "connected"},
+			map[string]any{"name": "claude.ai Gmail", "status": "connected"}},
+		"custom": []any{
+			map[string]any{"when": "version two", "fields": map[string]string{"slots": "v2 10:00 to 10:30"}, "other_tools": []string{"create_event"}},
+			map[string]any{"when": "find the free times", "fields": map[string]string{"slots": "10:00 to 10:30"}, "other_tools": []string{"create_event", "list_events"}},
+			map[string]any{"when": "a broken call", "dry_args": map[string]any{"wrong": true}},
+		}}
 }
