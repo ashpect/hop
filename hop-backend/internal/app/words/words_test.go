@@ -178,3 +178,94 @@ func TestSentenceOf(t *testing.T) {
 		t.Errorf("no parts: %+v", got)
 	}
 }
+
+// The words of a custom resource an agent proposes (the custom resources
+// build, contract 5.7).
+
+func TestWords_Proposal(t *testing.T) {
+	add := Proposal("Claude Code", "add", "Calendar")
+	b, _ := json.Marshal(add.Parts)
+	for got, want := range map[string]string{
+		add.Text:  "Claude Code is requesting to add Calendar",
+		string(b): `[{"t":"Claude Code","m":"who"},{"t":" is requesting to "},{"t":"add","m":"act"},{"t":" "},{"t":"Calendar","m":"res"}]`,
+		Proposal("Claude Code", "change", "Calendar").Text: "Claude Code is requesting to change Calendar",
+	} {
+		if got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+}
+
+func TestWords_ParamWords(t *testing.T) {
+	n := func(v int) *int { return &v }
+	f := func(v float64) *float64 { return &v }
+	date := wire.Param{Name: "day", Type: "date"}
+	for got, want := range map[string]string{
+		ParamWords(date, wire.Limit{DaysBack: n(0), DaysAhead: n(60)}):                                            "a date, from today to 60 days ahead",
+		ParamWords(date, wire.Limit{DaysBack: n(0), DaysAhead: n(1)}):                                             "a date, from today to 1 day ahead",
+		ParamWords(date, wire.Limit{DaysBack: n(0), DaysAhead: n(0)}):                                             "a date: today only",
+		ParamWords(date, wire.Limit{DaysBack: n(7), DaysAhead: n(0)}):                                             "a date, from 7 days back to today",
+		ParamWords(date, wire.Limit{DaysBack: n(1), DaysAhead: n(30)}):                                            "a date, from 1 day back to 30 days ahead",
+		ParamWords(date, wire.Limit{}):                                                                            "a date, from today to 60 days ahead",
+		ParamWords(wire.Param{Name: "tray", Type: "number"}, wire.Limit{Least: f(1), Most: f(3)}):                 "a number from 1 to 3",
+		ParamWords(wire.Param{Name: "km", Type: "number"}, wire.Limit{Least: f(-0.5), Most: f(2.25)}):             "a number from -0.5 to 2.25",
+		ParamWords(wire.Param{Name: "n", Type: "number"}, wire.Limit{}):                                           "a number from 0 to 1000000",
+		ParamWords(wire.Param{Name: "length", Type: "one_of", Choices: []string{"15", "30", "60"}}, wire.Limit{}): "one of 15, 30 or 60",
+		ParamWords(wire.Param{Name: "size", Type: "one_of", Choices: []string{"small"}}, wire.Limit{}):            "one of small",
+	} {
+		if got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+}
+
+func TestWords_ToolWords(t *testing.T) {
+	for got, want := range map[string]string{
+		ToolWords("Google Calendar", "suggest_time", []string{"day", "length"}):          "Calls suggest_time in Google Calendar once. hop fills in day and length from the request.",
+		ToolWords("the server at printer.example.com", "paper_status", []string{"tray"}): "Calls paper_status in the server at printer.example.com once. hop fills in tray from the request.",
+		ToolWords("Notion", "notion-fetch", nil):                                         "Calls notion-fetch in Notion once, the same way each time.",
+	} {
+		if got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+}
+
+func TestWords_Renamed(t *testing.T) {
+	if got := Renamed("Work calendar"); got != "It will be called Work calendar." {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestWords_KeptNowChanges(t *testing.T) {
+	if got := KeptNowChanges("book a slot", "Google Calendar"); got != "book a slot now changes something in Google Calendar, and people who already hold it keep it." {
+		t.Errorf("got %q", got)
+	}
+}
+
+// ServerWords, NeedsWithLimits, ChangesWords, TriedWords, KeepsWorking,
+// PeopleKeep and TakesAway.
+func TestWords_TheOtherProposalWords(t *testing.T) {
+	n := func(v int) *int { return &v }
+	cal := wire.Needs{Kind: "params", Params: []wire.Param{{Name: "day", Type: "date"},
+		{Name: "length", Type: "one_of", Choices: []string{"15", "30", "60"}}}}
+	for got, want := range map[string]string{
+		ServerWords(wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}): "Google Calendar",
+		ServerWords(wire.ProposalServer{Kind: "connector", Name: "Notion"}):                    "Notion",
+		ServerWords(wire.ProposalServer{Kind: "url", URL: "https://printer.example.com/mcp"}):  "the server at printer.example.com",
+		ServerWords(wire.ProposalServer{Kind: "url", URL: "http://127.0.0.1:8123/mcp"}):        "the server at 127.0.0.1",
+		NeedsWithLimits(cal, map[string]wire.Limit{"day": {DaysBack: n(0), DaysAhead: n(60)}}): "day: a date, from today to 60 days ahead. length: one of 15, 30 or 60",
+		NeedsWithLimits(wire.Needs{Kind: "nothing"}, nil):                                      "Nothing",
+		ChangesWords("Google Calendar"):                                                        "This action changes something in Google Calendar.",
+		TriedWords("MacBook"):                                                                  "Tried on MacBook with sample values. Each call was stopped before it was sent.",
+		KeepsWorking("Calendar"):                                                               "Calendar keeps working as it is until you approve.",
+		PeopleKeep:                                                                             "People who already hold an action keep it.",
+		TakesAway([]string{"book a slot"}):                                                     "This change takes away book a slot, and every grant on it.",
+		TakesAway([]string{"book a slot", "cancel a slot"}):                                    "This change takes away book a slot and cancel a slot, and every grant on them.",
+		TakesAway([]string{"a", "b", "c"}):                                                     "This change takes away a, b and c, and every grant on them.",
+	} {
+		if got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+}
