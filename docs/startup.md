@@ -83,6 +83,8 @@ EOF
 
 With the fake model, the rule conversation answers only the sentences the script names, and the screen refuses only the texts it names.
 
+The fake agent can also stand in for a custom resource that Claude Code sets up (`hop mcp`, `docs/client.md`): `"connectors"` are the claude.ai connectors a listing run finds, and `"custom"` entries say how a dry run or a run of an action ends, by words of its prompt (`docs/internals.md`, 8.2). The end to end run's script has both.
+
 ## 4. Start the server
 
 ```bash
@@ -294,6 +296,10 @@ Constants in the code, not settings.
 | 10 wrong passwords for one account from one address in 15 minutes, or 100 from any | server |
 | The janitor sweeps every 10 seconds | server |
 | The client looks at the hop folder every 3 seconds | client |
+| 5 custom resources wait for the owner on one device; a device holds at most 20 custom resources, each with 1 to 8 actions | server; `hop mcp` |
+| A dry run of `hop mcp` takes 90 seconds at most; a custom run has 6 turns and 0.50 dollars, and the run limit of any run | client |
+| A waiting draft the server never got is dropped 2 minutes after it was sent | client |
+| A custom run sends at most 2000 characters a field and 30000 bytes of fields | client |
 
 ## Tests
 
@@ -339,6 +345,16 @@ HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeRealModel -v ./internal/age
 
 The first runs the CLI in a box against a fake model on `127.0.0.1:3943` (`HOP_FAKE_MODEL_ADDR` moves it), and costs nothing. The second asks the real model one question as your own Claude Code, which must be signed in.
 
+Two more hold a custom run (`docs/client.md`, "The scoped run"), with the real CLI under the real sandbox and the hop binary, built into the test's temp folder, as the hook's program:
+
+```bash
+cd hop-client
+go test -tags claude -run TestClaudeCustomWithAFakeModel -v ./internal/agent
+HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeCustomRealModel -v ./internal/agent
+```
+
+The first points the CLI at a scripted model on `127.0.0.1` and a stand-in MCP server on `127.0.0.1` written in the test, with `--no-session-persistence` and a fake `HOME`: it starts the CLI five times (the right call, a call with other arguments, a second call, a call of another tool, a dry run) and checks from the stand-in's log and the record that only the approved call went through, once. It costs nothing and touches no connector of yours. Run it after each Claude Code update: it is the check that the hook still holds. The second runs one action with the real model on the stand-in, as your own Claude Code, and is paid.
+
 ### The app
 
 ```bash
@@ -353,7 +369,7 @@ cd hop-frontend && npm run build && npx vitest run && npm run lint
 cd e2e && E2E=1 go test -count=1 -v -timeout 40m .
 ```
 
-It needs the app built (step 1) and MySQL as `root` with no password. It builds the server and the client itself, makes a database `hopv1_e2e_<random>` and drops it, and uses the ports 3951 to 3957. It takes about 6 minutes, most of it waiting for one minute grants and rules to end. It runs the servers with the fake model, a stand-in Google on a random port (`HOP_FAKE_GOOGLE`) and the built app, and the clients with the fake agent. `e2e/README.md` has its settings: `E2E_PORT_BASE`, `E2E_DEV_PORT`, `E2E_DB_PREFIX`, `E2E_DIR`, `E2E_KEEP`, `E2E_HOLD`, and `E2E_DEV_SERVER=1`, which also walks the app through its dev server.
+It needs the app built (step 1) and MySQL as `root` with no password. It builds the server and the client itself, makes a database `hopv1_e2e_<random>` and drops it, and uses the ports 3951 to 3957. It drives `hop mcp` of the MacBook's client as Claude Code would, over its standard input and output, to set up, run, change and deny a custom resource with the fake agent. It takes about 7 minutes, most of it waiting for one minute grants and rules to end. It runs the servers with the fake model, a stand-in Google on a random port (`HOP_FAKE_GOOGLE`) and the built app, and the clients with the fake agent. `e2e/README.md` has its settings: `E2E_PORT_BASE`, `E2E_DEV_PORT`, `E2E_DB_PREFIX`, `E2E_DIR`, `E2E_KEEP`, `E2E_HOLD`, and `E2E_DEV_SERVER=1`, which also walks the app through its dev server.
 
 ### A server of your own, in Docker
 

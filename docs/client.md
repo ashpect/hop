@@ -8,6 +8,7 @@ What it does, in one line each:
 - It registers each item at the top of the hop folder as a resource with read, ask and write, every action off.
 - It runs the requests the server hands it, after checking each one itself.
 - It runs ask and write in a fresh box with Claude Code, wrapped in macOS's sandbox.
+- It lets Claude Code on this Mac set up a custom resource (`hop mcp`, started by Claude Code as `hop-device`): it checks the draft, tries each action with every call stopped, keeps it, and sends a copy for the owner to approve anywhere. Once approved it registers it, and runs each request as one call of one tool, let through by its own check (`hop check-call`).
 - It serves the app on `127.0.0.1` and passes the app's calls on to the server as the owner: the local door.
 - It moves the device to another server when the owner asks in the app: Change server.
 - In Hop.app it moves the hop folder to another place on the same disk, and signs this Mac out, when the owner asks in the app.
@@ -24,6 +25,8 @@ Call the binary by its path. On a Mac that still has the old daemon installed, `
 | `hop run [--door 127.0.0.1:<port>] [--app <folder>] [--no-browser]` | Registers the hop folder, runs requests, serves the app. Runs until Ctrl-C. `--no-browser` opens nothing on this Mac: Change server's sign in page is then only linked in the app, and "Add resource" cannot open the hop folder |
 | `hop open [--door 127.0.0.1:<port>]` | Opens the app through the running `hop run`, in the browser |
 | `hop app [--door 127.0.0.1:<port>] [--app <folder>] [--no-browser]` | The client inside Hop.app: the door from the start, the sign in through the door, then the same work as `hop run`. Events on standard output; it ends when its standard input ends (below). `--no-browser` opens nothing on this Mac, as with `hop run`: the sign in page of step 1 in the browser is then only linked in the app. Hop.app never passes it; the end to end run does |
+| `hop mcp` | The MCP server Claude Code starts for this Mac, as `hop-device`: it sets up custom resources (below). JSON-RPC on standard input and output; it ends when standard input ends. Not for a person to run |
+| `hop check-call check <binding.json>` or `refuse` | The check of one call of a custom run, the program of Claude Code's hook in that run (below). Not for a person to run |
 | `hop help` | The commands |
 
 Every command takes `--home` (`HOP_CLIENT_HOME`) and `--folder` (`HOP_FOLDER`). The other settings are in `docs/startup.md`, "The client's settings". Before `hop init`, `hop run` says `This device is not set up yet. Run hop init first.`
@@ -51,7 +54,9 @@ In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mod
 | `config.json` | `{"server", "device_id", "ident", "name", "token", "username", "folder"}`. `folder` is the hop folder `hop init` or `hop app` set up. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password. Change server writes it again for the new server, with the same `folder`, and a move of the hop folder with the new one. `hop app` also keeps `"welcome": true` until steps 3 and 4 of setting up are done, and `"agent": true` when Claude Code was connected as the owner signed out; both are left out otherwise. A sign out keeps everything but `token` |
 | `door-secret` | The secret `hop open` puts in the address. A new one after each use. Removed when `hop run` ends |
 | `lock` | Held (an `flock`) by `hop run` and `hop app` while they run: one hop at a time with this home. Never removed |
-| `agents.json` | `{"claude-code": {"key_id": "...", "name": "hop"}}`: the id of the API key made when Claude Code was connected, and the name of the entry Connect added to Claude Code. Missing before the first Connect, `{}` after Disconnect |
+| `agents.json` | `{"claude-code": {"key_id": "...", "name": "hop", "device_name": "hop-device", "device_exe": "...", "device_home": "...", "device_folder": "..."}}`: the id of the API key made when Claude Code was connected, the name of the entry Connect added to Claude Code, and the `hop-device` entry it added with the hop binary, client home and hop folder it runs with (below). Missing before the first Connect, `{}` after Disconnect |
+| `custom/<device_id>.json` | The custom resources of this device, the store: for each, its key `.custom-<12 hex>`, its name, its live definition and a draft that waits for the owner (below). The folder is 0700. The device id is `config.json`'s, so another account, a removed device signed in again, or Change server starts a new, empty store; the old file stays |
+| `custom/<device_id>.lock` | The store's lock (an `flock`), taken only around a read, change and write |
 
 The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` unless `--folder` or `HOP_FOLDER` says otherwise at `hop init`, which makes it and keeps its place, so `hop run` needs no `--folder`. `hop app` chooses its own (below). Settings in Hop.app moves it: Change, then a folder, then "Move it" (`POST /local/v1/folder/move`, below). While the hop folder is missing (moved, renamed, or on a disk that is not connected), the client sends nothing: every resource, switch and grant stays as it is until the folder is back. An empty hop folder is different: its resources have left, and go.
 
@@ -59,7 +64,8 @@ The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` unless 
 
 - It calls the server once (`GET /api/v1/client/me`). A credential the server no longer knows (the device was removed) stops it.
 - Every 3 seconds it looks at the top of the hop folder and, when the list changed, sends the whole list (`PUT /api/v1/client/resources`). Each file or folder is one resource with read, ask and write. A file says `File · 14 KB`, a folder `Folder · 3 files`, counting what a copy would hold. Hidden items (a name that starts with a dot), links, and names longer than 180 characters are never resources. A file taken out of the folder leaves the list; its grants end and the rules about it stay and answer nothing (02, open point 4). While the hop folder itself is missing, nothing is sent (above).
-- It tells the server which agents are on this device (`PUT /api/v1/client/agents`), when it finds Claude Code.
+- The whole list also holds this device's live custom resources, from the store, each with the id of its proposal. Before each look it asks the server how its waiting drafts were answered (`GET /api/v1/client/proposals?ids=`) and makes an approved one live, so it is registered at the next look, every action off. A store that cannot be read sends nothing that round, and when the server refuses a list with custom resources it sends the files with the custom resources it took last: the files are never sent without the custom resources the server holds, which would make those go with their grants.
+- It tells the server which agents are on this device (`PUT /api/v1/client/agents`), when it finds Claude Code. While Claude Code is connected, it makes sure at its first round that Claude Code has `hop-device` with this binary, home and hop folder (below).
 - It polls for work (`GET /api/v1/client/work?wait=25&max=<free slots>&running=<id>,<id>`) and runs at most 4 requests at a time. The rest wait on the server. `running` names what the device holds, and the server answers which to stop (below).
 - It serves the app on the local door.
 
@@ -72,7 +78,7 @@ Nothing runs unless every check passes. A failed check posts `failed` with the r
 | This device's "Answer requests" switch is on | `halted`: `Answer requests is off on this device.` |
 | The request's id is 1 to 64 letters, digits or `-` (it becomes part of a file name) | `refused`: `This request has an id this device cannot use.` |
 | The resource is in this device's own list, as the same kind | `refused` |
-| The resource is a file or a folder | `refused`: `This client does not run custom resources yet.` |
+| A custom resource: the checks of "A custom action" below, in their order | `refused`: `This custom resource is not set up on this device.` and the others |
 | The action is read, ask or write, and it is on | `refused`: `The action read is switched off.` |
 | What was sent fits what the action needs, at most 4000 characters | `refused` |
 | For ask and write: Claude Code was connected through the app, and not disconnected since | `refused`: `Claude Code is not connected on this device.` |
@@ -86,6 +92,12 @@ The last check does not apply to the fake agent (`HOP_FAKE_AGENT`), which is for
 | read | Nothing. The client reads the file, or packs the folder into one zip | The file, or `<folder>.zip` with its entries under `<folder>/`. At most 50 MB |
 | ask | Claude Code, in a fresh box, with tools that only read | The answer as plain text |
 | write | Claude Code, in a fresh box, with tools that read and edit | Nothing but a name: the changed copy is kept under a hidden name until the server took the result, then put next to the original as `<name>.v2.md` (or `<folder>.v2/`, then `v3` and on). It becomes a resource of its own, every action off. The original is never touched. A run that changed nothing saves nothing and fails |
+
+### A custom action
+
+A custom resource runs here only when Claude Code set it up on this device and the owner approved it: its live definition is in the store. A custom resource registered another way (by hand, or by another client) is refused. The checks, in this order, each `refused` with its sentence (`docs/internals.md`, part 7): the key has a live definition (`This custom resource is not set up on this device.`); the action is in it; it is switched on; the server's needs and gives are the definition's (a change the server does not hold yet runs once this device has registered it); the inputs are exactly its params; each value fits its type; each value is within its limits (a date from today minus its days back to today plus its days ahead, by this Mac's date; a number from its least to its most), so `day` 61 days ahead is refused with `day must be a date from <today> to <60 days ahead>.`; Claude Code is connected.
+
+Then hop's code fills the tool's arguments from the values, makes a box (an empty working folder: the run reads no file), and for a connector lists Claude Code's connectors first (a listing run, no model call) to name every other one in the run's deny list. It runs one scoped `claude -p` (below), reads its record line by line, and checks it: one MCP server, the bound one, connected; exactly one call, of the bound tool, with exactly the filled arguments, let through by hop's check; its result not an error and not too big; the answer exactly the stated fields, each text of at most 2000 characters, all together at most 30000 bytes. Then it sends only the fields. Any miss fails the run with `run_failed` and a sentence of the owner's log; nothing of the run is sent, never an empty answer. A custom run is one of the 4 slots, with the same run limit.
 
 ### The run limit
 
@@ -151,13 +163,53 @@ So the owner's Claude Code gets an MCP server named `hop`, and sends requests to
 
 A Claude Code that already has a server named `hop` which this client did not add keeps it: that entry is the owner's. Connect then takes the next free name, `hop-2` up to `hop-5`. Connect on a Claude Code that this client already connected removes its own entry and key first, so there is always one of each. Two Connects at once run one after the other.
 
-Disconnect runs:
+After the http entry, Connect adds a second one, `hop-device` (below). Disconnect runs:
 
 ```text
+<claude> mcp remove --scope user hop-device
 <claude> mcp remove --scope user hop
 ```
 
-with the name Connect kept in `agents.json`. The key is revoked first: if that fails, nothing changes. It removes only the entry this client added. With no name kept (before any Connect, or an `agents.json` from an older client) it removes nothing from Claude Code. If the CLI cannot be found, the name stays in `agents.json`, and the next Connect or Disconnect removes that entry. Removing the device in the app revokes the key too.
+with the names Connect kept in `agents.json`, `hop-device` first. The key is revoked first: if that fails, nothing changes. It removes only the entry this client added. With no name kept (before any Connect, or an `agents.json` from an older client) it removes nothing from Claude Code. If the CLI cannot be found, the name stays in `agents.json`, and the next Connect or Disconnect removes that entry. Removing the device in the app revokes the key too.
+
+### `hop-device` and `hop mcp`
+
+Connect also adds this, so Claude Code can set up custom resources on this Mac:
+
+```text
+<claude> mcp add --transport stdio --scope user hop-device -e HOP_CLIENT_HOME=<the client home> -e HOP_FOLDER=<the hop folder> -- <the real path of this hop binary> mcp
+```
+
+When `hop-device` is taken by an entry the owner made, it takes `hop-device-2` up to `hop-device-5`. The name, the binary, the home and the folder are kept in `agents.json`. At the first round of `hop run` or `hop app` while Claude Code is connected, the client compares them with its own, and when Hop.app or the hop folder moved it removes its old entry and adds it again; `hop app` before its hop folder adds nothing yet. Disconnect, a sign out and Change server remove it before the http entry (Change server then adds both again: four calls). A failure is logged, `Claude Code could not add hop-device; custom resources cannot be set up from Claude Code`, and Connect still succeeds.
+
+`hop mcp` is what Claude Code starts from that entry, as its child. It needs no running client: it reads `config.json`, `agents.json` and the store, and calls the server with the device credential. It has two tools. `hop_propose_resource` takes a draft (a name, one MCP server, 1 to 8 actions, each one call of one tool with a prompt, typed params, an argument template and the fields that come back: `docs/internals.md`, 4.13), and:
+
+1. checks its form, with the server's own rules among them, and this Mac (signed in; Claude Code connected and found);
+2. asks the server how its waiting drafts were answered, and checks the names in the store;
+3. for a claude.ai connector, lists Claude Code's connectors (no model call); then for each action runs a dry run: the scoped run with sample values, whose call hop's check refuses before it is sent. It checks from the record that the server connected, the tool is there, and the call carried exactly the template filled with the sample values. Each dry run gets a box in the system's temp folder, removed after it, and 90 seconds;
+4. keeps the draft in the store, waiting, with a new proposal id, and sends a copy to the server (`POST /api/v1/client/proposals`). A refusal of the server takes it back; no answer keeps it, and it is dropped 2 minutes later when the server never got it.
+
+Its answer to Claude Code is one plain reason it can fix (`hop did not take this draft: ... Fix it and call hop_propose_resource again.`), or that the owner sees it in Requests. `hop_device_resources` lists this Mac's custom resources with their drafts, so a later Claude Code session can send a change (`replaces`). A change waits beside the live one, which keeps running as it is; on Approve the new one takes its place, whole, and every action that keeps its name keeps its switch and grants; on Deny nothing changes.
+
+The runs of `hop mcp` get only `HOME` and `USER` of its environment, so a Claude Code session's own `ANTHROPIC_BASE_URL` or token never reach them; they run as `hop app`'s would. It logs only names, never a draft, a prompt or arguments.
+
+### The scoped run, and `hop check-call`
+
+A custom run and a dry run are one `claude -p`, built in one place (`agent.Claude.ScopedCommand`, `hop-client/internal/agent/scoped.go`), inside `sandbox-exec` with an empty working folder:
+
+```text
+/usr/bin/sandbox-exec -p <profile> -D HOME=<home> -D CLI=<the CLI's folder> -D BOX=<box> -D TMP=<run temp> -D HOOK=<this hop binary> \
+  <claude> -p --model haiku --tools "" \
+    --permission-mode dontAsk --permission-prompts none --restricted \
+    --no-session-persistence --disable-slash-commands \
+    --max-turns 6 --max-budget-usd 0.50 --output-format stream-json --verbose \
+    --json-schema <the stated fields> --append-system-prompt <hop's words and the approved prompt> \
+    --settings <the hook, and for a connector the deny list of the others> \
+    [--disallowedTools <the server's other tools>] \
+    [--strict-mcp-config --mcp-config <a url server, named custom>]
+```
+
+The filled arguments come on standard input between marker lines, as data. The environment is a boxed run's, with `MCP_CONNECTION_NONBLOCKING=0` and `MCP_CONNECT_TIMEOUT_MS=30000`. No `--safe-mode` (it drops MCP servers) and no `--allowedTools`: the only way a call goes through is the hook, a `PreToolUse` hook in `--settings` whose program is this hop binary, `hop check-call`, with `"onFailure": "block"`. In a real run it lets through exactly the call in `<run temp>/binding.json` (the tool and the filled arguments), once; any other call, and a second one, is refused before it is sent. In a dry run (`check-call refuse`) every call is refused. The sandbox lets exactly that one file start (`(allow process-exec (literal (param "HOOK")))`), and a url server on this Mac its port. A hook that cannot start refuses too. Every refusal and every tool error still ends the run with `success`, so hop reads the record, not the last line, to tell them apart.
 
 ### A run
 
@@ -482,6 +534,8 @@ The lines of a stop, a new version and the cleaner. None holds a question or an 
 | `a box could not be made` (a warning) | `err` |
 | `left-overs found` | `boxes`, `partial copies`, `new versions waiting` |
 
+The lines of custom resources, which name a resource and never hold a prompt, a draft or arguments: `a custom resource waits for the owner` (`name`, `kind`), `a custom resource is approved` (`name`), `a custom resource is left out of the registration` (a warning, `name`, `problem`), `the server refused a custom resource; the last custom resources it took are kept` (a warning, `err`), `the answers to custom resources could not be read; trying again` (a warning), `the store of custom resources could not be written` (a warning), `the hop server did not confirm a custom resource; it stays waiting` (a warning, `name`), `Claude Code has hop-device` (`as`), and `Claude Code could not add hop-device; custom resources cannot be set up from Claude Code` (a warning). A custom run is logged as any run: `run request=<id> resource=<name> action=<action> outcome=...`.
+
 ## Its tests
 
 `docs/startup.md`, "Tests". The client's tests use a fake hop server and the fake agent; two of them run the real `/usr/bin/sandbox-exec` with harmless commands. The fake server records `running`, can answer `stop`, `taken` and `now`, and can leave them out as an old server does.
@@ -503,3 +557,5 @@ The tests of the stop, the run limit, the hidden version and the cleaner, in `in
 | `TestBoxRootIsPerHome` | Two homes give two roots `hop-boxes-<16 hex>`; a home reached through a link gives the same root; a root removed while the client idles is made again; a root that is a link or open to others: no box, the run fails |
 | `TestBoxIsRemoved` | The box goes after each run (the id `no-change`) |
 | `TestNextVersionCountsHiddenVersions` (`internal/box`) | With `.hop-new-x.notes.v2.md` there, the next version is `notes.v3.md` |
+
+The tests of custom resources (`docs/internals.md`, 9.5): in `internal/client`, `custom_test.go` (the draft's refusals, the template, the limits, the samples, the store, the answers, the watcher's rules), `customrun_test.go` (the checks in order, the record's checks R1 to R15 and the dry run's), `checkcall_test.go`, `mcp_test.go` (`hop mcp` with the fake agent and the fake server) and five tests of `hop-device` in `door_agents_test.go`; in `internal/agent`, `TestScopedCommand_Shapes` (the command lines, settings and sandbox profile, word for word), `TestReadRecord` and `TestFake_Custom`. Behind the build tag `claude`, never in the gate, `TestClaudeCustomWithAFakeModel` starts the real Claude Code CLI with a scripted model on this computer, a stand-in MCP server on 127.0.0.1, hop built for the hook and the real sandbox, and checks that only the approved call goes through, once (`docs/startup.md`, "Tests").
