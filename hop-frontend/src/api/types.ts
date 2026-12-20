@@ -78,7 +78,7 @@ export interface ActivityItem {
   question_no: number | null;   // in only
   budget: number;
   result: StoredResult | null;
-  told: string | null;          // what the asker was told when it did not go through
+  told: string | null;          // what the asker was told when it did not go through, or why a result that ran was not handed over
   line: Sentence;
   created_at: string; decided_at: string | null; done_at: string | null;
 }

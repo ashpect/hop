@@ -6,19 +6,11 @@
 import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import type { ActivityItem } from "../api/types";
-import { answeredBy, askedBy, dayLabel, noQuestion, outcome, preview, questionNo, rowWhat, rowWho } from "../lib/activity";
+import { answeredBy, askedBy, dayLabel, foot, noQuestion, outcome, preview, questionNo, rowWhat, rowWho } from "../lib/activity";
 import { clock } from "../lib/time";
 import { upperFirst } from "../lib/words";
 import { AgentMark, Avatar, Icon } from "./marks";
 import { Words } from "./Sentence";
-
-/** the foot of the answer: what never left, or that nothing ran */
-function foot(i: ActivityItem): string {
-  if (i.side === "out") return "";
-  const o = outcome(i);
-  if (o === "stop" || o === "wait") return "Nothing ran and nothing went back.";
-  return o === "ok" && i.action === "ask" ? "The file itself never left." : "";
-}
 
 /** the two sides of one exchange */
 export function ExchangeTalk({ i }: { i: ActivityItem }) {
@@ -47,7 +39,7 @@ export function ExchangeTalk({ i }: { i: ActivityItem }) {
         <span className="x-label">{answeredBy(i)}</span>
         <div className={"x-bubble " + o}>
           <span className="x-back"><Words text={preview(i)} /></span>
-          {f && <span className="x-foot">{f}</span>}
+          {f && <span className="x-foot"><Words text={f} /></span>}
         </div>
       </div>
     </>

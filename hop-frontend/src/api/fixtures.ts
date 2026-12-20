@@ -40,13 +40,16 @@ const oneOf = (name: string, choices: string[]) => ({ name, type: "one_of" as co
 const fields = (...fs: [string, string][]): Gives => ({ kind: "fields", fields: fs.map(([name, about]) => ({ name, about })) });
 
 // What a told sentence is for each reason (contract part 2, words.Told).
-function told(reason: string | null): string | null {
+export function told(reason: string | null): string | null {
   if (!reason) return null;
   if (reason === "screen") return "The question was refused.";
   if (reason === "budget") return "No questions left this week.";
   if (reason === "not_connected" || reason === "connection_removed") return "You are not connected to this person.";
   if (reason === "unreachable") return "The owner's device cannot be reached right now.";
   if (reason === "run" || reason === "screen_error") return "The request could not be completed.";
+  if (reason === "taken_back") return "Taken back by the asker.";
+  if (reason === "timeout") return "The request ran out of time on the owner's device. Nothing was sent.";
+  if (reason === "not_delivered") return "The result was not picked up within 24 hours.";
   return "Denied by the owner.";
 }
 
@@ -194,6 +197,11 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     req({ id: "a-dev-atlas", person: "dev", resource: "res-atlas", resource_name: "project-atlas", action: "write", inputs: { instruction: "Add the March numbers to the plan." }, state: "denied", reason: "owner", basis: "owner",
       created_at: at(-372), decided_at: at(-371) }),
     req({ id: "e-sana-atlas", person: "sana", resource: "res-atlas", resource_name: "project-atlas", action: "read", state: "denied", reason: "rule", basis: "rule", rule: 3, created_at: at(-26 * H), decided_at: at(-26 * H) }),
+    // taken back by the asker: one while it waited, so its card is gone, and one that ran, whose answer the owner keeps
+    req({ id: "t-priya-book", person: "priya", resource: "res-book", resource_name: "book-notes.md", action: "ask", inputs: { question: "Which book should I read next?" }, state: "failed", reason: "taken_back",
+      created_at: at(-50 * H), decided_at: at(-50 * H + 4), done_at: at(-50 * H + 4) }),
+    req({ id: "t-dev-notes", person: "dev", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "What did we agree on pricing?" }, state: "ran", reason: "taken_back", basis: "owner", question_no: 1,
+      created_at: at(-52 * H), decided_at: at(-52 * H + 1), done_at: at(-52 * H + 2), result: { kind: "text", text: "A fixed monthly fee, reviewed in June." } }),
     req({ id: "o-ashish-design", side: "out", person: "ashish", agent: "Claude Code", resource_name: "design-notes.md", action: "ask", inputs: { question: "Which fonts did we pick?" }, state: "ran",
       created_at: at(-90), decided_at: at(-90), done_at: at(-89), result: { kind: "text", text: "Newsreader for headings and Instrument Sans for the rest." } }),
     req({ id: "y-ashish-notes", person: "ashish", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "Who is the contact at client A?" }, state: "ran", basis: "grant", grant: 30, question_no: 3,
