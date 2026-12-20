@@ -717,7 +717,7 @@ task() {
     -H "MCP-Protocol-Version: 2026-07-28" -H "Mcp-Method: $2" -d @-
 }
 task $DEV_KEY server/discover '{}' | jq -c .result
-# {"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{},"extensions":{"io.modelcontextprotocol/tasks":{}}},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"hop","version":"1.0.0"}}}
+# {"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"hop","version":"1.0.0"}},"capabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}},"tools":{}},"resultType":"complete","supportedVersions":["2026-07-28"]}
 ```
 
 The methods are `server/discover`, `ping`, `tools/list` (the same two tools as the older protocol, word for word), `tools/call`, `tasks/get`, `tasks/update` (it changes nothing) and `tasks/cancel`. `hop_offers` always answers at once.
@@ -727,9 +727,9 @@ The methods are `server/discover`, `ping`, `tools/list` (the same two tools as t
 ```bash
 task $DEV_KEY tools/call '{"name": "hop_request", "arguments": {"person": "maya", "resource": "client-notes.md", "action": "write", "instruction": "add a line that you reviewed it"}}' | tee $OUT | jq .result
 # {
-#   "resultType": "task", "taskId": "<uuid>", "status": "working",
-#   "statusMessage": "Access request not approved yet.",
-#   "createdAt": "...", "lastUpdatedAt": "...", "ttlMs": null, "pollIntervalMs": 5000
+#   "createdAt": "...", "lastUpdatedAt": "...", "pollIntervalMs": 5000,
+#   "resultType": "task", "status": "working", "statusMessage": "Access request not approved yet.",
+#   "taskId": "<uuid>", "ttlMs": null
 # }
 TASK=$(jq -r .result.taskId $OUT)
 ```
@@ -767,11 +767,11 @@ task $DEV_KEY tools/call '{"name": "hop_request", "arguments": {"person": "maya"
 TASK=$(jq -r .result.taskId $OUT)
 sleep 3; task $DEV_KEY tasks/get "{\"taskId\": \"$TASK\"}" | jq .result
 # {
-#   "resultType": "complete", "taskId": "<uuid>", "status": "completed",
-#   "createdAt": "...", "lastUpdatedAt": "...", "ttlMs": null, "pollIntervalMs": 2000,
-#   "result": {"content": [{"type": "text", "text": "Client A launches on 14 March."}],
+#   "createdAt": "...", "lastUpdatedAt": "...", "pollIntervalMs": 2000,
+#   "result": {"content": [{"text": "Client A launches on 14 March.", "type": "text"}],
 #              "structuredContent": {"request_id": "<uuid>", "state": "ran", "said": "",
-#                                    "result": {"kind": "text", "text": "Client A launches on 14 March."}}}
+#                                    "result": {"kind": "text", "text": "Client A launches on 14 March."}}},
+#   "resultType": "complete", "status": "completed", "taskId": "<uuid>", "ttlMs": null
 # }
 ```
 
@@ -788,7 +788,7 @@ task $MAYA_KEY tasks/get "{\"taskId\": \"$TASK\"}" | jq -c .error
 # {"code":-32021,"message":"Missing required client capability","data":{"requiredCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}}      (400)
 curl -s -X POST $HOP/mcp -H "Authorization: Bearer $DEV_KEY" -H "Content-Type: application/json" \
   -H "MCP-Protocol-Version: 2027-01-01" -d '{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}' | jq -c .error
-# {"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2027-01-01"}}      (400)
+# {"code":-32022,"message":"Unsupported protocol version","data":{"requested":"2027-01-01","supported":["2026-07-28"]}}      (400)
 ```
 
 | Case | HTTP | Error |
