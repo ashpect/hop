@@ -305,6 +305,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                     replyHandler(["path": NSNull()], nil)
                 }
             }
+        case .update:
+            replyHandler(startUpdate(), nil)
         }
     }
 
@@ -401,6 +403,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         item.title = inApplications ? "Open at Login" : "Open at Login (move Hop to Applications first)"
         item.state = SMAppService.mainApp.status == .enabled ? .on : .off
         return inApplications
+    }
+
+    // MARK: Update Hop (hop-mac/README.md, "Update Hop")
+
+    var updating = false  // one start only: a second ask answers that it started
+
+    // The installer inside this Hop (build.sh puts install.sh there) replaces it once it has quit. Its
+    // text is read now and handed to the helper: the app's own folder is about to be replaced, and a copy
+    // in a file could be changed by another program before it runs. Never an installer that was downloaded.
+    func startUpdate() -> [String: Any] {
+        if updating { return ["started": true] }
+        let app = Bundle.main.bundleURL
+        let dir = app.deletingLastPathComponent().standardizedFileURL.path
+        if let why = updateRefusal(inApplications: inApplications, name: app.lastPathComponent,
+                                   writable: FileManager.default.isWritableFile(atPath: dir), dir: dir) {
+            child.writeLog(Data("hop update: refused: \(why)\n".utf8))
+            return ["started": false, "message": why]
+        }
+        do {
+            guard let installer = Bundle.main.url(forResource: "install", withExtension: "sh") else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let text = try String(contentsOf: installer, encoding: .utf8)
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", updateScript, "hop-update", String(getpid()), text, dir, logURL.path]
+            // Its own environment: the system's PATH, never one the shell was started with.
+            p.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory()]
+            let fd = open(logURL.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)  // appends, so the lines of Hop's quit stay
+            let log = fd >= 0 ? FileHandle(fileDescriptor: fd, closeOnDealloc: true) : FileHandle.nullDevice
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = log
+            p.standardError = log
+            try p.run()
+        } catch {
+            child.writeLog(Data("hop update: could not start: \(error.localizedDescription)\n".utf8))
+            return ["started": false, "message": couldNotUpdate]
+        }
+        updating = true
+        child.writeLog(Data("hop update: Hop quits, then the installer inside it updates the Hop in \(dir)\n".utf8))
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)  // the page shows "Updating…" first
+            NSApp.terminate(nil)  // the normal quit: the child stops as on Quit Hop
+        }
+        return ["started": true]
     }
 
     // MARK: the main menu

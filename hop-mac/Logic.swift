@@ -75,11 +75,16 @@ enum Ask: Equatable {
     case login           // {"ask":"login"}: is Open at Login on, and can it be
     case setLogin(Bool)  // {"login":true} or {"login":false}
     case folder          // {"ask":"folder"}: the system's folder picker
+    case update          // {"update":true}: Hop updates itself with the installer inside it, then quits
 
     init?(_ body: Any?) {
         guard let o = body as? [String: Any], o.count == 1 else { return nil }
         if let n = o["login"] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() {  // true, not 1
             self = .setLogin(n.boolValue)
+            return
+        }
+        if let n = o["update"] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID(), n.boolValue {  // true only
+            self = .update
             return
         }
         switch o["ask"] as? String {
@@ -89,3 +94,33 @@ enum Ask: Equatable {
         }
     }
 }
+
+// Update Hop (hop-mac/README.md, "Update Hop").
+let couldNotUpdate = "Hop could not start the update."
+
+// Why this Hop cannot update itself where it sits, or nil when it can: install.sh replaces <dir>/Hop.app.
+func updateRefusal(inApplications: Bool, name: String, writable: Bool, dir: String) -> String? {
+    if !inApplications { return "Move Hop to your Applications folder first, then update it." }
+    if name != "Hop.app" { return "Rename this app to Hop, then update it." }
+    if !writable { return "This account cannot change \(dir), so Hop cannot update itself there." }
+    return nil
+}
+
+// The helper that updates Hop once this Hop has quit, run as /bin/sh -c updateScript hop-update
+// <pid> <installer> <dir> <log>: $1 this Hop's pid, $2 the text of the installer inside this Hop, $3 the
+// folder Hop sits in, $4 the log. $2 is the only code it runs, with open and the alert; the others are
+// only data. It waits at most 60 seconds for Hop to quit.
+let updateScript = #"""
+n=0
+while kill -0 "$1" 2>/dev/null; do
+  n=$((n + 1))
+  if [ "$n" -gt 120 ]; then echo "hop update: Hop did not quit, so nothing was changed"; exit 1; fi
+  sleep 0.5
+done
+echo "hop update: Hop quit; its installer runs"
+if ! HOP_INSTALL_DIR="$3" /bin/sh -c "$2" install.sh; then
+  echo "hop update: the installer did not finish; the Hop that is there opens again"
+  if [ -d "$3/Hop.app" ]; then open "$3/Hop.app"; fi
+  osascript -e 'on run argv' -e 'display alert "Hop could not update itself." message ("The Hop you had is still there. What went wrong is in the log: " & item 1 of argv)' -e 'end run' "$4" >/dev/null 2>&1 || true
+fi
+"""#

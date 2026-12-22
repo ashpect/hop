@@ -40,11 +40,23 @@ import WebKit
     expect(ask(#"{"ask":"login"}"#) == .login, "asks login")
     expect(ask(#"{"ask":"folder"}"#) == .folder, "asks folder")
     expect(ask(#"{"login":true}"#) == .setLogin(true) && ask(#"{"login":false}"#) == .setLogin(false), "sets login")
+    expect(ask(#"{"update":true}"#) == .update, "asks update")
     for bad in [#"{"login":1}"#, #"{"login":"true"}"#, #"{"ask":"other"}"#, #"{"ask":5}"#, #"{"ask":"login","login":true}"#,
-                #"{"open":"/"}"#, "{}", "[]", #""login""#, "null"] {
+                #"{"open":"/"}"#, "{}", "[]", #""login""#, "null", #"{"update":false}"#, #"{"update":1}"#,
+                #"{"update":"true"}"#, #"{"update":true,"ask":"login"}"#] {
         expect(ask(bad) == nil, "refuses \(bad)")
     }
     failed += checkAsk(door: door)
+
+    expect(updateRefusal(inApplications: false, name: "Hop.app", writable: true, dir: "/Users/maya/Downloads")
+        == "Move Hop to your Applications folder first, then update it.", "an update outside Applications")
+    expect(updateRefusal(inApplications: true, name: "Hop 2.app", writable: true, dir: "/Applications")
+        == "Rename this app to Hop, then update it.", "an update of a Hop with another name")
+    expect(updateRefusal(inApplications: true, name: "Hop.app", writable: false, dir: "/Applications")
+        == "This account cannot change /Applications, so Hop cannot update itself there.", "an update where this account cannot write")
+    expect(updateRefusal(inApplications: true, name: "Hop.app", writable: true, dir: "/Applications") == nil, "an update from Applications")
+    expect(Bundle.main.url(forResource: "install", withExtension: "sh") != nil, "install.sh is inside the app")
+    failed += checkUpdateScript()
 
     if CommandLine.arguments.count > 2 { failed += checkChild(URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL) }
 
@@ -81,8 +93,70 @@ import WebKit
     } else {
         failed.append("hopAsk login from the door: \(String(describing: r))")
     }
-    for (page, m) in [("http://127.0.0.1:5000/settings", #"{ask: "nothing"}"#), ("http://127.0.0.1:5001/", #"{ask: "login"}"#)] {
+    for (page, m) in [("http://127.0.0.1:5000/settings", #"{ask: "nothing"}"#), ("http://127.0.0.1:5001/", #"{ask: "login"}"#),
+                      ("http://127.0.0.1:5001/", "{update: true}")] {
         if case .failure = ask(from: page, m) {} else { failed.append("hopAsk answered \(m) from \(page)") }
+    }
+    return failed
+}
+
+// The update's helper (updateScript) with a stand-in installer, a stand-in open and a stand-in alert, in
+// a folder whose name holds spaces, a quote and $HOME: it waits for the pid, runs the installer with
+// HOP_INSTALL_DIR, and only when the installer fails opens the Hop that is there and shows the alert with
+// the log's path. Its output is read, not printed. Nothing real is updated, opened or shown.
+@MainActor func checkUpdateScript() -> [String] {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("hop check \(getpid()) it's $HOME")
+    defer { try? fm.removeItem(at: root) }
+    let bin = root.appendingPathComponent("bin")
+    try? fm.createDirectory(at: bin, withIntermediateDirectories: true)
+    for (name, file) in [("open", "OPENED"), ("osascript", "ALERTED")] {  // each keeps its last argument
+        let f = bin.appendingPathComponent(name)
+        try? "#!/bin/sh\nfor a in \"$@\"; do last=$a; done\nprintf '%s' \"$last\" > \"$\(file)\"\n"
+            .write(to: f, atomically: true, encoding: .utf8)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f.path)
+    }
+    let log = root.appendingPathComponent("the log").path
+    var failed: [String] = []
+    for ok in [true, false] {
+        let apps = root.appendingPathComponent("Apps \(ok)"), said = root.appendingPathComponent("said \(ok)")
+        let opened = root.appendingPathComponent("opened \(ok)"), alerted = root.appendingPathComponent("alerted \(ok)")
+        try? fm.createDirectory(at: apps.appendingPathComponent("Hop.app"), withIntermediateDirectories: true)
+        // The installer, played: it says where it was told to install, or "early" while the pid still runs.
+        let installer = """
+            if kill -0 "$WAITED" 2>/dev/null; then echo early > "$SAID"; else printf '%s' "$HOP_INSTALL_DIR" > "$SAID"; fi
+            exit \(ok ? 0 : 3)
+            """
+        let hop = Process()  // plays this Hop, which quits a moment later
+        hop.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        hop.arguments = ["0.3"]
+        let helper = Process(), out = Pipe()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.standardOutput = out
+        helper.standardError = out
+        do {
+            try hop.run()
+            let pid = String(hop.processIdentifier)
+            helper.arguments = ["-c", updateScript, "hop-update", pid, installer, apps.path, log]
+            helper.environment = ["PATH": bin.path + ":/usr/bin:/bin", "WAITED": pid, "SAID": said.path,
+                                  "OPENED": opened.path, "ALERTED": alerted.path]
+            try helper.run()
+        } catch {
+            failed.append("the update's helper did not run: \(error)")
+            continue
+        }
+        let lines = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        helper.waitUntilExit()
+        let s = try? String(contentsOf: said, encoding: .utf8), o = try? String(contentsOf: opened, encoding: .utf8)
+        let a = try? String(contentsOf: alerted, encoding: .utf8)
+        if s != apps.path { failed.append("the update's installer (ok \(ok)) was told \(String(describing: s))") }
+        if ok ? o != nil : o != apps.appendingPathComponent("Hop.app").path {
+            failed.append("the update's helper opened \(String(describing: o)) (ok \(ok))")
+        }
+        if ok ? a != nil : a != log { failed.append("the update's alert named \(String(describing: a)) (ok \(ok))") }
+        let want = "hop update: Hop quit; its installer runs\n"
+            + (ok ? "" : "hop update: the installer did not finish; the Hop that is there opens again\n")
+        if lines != want { failed.append("the update's helper said \(lines.debugDescription) (ok \(ok))") }
     }
     return failed
 }

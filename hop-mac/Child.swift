@@ -103,7 +103,7 @@ final class Child {
         }
     }
 
-    private func writeLog(_ data: Data) {
+    func writeLog(_ data: Data) {
         let fm = FileManager.default
         if let size = (try? fm.attributesOfItem(atPath: logURL.path))?[.size] as? Int, size > 5 << 20 {
             try? log?.close()

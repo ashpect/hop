@@ -37,6 +37,9 @@ xcrun swiftc -O -swift-version 6 -warnings-as-errors -o "$work/icon" "$mac/icon.
 "$work/icon" "$work/AppIcon.iconset"
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 
+echo "==> the installer, for Update Hop"
+cp "$root/install.sh" "$app/Contents/Resources/install.sh"
+
 echo "==> Info.plist (version $version)"
 cp "$mac/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
