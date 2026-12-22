@@ -8,7 +8,8 @@
 # marked as downloaded. A download made here in the terminal is not marked, so
 # Hop opens at once. macOS still scans it for known malware.
 # HOP_INSTALL_DIR puts it somewhere other than Applications.
-# A Hop signed by an Apple developer is replaced only by one that the same developer signed.
+# A Hop signed by an Apple developer is replaced only by one that the same developer signed,
+# and never by an older one.
 set -eu
 
 # quit_first: stops here while Hop runs.
@@ -23,6 +24,16 @@ quit_first() {
 team() {
   [ -d "$1" ] || return 0
   codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p' | grep -E '^[A-Z0-9]{10}$' || true
+}
+
+# version <app>: its version, such as 1.0.210, or nothing.
+version() {
+  plutil -extract CFBundleShortVersionString raw -o - "$1/Contents/Info.plist" 2>/dev/null || true
+}
+
+# older <a> <b>: version a is lower than b, number by number (1.0.99 is lower than 1.0.210).
+older() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$1" ]
 }
 
 # Everything runs from the last line, so a script cut off on its way does nothing.
@@ -58,7 +69,8 @@ main() {
   trap 'hdiutil detach -quiet "$tmp/mnt" 2>/dev/null || true; rm -rf "$tmp" "$dir/.Hop.app.new"' EXIT
 
   echo "Downloading Hop..."
-  curl -fsSL --retry 3 -o "$tmp/Hop.dmg" "$url"
+  # A download that stalls for a minute fails: after Update Hop nobody is there to stop it.
+  curl -fsSL --retry 3 --connect-timeout 20 --speed-limit 1024 --speed-time 60 -o "$tmp/Hop.dmg" "$url"
   mkdir "$tmp/mnt"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$tmp/mnt" "$tmp/Hop.dmg"
 
@@ -71,9 +83,13 @@ main() {
     echo "The new Hop is not signed by the same developer as the Hop that is here. Nothing was changed." >&2
     exit 1
   fi
+  if [ -n "$old" ] && older "$(version "$dir/.Hop.app.new")" "$(version "$dir/Hop.app")"; then
+    echo "The new Hop is older than the Hop that is here. Nothing was changed." >&2
+    exit 1
+  fi
   quit_first # again: Hop may have been opened during the download
   if [ -e "$dir/Hop.app" ] && ! mv "$dir/Hop.app" "$dir/.Hop.app.old"; then
-    echo "macOS did not let this terminal replace the Hop in $dir. Drag that Hop to the Trash, then run this again." >&2
+    echo "macOS did not let the Hop in $dir be replaced. Nothing was changed. Drag that Hop to the Trash, then install Hop again." >&2
     exit 1
   fi
   if ! mv "$dir/.Hop.app.new" "$dir/Hop.app"; then

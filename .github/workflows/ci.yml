@@ -222,3 +222,8 @@ jobs:
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/open" && chmod +x "$RUNNER_TEMP/bin/open"
           PATH="$RUNNER_TEMP/bin:$PATH" HOP_INSTALL_DIR="$RUNNER_TEMP/apps" sh install.sh
           "$RUNNER_TEMP/apps/Hop.app/Contents/MacOS/Hop" --check
+          # again over the Hop that is there, the way Update Hop always goes: it is replaced, nothing is left beside it
+          before=$(stat -f %i "$RUNNER_TEMP/apps/Hop.app")
+          PATH="$RUNNER_TEMP/bin:$PATH" HOP_INSTALL_DIR="$RUNNER_TEMP/apps" sh install.sh
+          test "$(stat -f %i "$RUNNER_TEMP/apps/Hop.app")" != "$before"
+          test "$(ls -A "$RUNNER_TEMP/apps")" = Hop.app
