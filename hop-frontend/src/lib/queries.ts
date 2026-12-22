@@ -7,7 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import type { ActivityQuery, GrantsQuery } from "../api";
 import { errorText } from "../api/http";
-import type { LoginItem } from "../api/types";
+import type { FolderPick, LoginItem } from "../api/types";
 import { toast } from "../components/Toast";
 import { signOut } from "./auth";
 import { askShell, hasDoor, hasShell, useMode } from "./mode";
@@ -33,6 +33,16 @@ export const useLoginItem = () =>
 export const useServerChange = (enabled: boolean) =>
   useQuery({ queryKey: ["server-change"], queryFn: api.serverChange, enabled,
     refetchInterval: (q) => (q.state.data?.state === "waiting" ? 2000 : false) });
+
+/** Copy or Link under Add resource, in the Hop app: the Mac's folder panel,
+    then the door. The toast's words, or "" when the panel was closed with no
+    folder; a refusal throws the door's own sentence. */
+export async function addFolder(how: "copy" | "link", hopFolder: string): Promise<string> {
+  const r = await askShell<FolderPick>({ ask: "folder" });
+  if (!r?.path) return "";
+  if (how === "link") return `Linked ${(await api.linkFolder(r.path)).name}.`;
+  return `Copied ${(await api.copyFolder(r.path)).name} into ${hopFolder}.`;
+}
 
 /** a change. A failure shows the server's own words. */
 export function useChange<V, T>(fn: (v: V) => Promise<T>, onDone?: (t: T, v: V) => void) {

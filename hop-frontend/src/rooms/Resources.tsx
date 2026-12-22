@@ -5,13 +5,17 @@
 // resource up. Grouped by device, the current device first; custom
 // resources first, then one "Files" row per device that opens and closes,
 // four files at a time. No switches in the list: a row opens the resource.
+// In the Hop app "Add resource" offers two ways (linked folders contract 4):
+// copy a folder into the hop folder, or link one where it is.
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import { errorText } from "../api/http";
 import type { Resource } from "../api/types";
-import { useChange, useDevices, useLocal, useResources } from "../lib/queries";
-import { hasDoor, useMode } from "../lib/mode";
-import { filesRow, groupByDevice, hasMore, isOn, shownFiles, tabCounts, type View } from "../lib/resources";
+import { addFolder, useChange, useDevices, useLocal, useResources } from "../lib/queries";
+import { hasDoor, hasShell, useMode } from "../lib/mode";
+import { filesRow, groupByDevice, hasMore, isLinked, isOn, placeOf, shownFiles, tabCounts, type View } from "../lib/resources";
 import { folderName, homeWords } from "../lib/server";
 import { ago } from "../lib/time";
 import { useNow } from "../lib/useTick";
@@ -28,14 +32,16 @@ const People = ({ n }: { n: number }) => (
   </span>
 );
 
-function Row({ r, view, now, inner }: { r: Resource; view: View; now: number; inner?: boolean }) {
+/** place: where a linked folder is, when this Mac's door says so */
+function Row({ r, view, now, inner, place }: { r: Resource; view: View; now: number; inner?: boolean; place: string }) {
   const on = r.actions.filter((a) => a.on);
   const live = isOn(r);
   const name = (
     <div className={"c1" + (inner ? " in" : "")}>
       <Thing r={r} />
       <Link className={"row-name" + (live || view === "off" ? "" : " off")} to={`/resources/${r.id}`}>{r.name}</Link>
-      <span className="row-meta">{r.about}</span>
+      {isLinked(r) && <span className="pill down tag">Linked</span>}
+      <span className="row-meta">{r.about}{place && ` · in ${place}`}</span>
     </div>
   );
   if (view === "off")
@@ -127,6 +133,29 @@ function CustomAdd({ onClose, claudeOff }: { onClose: () => void; claudeOff: boo
   );
 }
 
+/** the two ways of Add resource in the Hop app (design: linked folders, board
+    1): two real buttons in one card, each opening the Mac's folder panel, and
+    the door's sentence under them when it refuses. hop is the hop folder's name. */
+export function AddWays({ hop, busy, err, choose, close }: { hop: string; busy: boolean; err: string; choose: (how: "copy" | "link") => void; close: () => void }) {
+  return (
+    <div id="add-ways" className="add-ways" onKeyDown={(e) => e.key === "Escape" && close()}>
+      <div role="group" aria-label="Add resource" className="ways">
+        <button type="button" className="way" disabled={busy} onClick={() => choose("copy")}>
+          <span className="way-name">{Icon.copy()}Copy it into {hop}</span>
+          <span className="way-line">hop clones the folder</span>
+          <span className="way-gives">Read, ask and write</span>
+        </button>
+        <button type="button" className="way" disabled={busy} onClick={() => choose("link")}>
+          <span className="way-name">{Icon.link()}Link a folder where it is</span>
+          <span className="way-line">It stays where it is.</span>
+          <span className="way-gives">Read and ask. Never write</span>
+        </button>
+      </div>
+      {err && <div className="say-red" role="alert">{err}</div>}
+    </div>
+  );
+}
+
 export function Resources() {
   const now = useNow();
   const mode = useMode();
@@ -145,6 +174,33 @@ export function Resources() {
     () => toast(`Drop a file or a folder into ${local ? homeWords(local.hop_folder) : "the hop folder on your Mac"}. It shows here with every action on.`, "ok"),
   );
   const open = useChange((_: void) => api.openFolder());
+  // In the Hop app, Add resource opens the two ways instead; closed by default.
+  const qc = useQueryClient();
+  const shellHere = hasShell();
+  const addBtn = useRef<HTMLButtonElement>(null);
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [addErr, setAddErr] = useState("");
+  const close = () => {
+    setAdding(false);
+    setAddErr("");
+    addBtn.current?.focus();
+  };
+  const choose = async (how: "copy" | "link", hop: string) => {
+    setBusy(true);
+    setAddErr("");
+    try {
+      const said = await addFolder(how, hop);
+      if (said) {
+        close();
+        toast(said, "ok");
+        void qc.invalidateQueries();
+      }
+    } catch (e) {
+      setAddErr(errorText(e)); // the door's own sentence
+    }
+    setBusy(false);
+  };
   if (resources.error) return <Failed error={resources.error} />;
   if (!list) return null;
 
@@ -154,6 +210,7 @@ export function Resources() {
   const shown = groups.filter((g) => g.custom.length + g.files.length > 0);
   const searching = !!q.trim();
   const folder = local ? folderName(local.hop_folder) : "";
+  const hop = folder || "hop-shared";
 
   return (
     <main className="page wide">
@@ -175,12 +232,16 @@ export function Resources() {
               {Icon.search()}
               <input type="search" aria-label="Find a resource or a file" placeholder="Find a resource or a file" value={q} onChange={(e) => setQ(e.target.value)} />
             </label>
-            <MainButton style={{ padding: "0 20px 0 16px", gap: 8 }} disabled={add.isPending} onClick={() => add.mutate(undefined)}>
+            <MainButton ref={addBtn} style={{ padding: "0 20px 0 16px", gap: 8 }} disabled={add.isPending}
+              aria-expanded={shellHere ? adding : undefined} aria-controls={adding ? "add-ways" : undefined}
+              onClick={() => (!shellHere ? add.mutate(undefined) : adding ? close() : setAdding(true))}
+              onKeyDown={(e) => e.key === "Escape" && adding && close()}>
               {Icon.plus()}Add resource
             </MainButton>
             <SecondButton onClick={() => setParams({ add: "custom" })}>Add a custom resource</SecondButton>
           </div>
         </div>
+        {adding && <AddWays hop={hop} busy={busy} err={addErr} choose={(how) => void choose(how, hop)} close={close} />}
         {groups.length > 0 && (
           <nav aria-label="Your devices" className="jump">
             <span>Your devices:</span>
@@ -216,7 +277,7 @@ export function Resources() {
                 <span style={{ flex: "0 0 110px" }}>{view === "off" ? "" : "Last accessed"}</span>
                 <span style={{ flex: "0 0 20px" }} />
               </div>
-              {g.custom.map((r) => <Row key={r.id} r={r} view={view} now={now} />)}
+              {g.custom.map((r) => <Row key={r.id} r={r} view={view} now={now} place="" />)}
               {g.files.length > 0 && (
                 <>
                   <div className={"row" + (open ? " open-band" : "")}>
@@ -235,7 +296,7 @@ export function Resources() {
                       {open ? Icon.down("#27211A") : Icon.right("#27211A")}
                     </button>
                   </div>
-                  {open && shownFiles(g, all, q).map((r) => <Row key={r.id} r={r} view={view} now={now} inner />)}
+                  {open && shownFiles(g, all, q).map((r) => <Row key={r.id} r={r} view={view} now={now} inner place={placeOf(r, local?.links)} />)}
                   {open && hasMore(g, q) && (
                     <div className="more-row">
                       <LinkButton className="small" aria-expanded={all} onClick={() => setMore({ ...more, [g.id]: !all })}>

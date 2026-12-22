@@ -223,6 +223,18 @@ button.row-name { padding: 0; border: 0; background: none; cursor: pointer; }
 .nothing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; padding: 10px 22px; border: 1px dashed var(--control); border-radius: 16px; }
 .nothing span { font-family: var(--serif); font-style: italic; font-size: 16px; color: var(--body); }
 @container (max-width: 700px) { .glance-cols { display: none !important; } .row { flex-wrap: wrap; } }
+/* a linked folder's small pill, and Add resource in the Hop app: copy or link, two columns of one card */
+.pill.tag { flex: none; padding: 2px 9px; font-size: 12px; }
+.add-ways { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 6px; }
+.add-ways .say-red { margin: 0; }
+.ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--card); border: 1px solid var(--edge); border-radius: 16px; overflow: hidden; }
+.way { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 18px 22px; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.way + .way { border-left: 1px solid var(--rule); }
+.way:hover:not(:disabled) { background: var(--quiet); }
+.way:focus-visible { outline-offset: -3px; } /* inside the card, which clips what is outside it */
+.way-name { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+.way-line { font-size: 13.5px; color: var(--body); }
+.way-gives { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--green-text); }
 
 /* ---- 5.8 the detail page ---- */
 .back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13.5px; font-weight: 600; color: var(--accent-deep); }

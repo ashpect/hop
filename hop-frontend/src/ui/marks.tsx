@@ -70,6 +70,8 @@ export const Icon = {
   info: (s = 20) => <svg {...svg} width={s} height={s} viewBox="0 0 24 24" strokeWidth="1.7" color="#8F3E1D" style={{ flex: "none" }}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.6v.1" /></svg>,
   hopIn: () => <svg {...svg} width="18" height="18" viewBox="0 0 24 24" strokeWidth="2" color="#3E7A52"><path d="M6 6l12 12M18 9v9H9" /></svg>,
   hopOut: () => <svg {...svg} width="18" height="18" viewBox="0 0 24 24" strokeWidth="2" color="#B04E26"><path d="M6 18L18 6M9 6h9v9" /></svg>,
+  copy: () => <svg {...svg} width="18" height="18" viewBox="0 0 24 24" strokeWidth="1.7" color="#27211A" style={{ flex: "none" }}><rect x="8" y="8" width="13" height="13" rx="2" /><path d="M4 16a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1" /></svg>,
+  link: () => <svg {...svg} width="18" height="18" viewBox="0 0 24 24" strokeWidth="1.7" color="#27211A" style={{ flex: "none" }}><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>,
 };
 
 /** a resource's tile: the folder or file icon, or a custom resource's initial on its tint */

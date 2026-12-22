@@ -1,14 +1,18 @@
 // The pop-up on Resources (design: CustomAdd): /resources?add=custom opens a
 // real dialog, a pointer (custom resources contract 7.7): it says what to tell
 // Claude Code, and starts no run and sends nothing. And what Resources says
-// when the owner has nothing in it yet.
-import { describe, expect, it } from "vitest";
+// when the owner has nothing in it yet. And, in the Hop app, Add resource's two
+// ways, copy or link, and a linked folder's row (linked folders contract 4).
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeWorld } from "../api/fixtures";
 import type { LocalStatus, Resource } from "../api/types";
 import type { Mode } from "../lib/mode";
+import { addFolder } from "../lib/queries";
 import { renderPage } from "../lib/testPage";
 import { setUpSentence } from "../lib/words";
-import { Resources } from "./Resources";
+import { AddWays, Resources } from "./Resources";
+
+afterEach(() => vi.unstubAllGlobals());
 
 const { resources } = await makeWorld().api.resources();
 const local = await makeWorld().api.localStatus();
@@ -63,5 +67,100 @@ describe("Resources with nothing in it", () => {
   it("keeps the other empty lines", () => {
     const off = resources.map((r) => ({ ...r, actions: r.actions.map((a) => ({ ...a, on: false })) }));
     expect(page("/resources", { kind: "fixtures" }, off, local).words).toContain("Nothing is shared yet.");
+  });
+});
+
+// the Hop app's shell, answering the folder panel with path (null: cancelled)
+const shell = (path: string | null) => {
+  const postMessage = vi.fn(async (_: unknown) => ({ path }));
+  vi.stubGlobal("webkit", { messageHandlers: { hopAsk: { postMessage } } });
+  return postMessage;
+};
+const addButton = (html: string) => html.match(/<button type="button" class="btn btn-main [^>]*>/)![0];
+
+describe("Add resource in the Hop app", () => {
+  it("opens a chooser, closed at first", () => {
+    shell(null);
+    const { html, words } = page("/resources", { kind: "fixtures" }, resources, local);
+    expect(addButton(html)).toContain('aria-expanded="false"');
+    expect(words).toContain("Add resource Add a custom resource");
+    expect(html).not.toContain("add-ways");
+  });
+  it("is unchanged outside the Hop app: it opens the hop folder", () => {
+    const { html } = page("/resources", { kind: "fixtures" }, resources, local);
+    expect(addButton(html)).toBe('<button type="button" class="btn btn-main " style="padding:0 20px 0 16px;gap:8px">');
+  });
+  const ways = (o: { err?: string; busy?: boolean } = {}) =>
+    renderPage(<AddWays hop="hop-shared" busy={!!o.busy} err={o.err ?? ""} choose={() => {}} close={() => {}} />, { kind: "client", status: local });
+  it("has two ways, each a real button, with their words", () => {
+    const { html, words } = ways();
+    expect(words).toBe("Copy it into hop-shared hop clones the folder Read, ask and write Link a folder where it is It stays where it is. Read and ask. Never write");
+    expect(html.match(/<button type="button" class="way">/g)).toHaveLength(2);
+    expect(html).toContain('<div role="group" aria-label="Add resource" class="ways">');
+    expect(html).not.toContain("say-red");
+    expect(ways({ busy: true }).html.match(/<button type="button" class="way" disabled="">/g)).toHaveLength(2);
+  });
+  it("says the door's refusal under the two ways, in red", () => {
+    const { html } = ways({ err: "That folder is linked already." });
+    expect(html).toMatch(/<\/div><div class="say-red" role="alert">That folder is linked already.<\/div><\/div>$/);
+  });
+  it("names the hop folder by its own name", () => {
+    const words = renderPage(<AddWays hop="shared-with-hop" busy={false} err="" choose={() => {}} close={() => {}} />, { kind: "fixtures" }).words;
+    expect(words).toContain("Copy it into shared-with-hop hop clones the folder");
+  });
+
+  // the real door calls, with fetch answering as the door does
+  const door = (status: number, body: string) => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, body: JSON.parse(init.body as string) });
+      return new Response(body, { status });
+    });
+    return calls;
+  };
+  it("Copy: the folder panel, then the door's copy, and the toast's words", async () => {
+    const ask = shell("/Users/maya/code/project-atlas");
+    const calls = door(200, '{"status":"copied","name":"project-atlas"}');
+    expect(await addFolder("copy", "hop-shared")).toBe("Copied project-atlas into hop-shared.");
+    expect(ask).toHaveBeenCalledWith({ ask: "folder" });
+    expect(calls).toEqual([{ url: "/local/v1/copy", body: { folder: "/Users/maya/code/project-atlas" } }]);
+  });
+  it("Link: the folder panel, then the door's link, and the toast's words", async () => {
+    shell("/Users/maya/code/project-atlas");
+    const calls = door(200, '{"status":"linked","name":"project-atlas"}');
+    expect(await addFolder("link", "hop-shared")).toBe("Linked project-atlas.");
+    expect(calls).toEqual([{ url: "/local/v1/links", body: { folder: "/Users/maya/code/project-atlas" } }]);
+  });
+  it("calls nothing when the panel is cancelled, and throws the door's sentence when it refuses", async () => {
+    shell(null);
+    const calls = door(200, "{}");
+    expect(await addFolder("link", "hop-shared")).toBe("");
+    expect(calls).toEqual([]);
+    shell("/Users/maya/Desktop");
+    door(400, "That folder holds your hop folder. Link a folder beside it.");
+    await expect(addFolder("link", "hop-shared")).rejects.toThrow("That folder holds your hop folder. Link a folder beside it.");
+  });
+});
+
+describe("a linked folder's row", () => {
+  const site = resources.find((r) => r.id === "res-atlas-site")!;
+  const drafts = resources.find((r) => r.id === "res-drafts")!;
+  const two = [site, drafts];
+  it("has the pill Linked after its name, and where it is on this Mac", () => {
+    const { words, html } = page("/resources", { kind: "fixtures" }, two, local);
+    expect(words).toContain("project-atlas-site Linked Folder · 64 files · in ~/code/project-atlas-site");
+    expect(html).toContain('<span class="pill down tag">Linked</span>');
+  });
+  it("keeps the rows of the hop folder as they are", () => {
+    const { words } = page("/resources", { kind: "fixtures" }, two, local);
+    expect(words).toContain("design-drafts Folder · 128 files Read");
+    expect(words.match(/Linked/g)).toHaveLength(1);
+  });
+  it("on the website and on another Mac: the pill, and no place", () => {
+    const web = page("/resources", { kind: "standalone" }, two).words;
+    expect(web).toContain("project-atlas-site Linked Folder · 64 files Read");
+    expect(web).not.toContain(" · in ");
+    const other = { ...local, device: { id: "dev-home", ident: "hop@maya-home-server", name: "Home server" }, links: [] };
+    expect(page("/resources", { kind: "fixtures" }, two, other).words).not.toContain(" · in ");
   });
 });

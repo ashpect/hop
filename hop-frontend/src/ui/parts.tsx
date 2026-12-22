@@ -1,12 +1,12 @@
 // Buttons, links and the frame of a room (hop-design.md 5.3, 4.3, 5.8, 5.12).
 // No filled dark buttons, no underlined links.
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { errorText } from "../api/http";
 import { folderName, homeWords } from "../lib/server";
 import { Icon } from "./marks";
 
-type B = ButtonHTMLAttributes<HTMLButtonElement>;
+type B = ComponentProps<"button">; // with ref, which React 19 passes on as a prop
 
 /** Allow, Approve, Accept, Send, Connect: a white pill with an ink outline */
 export const MainButton = ({ className, ...p }: B) => <button type="button" className={`btn btn-main ${className ?? ""}`} {...p} />;
