@@ -315,7 +315,7 @@ curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -
 # {"resources":[{"key":"calendar","id":"<uuid>","name":"Calendar","actions":[{"name":"find a free slot","on":false}]}]}
 ```
 
-One call carries the whole list: a new key is a new resource, every action off (decision 37); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name. A name is unique among the owner's resources; a taken name gets the device's name after it, as `Calendar (Studio Mac)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
+One call carries the whole list: a new key is a new resource, every action on (decision 37); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name. A name is unique among the owner's resources; a taken name gets the device's name after it, as `Calendar (Studio Mac)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
 
 | Part | Rule |
 |---|---|
@@ -635,7 +635,7 @@ mcp $DEV_KEY hop_request '{"person": "maya", "resource": "client-notes.md", "act
 # A new version was saved as client-notes.v2.md.
 ```
 
-The new version is a resource of its own on the MacBook, every action off. The original is not touched.
+The new version is a resource of its own on the MacBook, every action on. The original is not touched.
 
 ### Refused: an action that is off, and the owner's Deny
 
@@ -784,7 +784,7 @@ curl -s "$HOP/api/v1/client/proposals?ids=c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55" 
 # {"proposals":[{"id":"c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55","state":"approved"}]}
 ```
 
-Errors of decide: 400 `Invalid JSON payload`, 400 `proposal_id is required`, 400 `answer must be approve or deny`, 404 `proposal not found`, 409 `this proposal is no longer waiting`. The device learns the answer on its next look, makes its draft live and registers it with `proposal`, every action off; the resource's `setup` then shows what it runs:
+Errors of decide: 400 `Invalid JSON payload`, 400 `proposal_id is required`, 400 `answer must be approve or deny`, 404 `proposal not found`, 409 `this proposal is no longer waiting`. The device learns the answer on its next look, makes its draft live and registers it with `proposal`, every action on; the resource's `setup` then shows what it runs:
 
 ```bash
 curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -H "Content-Type: application/json" -d '{"resources": [

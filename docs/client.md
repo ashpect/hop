@@ -5,7 +5,7 @@ Hop's own client for a device: one Go binary, `hop`, in `hop-client/`, with the 
 What it does, in one line each:
 
 - It signs the owner in on this device and keeps the device's credential.
-- It registers each item at the top of the hop folder as a resource with read, ask and write, every action off.
+- It registers each item at the top of the hop folder as a resource with read, ask and write, every action on.
 - It runs the requests the server hands it, after checking each one itself.
 - It runs ask and write in a fresh box with Claude Code, wrapped in macOS's sandbox.
 - It lets Claude Code on this Mac set up a custom resource (`hop mcp`, started by Claude Code as `hop-device`): it checks the draft, tries each action with every call stopped, keeps it, and sends a copy for the owner to approve anywhere. Once approved it registers it, and runs each request as one call of one tool, let through by its own check (`hop check-call`).
@@ -42,7 +42,7 @@ An address that is plain `http` and not on this Mac or a home network (`localhos
 2. It prints `To sign in, open <address>` and `and approve the code HOP-XXXXXX.`, and opens the address (unless `--no-browser`). The address is the app's page `/device?code=HOP-XXXXXX`. The owner signs in there, if needed, and clicks Approve. Nothing is typed: the code is in the address.
 3. It polls (`POST /api/v1/device/poll`) until the owner approves. Denied: `The sign in was denied in the browser.` Too late: `The code has expired. Run hop init again.`
 4. It adds the device (`POST /api/v1/devices`) and keeps its credential.
-5. It makes the hop folder and prints `This device is hop@maya-macbook. Put a file or a folder in <hop folder> to share it; every action starts off.`
+5. It makes the hop folder and prints `This device is hop@maya-macbook. Put a file or a folder in <hop folder> to share it: your connections can request it, and nothing is given until you allow it.`
 
 A device's identifier is `hop@<username>-<device name>`, fixed when it joins. A second device of the same name gets a number: `hop@maya-macbook-2`. Rename in the app changes the shown name only.
 
@@ -65,7 +65,7 @@ The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` unless 
 
 - It calls the server once (`GET /api/v1/client/me`). A credential the server no longer knows (the device was removed) stops it.
 - Every 3 seconds it looks at the top of the hop folder and, when the list changed, sends the whole list (`PUT /api/v1/client/resources`). Each file or folder is one resource with read, ask and write. A file says `File · 14 KB`, a folder `Folder · 3 files`, counting what a copy would hold. Hidden items (a name that starts with a dot), links, and names longer than 180 characters are never resources. A file taken out of the folder leaves the list; its grants end and the rules about it stay and answer nothing (02, open point 4). While the hop folder itself is missing, nothing is sent (above).
-- The whole list also holds this device's live custom resources, from the store, each with the id of its proposal. Before each look it asks the server how its waiting drafts were answered (`GET /api/v1/client/proposals?ids=`) and makes an approved one live, so it is registered at the next look, every action off. A store that cannot be read sends nothing that round, and when the server refuses a list with custom resources it sends the files with the custom resources it took last: the files are never sent without the custom resources the server holds, which would make those go with their grants.
+- The whole list also holds this device's live custom resources, from the store, each with the id of its proposal. Before each look it asks the server how its waiting drafts were answered (`GET /api/v1/client/proposals?ids=`) and makes an approved one live, so it is registered at the next look, every action on. A store that cannot be read sends nothing that round, and when the server refuses a list with custom resources it sends the files with the custom resources it took last: the files are never sent without the custom resources the server holds, which would make those go with their grants.
 - It tells the server which agents are on this device (`PUT /api/v1/client/agents`), when it finds Claude Code. While Claude Code is connected, it makes sure at its first round that Claude Code has `hop-device` with this binary, home and hop folder (below).
 - It polls for work (`GET /api/v1/client/work?wait=25&max=<free slots>&running=<id>,<id>`) and runs at most 4 requests at a time. The rest wait on the server. `running` names what the device holds, and the server answers which to stop (below).
 - It serves the app on the local door.
@@ -92,7 +92,7 @@ The last check does not apply to the fake agent (`HOP_FAKE_AGENT`), which is for
 |---|---|---|
 | read | Nothing. The client reads the file, or packs the folder into one zip | The file, or `<folder>.zip` with its entries under `<folder>/`. At most 50 MB |
 | ask | Claude Code, in a fresh box, with tools that only read | The answer as plain text |
-| write | Claude Code, in a fresh box, with tools that read and edit | Nothing but a name: the changed copy is kept under a hidden name until the server took the result, then put next to the original as `<name>.v2.md` (or `<folder>.v2/`, then `v3` and on). It becomes a resource of its own, every action off. The original is never touched. A run that changed nothing saves nothing and fails |
+| write | Claude Code, in a fresh box, with tools that read and edit | Nothing but a name: the changed copy is kept under a hidden name until the server took the result, then put next to the original as `<name>.v2.md` (or `<folder>.v2/`, then `v3` and on). It becomes a resource of its own, every action on. The original is never touched. A run that changed nothing saves nothing and fails |
 
 ### A custom action
 
@@ -372,7 +372,7 @@ Settings has a part "Server": the server's address and Change server. The door d
 
 1. `POST /local/v1/server/change` with the other server's address. The door starts the sign in there (`POST /api/v1/device/start`), opens the page that approves it in a new tab of the browser (not with `hop run --no-browser`), and answers at once with the change: `waiting`.
 2. The owner signs in on that page, if needed, and approves this device. Meanwhile the app reads the change every 2 seconds (`GET /local/v1/server/change`), says `Waiting for you to approve this device on <address>.`, links the page again, and has Stop waiting (`POST /local/v1/server/stop`).
-3. Once the owner has answered there, the change can no longer be stopped. Approved: the client adds the device on the new server (`POST /api/v1/devices`) and writes the new `config.json`, with the same hop folder. From then on the door passes the app's calls on to the new server, and the watcher and the runner start again there: the hop folder is registered there, every action off, and work is polled there. A run in the middle is stopped, and its result goes nowhere: never to the new server, which did not hand it out. If Claude Code was connected, its key is revoked on the old server, which is told Claude Code is not connected there any more, when that server can be reached; the entry this client added is removed, and Connect adds one for the new server, with a key of the new server. Then the change is `done`.
+3. Once the owner has answered there, the change can no longer be stopped. Approved: the client adds the device on the new server (`POST /api/v1/devices`) and writes the new `config.json`, with the same hop folder. From then on the door passes the app's calls on to the new server, and the watcher and the runner start again there: the hop folder is registered there, every action on, and work is polled there. A run in the middle is stopped, and its result goes nowhere: never to the new server, which did not hand it out. If Claude Code was connected, its key is revoked on the old server, which is told Claude Code is not connected there any more, when that server can be reached; the entry this client added is removed, and Connect adds one for the new server, with a key of the new server. Then the change is `done`.
 4. The app loads Settings again, at the new server, and says once: `This device is still listed on <old address>. Remove it there if you no longer use that server.` The old server keeps the old device until the owner removes it there.
 
 Denied, too late, or a server that cannot be reached: the change is `failed`, with the reason in plain words, and nothing has changed. Until `config.json` is written, the device stays on its server and goes on working there. The app shows the reason over the address it tried, to try again or to keep this server.

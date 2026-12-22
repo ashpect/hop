@@ -23,7 +23,7 @@ How it works today is in `docs/`; `docs/internals.md` is the exact fit between t
 
 Hop lets other people's agents use what a person shares, only as far as that person allows.
 
-- **A resource** is something an owner shares: a file or a folder in the hop folder of a device, or a custom resource. **An action** is what may be done with it: read, ask and write for a file or folder. Every action starts switched off; on only makes it requestable.
+- **A resource** is something an owner shares: a file or a folder in the hop folder of a device, or a custom resource. **An action** is what may be done with it: read, ask and write for a file or folder. Every action starts switched on, which only makes it requestable; switching one off hides it.
 - **A device** is one install of the client, set up when the owner signs in on it. **The client** on each device registers that device's resources, runs the requests the server hands it, and serves the app. The owner's app is the UI for the client.
 - **A request** is only the asking: an agent asks for one action on one resource of one of its owner's connections. The server decides. Only a grant lets a request through. With no grant, the newest rule that covers the moment answers for the owner; with no rule the request waits and the owner is asked. Allow makes a grant, Deny refuses. A rule is the owner's answer given in advance to a grant request.
 - An allowed request runs on the device that holds the resource. Read hands back a copy. Ask and write run Claude Code in a fresh box: a throwaway copy of the resource, wrapped in macOS's sandbox. Ask sends back only an answer; write saves a new version next to the original.

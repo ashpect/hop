@@ -150,7 +150,7 @@ and approve the code HOP-XXXXXX.
 Open that address in the browser, sign in as Maya if it asks (it comes back to the page), and click "Approve this device". Without `--no-browser`, `hop init` opens it itself. It then prints:
 
 ```text
-This device is hop@maya-macbook. Put a file or a folder in /tmp/hop-try/maya-hop to share it; every action starts off.
+This device is hop@maya-macbook. Put a file or a folder in /tmp/hop-try/maya-hop to share it: your connections can request it, and nothing is given until you allow it.
 ```
 
 `HOP_CLIENT_HOME` and `HOP_FOLDER` keep this try away from the defaults, `~/.hop-client` and `~/Desktop/hop-shared`. Give the same two to every `hop` command of this device.
@@ -163,7 +163,7 @@ printf '# Project Atlas\n' > /tmp/hop-try/maya-hop/project-atlas/README.md
 printf 'Client A launches on 14 March.\n' > /tmp/hop-try/maya-hop/client-notes.md
 ```
 
-Each item at the top of the hop folder becomes a resource with read, ask and write, every action off.
+Each item at the top of the hop folder becomes a resource with read, ask and write, every action on.
 
 ## 9. `hop run`
 
@@ -183,7 +183,7 @@ HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_DOOR_ADDR=127.0.0.1:3941 build/hop 
 
 It opens `http://127.0.0.1:3941/open?k=<secret>` in the browser. That page hands the app the door's key and goes on to Home. There is no sign in: the door adds the device's credential. The address works once; run `hop open` again for a new one.
 
-What you see: Home greets Maya. While nobody is connected or nothing is on, and nothing waits or happened lately, it is the first Home: "Share something." with "Open maya-hop", "Connect a person.", and three rows that open the pages on how hop works. Resources opens on its "On" filter, which is empty while every action is off; under "Off" or "All" it lists `client-notes.md` and `project-atlas` under MacBook. Switch an action on to make it requestable. Devices shows MacBook online. People is empty until someone connects.
+What you see: Home greets Maya. While nobody is connected or nothing is on, and nothing waits or happened lately, it is the first Home: "Share something." with "Open maya-hop", "Connect a person.", and three rows that open the pages on how hop works. Resources opens on its "On" filter, which lists `client-notes.md` and `project-atlas` under MacBook, because every action starts on. Switch an action off to hide it and stop requests for it. Devices shows MacBook online. People is empty until someone connects.
 
 `docs/contract.md` goes on from here: a second person, Dev, connects with Maya, and his agent sends requests over `/mcp`.
 

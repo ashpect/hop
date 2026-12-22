@@ -79,7 +79,7 @@ This is the short version. `03-client-execution.md` has the whole of it.
 
 ## On and off
 
-- Every action has a switch. Every switch starts off. Putting a folder in the hop folder shares nothing.
+- Every action has a switch. Every switch starts on, so connections can see it and ask. Putting a folder in the hop folder still shares nothing: only a grant does.
 - **A switch says what can be requested. It does not say who.** Who gets it is decided by grants and rules (`04-grants.md`).
 - The app says it in these words: "Nobody yet. Switching an action on only makes it requestable."
 
@@ -161,7 +161,7 @@ The app tells the owner the same thing at the top of the list: "Others see only 
 ## Files and folders: the hop folder
 
 - At init the client makes one folder on the device, the hop folder. Your page puts it on the desktop (open point 9).
-- Anything put into it becomes a resource with three actions: read, write and ask. All three start off.
+- Anything put into it becomes a resource with three actions: read, write and ask. All three start on.
 - Each item at the top of the hop folder is one resource. **A folder is one thing. Whatever is inside comes with it.** This fits a code project: the whole repo is one resource.
 - For different settings on a sub-folder, make it its own item at the top of the hop folder.
 - The app shows it under its device, with what it is: "File · 14 KB" or "Folder · 128 files".

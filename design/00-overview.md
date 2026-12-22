@@ -106,7 +106,7 @@ For more details, read :
 
 **Resources and devices**
 
-37. To the server a resource is a name and a list of actions, whatever it is. A file or a folder in the hop folder has three: read, ask and write. A custom resource has the actions its agent defined. Every action starts switched off. Switching one on only makes it requestable.
+37. To the server a resource is a name and a list of actions, whatever it is. A file or a folder in the hop folder has three: read, ask and write. A custom resource has the actions its agent defined. Every action starts switched on, which only makes it requestable: nothing runs without a grant. Switching one off hides it from other people.
 38. A resource lives on one device, and its requests run there. Any device of the owner can answer a request. When the device that holds the resource cannot be reached, nothing runs, and the asker is told so. The asker's agent sends the request again later.
 39. Ask sends back only an answer, and the file never leaves. With a grant on ask, questions are answered without asking the owner each time. Each person has a weekly budget of questions, and every question and answer is in the owner's Activity.
 40. A device joins when the owner installs Hop on it and signs in. That sets it up. A device may hold no resources and be used only to allow and deny.

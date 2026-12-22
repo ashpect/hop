@@ -19,7 +19,7 @@ What a resource is: `02-resources.md`. What the client does on a device: `03-cli
 | 2. Sign in | Signs in, and picks a username the first time | Makes the account. The username is how other people find them | Nothing |
 | 3. The device | Nothing | Registers this Mac as a device, `hop@username-devicename`, and makes the hop folder (its place is open point 6) | Nothing |
 | 4. Connect an agent | Clicks Connect next to an agent Hop found | Connects it, for both jobs | Nothing |
-| 5. Add a resource | Puts a file or a folder in the hop folder | Lists it in Resources, with read, ask and write, all off | Nothing |
+| 5. Add a resource | Puts a file or a folder in the hop folder | Lists it in Resources, with read, ask and write, all on | Nothing |
 | 6. Switch an action on | Flips one switch | That action can now be requested | Nothing yet |
 | 7. Connect a person | Searches a username and asks to connect. The other person accepts | Keeps the connection | Nothing yet |
 | 8. The first request | Clicks Allow on the request card | Makes a grant, and the request runs | That one action, for the time on the card |

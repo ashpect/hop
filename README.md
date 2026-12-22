@@ -2,8 +2,8 @@
 
 Hop lets other people's agents use what you share, only as far as you allow.
 
-- **You share resources.** A file or a folder in the hop folder of your Mac is a resource. Each has actions: read (hand back a copy), ask (answer a question about it), write (save a changed version next to it). Every action starts off. Switching one on only makes it requestable.
-- **Your connections' agents send requests.** A request is only the asking: this resource, this action, for this long. Only a connection can send one, and it sees only what you switched on, never where it lives.
+- **You share resources.** A file or a folder in the hop folder of your Mac is a resource. Each has actions: read (hand back a copy), ask (answer a question about it), write (save a changed version next to it). Every action starts on, which only makes it requestable: nothing is given until you allow it. Switching one off hides it.
+- **Your connections' agents send requests.** A request is only the asking: this resource, this action, for this long. Only a connection can send one, and it sees only what is switched on, never where it lives.
 - **Only a grant lets a request through.** With no grant, your newest rule that covers the moment answers for you. With no rule, the request waits and you are asked: Allow makes a grant for the time asked, Deny refuses.
 - **A rule is your answer given in advance.** You type it in plain English ("let Dev read project-atlas until 6 PM"), hop shows it on a card in fixed words, and nothing is saved until you click Accept.
 - **Your device runs it.** An allowed request runs on the device that holds the resource. Ask and write run Claude Code in a fresh box: a throwaway copy, wrapped in macOS's sandbox. Ask sends back only the answer.
@@ -37,7 +37,7 @@ To build it yourself instead: [hop-mac/README.md](hop-mac/README.md).
 ### 2. Set it up, in four steps
 
 1. **Welcome to hop.** Sign in, or choose "Make an account". Or click "Continue with Google", when the server has it: Google finishes in your browser, where you approve the code Hop shows, and Hop goes on by itself. The people you share with need an account on the same server. For a server of your own (`docs/selfhost.md`), click "Another server" and type its address.
-2. **Your hop folder.** Hop offers `~/Desktop/hop-shared`, and makes it when you click "Use this folder". When that folder is there already, Hop takes it as it is and says how many things are in it: each shows in Resources, switched off. To use another folder, click the folder or "Use another folder", and choose one in the Mac's folder panel, where "New Folder" makes one. macOS may ask whether Hop may use your Desktop: allow it.
+2. **Your hop folder.** Hop offers `~/Desktop/hop-shared`, and makes it when you click "Use this folder". When that folder is there already, Hop takes it as it is and says how many things are in it, and that the people you connect to can see what is in it and request it. To use another folder, click the folder or "Use another folder", and choose one in the Mac's folder panel, where "New Folder" makes one. macOS may ask whether Hop may use your Desktop: allow it.
 3. **Connect your agent.** Next to Claude Code, click "Connect". This shares nothing. The other agents come later. "Not now" leaves it for the device's page in Devices. Then start a new Claude Code session: one that was already open does not see hop.
 4. **You're set.** Check that "Open Hop when you log in" is on, so your things can be reached, and click "Open hop".
 
@@ -47,8 +47,8 @@ Signing in again later as the same person on the same server skips steps 2 to 4:
 
 Home starts with two cards and three rows. "Share something." opens your hop folder. "Connect a person." opens People. The rows open pages that show, in pictures of the app, how sharing works, how a hop works, and what custom resources will be.
 
-1. Put a file or a folder in your hop folder. It shows in Resources after a few seconds, under "Off".
-2. Open it in Resources and switch on what may be requested: read, ask or write.
+1. Put a file or a folder in your hop folder. It shows in Resources after a few seconds, under "On": your connections can request it.
+2. Open it in Resources and switch off what should not be requested: read, ask or write.
 3. In People, click "Connect a person" and type their username. They accept it in their own app.
 
 From then on:
@@ -56,7 +56,7 @@ From then on:
 - **They request something of yours.** The "hop." in your menu bar shows how many wait. Click it to allow or deny, or open Requests. To answer in advance, write a rule in Rules, such as "let Dev read project-atlas until 6 PM".
 - **You request something of theirs.** Say it to Claude Code, such as "what does dev offer on hop?" or "ask dev's project-atlas on hop what is left to do". If it has to wait for their answer, Claude Code is told by itself when the answer comes, as long as that session stays open or is resumed. You can ask it how the request is going, or to take it back. Other agents send the same request again later.
 
-Closing the window keeps hop running in the menu bar, so your device stays online. Hop opens by itself when you log in; the Hop menu or Settings switches that off. Quit it, and your device is offline.
+Command and + or - make the window's page larger or smaller (View menu; "Actual Size" puts it back), and Hop remembers it. Closing the window keeps hop running in the menu bar, so your device stays online. Hop opens by itself when you log in; the Hop menu or Settings switches that off. Quit it, and your device is offline.
 
 ### 4. Settings
 
@@ -134,7 +134,7 @@ For working on hop: the server, a client and the app, all local. To only use hop
      build/hop init --server http://127.0.0.1:3931 --name MacBook
    ```
 
-5. Put a file in `/tmp/hop-try/maya-hop`, start `build/hop run` with the same two settings (step 9), and open the app with `build/hop open`, given the same `HOP_CLIENT_HOME` (step 10). Switch an action on in Resources.
+5. Put a file in `/tmp/hop-try/maya-hop`, start `build/hop run` with the same two settings (step 9), and open the app with `build/hop open`, given the same `HOP_CLIENT_HOME` (step 10). Every action is on from the start.
 6. A second person and their agent: `docs/contract.md` walks through it with curl, from connecting to a download.
 
 To look at the app with no server at all: `cd hop-frontend && VITE_FIXTURES=1 npm run dev`, and open `http://127.0.0.1:5191`.
