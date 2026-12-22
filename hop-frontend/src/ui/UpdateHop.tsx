@@ -9,7 +9,7 @@ import { useLocation } from "react-router-dom";
 import { api } from "../api";
 import { hasShell } from "../lib/mode";
 import { useLoginItem } from "../lib/queries";
-import { newer, startUpdate, updateLine } from "../lib/update";
+import { latestEvery, newer, startUpdate, updateLine } from "../lib/update";
 import { MainButton } from "./parts";
 
 export function UpdateHop() {
@@ -18,8 +18,11 @@ export function UpdateHop() {
 }
 
 function Update() {
-  // The client learns the newest Hop 30 seconds after it starts: read again each minute.
-  const latest = useQuery({ queryKey: ["latest"], queryFn: api.localStatus, refetchInterval: 60_000 }).data?.latest;
+  const latest = useQuery({
+    queryKey: ["latest"],
+    queryFn: api.localStatus,
+    refetchInterval: (q) => latestEvery(q.state.data?.latest),
+  }).data?.latest;
   const app = useLoginItem().data;
   const [said, setSaid] = useState<string | null>(null); // null: not asked; "": the update started
   if (!app?.can || !latest || !newer(latest, app.version)) return null;

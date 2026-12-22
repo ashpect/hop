@@ -13,6 +13,12 @@ export function newer(a?: string, b?: string): boolean {
   return false;
 }
 
+/** how often the box reads the client's status, in milliseconds: every 5
+    seconds until the client has said a newest Hop (it learns one a few seconds
+    after it starts, so a page loaded before that must not wait a minute),
+    then each minute */
+export const latestEvery = (latest?: string): number => (latest ? 60_000 : 5_000);
+
 export const couldNotUpdate = "Hop could not start the update.";
 
 /** the box's line: the version that is out; once asked (said ""), that

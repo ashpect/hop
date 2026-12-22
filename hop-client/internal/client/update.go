@@ -20,7 +20,7 @@ import (
 const releasesURL = "https://github.com/ashpect/hop/releases/latest"
 
 var (
-	releaseFirst = 30 * time.Second // after hop app starts: a child the shell starts again and again asks nothing
+	releaseFirst = 5 * time.Second // after hop app starts: a child the shell starts again and again asks nothing
 	releaseEvery = 6 * time.Hour
 	// A release's tag: v and three numbers. The version is the three numbers.
 	releaseTag    = regexp.MustCompile(`^v([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})$`)

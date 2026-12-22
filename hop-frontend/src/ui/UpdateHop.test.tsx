@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalStatus, SetupStatus } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { renderPage } from "../lib/testPage";
-import { newer, startUpdate, updateLine } from "../lib/update";
+import { latestEvery, newer, startUpdate, updateLine } from "../lib/update";
 import { AppRoutes } from "../router";
 import css from "./hop.css?raw";
 import { UpdateHop } from "./UpdateHop";
@@ -52,6 +52,12 @@ describe("newer", () => {
 });
 
 describe("Update Hop", () => {
+  it("reads the status every 5 seconds until the client knows the newest Hop, then each minute", () => {
+    expect(latestEvery(undefined)).toBe(5_000);
+    expect(latestEvery("")).toBe(5_000);
+    expect(latestEvery("1.0.210")).toBe(60_000);
+  });
+
   it("says the version, then Updating, then why it could not start", () => {
     expect(updateLine("1.0.210", null)).toBe("Version 1.0.210 is out.");
     expect(updateLine("1.0.210", "")).toBe("Updating… Hop will open again by itself.");
