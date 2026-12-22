@@ -50,7 +50,7 @@ describe("a linked folder's page", () => {
       "project-atlas-site Linked folder Folder · 64 files Shared from ~/code/project-atlas-site. MacBook · online " +
       "What others may do Read on A connection’s agent gets a copy of the folder’s contents. " +
       "Ask on Your agent answers another agent’s question. No file is sent, only the answer. " +
-      "Write Not for a linked folder. To allow write, copy it into hop-shared " +
+      "Write Not for a linked folder. To allow write, copy it into hop-shared. " +
       "A folder is one thing. Whatever is inside comes with it. Its path stays on this device. " +
       "Unlink hop stops sharing it and its grants end. Shared with");
     expect(html.match(/role="switch"/g)).toHaveLength(2);
@@ -61,7 +61,7 @@ describe("a linked folder's page", () => {
   it("on the website: no place and no Unlink, the rest as on the Mac", () => {
     const { words } = page(site, { kind: "standalone" }, null);
     expect(words).toContain("project-atlas-site Linked folder Folder · 64 files MacBook · online");
-    expect(words).toContain("Write Not for a linked folder. To allow write, copy it into hop-shared");
+    expect(words).toContain("Write Not for a linked folder. To allow write, copy it into hop-shared.");
     expect(words).not.toContain("Shared from");
     expect(words).not.toContain("Unlink");
   });
@@ -73,7 +73,7 @@ describe("a linked folder's page", () => {
     expect(words).toContain("copy it into hop-shared"); // the hop folder of the Mac that holds it, by its usual name
   });
   it("names the hop folder of its own Mac", () => {
-    expect(page(site, { kind: "fixtures" }, { ...local, hop_folder: "/Users/maya/shared-with-hop" }).words).toContain("copy it into shared-with-hop");
+    expect(page(site, { kind: "fixtures" }, { ...local, hop_folder: "/Users/maya/shared-with-hop" }).words).toContain("copy it into shared-with-hop.");
   });
   it("Unlink asks the door, then goes back to Resources with a toast", async () => {
     const unlink = vi.spyOn(api, "unlinkFolder").mockResolvedValue({ status: "unlinked" });

@@ -94,7 +94,7 @@ describe("Add resource in the Hop app", () => {
     renderPage(<AddWays hop="hop-shared" busy={!!o.busy} err={o.err ?? ""} choose={() => {}} close={() => {}} />, { kind: "client", status: local });
   it("has two ways, each a real button, with their words", () => {
     const { html, words } = ways();
-    expect(words).toBe("Copy it into hop-shared hop clones the folder Read, ask and write Link a folder where it is It stays where it is. Read and ask. Never write");
+    expect(words).toBe("Copy it into hop-shared hop clones the folder. Read, ask and write Link a folder where it is It stays where it is. Read and ask. Never write");
     expect(html.match(/<button type="button" class="way">/g)).toHaveLength(2);
     expect(html).toContain('<div role="group" aria-label="Add resource" class="ways">');
     expect(html).not.toContain("say-red");
@@ -106,7 +106,7 @@ describe("Add resource in the Hop app", () => {
   });
   it("names the hop folder by its own name", () => {
     const words = renderPage(<AddWays hop="shared-with-hop" busy={false} err="" choose={() => {}} close={() => {}} />, { kind: "fixtures" }).words;
-    expect(words).toContain("Copy it into shared-with-hop hop clones the folder");
+    expect(words).toContain("Copy it into shared-with-hop hop clones the folder.");
   });
 
   // the real door calls, with fetch answering as the door does
@@ -148,7 +148,7 @@ describe("a linked folder's row", () => {
   const two = [site, drafts];
   it("has the pill Linked after its name, and where it is on this Mac", () => {
     const { words, html } = page("/resources", { kind: "fixtures" }, two, local);
-    expect(words).toContain("project-atlas-site Linked Folder · 64 files · in ~/code/project-atlas-site");
+    expect(words).toContain("project-atlas-site Linked in ~/code ");
     expect(html).toContain('<span class="pill down tag">Linked</span>');
   });
   it("keeps the rows of the hop folder as they are", () => {

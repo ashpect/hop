@@ -115,7 +115,7 @@ export function ResourcePage() {
                     <span className="act-name" style={{ color: "var(--meta)" }}>Write</span>
                   </div>
                   <div className="act-body">
-                    <p>Not for a linked folder. To allow write, copy it into {hop}</p>
+                    <p>Not for a linked folder. To allow write, copy it into {hop}.</p>
                   </div>
                 </div>
               )}

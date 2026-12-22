@@ -41,7 +41,8 @@ function Row({ r, view, now, inner, place }: { r: Resource; view: View; now: num
       <Thing r={r} />
       <Link className={"row-name" + (live || view === "off" ? "" : " off")} to={`/resources/${r.id}`}>{r.name}</Link>
       {isLinked(r) && <span className="pill down tag">Linked</span>}
-      <span className="row-meta">{r.about}{place && ` · in ${place}`}</span>
+      {/* The column is narrow: a linked folder says the folder it sits in ("in ~/code"); the whole place is on its page. */}
+      <span className="row-meta" title={place ? `Shared from ${place}` : undefined}>{place ? `in ${place.slice(0, place.lastIndexOf("/")) || "/"}` : r.about}</span>
     </div>
   );
   if (view === "off")
@@ -142,7 +143,7 @@ export function AddWays({ hop, busy, err, choose, close }: { hop: string; busy: 
       <div role="group" aria-label="Add resource" className="ways">
         <button type="button" className="way" disabled={busy} onClick={() => choose("copy")}>
           <span className="way-name">{Icon.copy()}Copy it into {hop}</span>
-          <span className="way-line">hop clones the folder</span>
+          <span className="way-line">hop clones the folder.</span>
           <span className="way-gives">Read, ask and write</span>
         </button>
         <button type="button" className="way" disabled={busy} onClick={() => choose("link")}>
