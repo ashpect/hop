@@ -56,11 +56,6 @@ rm -rf "$root/build/Hop.app.old"
 
 if [ "$dmg" = 1 ]; then
   echo "==> build/Hop.dmg"
-  mkdir "$work/dmg"
-  cp -R "$root/build/Hop.app" "$work/dmg/Hop.app"
-  ln -s /Applications "$work/dmg/Applications"
-  hdiutil create -quiet -volname Hop -srcfolder "$work/dmg" -format UDZO -ov "$work/Hop.dmg"
-  hdiutil verify -quiet "$work/Hop.dmg"
-  mv -f "$work/Hop.dmg" "$root/build/Hop.dmg"
+  "$mac/dmg.sh" "$root/build/Hop.app" "$root/build/Hop.dmg"
 fi
 echo "==> done"

@@ -29,3 +29,7 @@ html-dev/
 
 # Ashish's own notes and the record of the live server: never in git
 /private/
+
+# Signing material never belongs in the repo
+*.p12
+*.p8

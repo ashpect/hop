@@ -117,11 +117,48 @@ Never attach a disk image built on your own Mac: a `hop-frontend/.env` there wou
 
 ## Signing
 
-Hop.app is signed ad hoc: there is no Apple Developer ID behind it. On the Mac that built it, it
-opens. On a Mac that downloaded it, macOS refuses the first open; the owner clicks "Done", then
-allows it within the hour in System Settings, Privacy & Security, "Open Anyway" (macOS 15 and later
-ask for the password). Every new download needs that again, and with no stable identity macOS may
-ask again for the Desktop. A Developer ID and notarization would remove all of it.
+The release workflow signs in one of two ways.
+
+**With the signing secrets set on the repository.** Hop.app and Hop.dmg are signed with an Apple
+Developer ID (the hardened runtime, Apple's timestamp), Apple notarizes both, and each carries its
+ticket (`hop-mac/sign.sh`). A Mac that downloaded Hop then opens it: macOS asks once whether to
+open an app from the internet, and that is all. With a stable identity macOS also remembers what
+Hop was allowed, such as the Desktop.
+
+The secrets live in the repository's environment `release` (Settings, "Environments"), which only
+`main` and the `v*` tags may use, so a workflow on any other branch cannot read them:
+
+| Secret | What it is |
+|---|---|
+| `MAC_CERT_P12_BASE64` | The "Developer ID Application" certificate with its key, exported from Keychain Access as a `.p12` file, in base64 |
+| `MAC_CERT_PASSWORD` | The password chosen when exporting that file |
+| `APPLE_API_KEY_P8` | An App Store Connect API key for Apple's notary: the text of its `.p8` file |
+| `APPLE_API_KEY_ID` | That key's id |
+| `APPLE_API_ISSUER` | The issuer id shown above the keys, for a team key. Left out for an individual key |
+
+Export the `.p12` to a folder outside this repository, with a long password, set each secret from the
+file (`gh secret set <name> --env release < file`, nothing passes the clipboard), and delete the
+files: the certificate stays in the login keychain, and Apple lets a `.p8` be downloaded once only.
+An API key reaches App Store Connect only and can be revoked by itself, which is why the notary does
+not get an app-specific password: that would also open the account's mail and calendars.
+
+Only the job `sign` uses the environment. It runs Apple's own tools and `hop-mac/sign.sh` on the app
+that the job `build` made, and never the app or anything else that was built. The actions it uses
+are pinned to commits.
+
+Before the first signed release, run the workflow by hand on `main` (Actions, "release", "Run
+workflow"): it does everything but publish, and keeps the disk image as a file of the run. Apple can
+hold a new account's first submissions for hours. The run prints each submission's id before it
+waits, and a run whose wait ran out can simply be started again.
+
+In this repository a tag fails instead of releasing unsigned when the secrets are missing. To allow
+an unsigned release on purpose, set the repository variable `HOP_UNSIGNED_RELEASE_OK` to `true`.
+
+**Without them** (a fork, or a build on your own Mac). Hop.app is signed ad hoc: there is no Apple
+Developer ID behind it. On the Mac that built it, it opens. On a Mac that downloaded it, macOS
+refuses the first open; the owner clicks "Done", then allows it within the hour in System Settings,
+Privacy & Security, "Open Anyway" (macOS 15 and later ask for the password). Every new download
+needs that again, and with no stable identity macOS may ask again for the Desktop.
 
 `install.sh` at the repo root avoids the refusal: it downloads the disk image with `curl`, which does
 not mark a file as downloaded, so Gatekeeper does not ask about the app it copies to Applications

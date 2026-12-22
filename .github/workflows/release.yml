@@ -3,27 +3,46 @@ name: release
 # Builds Hop.dmg from a tagged commit and attaches it, with install.sh, to a
 # GitHub release of that tag. The README's install line and download link
 # point at the newest release.
-# How to make one: hop-mac/README.md, "Release".
+# How to make one, and how the signing works: hop-mac/README.md, "Release" and
+# "Signing".
+#
+# Four jobs, so that each kind of power meets only what it must:
+#   build    runs the build's own code (npm packages too). No secret.
+#   sign     holds the Apple Developer ID. Runs Apple's tools on the built app
+#            and never the app itself.
+#   check    runs the app that will ship. No secret.
+#   publish  may write the release. Runs nothing that was built.
+# The signing secrets live in the environment "release", which only main and
+# the v* tags may use, so no other branch's workflow can read them. Without
+# them (a fork) "sign" makes the disk image with the build's ad hoc signature;
+# in this repository a tag then fails instead of releasing unsigned, unless
+# the variable HOP_UNSIGNED_RELEASE_OK is true.
+# The actions are pinned to commits: a moved tag cannot change what runs here.
+#
+# Run by hand (Actions, "Run workflow", on main) it is a dry run: everything
+# but "publish", and the disk image stays as a file of the run.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
-  contents: write # to make the release and attach the disk image
+  contents: read
 
 jobs:
-  mac:
-    name: Hop.dmg
+  build:
+    name: Hop.app
     runs-on: macos-latest
     env:
       GOFLAGS: -mod=readonly
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0  # the app's version counts the commits
           persist-credentials: false  # the build's npm packages never see the token
 
       - name: the tag is the app's version
+        if: github.event_name == 'push'
         run: |
           want="v1.0.$(git rev-list --count HEAD)"
           if [ "$GITHUB_REF_NAME" != "$want" ]; then
@@ -35,18 +54,18 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: hop-client/go.mod
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: hop-frontend/package-lock.json
 
-      - name: build Hop.dmg
-        run: hop-mac/build.sh
+      - name: build Hop.app
+        run: hop-mac/build.sh --no-dmg
 
       - name: self-check
         run: |
@@ -54,10 +73,152 @@ jobs:
           lipo -archs build/Hop.app/Contents/Resources/hop
           build/Hop.app/Contents/MacOS/Hop --check hop-mac/check-child.sh
 
+      - name: pack the app for the next job
+        run: tar -C build -cf "$RUNNER_TEMP/hop-app.tar" Hop.app
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hop-app
+          path: ${{ runner.temp }}/hop-app.tar
+          retention-days: 7  # a wait for Apple that ran out can be run again
+
+  sign:
+    name: sign and notarize
+    needs: build
+    runs-on: macos-latest
+    environment: release
+    timeout-minutes: 345  # Apple can hold a new account's first submissions for hours
+    env:
+      SIGNED: ${{ secrets.MAC_CERT_P12_BASE64 != '' }}
+    outputs:
+      signed: ${{ steps.mode.outputs.signed }}
+      dmg_sha: ${{ steps.dmg.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hop-app
+          path: ${{ runner.temp }}
+
+      - name: unpack the app
+        id: mode
+        run: |
+          mkdir -p build && tar -C build -xf "$RUNNER_TEMP/hop-app.tar"
+          echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
+
+      # Nothing that was built runs in this step: only Apple's tools and
+      # hop-mac/sign.sh of this commit.
+      - name: sign with the Developer ID, and have Apple notarize
+        if: env.SIGNED == 'true'
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -eu
+          umask 077
+          kc="$RUNNER_TEMP/hop-sign.keychain-db"
+          cert="$RUNNER_TEMP/hop-cert.p12"
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/hop-notary.p8"
+          trap 'rm -f "$cert" "$APPLE_API_KEY_PATH"; security delete-keychain "$kc" 2>/dev/null || true' EXIT
+          printf '%s' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH"
+          kcpw=$(uuidgen)
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings "$kc"  # no lock by time: the wait for Apple can be long
+          security unlock-keychain -p "$kcpw" "$kc"
+          printf '%s' "$MAC_CERT_P12_BASE64" | base64 --decode > "$cert"
+          security import "$cert" -k "$kc" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign > /dev/null
+          rm -f "$cert"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          HOP_SIGN_IDENTITY=$(security find-identity -v -p codesigning "$kc" | awk '/Developer ID Application/ {print $2; exit}')
+          if [ -z "$HOP_SIGN_IDENTITY" ]; then
+            echo "::error::the certificate in MAC_CERT_P12_BASE64 is not a Developer ID Application certificate with its key"
+            exit 1
+          fi
+          export HOP_SIGN_IDENTITY
+          hop-mac/sign.sh
+
+      - name: the disk image, with the build's ad hoc signature
+        if: env.SIGNED != 'true'
+        env:
+          UNSIGNED_OK: ${{ vars.HOP_UNSIGNED_RELEASE_OK }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REPOSITORY" = ashpect/hop ] && [ "$UNSIGNED_OK" != true ]; then
+            echo "::error::the signing secrets are missing, so this release would go out unsigned. Set them in the environment \"release\", or set the variable HOP_UNSIGNED_RELEASE_OK to true"
+            exit 1
+          fi
+          hop-mac/dmg.sh build/Hop.app build/Hop.dmg
+
+      - name: note the disk image, so the release is this very file
+        id: dmg
+        run: echo "sha=$(shasum -a 256 build/Hop.dmg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hop-dmg
+          path: build/Hop.dmg
+          retention-days: 3
+
+  check:
+    name: the app that ships starts
+    needs: sign
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hop-dmg
+          path: ${{ runner.temp }}
+
+      - name: self-check of the app in the disk image
+        run: |
+          mkdir -p "$RUNNER_TEMP/hop-mnt"
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/hop-mnt" "$RUNNER_TEMP/Hop.dmg"
+          cp -R "$RUNNER_TEMP/hop-mnt/Hop.app" "$RUNNER_TEMP/Hop.app"
+          hdiutil detach -quiet "$RUNNER_TEMP/hop-mnt"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Hop.app"
+          "$RUNNER_TEMP/Hop.app/Contents/MacOS/Hop" --check hop-mac/check-child.sh
+
+  publish:
+    name: the release
+    if: github.event_name == 'push'
+    needs: [sign, check]
+    runs-on: macos-latest
+    permissions:
+      contents: write # to make the release and attach the disk image
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hop-dmg
+          path: ${{ runner.temp }}
+
       - name: release
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.sign.outputs.signed }}
+          DMG_SHA: ${{ needs.sign.outputs.dmg_sha }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/Hop.dmg install.sh --verify-tag \
-            --title "Hop ${GITHUB_REF_NAME#v}" \
-            --notes 'To install or update, in Terminal: `curl -fsSL https://github.com/ashpect/hop/releases/latest/download/install.sh | sh`. Or download `Hop.dmg`, open it, and drag Hop to Applications: macOS then will not open Hop the first time, because Hop is not signed with an Apple Developer ID yet. Click "Done", not "Move to Trash". Then, within the hour, open System Settings, Privacy & Security, scroll down to Security, and click "Open Anyway". Confirm it, and type your Mac password if it asks. The README has the rest.'
+          # The file to release is the one the job "sign" made, and nothing here runs it.
+          echo "$DMG_SHA  $RUNNER_TEMP/Hop.dmg" | shasum -a 256 -c
+          if [ "$SIGNED" = true ]; then xcrun stapler validate "$RUNNER_TEMP/Hop.dmg"; fi
+          line='To install or update, in Terminal: `curl -fsSL https://github.com/ashpect/hop/releases/latest/download/install.sh | sh`. Or download `Hop.dmg`, open it, and drag Hop to Applications'
+          if [ "$SIGNED" = true ]; then
+            notes="$line. Hop is signed with an Apple Developer ID and notarized by Apple, so macOS opens it. The README has the rest."
+          else
+            notes="$line: macOS then will not open Hop the first time, because this build is not signed with an Apple Developer ID. Click \"Done\", not \"Move to Trash\". Then, within the hour, open System Settings, Privacy & Security, scroll down to Security, and click \"Open Anyway\". Confirm it, and type your Mac password if it asks. The README has the rest."
+          fi
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/Hop.dmg" install.sh --verify-tag \
+            --title "Hop ${GITHUB_REF_NAME#v}" --notes "$notes"
