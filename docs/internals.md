@@ -2959,6 +2959,8 @@ The app's (`src/lib/update.ts`), the shell's (`hop-mac/Logic.swift`) and `instal
 | The box's label (`aria-label`) | `A newer Hop` |
 | The alert when the installer fails after Hop quit | `Hop could not update itself.` and `The Hop you had is still there. What went wrong is in the log: <the log's path>` |
 | `install.sh`, the new Hop of another developer | `The new Hop is not signed by the same developer as the Hop that is here. Nothing was changed.` |
+| `install.sh`, a signed Hop and an older new one | `The new Hop is older than the Hop that is here. Nothing was changed.` |
+| `install.sh`, the Hop that is there could not be moved | `macOS did not let the Hop in <folder> be replaced. Nothing was changed. Drag that Hop to the Trash, then install Hop again.` |
 | `install.sh`, the new Hop could not be put in place | `macOS did not let the new Hop into <folder>. The Hop that was there is back.` |
 
 ---
@@ -3195,14 +3197,15 @@ The end to end run (`e2e/custom_test.go`, after `CustomResource_HopsOwnClientRef
 | Test | Proves |
 |---|---|
 | `TestLatestRelease` (`hop-client`) | only a 3xx whose `Location` ends in `/releases/tag/v<n>.<n>.<n>` gives a version; every other tag, a 200, a 404 and a closed server give none; each request is one GET with the User-Agent `hop`, no query, cookie or `Authorization`, and the redirect is never followed |
+| `TestWatchReleasesWaitsEachTurn` (`hop-client`) | `hop app` asks once after the first wait, then once each turn, never more often |
 | `TestReleaseAddress` (`hop-client`) | `HOP_UPDATE_URL` is taken only on this computer with a port; `FromEnv` gives GitHub's address when it is not set |
 | `TestAppSaysTheNewestHop` (`hop-client`) | `hop app`'s status has no `latest` while the stand-in GitHub fails, then `"latest":"1.0.210"`, keeps it through a failure, and moves on to `1.0.211` |
 | `TestDoorStatusAndAgents` (`hop-client`) | the running status leaves `latest` out until it is known, then has it |
-| `src/ui/UpdateHop.test.tsx` (the app) | `newer`, the line's three sentences, the ask `{update: true}` and its answers; the box on a room, on sign in, the busy page and `/welcome` through the app's routes; never at `/menu`, on the website, outside an Applications folder, or for a Hop as new; the CSS that keeps the toasts above it |
-| `Hop --check` (the shell) | the ask `{update: true}` and the asks it refuses, one from another origin too; the four refusals; `install.sh` inside the app; the helper with a stand-in installer, `open` and alert: it waits for the pid, hands over `HOP_INSTALL_DIR`, opens the Hop and shows the alert only when the installer fails, and says exactly its two log lines |
+| `src/ui/UpdateHop.test.tsx` (the app) | `newer`, the line's three sentences, the ask `{update: true}` and its answers, and that pressing Update Hop sends it; the box on a room, on sign in, the busy page and `/welcome` through the app's routes; never at `/menu`, on the website, outside an Applications folder, or for a Hop as new; the CSS that keeps the toasts above it |
+| `Hop --check` (the shell) | the ask `{update: true}` and the asks it refuses, one from another origin too; the three refusals of `updateRefusal` and the case with none; `install.sh` inside the app; the helper with a stand-in installer, `open` and alert: it waits for the pid, hands over `HOP_INSTALL_DIR`, opens the Hop and shows the alert only when the installer fails, and says exactly its two log lines |
 | The end to end run | `HOP_UPDATE_URL` points at a port nothing listens on, so `hop app` never asks GitHub; `sLocalStatus` and `sSetupStatus` allow `latest?` |
 
-The update itself is tried by hand: `install.sh` in a scratch folder with stand-ins (a team of the same developer, of another, none; Hop opened during the download; the second move refused), and the click only once a release newer than the one with the button exists (`TODO.md`).
+The update itself is tried by hand: `install.sh` in a scratch folder with stand-ins (a team of the same developer, of another, none; an older Hop over a signed one; Hop opened during the download; the second move refused), and the click only once a release newer than the one with the button exists (`TODO.md`). CI's step "the install line" runs `install.sh` into an empty folder, then again over the Hop it put there, the way Update Hop always goes.
 
 ## 10. Ports and names
 
