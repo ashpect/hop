@@ -60,11 +60,40 @@ import WebKit
 
     if CommandLine.arguments.count > 2 { failed += checkChild(URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL) }
 
-    if failed.isEmpty {
-        print("hop check: ok")
-        exit(0)
-    }
+    if failed.isEmpty { checkQuit() }
     print("hop check: failed: " + failed.joined(separator: "; "))
+    exit(1)
+}
+
+// The update's quit, for real, as the check's last step: Hop's own terminate with a child that runs.
+// "hop check: ok" is said once the child has stopped and Hop goes. A quit that hangs (one asked from a
+// Task holds the main queue that the wait for the child runs on) fails the check after 20 seconds.
+@MainActor func checkQuit() -> Never {
+    let stand = FileManager.default.temporaryDirectory.appendingPathComponent("hop-check-\(getpid())-child")
+    try? "#!/bin/sh\nexec sleep 60\n".write(to: stand, atomically: true, encoding: .utf8)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stand.path)
+    let shell = AppDelegate(binary: stand, logURL: URL(fileURLWithPath: "/dev/null"))
+    NSApplication.shared.delegate = shell
+    shell.child.start()
+    let pid = shell.child.process?.processIdentifier ?? 0
+    let end = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+        try? FileManager.default.removeItem(at: stand)
+        if pid > 0 && kill(pid, 0) != 0 {
+            print("hop check: ok")
+        } else {
+            print("hop check: failed: Hop quit for its update before its child had stopped")
+            exit(1)
+        }
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 20) {  // off the main queue: a hung quit holds it
+        try? FileManager.default.removeItem(at: stand)
+        if pid > 0 { kill(pid, SIGKILL) }
+        print("hop check: failed: Hop did not quit for its update")
+        exit(1)
+    }
+    shell.quitSoon()
+    RunLoop.main.run()
+    print("hop check: failed: the quit for the update never ran (\(end))")
     exit(1)
 }
 

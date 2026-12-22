@@ -40,7 +40,9 @@ assembles in a temporary folder, so a failed build leaves the last good `build/H
 the paths a page may open, the door's origin, the menu bar title, the questions `hopAsk` takes
 (Update Hop's too), why Hop cannot update itself where it is, that `install.sh` is inside the app,
 the update's helper with a stand-in installer, a stand-in `open` and a stand-in alert, and
-`hopAsk` itself answering a page of the door and refusing a page of another origin. With a script after it
+`hopAsk` itself answering a page of the door and refusing a page of another origin. Its last step is the
+update's quit for real: Hop's own quit with a child that runs, and `hop check: ok` is said only once that
+child has stopped and Hop goes (a quit that hangs fails the check after 20 seconds). With a script after it
 (`--check hop-mac/check-child.sh`) it also runs that stand-in as the child: its events arrive,
 its stderr reaches the log, it is started again when it ends, and quitting ends it. CI runs both.
 
@@ -113,7 +115,8 @@ From any other place it cannot be switched on.
 - If the installer refuses or fails after Hop has quit (the new Hop is not signed by the same developer or is older, macOS kept it from replacing the app, Hop was opened again or runs in another account, or the download failed or stalled for a minute), the helper opens the Hop that is there again and an alert says `Hop could not update itself.` and `The Hop you had is still there. What went wrong is in the log: <the log's path>`. Update Hop then shows again; the reason is in the log: the lines that start with `hop update`, and the installer's own sentence.
 - The log: the shell writes `hop update: refused: <message>`, `hop update: could not start: <the system's reason>`, or `hop update: Hop quits, then the installer inside it updates the Hop in <folder>`. The helper appends, after Hop quit, `hop update: Hop quit; its installer runs`, then the installer's own lines (`Downloading Hop...`, `Hop 1.0.210 is in /Applications.`, or its sentence of refusal), and on a failure `hop update: the installer did not finish; the Hop that is there opens again`; or, when Hop never quit, `hop update: Hop did not quit, so nothing was changed`.
 - Once Hop is signed with an Apple Developer ID, `install.sh` takes a new Hop over one that carries a team id only when it is Hop (`me.ashpect.hop`) signed with a Developer ID of that same team, and not older than it (number by number; the same version is taken, so the install line still repairs). So once releases are signed, never release with `HOP_UNSIGNED_RELEASE_OK`: every signed Hop would refuse that release.
-- It cannot be tried without a release newer than the Hop that shows it; `--check` tests the helper with stand-ins.
+- It cannot be tried without a release newer than the Hop that shows it; `--check` tests the helper with stand-ins, and the quit itself.
+- Hop 1.0.221 to 1.0.231 cannot update themselves: their quit hangs on "Updating…" (it was asked from a Task, which holds the main queue that the wait for the child runs on), the helper gives up after 60 seconds and nothing is changed. Force quit that Hop and use the install line. The quit is a run loop timer since then (`quitSoon` in `App.swift`).
 
 ## Release
 

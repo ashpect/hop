@@ -8,7 +8,7 @@ final class Child {
     var onEvent: (HopEvent) -> Void = { _ in }
     var onGaveUp: () -> Void = {}
 
-    private var process: Process?
+    private(set) var process: Process?
     private var stdin: Pipe?
     private var lines = EventLines()
     private var log: FileHandle?

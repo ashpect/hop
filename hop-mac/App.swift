@@ -443,11 +443,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
         updating = true
         child.writeLog(Data("hop update: Hop quits, then the installer inside it updates the Hop in \(dir)\n".utf8))
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)  // the page shows "Updating…" first
-            NSApp.terminate(nil)  // the normal quit: the child stops as on Quit Hop
-        }
+        quitSoon()
         return ["started": true]
+    }
+
+    // The normal quit, a moment later so the page shows "Updating…" first: the child stops as on Quit
+    // Hop. A run loop timer, never a Task or the main queue: terminate waits inside itself for the child
+    // to stop (applicationShouldTerminate), and that wait's own steps run on the main queue, which a
+    // Task that called terminate would hold for good. Hop 1.0.221 to 1.0.231 hung there on "Updating…".
+    func quitSoon() {
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 1.5)
     }
 
     // MARK: the main menu
