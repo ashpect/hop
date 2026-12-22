@@ -11,7 +11,7 @@ import { api } from "../api";
 import type { FolderPick, LocalStatus, Me, ServerChange } from "../api/types";
 import { askShell, hasDoor, hasShell, useMode } from "../lib/mode";
 import { useChange, useLocal, useLoginItem, useMe, useResources, useServerChange, useSignOut } from "../lib/queries";
-import { isOn } from "../lib/resources";
+import { isLinked, isOn } from "../lib/resources";
 import { caution, folderName, homeWords } from "../lib/server";
 import { LoginRow } from "../ui/LoginRow";
 import { Icon } from "../ui/marks";
@@ -161,7 +161,7 @@ export function Settings() {
   }, [change, mode]);
   if (localQ.error) return <Failed error={localQ.error} />;
   if (!me || (door && !local)) return null;
-  const here = resources?.filter((r) => r.device.id === local?.device.id && r.kind !== "custom");
+  const here = resources?.filter((r) => r.device.id === local?.device.id && r.kind !== "custom" && !isLinked(r)); // a linked folder is not in it
 
   return (
     <main className="page">

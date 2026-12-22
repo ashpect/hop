@@ -209,6 +209,8 @@ export interface LocalStatus {
   app?: true; // the door belongs to the Hop app ("hop app"), not to hop run
   welcome?: true; // steps 3 and 4 of setting up are not done yet (/welcome)
   latest?: string; // the Hop app: the newest release of Hop for Mac its client has seen, such as "1.0.210"
+  // the folders this device shares where they are (linked folders); resource_id is "" until the server gave one
+  links?: { folder: string; name: string; resource_id: string }[];
 }
 // The Hop app's door before this Mac is set up: step 1, sign in, or with step
 // "folder" step 2, signed in with no hop folder yet. hop_folder is the folder

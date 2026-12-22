@@ -12,6 +12,8 @@ import type {
   ActivityItem, Agent, Basis, Card, Conversation, ConnectionRow, Gives, Grant, LocalStatus, Me, Needs, Param, Period, Person,
   PersonState, Proposal, ProposalAction, ProposalServer, RequestState, Resource, Rule, ServerChange, Setup, StoredResult,
 } from "./types";
+import { isLinked } from "../lib/resources";
+import { folderName } from "../lib/server";
 import { iso } from "../lib/time";
 import {
   actPhrase, actionOff, allowWords, cardSentence, comeAgain, firstOf, givesWords, grantEndedWithIt, grantEndsNow, lineFor,
@@ -108,6 +110,11 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     id, name, about, device, kind: about.startsWith("Folder") ? "folder" : "file", created_at: at(-8 * D), gone: false,
     actions: FILE.map((a) => ({ ...a, on: on.includes(a.name) })),
   });
+  // A folder shared where it is on the MacBook (a linked folder): read and ask, both on, never write.
+  const linked = (id: string, name: string, about: string): FResource => {
+    const r = file(id, name, about, "dev-macbook", ["read", "ask"]);
+    return { ...r, actions: r.actions.filter((a) => a.name !== "write") };
+  };
   // A custom resource as its device registers it, with the setup the owner approved.
   const custom = (id: string, name: string, agent: string, created: number, server: ProposalServer, words: string, acts: ProposalAction[], on: string[]): FResource => ({
     id, name, kind: "custom", about: `Set up by ${agent}`, device: "dev-macbook", created_at: at(created), gone: false,
@@ -154,6 +161,7 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     file("res-private", "notes-private.md", "File · 6 KB", "dev-macbook"),
     file("res-passport", "passport-scan.pdf", "File · 2 MB", "dev-macbook"),
     file("res-taxes", "taxes-2024", "Folder · 41 files", "dev-macbook"),
+    linked("res-atlas-site", "project-atlas-site", "Folder · 64 files"),
     file("res-atlas", "project-atlas", "Folder · 212 files", "dev-home", ["read", "ask"]),
     file("res-archive", "archive-2023", "Folder · 310 files", "dev-home"),
     file("res-backups", "backups", "Folder · 12 files", "dev-home"),
@@ -278,6 +286,7 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     server: "http://127.0.0.1:3931", username: "maya",
     device: { id: "dev-macbook", ident: "hop@maya-macbook", name: "MacBook" }, hop_folder: "/Users/maya/Desktop/hop-shared",
     agents: [{ id: "claude-code", name: "Claude Code", found: true, connected: true }], app: true,
+    links: [{ folder: "/Users/maya/code/project-atlas-site", name: "project-atlas-site", resource_id: "res-atlas-site" }],
   };
   let change: ServerChange = { state: "none" };
 
@@ -428,6 +437,9 @@ export function makeWorld(opts: { now?: () => number } = {}) {
   }
 
   const notFound = (what: string) => new ApiError(what, 404);
+  const refuseInHop = (folder: string) => {
+    if (folder === local.hop_folder || folder.startsWith(local.hop_folder + "/")) throw new ApiError("That folder is in your hop folder already.", 400);
+  };
   const connection = (u: string) => connections.find((c) => c.username === u);
 
   /* ---- the rule conversation, a short script ---- */
@@ -791,6 +803,39 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     },
 
     openFolder: async () => ({ status: "opened" as const }),
+
+    // Link, unlink and copy as the door does them, in short: the sample world
+    // has no files, so a new folder's about is made up, and only the door's
+    // own refusals about the hop folder, a second link and a name are said.
+    linkFolder: async (folder: string) => {
+      const links = (local.links ??= []);
+      refuseInHop(folder);
+      if (local.hop_folder.startsWith(folder + "/")) throw new ApiError("That folder holds your hop folder. Link a folder beside it.", 400);
+      if (links.some((l) => l.folder === folder)) throw new ApiError("That folder is linked already.", 400);
+      if (links.length >= 20) throw new ApiError("You can link 20 folders at most.", 400);
+      const name = folderName(folder);
+      const r = linked(`res-${++seq}`, name, "Folder · 24 files");
+      resources.push(r);
+      links.push({ folder, name, resource_id: r.id });
+      return { status: "linked" as const, name };
+    },
+    unlinkFolder: async (resource_id: string) => {
+      const r = resOf(resource_id);
+      if (!r || !local.links?.some((l) => l.resource_id === resource_id)) throw notFound("not a linked folder of this device");
+      local.links = local.links.filter((l) => l.resource_id !== resource_id);
+      r.gone = true;
+      endGrants((g) => g.resource === r.id);
+      denyWaiting((q) => q.resource === r.id, "gone");
+      return { status: "unlinked" as const };
+    },
+    copyFolder: async (folder: string) => {
+      refuseInHop(folder);
+      const name = folderName(folder);
+      if (resources.some((r) => !r.gone && r.device === local.device.id && r.kind !== "custom" && !isLinked(r) && r.name === name))
+        throw new ApiError(`Your hop folder already has something named ${name}.`, 400);
+      resources.push(file(`res-${++seq}`, name, "Folder · 24 files", local.device.id, ["read", "ask", "write"]));
+      return { status: "copied" as const, name };
+    },
 
     // A change of server here only waits: there is no other server to approve it.
     changeServer: async (server: string) => {

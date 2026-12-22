@@ -148,6 +148,17 @@ describe("the paths of contract part 3", () => {
     await api.openFolder();
     expect(last()).toMatchObject({ url: "/local/v1/open-folder", method: "POST", body: undefined });
   });
+  it("links, unlinks and copies a folder at the door (linked folders contract 2)", async () => {
+    answer(200, '{"status":"linked","name":"project-atlas"}');
+    expect(await api.linkFolder("/Users/maya/code/project-atlas")).toEqual({ status: "linked", name: "project-atlas" });
+    expect(last()).toMatchObject({ url: "/local/v1/links", method: "POST", body: { folder: "/Users/maya/code/project-atlas" } });
+    await api.unlinkFolder("5d2a");
+    expect(last()).toMatchObject({ url: "/local/v1/links/remove", method: "POST", body: { resource_id: "5d2a" } });
+    await api.copyFolder("/Users/maya/code/project-atlas");
+    expect(last()).toMatchObject({ url: "/local/v1/copy", method: "POST", body: { folder: "/Users/maya/code/project-atlas" } });
+    answer(400, "That folder is linked already.");
+    await expect(api.linkFolder("/Users/maya/code/project-atlas")).rejects.toMatchObject({ message: "That folder is linked already.", status: 400 });
+  });
   it("sets the Hop app up, signs this Mac out, and moves the hop folder at the door", async () => {
     answer();
     await api.setUp({ server: "https://hop.ashpect.me", username: "maya", password: "x" });

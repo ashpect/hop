@@ -87,6 +87,11 @@ const real = {
   connectAgent: (id: string) => post<LocalStatus>("/local/v1/agents/connect", { id }),
   disconnectAgent: (id: string) => post<LocalStatus>("/local/v1/agents/disconnect", { id }),
   openFolder: () => post<{ status: "opened" }>("/local/v1/open-folder"),
+  /** a folder shared where it is, with read and ask only; its name is the folder's own */
+  linkFolder: (folder: string) => post<{ status: "linked"; name: string }>("/local/v1/links", { folder }),
+  unlinkFolder: (resource_id: string) => post<{ status: "unlinked" }>("/local/v1/links/remove", { resource_id }),
+  /** a folder copied, whole, into the hop folder, where it has read, ask and write */
+  copyFolder: (folder: string) => post<{ status: "copied"; name: string }>("/local/v1/copy", { folder }),
   changeServer: (server: string) => post<ServerChange>("/local/v1/server/change", { server }),
   serverChange: () => get<ServerChange>("/local/v1/server/change"),
   stopServerChange: () => post<ServerChange>("/local/v1/server/stop"),

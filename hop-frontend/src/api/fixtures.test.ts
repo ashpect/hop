@@ -209,7 +209,7 @@ describe("a switch (decision 37)", () => {
     const api = world();
     const r = await api.switchAction("res-trip", "read", true);
     expect(r.actions.map((a) => [a.name, a.on])).toEqual([["read", true], ["ask", false], ["write", false]]);
-    expect((await api.resources()).resources.filter((x) => x.actions.some((a) => a.on))).toHaveLength(9);
+    expect((await api.resources()).resources.filter((x) => x.actions.some((a) => a.on))).toHaveLength(10);
   });
   it("switched off, denies what waits on it and ends no grant (02 open point 3)", async () => {
     const api = world();
@@ -238,6 +238,48 @@ describe("the local door in fixtures", () => {
     expect((await api.localStatus()).hop_folder).toBe("/Users/maya/Desktop/hop-shared");
     expect((await api.moveFolder("/Users/maya/Documents")).hop_folder).toBe("/Users/maya/Documents/hop-shared");
     await expect(api.moveFolder("/Users/maya/Documents")).rejects.toMatchObject({ message: "The hop folder is there already." });
+  });
+  it("has a linked folder on the MacBook: read and ask on, no write, and where it is in the status", async () => {
+    const api = world();
+    const r = (await api.resources()).resources.find((x) => x.id === "res-atlas-site")!;
+    expect([r.name, r.kind, r.about, r.device.name]).toEqual(["project-atlas-site", "folder", "Folder · 64 files", "MacBook"]);
+    expect(r.actions.map((a) => [a.name, a.on])).toEqual([["read", true], ["ask", true]]);
+    expect((await api.localStatus()).links).toEqual([{ folder: "/Users/maya/code/project-atlas-site", name: "project-atlas-site", resource_id: "res-atlas-site" }]);
+  });
+  it("links and unlinks a folder: a resource with read and ask comes, then goes", async () => {
+    const api = world();
+    expect(await api.linkFolder("/Users/maya/code/notes-app")).toEqual({ status: "linked", name: "notes-app" });
+    const link = (await api.localStatus()).links!.find((l) => l.name === "notes-app")!;
+    expect(link.folder).toBe("/Users/maya/code/notes-app");
+    const r = (await api.resources()).resources.find((x) => x.id === link.resource_id)!;
+    expect([r.name, r.kind, r.device.name]).toEqual(["notes-app", "folder", "MacBook"]);
+    expect(r.actions.map((a) => [a.name, a.on])).toEqual([["read", true], ["ask", true]]);
+    await expect(api.linkFolder("/Users/maya/code/notes-app")).rejects.toMatchObject({ message: "That folder is linked already.", status: 400 });
+    await expect(api.linkFolder("/Users/maya/Desktop/hop-shared/drafts")).rejects.toMatchObject({ message: "That folder is in your hop folder already." });
+    await expect(api.linkFolder("/Users/maya/Desktop")).rejects.toMatchObject({ message: "That folder holds your hop folder. Link a folder beside it." });
+
+    expect(await api.unlinkFolder(link.resource_id)).toEqual({ status: "unlinked" });
+    expect((await api.resources()).resources.some((x) => x.id === link.resource_id)).toBe(false);
+    expect((await api.localStatus()).links!.map((l) => l.name)).toEqual(["project-atlas-site"]);
+    await expect(api.unlinkFolder(link.resource_id)).rejects.toMatchObject({ message: "not a linked folder of this device", status: 404 });
+    await expect(api.unlinkFolder("res-drafts")).rejects.toMatchObject({ status: 404 });
+  });
+  it("unlinking ends the grants on it", async () => {
+    const w = makeWorld({ now: () => NOW });
+    w.state.grants.push({ id: 90, holder: "dev", resource: "res-atlas-site", action: "read", period: "forever", created_at: "2026-12-10T10:00:00Z", ends_at: null, used: false, ended: false, made_by: "owner", rule: null });
+    expect((await w.api.grants({ resource: "res-atlas-site" })).grants).toHaveLength(1);
+    await w.api.unlinkFolder("res-atlas-site");
+    expect(w.state.grants.find((g) => g.id === 90)!.ended).toBe(true);
+  });
+  it("copies a folder into the hop folder with read, ask and write, unless it has that name", async () => {
+    const api = world();
+    expect(await api.copyFolder("/Users/maya/code/notes-app")).toEqual({ status: "copied", name: "notes-app" });
+    const r = (await api.resources()).resources.find((x) => x.name === "notes-app")!;
+    expect(r.actions.map((a) => [a.name, a.on])).toEqual([["read", true], ["ask", true], ["write", true]]);
+    await expect(api.copyFolder("/Users/maya/code/notes-app")).rejects.toMatchObject({ message: "Your hop folder already has something named notes-app.", status: 400 });
+    await expect(api.copyFolder("/Users/maya/old/design-drafts")).rejects.toMatchObject({ message: "Your hop folder already has something named design-drafts." });
+    expect(await api.copyFolder("/Users/maya/code/project-atlas-site")).toEqual({ status: "copied", name: "project-atlas-site" }); // a link of that name is not in it
+    await expect(api.copyFolder("/Users/maya/Desktop/hop-shared/drafts")).rejects.toMatchObject({ message: "That folder is in your hop folder already." });
   });
 });
 

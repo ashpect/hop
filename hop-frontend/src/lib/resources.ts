@@ -2,7 +2,8 @@
 // "Files and folders"): the On, Off and All tabs, one search, grouped by
 // device with the current device first, custom resources first, then the
 // files of each device, four at a time.
-import type { Resource } from "../api/types";
+import type { LocalStatus, Resource } from "../api/types";
+import { homeWords } from "./server";
 
 export type View = "on" | "off" | "all";
 
@@ -13,6 +14,18 @@ export const CAP = 4;
 export const isOn = (r: Resource): boolean => r.actions.some((a) => a.on);
 
 export const isFile = (r: Resource): boolean => r.kind !== "custom";
+
+/** a linked folder: shared where it is on its Mac, so a file or folder with no
+    write action. Derived, never stored. */
+export const isLinked = (r: { kind: string; actions: { name: string }[] }): boolean =>
+  (r.kind === "file" || r.kind === "folder") && !r.actions.some((a) => a.name === "write");
+
+/** where a linked folder is (~/code/project-atlas), known only when this
+    Mac's door lists it; "" on the website and on its other devices */
+export const placeOf = (r: Resource, links: LocalStatus["links"] = []): string => {
+  const l = isLinked(r) ? links.find((x) => x.resource_id === r.id) : undefined;
+  return l ? homeWords(l.folder) : "";
+};
 
 /** search looks at the name, case ignored */
 export const matches = (r: Resource, q: string): boolean =>
