@@ -98,6 +98,53 @@ func Copy(ctx context.Context, src, dst string, limit int64) error {
 	})
 }
 
+// CopyAll copies the folder src to dst, which must not exist: everything in
+// it, hidden files, .git and .env too, but never a link or anything else that
+// is not a plain file or folder, so nothing from outside src comes with it.
+// It stops with ErrTooBig past limit bytes, before it writes anything when
+// it can tell, and when ctx ends.
+func CopyAll(ctx context.Context, src, dst string, limit int64) error {
+	var total int64
+	each := func(write bool) fs.WalkDirFunc {
+		total = 0
+		return func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if !d.IsDir() && !d.Type().IsRegular() {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() {
+				if total += info.Size(); total > limit {
+					return ErrTooBig
+				}
+			}
+			if !write {
+				return nil
+			}
+			rel, err := filepath.Rel(src, p)
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return os.Mkdir(filepath.Join(dst, rel), info.Mode().Perm()|0o700)
+			}
+			return copyFile(p, filepath.Join(dst, rel), info.Mode())
+		}
+	}
+	if err := filepath.WalkDir(src, each(false)); err != nil {
+		return err
+	}
+	return filepath.WalkDir(src, each(true))
+}
+
 func copyFile(src, dst string, mode fs.FileMode) error {
 	in, err := os.Open(src)
 	if err != nil {

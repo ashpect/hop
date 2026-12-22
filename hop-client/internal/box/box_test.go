@@ -257,3 +257,27 @@ func TestHashSeesAChange(t *testing.T) {
 		t.Fatal("a change is seen")
 	}
 }
+
+// CopyAll copies everything in a folder, hidden files, .git and .env too,
+// and never a link; past its limit it writes nothing.
+func TestCopyAll(t *testing.T) {
+	src, out := t.TempDir(), filepath.Join(t.TempDir(), "copy")
+	write(t, src, map[string]string{"a.md": "a", ".env": "KEY=1", ".git/HEAD": "ref", "build/out.js": "x", ".gitignore": "build/\n", "empty/": ""})
+	os.Symlink(filepath.Join(src, "a.md"), filepath.Join(src, "link.md"))
+	if err := CopyAll(context.Background(), src, out, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(t, out); !slices.Equal(got, []string{".env", ".git/HEAD", ".gitignore", "a.md", "build/out.js"}) {
+		t.Fatalf("copied %q", got)
+	}
+	if info, err := os.Stat(filepath.Join(out, "empty")); err != nil || !info.IsDir() {
+		t.Fatalf("an empty folder: %v", err)
+	}
+	tooBig := filepath.Join(t.TempDir(), "copy")
+	if err := CopyAll(context.Background(), src, tooBig, 5); !errors.Is(err, ErrTooBig) {
+		t.Fatalf("past the limit: %v", err)
+	}
+	if _, err := os.Lstat(tooBig); !os.IsNotExist(err) {
+		t.Fatalf("a copy past its limit wrote something: %v", err)
+	}
+}

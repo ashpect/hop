@@ -67,9 +67,6 @@ type Runner struct {
 	waiting map[string]string                  // a write's hidden new version waiting for the server's word: request id to its name
 }
 
-// needs is what each action of a file or a folder needs from the asker.
-var needs = map[string]string{"read": "nothing", "ask": "question", "write": "instruction"}
-
 // refusedError is a check the agent makes before it starts. The run fails as
 // refused, since nothing ran.
 type refusedError string
@@ -85,8 +82,8 @@ func failed(reason, detail string) wire.Result {
 
 // check is the client's own check before a run (03-client-execution.md, "The
 // contract"; decision 24): this device's switch is on, the resource is in its
-// own list as a kind it runs, the action exists there and is on, and what was
-// sent fits what the action needs. A failed check gives the result to send,
+// own list as a kind it runs, the action is one of the item's own and is on,
+// and what was sent fits what the action needs. A failed check gives the result to send,
 // and nothing runs.
 func (r *Runner) check(answerRequests bool, run wire.Run) (Item, *wire.Result) {
 	refuse := func(reason, detail string) (Item, *wire.Result) {
@@ -106,10 +103,15 @@ func (r *Runner) check(answerRequests bool, run wire.Run) (Item, *wire.Result) {
 	if !ok || it.Kind() != run.Resource.Kind {
 		return refuse("refused", "This resource is not in the hop folder of this device.")
 	}
-	need, ok := needs[run.Action.Name]
-	if !ok {
+	own := it.actions()
+	i := slices.IndexFunc(own, func(a wire.Action) bool { return a.Name == run.Action.Name })
+	switch {
+	case i < 0 && it.Link != "" && run.Action.Name == "write":
+		return refuse("refused", "Write is not offered for a linked folder.")
+	case i < 0:
 		return refuse("refused", fmt.Sprintf("A %s has no action %q.", it.Kind(), run.Action.Name))
 	}
+	need := own[i].Needs.Kind
 	if !run.Action.On {
 		return refuse("refused", fmt.Sprintf("The action %s is switched off.", run.Action.Name))
 	}
@@ -169,7 +171,11 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 	case errors.As(err, &no):
 		return failed("refused", string(no))
 	case err != nil:
-		return failed("run_failed", r.scrub(err.Error()))
+		detail := err.Error()
+		if it.Link != "" { // never a linked folder's path either
+			detail = strings.ReplaceAll(detail, it.Link, "the linked folder")
+		}
+		return failed("run_failed", r.scrub(detail))
 	}
 	return res
 }
@@ -198,7 +204,7 @@ func (r *Runner) scrub(detail string) string {
 }
 
 func (r *Runner) do(ctx context.Context, id string, it Item, action string, in wire.Inputs) (wire.Result, error) {
-	src := filepath.Join(r.Folder, it.Name)
+	src := it.path(r.Folder)
 	if action == "read" {
 		return r.read(src, it)
 	}
@@ -256,6 +262,9 @@ func (r *Runner) read(src string, it Item) (wire.Result, error) {
 	if it.Folder {
 		info, err := os.Lstat(src)
 		if err != nil || !info.IsDir() {
+			if it.Link != "" {
+				return wire.Result{}, errors.New("The linked folder is not there any more.")
+			}
 			return wire.Result{}, errors.New("The folder is not in the hop folder any more.")
 		}
 		name += ".zip"

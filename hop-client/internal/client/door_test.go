@@ -323,8 +323,8 @@ func TestDoorStatusAndAgents(t *testing.T) {
 	json.Unmarshal([]byte(body), &st)
 	want := localStatus{Server: dt.f.URL, Username: "maya", HopFolder: "/Users/maya/Desktop/hop",
 		Device: localDevice{ID: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", Ident: "hop@maya-macbook", Name: "MacBook"},
-		Agents: []localAgent{{ID: "claude-code", Name: "Claude Code", Found: true}}}
-	if code != 200 || !equalStatus(st, want) {
+		Agents: []localAgent{{ID: "claude-code", Name: "Claude Code", Found: true}}, Links: []localLink{}}
+	if code != 200 || !equalStatus(st, want) || !strings.Contains(body, `"links":[]`) {
 		t.Fatalf("%d %s", code, body)
 	}
 	dt.d.mu.Lock()

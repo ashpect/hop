@@ -21,12 +21,40 @@ import (
 	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
 
-// Item is one item at the top of the hop folder: one resource. A folder is
-// one thing, whatever is inside comes with it (02-resources.md).
+// Item is one item at the top of the hop folder, or a linked folder: one
+// resource. A folder is one thing, whatever is inside comes with it
+// (02-resources.md).
 type Item struct {
-	Name   string // its name in the hop folder: the resource's key and name
+	Name   string // its name in the hop folder, or a linked folder's own name
 	Folder bool
 	About  string // "File · 14 KB", "Folder · 128 files"
+	Link   string // a linked folder's real path, outside the hop folder; "" for an item of the hop folder
+}
+
+// Key is the resource's key: its name in the hop folder, or a linked
+// folder's key, which never holds its path.
+func (it Item) Key() string {
+	if it.Link != "" {
+		return linkKey(it.Link)
+	}
+	return it.Name
+}
+
+// path is where the item is on this Mac.
+func (it Item) path(folder string) string {
+	if it.Link != "" {
+		return it.Link
+	}
+	return filepath.Join(folder, it.Name)
+}
+
+// actions are the item's own actions: a linked folder has read and ask,
+// never write.
+func (it Item) actions() []wire.Action {
+	if it.Link != "" {
+		return fileActions[:2:2]
+	}
+	return fileActions
 }
 
 // Kind is the resource's kind as the server holds it.
@@ -74,18 +102,24 @@ func Scan(folder string) ([]Item, error) {
 			}
 			items = append(items, Item{Name: name, About: "File · " + sizeWords(info.Size())})
 		case e.IsDir():
-			n := box.Count(filepath.Join(folder, name))
-			files := "files"
-			if n == 1 {
-				files = "file"
-			}
-			items = append(items, Item{Name: name, Folder: true, About: fmt.Sprintf("Folder · %d %s", n, files)})
+			items = append(items, Item{Name: name, Folder: true, About: folderAbout(filepath.Join(folder, name))})
 		}
 	}
 	if _, err := os.Stat(folder); err != nil { // moved while it was looked at: the list may be cut short
 		return nil, errNoFolder
 	}
 	return items, nil
+}
+
+// folderAbout is what a folder is, "Folder · 128 files": the files a copy
+// of it would hold.
+func folderAbout(dir string) string {
+	n := box.Count(dir)
+	files := "files"
+	if n == 1 {
+		files = "file"
+	}
+	return fmt.Sprintf("Folder · %d %s", n, files)
 }
 
 // shareable says whether an item at the top of the hop folder is a resource.
@@ -120,14 +154,14 @@ func sizeWords(n int64) string {
 func resources(items []Item) []wire.ClientResource {
 	list := make([]wire.ClientResource, 0, len(items))
 	for _, it := range items {
-		list = append(list, wire.ClientResource{Key: it.Name, Name: it.Name, Kind: it.Kind(), About: it.About, Actions: fileActions})
+		list = append(list, wire.ClientResource{Key: it.Key(), Name: it.Name, Kind: it.Kind(), About: it.About, Actions: it.actions()})
 	}
 	return list
 }
 
 // Watcher keeps the server's list of this device's resources the same as
-// the hop folder: an item that comes is registered with every action on,
-// an item that leaves is taken off.
+// the hop folder and the linked folders: an item that comes is registered
+// with every action on, an item that leaves is taken off.
 //
 // ponytail: it looks every few seconds rather than asking macOS for file
 // events, and counts a folder's files each time; fine for a hop folder of
@@ -135,14 +169,21 @@ func resources(items []Item) []wire.ClientResource {
 type Watcher struct {
 	Folder string
 	Every  time.Duration
-	Sync   func(ctx context.Context, list []wire.ClientResource) error
+	// Sync sends the whole list, and gives what the server holds for it.
+	Sync func(ctx context.Context, list []wire.ClientResource) ([]wire.SyncedResource, error)
 	// Extra is the custom resources, sent in the same whole list. An error
 	// sends nothing that round.
 	Extra func(ctx context.Context) ([]wire.ClientResource, error)
+	// Links is the linked folders kept in config.json; nil for none. Unlink
+	// takes one that is gone out of config.json.
+	Links  func() []string
+	Unlink func(folder string)
 
+	look    sync.Mutex // one look at a time: the watcher's own, or the door's at once
 	kick    chan struct{}
 	mu      sync.Mutex
 	items   map[string]Item
+	ids     map[string]string     // the server's id of each key it took, from its last answer
 	sent    []byte                // the list the server last took
 	took    []wire.ClientResource // the custom resources of that list
 	refused []byte                // the last list the server refused for a custom resource: not sent again
@@ -171,15 +212,25 @@ func (w *Watcher) Run(ctx context.Context) {
 	}
 }
 
-// Once looks at the hop folder now, and sends the list when it changed.
+// Once looks at the hop folder and the linked folders now, and sends the
+// list when it changed.
 func (w *Watcher) Once(ctx context.Context) error {
+	w.look.Lock()
+	defer w.look.Unlock()
 	items, err := Scan(w.Folder)
 	if err != nil {
 		return err
 	}
+	if w.Links != nil {
+		linked, gone := scanLinks(w.Links())
+		for _, folder := range gone {
+			w.Unlink(folder)
+		}
+		items = append(items, linked...)
+	}
 	byKey := make(map[string]Item, len(items))
 	for _, it := range items {
-		byKey[it.Name] = it
+		byKey[it.Key()] = it
 	}
 	list := resources(items)
 	var extra []wire.ClientResource
@@ -198,7 +249,7 @@ func (w *Watcher) Once(ctx context.Context) error {
 	if same {
 		return nil
 	}
-	err = w.Sync(ctx, list)
+	held, err := w.Sync(ctx, list)
 	var he *HTTPError
 	if err != nil && errors.As(err, &he) && he.Status == http.StatusBadRequest && len(extra) > 0 {
 		// A custom resource the server refuses never stops the files, and
@@ -217,13 +268,17 @@ func (w *Watcher) Once(ctx context.Context) error {
 		}
 		extra, list = took, append(resources(items), took...)
 		data, _ = json.Marshal(list)
-		err = w.Sync(ctx, list)
+		held, err = w.Sync(ctx, list)
 	}
 	if err != nil {
 		return err
 	}
+	ids := make(map[string]string, len(held))
+	for _, h := range held {
+		ids[h.Key] = h.ID
+	}
 	w.mu.Lock()
-	w.sent, w.took = data, extra
+	w.sent, w.took, w.ids = data, extra, ids
 	w.mu.Unlock()
 	slog.Info("registered the hop folder", "resources", len(list))
 	return nil
@@ -246,8 +301,16 @@ func (w *Watcher) kicks() chan struct{} {
 	return w.kick
 }
 
+// ID is the server's id of the resource of a key, or "" until the server
+// gave one.
+func (w *Watcher) ID(key string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ids[key]
+}
+
 // Item is this device's own list: the item of a key, as last seen in the
-// hop folder.
+// hop folder or the linked folders.
 func (w *Watcher) Item(key string) (Item, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

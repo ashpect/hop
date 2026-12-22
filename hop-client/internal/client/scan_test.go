@@ -45,9 +45,10 @@ func hopFolder(t *testing.T) string {
 // watcherFor registers folder with the fake server.
 func watcherFor(f *fakeServer, folder string) *Watcher {
 	api := &API{Base: f.URL, Token: deviceToken}
-	return &Watcher{Folder: folder, Every: time.Hour, Sync: func(ctx context.Context, list []wire.ClientResource) error {
-		_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, nil)
-		return err
+	return &Watcher{Folder: folder, Every: time.Hour, Sync: func(ctx context.Context, list []wire.ClientResource) ([]wire.SyncedResource, error) {
+		var held wire.SyncResourcesResponse
+		_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, &held)
+		return held.Resources, err
 	}}
 }
 

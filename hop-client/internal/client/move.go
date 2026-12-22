@@ -117,8 +117,8 @@ func (d *Door) move(server, username, jwt string) serverChange {
 	if err != nil {
 		return serverChange{State: "failed", Server: server, Message: changeWords(server, err)}
 	}
-	d.mu.Lock() // the hop folder stays the same, as it is now: it may have moved during the sign in
-	cfg.Folder, cfg.Welcome = d.Config.Folder, d.Config.Welcome
+	d.mu.Lock() // the hop folder and the links stay the same, as they are now: the folder may have moved during the sign in
+	cfg.Folder, cfg.Welcome, cfg.Links = d.Config.Folder, d.Config.Welcome, d.Config.Links
 	err = SaveConfig(d.Settings.Home, cfg)
 	if err == nil {
 		d.Config, d.API = cfg, &API{Base: cfg.Server, Token: cfg.Token}

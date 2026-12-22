@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -643,6 +644,14 @@ func TestAppSignsOutAndBackIn(t *testing.T) {
 	if code, body := a.call("POST", "/local/v1/agents/connect", `{"id":"claude-code"}`); code != 200 {
 		t.Fatalf("connect: %d %s", code, body)
 	}
+	// A linked folder is registered at once, and kept over the sign out.
+	project, _ := filepath.EvalSymlinks(t.TempDir())
+	if code, body := a.call("POST", "/local/v1/links", `{"folder":"`+project+`"}`); code != 200 || body != `{"name":"`+filepath.Base(project)+`","status":"linked"}` {
+		t.Fatalf("link: %d %s", code, body)
+	}
+	if got := keys(f.lastSync()); !slices.Equal(got, []string{"a.txt", linkKey(project)}) {
+		t.Fatalf("registered %v", got)
+	}
 
 	if code, body := a.call("POST", "/local/v1/signout", ""); code != 200 || body != `{"status":"signed out"}` {
 		t.Fatalf("sign out: %d %s", code, body)
@@ -688,9 +697,13 @@ func TestAppSignsOutAndBackIn(t *testing.T) {
 	if !slices.Equal(ids, []string{"", f.id}) || made != 2 {
 		t.Fatalf("device ids sent %q, keys made %d", ids, made)
 	}
-	if cfg, _ := LoadConfig(s.Home); cfg.Token != deviceToken || cfg.Agent || cfg.Folder != s.Folder {
+	if cfg, _ := LoadConfig(s.Home); cfg.Token != deviceToken || cfg.Agent || cfg.Folder != s.Folder || !slices.Equal(cfg.Links, []string{project}) {
 		t.Fatalf("config.json signed in again: %+v", cfg)
 	}
+	waitFor(t, "the linked folder in the status, with its id", func() bool { // "" until the first look registers it
+		_, body := a.call("GET", "/local/v1/status", "")
+		return strings.Contains(body, `"links":[{"folder":"`+project+`","name":"`+filepath.Base(project)+`","resource_id":"id-`+linkKey(project)+`"}]`)
+	})
 	if id, name := readEntry(s.Home); id != "key-2" || name != "hop" {
 		t.Fatalf("agents.json signed in again: %q %q", id, name)
 	}
@@ -1046,7 +1059,7 @@ func TestASecondSignOutChangesNothing(t *testing.T) {
 	dt.f.mu.Lock()
 	told := dt.f.signouts
 	dt.f.mu.Unlock()
-	if cfg, _ := LoadConfig(dt.d.Settings.Home); cfg != kept || told != 0 {
+	if cfg, _ := LoadConfig(dt.d.Settings.Home); !reflect.DeepEqual(cfg, kept) || told != 0 {
 		t.Fatalf("config.json %+v; the server was told %d times", cfg, told)
 	}
 }

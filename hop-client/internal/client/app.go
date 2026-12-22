@@ -429,11 +429,8 @@ func (d *Door) pickFolder(f string) (int, error) {
 	} else if err != nil || !info.IsDir() {
 		return http.StatusBadRequest, errors.New("Choose a folder on this Mac.")
 	}
-	if place := wholePlace(f, info); place != "" {
-		return http.StatusBadRequest, errors.New("hop needs a folder of its own, not " + place + ". Choose or make a folder inside it.")
-	}
-	if home, err := filepath.Abs(d.Settings.Home); err == nil && (under(f, home) || under(home, f)) {
-		return http.StatusBadRequest, errors.New("hop keeps its own files in " + home + ". Choose a folder apart from them.")
+	if err := d.apart(f, info); err != nil {
+		return http.StatusBadRequest, err
 	}
 	if _, _, err := look(f); err != nil {
 		return http.StatusConflict, err
@@ -442,6 +439,19 @@ func (d *Door) pickFolder(f string) (int, error) {
 	d.picked = f
 	d.mu.Unlock()
 	return http.StatusOK, nil
+}
+
+// apart says why hop may not take f, a folder: it is a whole place (the
+// home folder, a guarded folder, a disk), or it is or holds hop's own files.
+// info is f's.
+func (d *Door) apart(f string, info fs.FileInfo) error {
+	if place := wholePlace(f, info); place != "" {
+		return errors.New("hop needs a folder of its own, not " + place + ". Choose or make a folder inside it.")
+	}
+	if home, err := filepath.Abs(d.Settings.Home); err == nil && (under(f, home) || under(home, f)) {
+		return errors.New("hop keeps its own files in " + home + ". Choose a folder apart from them.")
+	}
+	return nil
 }
 
 // setupStatus is GET /local/v1/status in state setup. It never looks at the
@@ -553,6 +563,9 @@ func (d *Door) keep(ctx context.Context, server, username, jwt string, kept Conf
 	given := d.folder()
 	if same && kept.Folder != "" && (given == "" || given == kept.Folder) {
 		cfg.Folder = kept.Folder // never made here: a missing one is said by the watcher
+	}
+	if same {
+		cfg.Links = kept.Links
 	}
 	if err := SaveConfig(d.Settings.Home, cfg); err != nil {
 		slog.Warn("the sign in could not be kept in config.json", "err", err)

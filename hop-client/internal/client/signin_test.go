@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -25,14 +26,14 @@ func TestD40_InitSignsIn(t *testing.T) {
 	}
 	want := Config{Server: f.URL, DeviceID: "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94", Ident: "hop@maya-macbook",
 		Name: "MacBook", Token: deviceToken, Username: "maya", Folder: s.Folder}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v", cfg)
 	}
 	info, err := os.Stat(filepath.Join(s.Home, "config.json"))
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("config.json: %v %v", info, err)
 	}
-	if loaded, err := LoadConfig(s.Home); err != nil || loaded != want {
+	if loaded, err := LoadConfig(s.Home); err != nil || !reflect.DeepEqual(loaded, want) {
 		t.Fatalf("loaded %+v, %v", loaded, err)
 	}
 	if info, err := os.Stat(s.Folder); err != nil || !info.IsDir() {

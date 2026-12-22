@@ -134,12 +134,16 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 		work, stop := context.WithCancel(ctx)
 		// The custom resources live in this device's own store; they go in the same whole list.
 		custom := &Customs{Home: s.Home, DeviceID: cfg.DeviceID, API: api}
-		watcher := &Watcher{Folder: folder, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) error {
+		watcher := &Watcher{Folder: folder, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) ([]wire.SyncedResource, error) {
 			ctx, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
-			_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, nil)
-			return err
-		}, Extra: custom.Sync}
+			var held wire.SyncResourcesResponse
+			_, err := api.Call(ctx, "PUT", "/api/v1/client/resources", wire.SyncResourcesRequest{Resources: list}, &held)
+			return held.Resources, err
+		}, Extra: custom.Sync, Links: door.links, Unlink: door.dropLink}
+		door.mu.Lock()
+		door.watcher = watcher
+		door.mu.Unlock()
 		if err := watcher.Once(work); signedOut(err) {
 			stop()
 			return ErrSignedOut

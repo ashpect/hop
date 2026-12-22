@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -62,6 +63,7 @@ type Door struct {
 	// change of server, which Settings shows.
 	browser     serverChange
 	stopBrowser context.CancelFunc // stops it while it starts or waits for the owner; nil once it cannot be stopped
+	watcher     *Watcher           // the watcher that runs now, for a look at once and the server's ids; nil before the first
 }
 
 // folder is the hop folder; hop app's sign in may set it.
@@ -349,6 +351,37 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, d.status(r.Context()))
+	case "POST /local/v1/links", "POST /local/v1/copy":
+		var body struct {
+			Folder string `json:"folder"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		do, done := d.link, "linked"
+		if r.URL.Path == "/local/v1/copy" {
+			do, done = d.copyIn, "copied"
+		}
+		name, status, err := do(r.Context(), body.Folder)
+		if err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": done, "name": name})
+	case "POST /local/v1/links/remove":
+		var body struct {
+			ResourceID string `json:"resource_id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if status, err := d.unlink(r.Context(), body.ResourceID); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "unlinked"})
 	case "POST /local/v1/open-folder":
 		folder := d.folder()
 		if _, err := os.Stat(folder); err != nil {
@@ -437,6 +470,8 @@ func (d *Door) moveFolder(to string) (int, error) {
 		return http.StatusBadRequest, errors.New("The hop folder cannot go inside itself.")
 	case to == filepath.Dir(folder):
 		return http.StatusBadRequest, errors.New("The hop folder is there already.")
+	case slices.ContainsFunc(d.links(), func(l string) bool { return under(to, l) }): // a linked folder would share it whole
+		return http.StatusBadRequest, errors.New("That place is in a linked folder. Choose a place outside it.")
 	case err == nil:
 		return http.StatusConflict, fmt.Errorf("There is a %s in %s already. Choose another place.", name, to)
 	case errors.Is(err, fs.ErrPermission):
@@ -478,6 +513,7 @@ type localStatus struct {
 	Device    localDevice  `json:"device"`
 	HopFolder string       `json:"hop_folder"`
 	Agents    []localAgent `json:"agents"`
+	Links     []localLink  `json:"links"`             // the linked folders, with their places: only for the owner's own app
 	App       bool         `json:"app,omitempty"`     // the door of hop app
 	Welcome   bool         `json:"welcome,omitempty"` // hop app: the first run's last steps are still to show
 	Latest    string       `json:"latest,omitempty"`  // hop app: the newest release of Hop for Mac, such as "1.0.210"
@@ -500,7 +536,7 @@ type localAgent struct {
 func (d *Door) status(ctx context.Context) localStatus {
 	cfg, api := d.server()
 	st := localStatus{Server: cfg.Server, Username: cfg.Username, HopFolder: d.folder(), App: d.App, Welcome: cfg.Welcome, Latest: d.latestNow(),
-		Device: localDevice{ID: cfg.DeviceID, Ident: cfg.Ident, Name: cfg.Name}}
+		Device: localDevice{ID: cfg.DeviceID, Ident: cfg.Ident, Name: cfg.Name}, Links: d.linkList()}
 	var me wire.ClientMe
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

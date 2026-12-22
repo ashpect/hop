@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -83,7 +84,7 @@ func TestChangeServerMovesTheDevice(t *testing.T) {
 
 	cfg, err := LoadConfig(dt.d.Settings.Home)
 	if want := (Config{Server: b.URL, DeviceID: b.id, Ident: "hop@maya-macbook", Name: "MacBook", Token: tokenB,
-		Username: "maya", Folder: "/Users/maya/Desktop/hop"}); err != nil || cfg != want {
+		Username: "maya", Folder: "/Users/maya/Desktop/hop"}); err != nil || !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("config.json holds %+v, %v", cfg, err)
 	}
 	// The door now passes the app's calls on to the new server, as the new device.
