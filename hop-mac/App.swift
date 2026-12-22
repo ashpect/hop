@@ -125,6 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         web.allowsBackForwardNavigationGestures = true
         web.underPageBackgroundColor = paper
         web.isHidden = true  // until the first page is drawn, the paper shows, not white
+        let kept = UserDefaults.standard.double(forKey: zoomKey)  // 0 when never set
+        if kept > 0 { web.pageZoom = min(max(kept, 0.5), 3) }
         web.navigationDelegate = self
         web.uiDelegate = self
         show(web)
@@ -455,6 +457,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 1.5)
     }
 
+    // MARK: zoom (the View menu): the window's page, kept for the next start; never the popover
+
+    let zoomKey = "PageZoom"
+    @objc func zoomIn() { zoom(step: 1) }
+    @objc func zoomOut() { zoom(step: -1) }
+    @objc func zoomActual() { zoom(step: 0) }
+    func zoom(step: Int) {
+        web.pageZoom = zoomAfter(web.pageZoom, step: step)
+        UserDefaults.standard.set(Double(web.pageZoom), forKey: zoomKey)
+    }
+
     // MARK: the main menu
 
     func mainMenu() -> NSMenu {
@@ -489,10 +502,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
         ])
+        let plainPlus = item("Zoom In", #selector(zoomIn), "=")  // Command and = with no Shift, as browsers take it
+        plainPlus.isHidden = true
+        plainPlus.allowsKeyEquivalentWhenHidden = true
         _ = sub("View", [
             item("Reload", #selector(reloadPage), "r"),
             item("Back", #selector(goBack), "["),
             item("Forward", #selector(goForward), "]"),
+            .separator(),
+            item("Actual Size", #selector(zoomActual)),  // no key: Command 0 is Open Hop
+            item("Zoom In", #selector(zoomIn), "+"),
+            plainPlus,
+            item("Zoom Out", #selector(zoomOut), "-"),
         ])
         let win = sub("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),

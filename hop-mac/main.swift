@@ -48,6 +48,9 @@ import WebKit
     }
     failed += checkAsk(door: door)
 
+    expect(zoomAfter(1, step: 1) == 1.1 && zoomAfter(1.1, step: -1) == 1 && zoomAfter(2.4, step: 0) == 1, "zoom in, out and actual size")
+    expect(zoomAfter(0.5, step: -1) == 0.5 && zoomAfter(3, step: 1) == 3 && zoomAfter(1.04, step: 1) == 1.1, "zoom stays in whole tenths from 50% to 300%")
+
     expect(updateRefusal(inApplications: false, name: "Hop.app", writable: true, dir: "/Users/maya/Downloads")
         == "Move Hop to your Applications folder first, then update it.", "an update outside Applications")
     expect(updateRefusal(inApplications: true, name: "Hop 2.app", writable: true, dir: "/Applications")

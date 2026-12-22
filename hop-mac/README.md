@@ -99,6 +99,13 @@ This opens the real window. Only one hop runs per client home, so a second one w
 `~/Library/Logs/Hop/hop.log` (Console.app shows it), or the file `HOP_LOG` names. Over 5 MB it
 moves to `hop.log.1` and a new one starts. Nothing about a password is ever written to it.
 
+## Zoom
+
+The View menu has "Zoom In" (Command and +, or = with no Shift), "Zoom Out" (Command and -) and
+"Actual Size" (no key: Command 0 is "Open Hop"). A step is 10%, from 50% to 300% (`zoomAfter` in
+`Logic.swift`). It is the window's page only, never the menu bar's popover, and it is kept in the
+app's defaults (`PageZoom`) for the next start.
+
 ## Open at Login
 
 The first time hop runs signed in from `/Applications` or `~/Applications`, it turns on Open at

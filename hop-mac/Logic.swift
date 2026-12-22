@@ -106,6 +106,12 @@ func updateRefusal(inApplications: Bool, name: String, writable: Bool, dir: Stri
     return nil
 }
 
+// The zoom of the window's page after one step in (+1) or out (-1), or back to actual size (0):
+// whole tenths, from 50% to 300%.
+func zoomAfter(_ zoom: Double, step: Int) -> Double {
+    step == 0 ? 1 : min(max((zoom * 10).rounded() + Double(step), 5), 30) / 10
+}
+
 // The helper that updates Hop once this Hop has quit, run as /bin/sh -c updateScript hop-update
 // <pid> <installer> <dir> <log>: $1 this Hop's pid, $2 the text of the installer inside this Hop, $3 the
 // folder Hop sits in, $4 the log. $2 is the only code it runs, with open and the alert; the others are
