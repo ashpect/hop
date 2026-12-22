@@ -321,7 +321,7 @@ func (r *Runner) hide(ctx context.Context, id, copied string, it Item) (string, 
 
 // place puts the hidden new version of id in place under its name, or under
 // the next free one when that is taken by then. The watcher then registers it
-// as a resource of its own, every action off.
+// as a resource of its own, every action on.
 func (r *Runner) place(id, name string) {
 	r.saving.Lock()
 	defer r.saving.Unlock()

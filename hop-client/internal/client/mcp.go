@@ -94,7 +94,7 @@ const proposeSchema = `{
   }
 }`
 
-const proposeAbout = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner in Requests; nothing is shared until they approve it there and switch an action on.
+const proposeAbout = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner in Requests; nothing is shared until they approve it there. Once approved, its actions are on: the owner's connections can request them, and nothing is given until the owner allows it.
 
 Before you call this, talk with the owner: what to share, which actions, and for each what the asker sends and what comes back. Prefer narrow actions ("find a free slot", not "read my calendar"). Then call this tool once with the whole draft.
 
@@ -568,7 +568,7 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 	if dec.replaced {
 		takes = " It takes the place of the one that was waiting."
 	}
-	first := fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to add %s" in Requests, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it and switch an action on: every action starts off.`, shown)
+	first := fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to add %s" in Requests, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, every action is on: their connections can request it, and nothing is given until the owner allows it.`, shown)
 	if dec.kind == "change" {
 		first = fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to change %s" in Requests, on every device and on the web. %s keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`, shown, shown)
 	}

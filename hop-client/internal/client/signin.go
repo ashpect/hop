@@ -68,7 +68,7 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 	if err := os.MkdirAll(s.Folder, 0o755); err != nil {
 		return Config{}, err
 	}
-	fmt.Fprintf(out, "This device is %s. Put a file or a folder in %s to share it; every action starts off.\n",
+	fmt.Fprintf(out, "This device is %s. Put a file or a folder in %s to share it: your connections can request it, and nothing is given until you allow it.\n",
 		cfg.Ident, s.Folder)
 	return cfg, nil
 }

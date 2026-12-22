@@ -37,7 +37,7 @@ func (it Item) Kind() string {
 	return "file"
 }
 
-// fileActions are the three actions of a file or a folder, all off at the
+// fileActions are the three actions of a file or a folder, all on at the
 // start (decision 37; docs/internals.md, part 2).
 var fileActions = []wire.Action{
 	{Name: "read", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "file"}},
@@ -126,7 +126,7 @@ func resources(items []Item) []wire.ClientResource {
 }
 
 // Watcher keeps the server's list of this device's resources the same as
-// the hop folder: an item that comes is registered with every action off,
+// the hop folder: an item that comes is registered with every action on,
 // an item that leaves is taken off.
 //
 // ponytail: it looks every few seconds rather than asking macOS for file

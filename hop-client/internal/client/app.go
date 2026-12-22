@@ -597,7 +597,7 @@ func (d *Door) keep(ctx context.Context, server, username, jwt string, kept Conf
 // useFolder is POST /local/v1/setup/folder: it takes the hop folder of
 // folderStatus and keeps it, and hop app runs, with the first run's last
 // steps still to show. A missing folder is made; one that is there is taken
-// as it is, and what is in it becomes resources with every action off.
+// as it is, and what is in it becomes resources with every action on.
 func (d *Door) useFolder() (int, error) {
 	d.setupMu.Lock()
 	defer d.setupMu.Unlock()

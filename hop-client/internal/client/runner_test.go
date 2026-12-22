@@ -243,7 +243,7 @@ func TestWriteSavesANewVersion(t *testing.T) {
 	if string(got) != string(before)+"Reviewed by Dev.\n" {
 		t.Fatalf("the new version ends with %q", got[len(got)-20:])
 	}
-	// The new version shows up as its own resource, its actions off from the start.
+	// The new version shows up as its own resource, its actions on from the start (decision 37).
 	if err := s.w.Once(context.Background()); err != nil {
 		t.Fatal(err)
 	}
