@@ -1150,7 +1150,8 @@ func (c *hopClient) env() []string {
 	return []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + filepath.Join(c.dir, "user"),
 		"TMPDIR=" + filepath.Join(c.dir, "tmp") + "/", "HOP_CLIENT_HOME=" + c.home, "HOP_FOLDER=" + c.hop,
 		fmt.Sprintf("HOP_DOOR_ADDR=127.0.0.1:%d", c.port), "HOP_APP_DIR=" + c.w.app,
-		"HOP_FAKE_AGENT=" + c.w.agentPath, "HOP_CLAUDE_BIN=" + filepath.Join(c.dir, "no-claude-here")}
+		"HOP_FAKE_AGENT=" + c.w.agentPath, "HOP_CLAUDE_BIN=" + filepath.Join(c.dir, "no-claude-here"),
+		"HOP_UPDATE_URL=http://127.0.0.1:9/ashpect/hop/releases/latest"} // hop app never asks GitHub in the run
 }
 
 // initClient is hop init on a new device: it signs in with the device code

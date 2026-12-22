@@ -86,11 +86,11 @@ var (
 	sConnections = shape{"connections": list{sConnRow}}
 	sLocalStatus = shape{"server": "string", "username": "string", "device": shape{"id": "string", "ident": "string", "name": "string"},
 		"hop_folder": "string", "agents": list{shape{"id": "string", "name": "string", "found": "bool", "connected": "bool"}},
-		"app?": "bool", "welcome?": "bool"}
+		"app?": "bool", "welcome?": "bool", "latest?": "string"}
 	sServerChange = shape{"state": "string", "server?": "string", "verify_url?": "string", "message?": "string",
 		"old_server?": "string", "device_id?": "string", "user_code?": "string"}
 	sSetupStatus = shape{"app": "bool", "setup": "bool", "step?": "string", "server": "string", "username": "string",
-		"hop_folder?": "string", "message": "string", "browser?": sServerChange}
+		"hop_folder?": "string", "message": "string", "browser?": sServerChange, "latest?": "string"}
 	// Google sign in: GoogleOn, and GoogleSwapResponse's three answers.
 	sGoogleOn       = shape{"on": "bool"}
 	sSession        = shape{"id": "string", "username": "string", "name": "string", "email": "string", "token": "string"}
