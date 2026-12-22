@@ -208,13 +208,14 @@ export interface LocalStatus {
   agents: { id: string; name: string; found: boolean; connected: boolean }[];
   app?: true; // the door belongs to the Hop app ("hop app"), not to hop run
   welcome?: true; // steps 3 and 4 of setting up are not done yet (/welcome)
+  latest?: string; // the Hop app: the newest release of Hop for Mac its client has seen, such as "1.0.210"
 }
 // The Hop app's door before this Mac is set up: step 1, sign in, or with step
 // "folder" step 2, signed in with no hop folder yet. hop_folder is the folder
 // "Use this folder" makes, and message says why none can be taken ("" when it can).
 // browser: the Hop app's sign in in the browser, "waiting" (verify_url,
 // user_code) or "failed" (message); only while one waits or after one failed.
-export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string; browser?: ServerChange }
+export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string; browser?: ServerChange; latest?: string }
 // POST /local/v1/setup: sign in, or with new make the account first.
 export interface SetupRequest { server: string; username: string; password: string; new?: boolean; name?: string; email?: string }
 // Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).
@@ -229,10 +230,12 @@ export interface ServerChange {
 }
 
 // The Hop app's shell answers these (window.webkit.messageHandlers.hopAsk).
-export type ShellAsk = { ask: "login" } | { login: boolean } | { ask: "folder" };
+export type ShellAsk = { ask: "login" } | { login: boolean } | { ask: "folder" } | { update: true };
 // Open Hop when you log in: can is false when Hop is not in an Applications folder.
 export interface LoginItem { on: boolean; can: boolean; version: string }
 export interface FolderPick { path: string | null }
+// Update Hop: started, and Hop quits by itself; or why it could not start, in one sentence.
+export interface UpdateStart { started: boolean; message?: string }
 
 /* ---- Kept routes (contract part 3.1, shapes from docs/contract.md) ---- */
 

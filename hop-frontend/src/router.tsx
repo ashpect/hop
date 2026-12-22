@@ -8,6 +8,7 @@ import { Landing } from "./pages/Landing";
 import { Busy } from "./pages/Busy";
 import { MenuBar } from "./pages/MenuBar";
 import { Shell } from "./ui/Shell";
+import { UpdateHop } from "./ui/UpdateHop";
 import { Welcome } from "./pages/Welcome";
 import { Home } from "./rooms/Home";
 import { Requests } from "./rooms/Requests";
@@ -53,7 +54,7 @@ function Protected() {
   return mode.kind === "busy" ? <Busy /> : <Outlet />;
 }
 
-export function AppRoutes() {
+function Pages() {
   return (
     <Routes>
       <Route path="/signin" element={<SignIn />} />
@@ -90,5 +91,15 @@ export function AppRoutes() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+  );
+}
+
+/** every page, and Update Hop over each of them in the Hop app's window */
+export function AppRoutes() {
+  return (
+    <>
+      <Pages />
+      <UpdateHop />
+    </>
   );
 }

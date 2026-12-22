@@ -49,8 +49,8 @@ export function shell(): Bridge | null {
   return w.webkit?.messageHandlers?.hop ?? null;
 }
 
-/** the shell's second handler, with a reply (hopAsk): open at login and the
-    folder picker. null outside the Hop app's window. */
+/** the shell's second handler, with a reply (hopAsk): open at login, the
+    folder picker and Update Hop. null outside the Hop app's window. */
 export function askShell<T>(m: ShellAsk): Promise<T> | null {
   const w = globalThis as { webkit?: { messageHandlers?: { hopAsk?: { postMessage: (m: ShellAsk) => Promise<T> } } } };
   return w.webkit?.messageHandlers?.hopAsk?.postMessage(m) ?? null;
