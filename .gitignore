@@ -33,3 +33,6 @@ html-dev/
 # Signing material never belongs in the repo
 *.p12
 *.p8
+
+# What is open: Ashish's own list, kept out of git
+/TODO.md
