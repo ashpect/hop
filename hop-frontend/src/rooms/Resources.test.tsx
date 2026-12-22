@@ -159,8 +159,10 @@ describe("a linked folder's row", () => {
   it("on the website and on another Mac: the pill, and no place", () => {
     const web = page("/resources", { kind: "standalone" }, two).words;
     expect(web).toContain("project-atlas-site Linked Folder · 64 files Read");
-    expect(web).not.toContain(" · in ");
+    expect(web).not.toMatch(/in ~|Shared from/);
     const other = { ...local, device: { id: "dev-home", ident: "hop@maya-home-server", name: "Home server" }, links: [] };
-    expect(page("/resources", { kind: "fixtures" }, two, other).words).not.toContain(" · in ");
+    const there = page("/resources", { kind: "fixtures" }, two, other);
+    expect(there.words).toContain("project-atlas-site Linked Folder · 64 files Read"); // its about line, as no place is known
+    expect(there.words + there.html).not.toMatch(/in ~|Shared from|\/code/);
   });
 });

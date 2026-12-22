@@ -187,6 +187,10 @@ export function Resources() {
     setAddErr("");
     addBtn.current?.focus();
   };
+  const openWays = () => {
+    setAddErr(""); // a refusal that came after the chooser was closed is not shown at the next opening
+    setAdding(true);
+  };
   const choose = async (how: "copy" | "link", hop: string) => {
     setBusy(true);
     setAddErr("");
@@ -235,7 +239,7 @@ export function Resources() {
             </label>
             <MainButton ref={addBtn} style={{ padding: "0 20px 0 16px", gap: 8 }} disabled={add.isPending}
               aria-expanded={shellHere ? adding : undefined} aria-controls={adding ? "add-ways" : undefined}
-              onClick={() => (!shellHere ? add.mutate(undefined) : adding ? close() : setAdding(true))}
+              onClick={() => (!shellHere ? add.mutate(undefined) : adding ? close() : openWays())}
               onKeyDown={(e) => e.key === "Escape" && adding && close()}>
               {Icon.plus()}Add resource
             </MainButton>
