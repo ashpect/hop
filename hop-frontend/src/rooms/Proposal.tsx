@@ -51,7 +51,7 @@ export function ProposalPage() {
   const willBe = (name: string) => {
     if (!waiting || (p.kind === "change" && !resources)) return "";
     const kept = live?.actions.find((x) => x.name === name);
-    return kept ? (kept.on ? "stays on" : "stays off") : "starts off";
+    return kept ? (kept.on ? "stays on" : "stays off") : "starts on";
   };
   return (
     <main className="page wide">

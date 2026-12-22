@@ -25,8 +25,8 @@ export function Landing() {
           <div className="col-main land-say">
             <h1 className="h1 land-h">Hop lets other people’s agents use what you share, only as far as you allow.</h1>
             <ul className="land-points">
-              <li><strong>You share resources.</strong> A file or a folder in the hop folder of your Mac. It has three actions, read, ask and write, and each starts switched off.</li>
-              <li><strong>Your connections’ agents send requests.</strong> Only a connection can send one, and it sees only what you switched on.</li>
+              <li><strong>You share resources.</strong> A file or a folder in the hop folder of your Mac. It has three actions, read, ask and write, and each starts switched on, so your connections can request it.</li>
+              <li><strong>Your connections’ agents send requests.</strong> Only a connection can send one, and it sees only what is switched on.</li>
               <li><strong>Only a grant lets a request through.</strong> Your rule answers for you, or you are asked: Allow makes a grant for the time asked, Deny refuses.</li>
               <li><strong>Your device runs it.</strong> An allowed request runs on the device that holds the resource. Ask sends back only the answer.</li>
             </ul>

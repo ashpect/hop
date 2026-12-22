@@ -78,14 +78,14 @@ describe("the agents' own requests (custom resources contract 7.10)", () => {
     expect(resources.find((r) => r.name === "Uber")!.setup!.waiting).toBe("p-hermes-uber");
     expect(resources.find((r) => r.name === "client-notes.md")!.setup).toBeNull();
   });
-  it("approving an add puts the resource on its device with every action off", async () => {
+  it("approving an add puts the resource on its device with every action on", async () => {
     const api = world();
     const { proposal } = await api.decideProposal("p-claude-notion", "approve");
     expect(proposal).toMatchObject({ state: "approved", decided_at: "2026-12-10T11:43:00Z" });
     expect((await api.waiting()).proposals!.map((p) => p.id)).toEqual(["p-hermes-uber"]);
     const notion = (await api.resources()).resources.find((r) => r.name === "Notion")!;
     expect(notion).toMatchObject({ kind: "custom", about: "Set up by Claude Code", device: { name: "MacBook" }, setup: { proposal_id: "p-claude-notion", waiting: null } });
-    expect(notion.actions.map((a) => [a.name, a.on])).toEqual([["read my project page", false]]);
+    expect(notion.actions.map((a) => [a.name, a.on])).toEqual([["read my project page", true]]);
     await expect(api.decideProposal("p-claude-notion", "deny")).rejects.toMatchObject({ status: 409, message: "this proposal is no longer waiting" });
   });
   it("approving a change swaps the setup and keeps the switches; denying changes nothing", async () => {

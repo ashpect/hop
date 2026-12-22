@@ -95,7 +95,7 @@ const READ_ASK_WRITE: [string, string][] = [
 
 export function LearnSharing() {
   const folder = useFolder();
-  const flip = useFlips({ read: false, ask: true, write: false });
+  const flip = useFlips({ read: true, ask: true, write: true });
   return (
     <LearnPage title="The concept of resource sharing." line="You share it, and others request it. You’re always in control.">
       <ol className="lsteps">
@@ -106,11 +106,11 @@ export function LearnSharing() {
             <Tile icon={Icon.calendar()} name="Calendar" about="a custom resource" />
           </div>
         </Step>
-        <Step n={2} title="You switch on what others can see and request.">
+        <Step n={2} title="Others can see and request what is on.">
           <div className="pic">
             <div className="pic-row">
               <span aria-hidden="true" className="pic-tile">{Icon.file(18)}</span>
-              <span className="pic-name"><strong>client-notes.md</strong><span>every switch starts off</span></span>
+              <span className="pic-name"><strong>client-notes.md</strong><span>every switch starts on</span></span>
             </div>
             {READ_ASK_WRITE.map(([k, about]) => (
               <div key={k} className="pic-switch">{flip(k)}<strong>{upperFirst(k)}</strong><span>{about}</span></div>
@@ -199,7 +199,7 @@ export function LearnCustom() {
             <div className="pic-line"><strong>Read event titles</strong><span>gives back titles and times</span></div>
           </div>
         </Step>
-        <Step n={3} title="You approve it, and switch on what you want.">
+        <Step n={3} title="You approve it, and switch off what you do not want.">
           <div className="pic pic-flips">
             <span>{flip("find a free slot")}<strong>Find a free slot</strong></span>
             <span>{flip("read event titles")}<strong>Read event titles</strong></span>

@@ -142,7 +142,7 @@ export function Resources() {
   // "Add resource" opens the hop folder and says where it is (02 open point 5).
   const add = useChange(
     async () => (hasDoor(mode) ? api.openFolder() : null),
-    () => toast(`Drop a file or a folder into ${local ? homeWords(local.hop_folder) : "the hop folder on your Mac"}. It shows here with every action off.`, "ok"),
+    () => toast(`Drop a file or a folder into ${local ? homeWords(local.hop_folder) : "the hop folder on your Mac"}. It shows here with every action on.`, "ok"),
   );
   const open = useChange((_: void) => api.openFolder());
   if (resources.error) return <Failed error={resources.error} />;

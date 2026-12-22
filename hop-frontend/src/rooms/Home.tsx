@@ -80,12 +80,12 @@ function FirstHome({ me, now, somethingOn, devices }: { me: Me; now: number; som
         <div className="cards">
           <section aria-label="Share something" className="card">
             <h2>Share something.</h2>
-            <p>Put a file or a folder in {folder || "the hop folder on your Mac"}, then switch it on in Resources.</p>
+            <p>Put a file or a folder in {folder || "the hop folder on your Mac"}. The people you connect to can request it, and nothing is given until you allow it.</p>
             {folder && <div><MainButton disabled={open.isPending} onClick={() => open.mutate()}>Open {folder}</MainButton></div>}
           </section>
           <section aria-label="Connect a person" className="card">
             <h2>Connect a person.</h2>
-            <p>By their username. They see only what you switch on.</p>
+            <p>By their username. They see what is on in Resources and can request it.</p>
             <div><Link to="/people" state={{ connect: true }} className="btn btn-main">Connect a person</Link></div>
           </section>
           <LearnRows />

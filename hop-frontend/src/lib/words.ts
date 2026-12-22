@@ -195,7 +195,7 @@ export const proposalSentence = (agent: string, kind: "add" | "change", name: st
 export function proposalAnswered(p: { kind: "add" | "change"; name: string; device: { name: string } }, answer: "approve" | "deny"): string {
   if (answer === "deny") return "Denied. Nothing changes.";
   return p.kind === "add"
-    ? `Approved. ${p.name} shows in Resources once ${p.device.name} has it, with every action off.`
+    ? `Approved. ${p.name} shows in Resources once ${p.device.name} has it, with every action on.`
     : `Approved. The new ${p.name} takes the place of the old one once ${p.device.name} has it.`;
 }
 

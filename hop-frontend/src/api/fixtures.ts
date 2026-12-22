@@ -350,12 +350,12 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     };
   }
 
-  // Approved: here the device takes it at once. A new resource comes with
-  // every action off; a change keeps the switches of the actions that stay.
+  // Approved: here the device takes it at once. A new action comes on
+  // (decision 37); a change keeps the switches of the actions that stay.
   function takeProposal(p: Proposal) {
     const setup: Setup = { proposal_id: p.id, agent: p.agent, server: p.server, server_words: p.server_words, actions: p.actions, approved_at: now(), waiting: null };
     const old = p.resource && resOf(p.resource.id);
-    const actions = p.actions.map((a) => ({ name: a.name, needs: a.needs, gives: a.gives, on: !!old?.actions.find((x) => x.name === a.name)?.on }));
+    const actions = p.actions.map((a) => ({ name: a.name, needs: a.needs, gives: a.gives, on: old?.actions.find((x) => x.name === a.name)?.on ?? true }));
     if (old) Object.assign(old, { actions, setup });
     else resources.push({ id: `res-${++seq}`, name: p.name, kind: "custom", about: `Set up by ${p.agent}`, device: p.device.id, created_at: now(), gone: false, actions, setup });
   }

@@ -142,24 +142,25 @@ describe("step 2, the hop folder", () => {
   const shell = (postMessage: (m: unknown) => Promise<unknown> = async () => ({ path: null })) =>
     vi.stubGlobal("webkit", { messageHandlers: { hopAsk: { postMessage } } });
   const TOP = "hop . Step 2 of 4 Your hop folder. The default folder for your shared files and resources. You can move it later in Settings.";
+  const ON = " The people you connect to can see what is in it and request it. Nothing is given until you allow it.";
 
   it("shows where the folder goes, that hop makes it, and Use this folder; outside the Hop app no folder panel", () => {
     const { words, html } = renderPage(<SignIn />, at());
-    expect(words).toBe(`${TOP} hop-shared ~/Desktop/hop-shared hop makes this folder. Use this folder`);
+    expect(words).toBe(`${TOP} hop-shared ~/Desktop/hop-shared hop makes this folder.${ON} Use this folder`);
     expect(html).toContain('<div class="folder boxed">');
     expect(html).not.toContain("Choose another folder");
   });
-  it("says what a folder that is there already holds, and that it shows in Resources switched off", () => {
+  it("says what a folder that is there already holds, and that the people you connect to can request what is in it", () => {
     const line = (o: Partial<SetupStatus>) => renderPage(<SignIn />, at(o)).html.match(/<p class="note">([^<]*)<\/p>/)?.[1];
-    expect(line({ found: true, items: 0 })).toBe("This folder is already on your Mac. It holds nothing yet.");
-    expect(line({ found: true, items: 1 })).toBe("This folder is already on your Mac, with 1 item. It shows in Resources, switched off.");
-    expect(line({ found: true, items: 12 })).toBe("This folder is already on your Mac, with 12 items. Each shows in Resources, switched off.");
-    expect(line({ found: false })).toBe("hop makes this folder.");
+    expect(line({ found: true, items: 0 })).toBe("This folder is already on your Mac. It holds nothing yet." + ON);
+    expect(line({ found: true, items: 1 })).toBe("This folder is already on your Mac, with 1 item." + ON);
+    expect(line({ found: true, items: 12 })).toBe("This folder is already on your Mac, with 12 items." + ON);
+    expect(line({ found: false })).toBe("hop makes this folder." + ON);
   });
   it("in the Hop app: the folder card is a button, and Use another folder comes after Use this folder", () => {
     shell();
     const { words, html } = renderPage(<SignIn />, at({ found: true, items: 2 }));
-    expect(words).toBe(`${TOP} hop-shared ~/Desktop/hop-shared This folder is already on your Mac, with 2 items. Each shows in Resources, switched off. Use this folder Use another folder`);
+    expect(words).toBe(`${TOP} hop-shared ~/Desktop/hop-shared This folder is already on your Mac, with 2 items.${ON} Use this folder Use another folder`);
     expect(html).toContain('<button type="button" class="folder boxed" aria-label="Choose another folder: hop-shared">');
     expect(html).toMatch(/<button type="button" class="btn btn-second ">Use another folder<\/button>/);
   });

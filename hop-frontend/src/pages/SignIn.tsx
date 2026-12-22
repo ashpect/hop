@@ -253,10 +253,12 @@ export async function pickFolder(setS: (s: SetupStatus) => void, setErr: (e: str
 /** step 2 as it shows; pick only in the Hop app, where the folder panel is */
 export function FolderCard({ s, err, busy, use, pick }: { s: SetupStatus; err: string; busy: boolean; use: () => void; pick?: () => void }) {
   const n = s.items ?? 0;
-  const said = !s.found ? "hop makes this folder."
+  const about = !s.found ? "hop makes this folder."
     : n === 0 ? "This folder is already on your Mac. It holds nothing yet."
-    : n === 1 ? "This folder is already on your Mac, with 1 item. It shows in Resources, switched off."
-    : `This folder is already on your Mac, with ${n} items. Each shows in Resources, switched off.`;
+    : n === 1 ? "This folder is already on your Mac, with 1 item."
+    : `This folder is already on your Mac, with ${n} items.`;
+  // Every action starts on (decision 37), so the owner is told here, before the folder is taken.
+  const said = `${about} The people you connect to can see what is in it and request it. Nothing is given until you allow it.`;
   return (
     <StepCard step={2} title="Your hop folder." line="The default folder for your shared files and resources. You can move it later in Settings.">
       {s.message && <div className="say-amber" role="status">{s.message}</div>}

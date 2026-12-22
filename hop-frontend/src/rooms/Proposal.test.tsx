@@ -33,7 +33,7 @@ describe("the page of an agent's request", () => {
     const { words, html } = page(notion);
     expect(words).toBe(
       "Requests N Notion Set up by Claude Code MacBook · online Claude Code is requesting to add Notion " +
-      "What others may do Read my project page starts off " +
+      "What others may do Read my project page starts on " +
       "Agent’s internal prompt visible only to you Open the project page and give back a summary of at most five lines. Never give back comments or the names of people. " +
       "Required parameters for agent None. It takes no input. Agent responds with summary a short summary of the page " +
       "Calls notion-fetch in Notion once, the same way each time. " +
@@ -50,9 +50,9 @@ describe("the page of an agent's request", () => {
     expect(words).toContain("U Uber Set up by Hermes MacBook · online Hermes is requesting to change Uber " +
       "Uber keeps working as it is until you approve. People who already hold an action keep it. What others may do Get ride status stays on");
     expect(words).toContain("Book a cab stays off");
-    expect(words).not.toContain("starts off");
+    expect(words).not.toContain("starts on");
     const added = { ...uber, actions: [...uber.actions, { ...uber.actions[0], name: "rate the driver" }] };
-    expect(page(added).words).toContain("Rate the driver starts off");
+    expect(page(added).words).toContain("Rate the driver starts on");
     expect(words).toContain("Required parameters for agent pickup one of Home, Office or Airport drop one of Home, Office or Airport " +
       "Agent responds with fare an amount driver a name eta minutes " +
       "Calls book_ride in Uber once. hop fills in pickup and drop from the request. This action changes something in Uber. " +
@@ -64,7 +64,7 @@ describe("the page of an agent's request", () => {
       ["approved", "Approved."], ["denied", "Denied."], ["replaced", "A newer one from Claude Code took its place."], ["gone", "Its device was removed."]];
     for (const [state, line] of lines) {
       const { words, html } = page({ ...notion, state, decided_at: "2026-12-10T11:00:00Z" });
-      expect(words).toContain(`MacBook · online ${line} What others may do Read my project page Agent’s`); // no "starts off": it is answered
+      expect(words).toContain(`MacBook · online ${line} What others may do Read my project page Agent’s`); // no "starts on": it is answered
       expect(words).not.toContain("is requesting to");
       expect(html).not.toMatch(/>Approve<|>Deny</);
     }
@@ -74,7 +74,7 @@ describe("the page of an agent's request", () => {
     expect(page(new ApiError("hop cannot reach the server right now.", 0)).words).toBe("hop cannot reach the server right now.");
   });
   it("the toast after an answer", () => {
-    expect(proposalAnswered(notion, "approve")).toBe("Approved. Notion shows in Resources once MacBook has it, with every action off.");
+    expect(proposalAnswered(notion, "approve")).toBe("Approved. Notion shows in Resources once MacBook has it, with every action on.");
     expect(proposalAnswered(uber, "approve")).toBe("Approved. The new Uber takes the place of the old one once MacBook has it.");
     expect(proposalAnswered(uber, "deny")).toBe("Denied. Nothing changes.");
   });

@@ -40,8 +40,8 @@ const ROWS = "Concept of resource sharing you share, others request, you decide 
 describe("the first Home", () => {
   it("shows the folder by its name, a person to connect, the info rows, and the device with its agent", () => {
     const { words } = home();
-    expect(words).toContain("Nothing is shared yet, and nothing waits on you. Share something. Put a file or a folder in hop-shared, then switch it on in Resources. Open hop-shared " +
-      "Connect a person. By their username. They see only what you switch on. Connect a person " + ROWS);
+    expect(words).toContain("Nothing is shared yet, and nothing waits on you. Share something. Put a file or a folder in hop-shared. The people you connect to can request it, and nothing is given until you allow it. Open hop-shared " +
+      "Connect a person. By their username. They see what is on in Resources and can request it. Connect a person " + ROWS);
     expect(words).toContain("Your devices Devices MacBook online · Claude Code");
   });
   it("says when no agent is connected", () => {
@@ -49,7 +49,7 @@ describe("the first Home", () => {
   });
   it("has no folder button with no door", () => {
     const { words } = home({ mode: { kind: "standalone" } });
-    expect(words).toContain("Put a file or a folder in the hop folder on your Mac, then switch it on in Resources. Connect a person.");
+    expect(words).toContain("Put a file or a folder in the hop folder on your Mac. The people you connect to can request it, and nothing is given until you allow it. Connect a person.");
     expect(words).not.toContain("Open hop");
   });
   it("stays while nobody is connected, or nothing is on, and says when something is on", () => {

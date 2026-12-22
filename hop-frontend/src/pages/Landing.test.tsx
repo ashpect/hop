@@ -26,8 +26,8 @@ describe("the landing page", () => {
   it("says this, top to bottom, with no em dash", () => {
     expect(words).toBe("hop . Sign in " +
       "Hop lets other people’s agents use what you share, only as far as you allow. " +
-      "You share resources. A file or a folder in the hop folder of your Mac. It has three actions, read, ask and write, and each starts switched off. " +
-      "Your connections’ agents send requests. Only a connection can send one, and it sees only what you switched on. " +
+      "You share resources. A file or a folder in the hop folder of your Mac. It has three actions, read, ask and write, and each starts switched on, so your connections can request it. " +
+      "Your connections’ agents send requests. Only a connection can send one, and it sees only what is switched on. " +
       "Only a grant lets a request through. Your rule answers for you, or you are asked: Allow makes a grant for the time asked, Deny refuses. " +
       "Your device runs it. An allowed request runs on the device that holds the resource. Ask sends back only the answer. " +
       "Install Hop. Download for Mac macOS 14 or newer " +
