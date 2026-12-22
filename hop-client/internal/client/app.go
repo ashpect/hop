@@ -316,10 +316,37 @@ func keptOut(folder string) error {
 	return errors.New("macOS does not let hop use " + place + ". Allow it in System Settings, Privacy & Security, Files and Folders, then try again.")
 }
 
-// inside says whether f is dir or lies inside it.
+// inside says whether f is dir or lies inside it, by their names.
 func inside(f, dir string) bool {
 	return f == dir || strings.HasPrefix(f, dir+string(filepath.Separator))
 }
+
+// under says whether f is dir or lies inside it on disk: links in f are
+// followed, and another name of the same folder counts (/private/var for
+// /var, /System/Volumes/Data/Users for /Users).
+func under(f, dir string) bool {
+	di, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	if r, err := filepath.EvalSymlinks(f); err == nil {
+		f = r
+	}
+	for {
+		if fi, err := os.Stat(f); err == nil && os.SameFile(fi, di) {
+			return true
+		}
+		if filepath.Dir(f) == f {
+			return false
+		}
+		f = filepath.Dir(f)
+	}
+}
+
+// mostItems is how many things hop shares from one folder: the server takes
+// at most 5000 resources from a device (its MaxResources) and refuses a
+// longer list whole.
+const mostItems = 5000
 
 // look says whether folder is there, and how many things in it would become
 // resources: what Scan lists. A folder that cannot be read for another reason
@@ -335,6 +362,9 @@ func look(folder string) (found bool, items int, err error) {
 		if shareable(e) {
 			items++
 		}
+	}
+	if items > mostItems {
+		return true, items, fmt.Errorf("This folder holds %d items, and hop can share at most %d. Choose a folder with fewer.", items, mostItems)
 	}
 	return true, items, nil
 }
@@ -364,7 +394,14 @@ func wholePlace(f string, info fs.FileInfo) string {
 			}
 		}
 	}
-	if root, err := os.Stat("/"); (err == nil && os.SameFile(info, root)) || filepath.Dir(f) == "/Volumes" {
+	// the Mac's disk, every disk in /Volumes and /Volumes itself, and the root
+	// of the Mac's data disk, which holds /Users
+	for _, disk := range []string{"/", "/Volumes", "/System/Volumes/Data"} {
+		if di, err := os.Stat(disk); err == nil && os.SameFile(info, di) {
+			return "a whole disk"
+		}
+	}
+	if filepath.Dir(f) == "/Volumes" {
 		return "a whole disk"
 	}
 	return ""
@@ -395,7 +432,7 @@ func (d *Door) pickFolder(f string) (int, error) {
 	if place := wholePlace(f, info); place != "" {
 		return http.StatusBadRequest, errors.New("hop needs a folder of its own, not " + place + ". Choose or make a folder inside it.")
 	}
-	if home, err := filepath.Abs(d.Settings.Home); err == nil && (inside(f, home) || inside(home, f)) {
+	if home, err := filepath.Abs(d.Settings.Home); err == nil && (under(f, home) || under(home, f)) {
 		return http.StatusBadRequest, errors.New("hop keeps its own files in " + home + ". Choose a folder apart from them.")
 	}
 	if _, _, err := look(f); err != nil {

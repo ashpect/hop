@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -818,9 +819,21 @@ func TestAppStepTwoRefusesAPick(t *testing.T) {
 		os.Mkdir(d, 0) // it is there, and nothing in it can be read, as when macOS keeps hop out
 		defer os.Chmod(d, 0o700)
 	}
+	deskLink := filepath.Join(home, "desk-link")
+	os.Symlink(filepath.Join(home, "Desktop"), deskLink)
+	big := filepath.Join(home, "big")
+	os.Mkdir(big, 0o755)
+	for i := range mostItems + 1 {
+		os.WriteFile(filepath.Join(big, fmt.Sprint(i)), nil, 0o644)
+	}
 	f := newFakeServer(t)
 	a, s := atFolderStep(t, f)
 	os.MkdirAll(filepath.Join(s.Home, "custom"), 0o700)
+	// hop's own folder by a link, a folder in it by a link, and both by their other name on disk (/private/var for /var)
+	homeLink, customLink := filepath.Join(home, "home-link"), filepath.Join(home, "custom-link")
+	os.Symlink(s.Home, homeLink)
+	os.Symlink(filepath.Join(s.Home, "custom"), customLink)
+	realHome, _ := filepath.EvalSymlinks(s.Home)
 	whole := func(place string) string {
 		return "hop needs a folder of its own, not " + place + ". Choose or make a folder inside it."
 	}
@@ -840,12 +853,21 @@ func TestAppStepTwoRefusesAPick(t *testing.T) {
 		{filepath.Join(home, "Desktop"), 400, whole("your Desktop")},
 		{filepath.Join(home, "Documents") + "/", 400, whole("your Documents folder")},
 		{filepath.Join(home, "Downloads"), 400, whole("your Downloads folder")},
+		{deskLink, 400, whole("your Desktop")},
 		{"/", 400, whole("a whole disk")},
+		{"/Volumes", 400, whole("a whole disk")},
+		{"/System/Volumes/Data", 400, whole("a whole disk")},
 		{s.Home, 400, own},
 		{filepath.Join(s.Home, "custom"), 400, own},
 		{filepath.Dir(s.Home), 400, own},
+		{homeLink, 400, own},
+		{customLink, 400, own},
+		{realHome, 400, own},
+		{filepath.Join(realHome, "custom"), 400, own},
+		{filepath.Dir(realHome), 400, own},
 		{shut, 409, keptOutWords(shut)},
 		{shutDocs, 409, keptOutWords("your Documents folder")},
+		{big, 409, "This folder holds 5001 items, and hop can share at most 5000. Choose a folder with fewer."},
 	} {
 		if code, body := a.call("POST", "/local/v1/setup/folder/choose", `{"folder":"`+c.folder+`"}`); code != c.code || body != c.says {
 			t.Fatalf("pick %s: %d %q", c.folder, code, body)
@@ -902,6 +924,17 @@ func TestAppStepTwoPicksAnotherFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(shared); err == nil {
 		t.Fatal("hop-shared was made")
+	}
+
+	// Used, the pick is gone: the next account on this Mac is offered hop-shared again.
+	f.mu.Lock()
+	f.accounts["nina"] = "nina-password-1"
+	f.mu.Unlock()
+	a.call("POST", "/local/v1/signout", "")
+	a.next("state", "setup")
+	if code, st := a.setupNow("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"nina","password":"nina-password-1"}`); code != 200 ||
+		st.Step != "folder" || st.HopFolder != shared {
+		t.Fatalf("nina signs in: %d %+v", code, st)
 	}
 }
 
