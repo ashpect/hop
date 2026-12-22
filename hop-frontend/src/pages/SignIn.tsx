@@ -7,7 +7,7 @@
 // setup) it is step 1 of 4: signing in through the door registers this Mac,
 // or Google in the browser signs in for it, since Google refuses an app's own
 // window; then step 2, the hop folder (design: Main, OnbFolder; another
-// folder from the Mac's folder panel is proposed-note-edits.md AF1). Steps 3
+// folder from the Mac's folder panel is proposed-note-edits.md AFS1). Steps 3
 // and 4 are /welcome. In every mode the card ends with "Privacy", the static
 // page public/privacy.html, in a tab of its own (in the Hop app, the browser).
 import { useEffect, useState } from "react";

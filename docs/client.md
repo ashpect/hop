@@ -59,7 +59,7 @@ In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mod
 | `custom/<device_id>.json` | The custom resources of this device, the store: for each, its key `.custom-<12 hex>`, its name, its live definition and a draft that waits for the owner (below). The folder is 0700. The device id is `config.json`'s, so another account, a removed device signed in again, or Change server starts a new, empty store; the old file stays |
 | `custom/<device_id>.lock` | The store's lock (an `flock`), taken only around a read, change and write |
 
-The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` unless `--folder` or `HOP_FOLDER` says otherwise at `hop init`, which makes it and keeps its place, so `hop run` needs no `--folder`. `hop app` chooses its own (below). Settings in Hop.app moves it: Change, then a folder, then "Move it" (`POST /local/v1/folder/move`, below). While the hop folder is missing (moved, renamed, or on a disk that is not connected), the client sends nothing: every resource, switch and grant stays as it is until the folder is back. An empty hop folder is different: its resources have left, and go.
+The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` unless `--folder` or `HOP_FOLDER` says otherwise at `hop init`, which makes it and keeps its place, so `hop run` needs no `--folder`. `hop app` offers `~/Desktop/hop-shared` at step 2 of setting up, or takes another folder the owner picks there (below). Settings in Hop.app moves it: Change, then a folder, then "Move it" (`POST /local/v1/folder/move`, below). While the hop folder is missing (moved, renamed, or on a disk that is not connected), the client sends nothing: every resource, switch and grant stays as it is until the folder is back. An empty hop folder is different: its resources have left, and go.
 
 ## What `hop run` does
 
@@ -443,12 +443,12 @@ What `hop app` does in each state, and what `GET /local/v1/status` answers:
 |---|---|---|
 | busy | `hop is already running on this Mac.` | `{"app":true,"busy":true}` |
 | setup | Step 1, sign in | `{"app":true,"setup":true,"server":"https://hop.ashpect.me","username":"","message":""}` |
-| folder | Step 2, your hop folder | `{"app":true,"setup":true,"step":"folder","server":"http://127.0.0.1:3931","username":"maya","hop_folder":"/Users/maya/Desktop/hop-shared","message":""}` |
+| folder | Step 2, your hop folder | `{"app":true,"setup":true,"step":"folder","server":"http://127.0.0.1:3931","username":"maya","hop_folder":"/Users/maya/Desktop/hop-shared","found":true,"items":3,"message":""}` |
 | running | Steps 3 and 4 (`/welcome`) while `"welcome":true`, then Home | the status of `hop run`, with `"app":true`, and `"welcome":true` until steps 3 and 4 are done |
 
 Each status also has `"latest": "1.0.210"` once hop app knows the newest Hop (below, "Updates").
 
-In setup, `server` and `username` are the ones `config.json` kept, else `https://hop.ashpect.me` and `""`, and `message` is `This device was removed, or its sign in ended. Sign in again.` after a removal, else empty. The status of setup never looks at the Desktop, so macOS asks for it only at step 2. In setup, folder and busy every other `/api/` and `/local/` call is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`), but for the sign in (with a password, and in the browser), Stop waiting of the sign in in the browser in folder too (a click just after the browser approved gets the status of step 2), and step 2 in folder. `hop app` starts in folder when `config.json` has a credential and no folder, and no `HOP_FOLDER` or `--folder` gives one.
+In setup, `server` and `username` are the ones `config.json` kept, else `https://hop.ashpect.me` and `""`, and `message` is `This device was removed, or its sign in ended. Sign in again.` after a removal, else empty. The status of setup never looks at the Desktop, so macOS asks for it only at step 2. In setup, folder and busy every other `/api/` and `/local/` call is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`), but for the sign in (with a password, and in the browser), Stop waiting of the sign in in the browser in folder too (a click just after the browser approved gets the status of step 2), and step 2's two routes in folder. `hop app` starts in folder when `config.json` has a credential and no folder, and no `HOP_FOLDER` or `--folder` gives one.
 
 Step 1, the sign in, only in setup (else 409 `hop is set up on this Mac already.`):
 
@@ -490,14 +490,29 @@ The door starts the sign in of `hop init` at that server (`POST /api/v1/device/s
 
 A failed one is shown until the next start or Stop waiting. Stop waiting stops a sign in that waits, and forgets one that failed; one the owner has approved already goes on. A sign in with a password that succeeds stops one that waits; one approved after it changes nothing. Errors of the start: 400 `Invalid JSON payload`, 400 for the address as in Change server, 409 `A sign in is waiting in the browser already. Stop it first.`, and 409 `hop is set up on this Mac already.` once hop runs. At step 2 both routes answer 409 `hop is not set up on this Mac yet`.
 
-Step 2, "Use this folder", only in folder:
+Step 2, "Use this folder", and before it, if the owner wants, another folder picked in the Mac's folder panel; both only in folder:
 
 ```bash
+curl -s -X POST $DOOR/local/v1/setup/folder/choose -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -d '{"folder":"/Users/maya/Projects/shared"}'
+# the status of step 2, with "hop_folder":"/Users/maya/Projects/shared"
 curl -s -X POST $DOOR/local/v1/setup/folder -H "X-Hop-Door: $KEY" -H "Origin: $DOOR"
-# the running status, with "hop_folder":"/Users/maya/Desktop/hop-shared" and "welcome":true
+# the running status, with "hop_folder":"/Users/maya/Projects/shared" and "welcome":true
 ```
 
-The hop folder of step 2 is the `hop_folder` of the status: `HOP_FOLDER` or `--folder` when given and it holds nothing shareable (409 with `hop init`'s sentence otherwise); else the first of `~/Desktop/hop-shared` and `~/Desktop/hop-shared-2` to `-9` that is missing or holds nothing shareable. It never takes a folder that holds things. Step 2 makes it, keeps it in `config.json` with `"welcome": true`, and hop runs. When every place holds things: 409 `Every place hop looks for its folder holds things already: hop-shared and hop-shared-2 to hop-shared-9 on the Desktop. Empty one of them.` When macOS keeps hop out of the Desktop: 409 `macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.` Both are in the status's `message` before the click too. Else 409 `The hop folder could not be made at <path>.`, or 500 `This Mac could not keep its hop folder.`
+The hop folder of step 2 is the `hop_folder` of the status: the folder the owner picked, else `HOP_FOLDER` or `--folder` when given, else `~/Desktop/hop-shared`, whether it is there or not and whatever it holds. `found` says it is there, and `items` how many things in it would become resources (what the watcher lists: no hidden items, no links); 0 when it is not there. "Use this folder" makes a folder that is not there; one that is there is taken as it is, nothing in it moved, renamed or deleted, and everything in it becomes a resource with every action off. It keeps the folder in `config.json` with `"welcome": true`, and hop runs. When macOS keeps hop out: 409 `macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.`, also in the status's `message` before the click (for a folder elsewhere the sentence names `your Documents folder`, `your Downloads folder`, or the folder itself). Else 409 `The hop folder could not be made at <path>.`, or 500 `This Mac could not keep its hop folder.`
+
+The folder picked is kept in memory only, until it is used: a restart of `hop app` forgets it, and step 2 offers its own again. The choose route refuses:
+
+| Why | Answer |
+|---|---|
+| `HOP_FOLDER` or `--folder` gave the hop folder | 409 `hop was started with its folder given (HOP_FOLDER or --folder). Change it there.` |
+| The body is not JSON | 400 `Invalid JSON payload` |
+| `folder` is not the absolute path of a folder that exists | 400 `Choose a folder on this Mac.` |
+| The home folder, the Desktop, Documents or Downloads itself | 400 `hop needs a folder of its own, not your home folder. Choose or make a folder inside it.` (`your Desktop`, `your Documents folder`, `your Downloads folder`) |
+| `/`, or a disk in `/Volumes` | 400 `hop needs a folder of its own, not a whole disk. Choose or make a folder inside it.` |
+| The client home, a folder in it, or a folder that holds it | 400 `hop keeps its own files in <client home>. Choose a folder apart from them.` |
+| macOS keeps hop out of it | 409 `macOS does not let hop use <folder>. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.` (or the words of the protected folder it is in, as above) |
 
 Steps 3 and 4 are the app's `/welcome` (connect Claude Code, then "You're set."). Its "Open hop" ends them:
 

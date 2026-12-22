@@ -23,7 +23,8 @@ landing page, with the download of the Mac app and a link to sign in.
 
 In the Hop app the door also answers before this Mac is set up. Setting up is
 four steps: sign in (`/signin`, step 1), the hop folder (`/signin` again while
-the status says `"step": "folder"`, step 2), then `/welcome`: connect your
+the status says `"step": "folder"`, step 2; in the Hop app's window the folder
+and "Use another folder" open the folder picker), then `/welcome`: connect your
 agent and "You're set." (steps 3 and 4), which ends with
 `POST /local/v1/welcome/done`. While the status says `welcome`, `/` goes to
 `/welcome`. Inside the Hop app's window the page can also ask the shell
