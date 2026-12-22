@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestLatestRelease(t *testing.T) {
@@ -71,6 +73,22 @@ func TestLatestRelease(t *testing.T) {
 		if strings.Contains(r.URL.Path, "/tag/") {
 			t.Errorf("followed the redirect to %s", r.URL)
 		}
+	}
+}
+
+// Once after releaseFirst, then once each releaseEvery, never more often.
+func TestWatchReleasesWaitsEachTurn(t *testing.T) {
+	var asked atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Add(1) }))
+	defer gh.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { (&Door{}).watchReleases(ctx, gh.URL); close(done) }()
+	time.Sleep(releaseFirst + 4*releaseEvery + releaseEvery/2)
+	cancel()
+	<-done
+	if n := asked.Load(); n < 1 || n > 5 {
+		t.Fatalf("asked %d times in four turns and a half", n)
 	}
 }
 
