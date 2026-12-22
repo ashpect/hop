@@ -374,7 +374,7 @@ func (s *appScenario) signUp(t *testing.T) {
 		t.Fatal("welcome is still in config.json")
 	}
 
-	// The device is online, and a file put in the hop folder is registered, all off.
+	// The device is online, and a file put in the hop folder is registered, all on (decision 37).
 	writeFile(t, filepath.Join(c.hop, "nina-notes.md"), "Nina's notes\n")
 	eventually(t, 30*time.Second, "nina-notes.md is registered", func() bool { return w.resource("nina", "nina-notes.md") != nil })
 	devices = w.devices("nina")
@@ -382,8 +382,8 @@ func (s *appScenario) signUp(t *testing.T) {
 		t.Fatalf("Nina's devices: %+v", devices)
 	}
 	for _, act := range w.resource("nina", "nina-notes.md").Actions {
-		if act.On {
-			t.Fatalf("%s starts on", act.Name)
+		if !act.On {
+			t.Fatalf("%s starts off", act.Name)
 		}
 	}
 

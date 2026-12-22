@@ -4,7 +4,7 @@ package e2e
 // hop mcp on the MacBook is started as Claude Code starts hop-device, and
 // driven over its standard input and output. A draft is refused with its
 // reason, then proposed: it waits in Requests on every device and on the web,
-// is approved on the second MacBook, registered with every action off, and
+// is approved on the second MacBook, registered with every action on, and
 // runs on the MacBook with the fake agent. A change waits while the live one
 // answers, is approved and takes its place with the grants kept; another is
 // denied and changes nothing. The MacBook's files stay registered throughout.
@@ -22,7 +22,7 @@ import (
 
 // The descriptions of hop-device's two tools, word for word.
 const (
-	proposeAbout = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner in Requests; nothing is shared until they approve it there and switch an action on.
+	proposeAbout = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner in Requests; nothing is shared until they approve it there. Once approved, its actions are on: the owner's connections can request them, and nothing is given until the owner allows it.
 
 Before you call this, talk with the owner: what to share, which actions, and for each what the asker sends and what comes back. Prefer narrow actions ("find a free slot", not "read my calendar"). Then call this tool once with the whole draft.
 
@@ -247,7 +247,7 @@ func (s *customScenario) proposed(t *testing.T) {
 	text, isError := s.m.tool("hop_propose_resource", map[string]any{"name": calendarSet, "server": map[string]any{"kind": "connector"},
 		"actions": []any{findAction(calPrompt)}})
 	equal(t, "isError", isError, false)
-	equal(t, "the answer", text, `Sent to hop. The owner sees "Claude Code is requesting to add Work calendar" in Requests, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it and switch an action on: every action starts off.`+theDryRun)
+	equal(t, "the answer", text, `Sent to hop. The owner sees "Claude Code is requesting to add Work calendar" in Requests, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, every action is on: their connections can request it, and nothing is given until the owner allows it.`+theDryRun)
 
 	// Maya's web session and the second MacBook's door both list it.
 	web := w.proposals("maya")
@@ -297,7 +297,7 @@ func (s *customScenario) proposed(t *testing.T) {
 	s.filesStay(t)
 }
 
-// Step 4: Maya approves on the second MacBook; the MacBook registers it, every action off.
+// Step 4: Maya approves on the second MacBook; the MacBook registers it, every action on (decision 37).
 func (s *customScenario) approved(t *testing.T) {
 	s.started(t)
 	w := s.w
@@ -311,7 +311,7 @@ func (s *customScenario) approved(t *testing.T) {
 	})
 	r := s.calendarOf()
 	equal(t, "kind, about and device", r.Kind+" "+r.About+" "+r.Device.ID, "custom Set up by Claude Code "+w.mac.deviceID)
-	if len(r.Actions) != 1 || r.Actions[0].Name != "find a free slot" || r.Actions[0].On {
+	if len(r.Actions) != 1 || r.Actions[0].Name != "find a free slot" || !r.Actions[0].On {
 		t.Fatalf("its actions: %+v", r.Actions)
 	}
 	if r.Setup.ProposalID != s.add || r.Setup.Agent != "Claude Code" || len(r.Setup.Actions) != 1 || r.Setup.Actions[0].Prompt != calPrompt || r.Setup.Waiting != nil {
@@ -325,7 +325,7 @@ func (s *customScenario) approved(t *testing.T) {
 	s.filesStay(t)
 }
 
-// Step 5: switched on, Dev requests it with typed values; it runs on the MacBook and gives the fields.
+// Step 5: it is on since the approval; Dev requests it with typed values; it runs on the MacBook and gives the fields.
 func (s *customScenario) runs(t *testing.T) {
 	s.started(t)
 	w := s.w
@@ -417,7 +417,7 @@ func (s *customScenario) changeApproved(t *testing.T) {
 	for _, a := range r.Actions {
 		acts = append(acts, fmt.Sprintf("%s:%v", a.Name, a.On))
 	}
-	equal(t, "its actions", strings.Join(acts, ","), "find a free slot:true,count free slots:false")
+	equal(t, "its actions", strings.Join(acts, ","), "find a free slot:true,count free slots:true")
 	if len(r.Setup.Actions) != 2 || r.Setup.Actions[0].Prompt != v2Prompt || r.Setup.Waiting != nil {
 		t.Fatalf("its setup: %+v", r.Setup)
 	}
@@ -445,7 +445,7 @@ func (s *customScenario) changeDenied(t *testing.T) {
 		return len(list) == 1 && list[0].State == "live" && list[0].Waiting == nil
 	})
 	r := s.calendarOf()
-	if len(r.Actions) != 2 || !r.Actions[0].On || r.Actions[1].On || r.Setup == nil || r.Setup.ProposalID != s.change ||
+	if len(r.Actions) != 2 || !r.Actions[0].On || !r.Actions[1].On || r.Setup == nil || r.Setup.ProposalID != s.change ||
 		r.Setup.Actions[0].Prompt != v2Prompt || r.Setup.Waiting != nil {
 		t.Fatalf("the Work calendar after the deny: %+v %+v", r.Actions, r.Setup)
 	}

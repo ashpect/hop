@@ -101,7 +101,7 @@ func TestE2E(t *testing.T) {
 		equal(t, "Studio", w.studio.ident, "hop@maya-studio")
 
 		// Every item at the top of a hop folder is a resource with read, ask
-		// and write, all off at the start (decision 37).
+		// and write, all on at the start (decision 37).
 		eventually(t, 20*time.Second, "the four files and folders and the Calendar are registered", func() bool {
 			return len(w.resources("maya")) == 5
 		})
@@ -112,8 +112,8 @@ func TestE2E(t *testing.T) {
 			var names []string
 			for _, a := range r.Actions {
 				names = append(names, a.Name)
-				if a.On {
-					t.Fatalf("%s %s starts on", r.Name, a.Name)
+				if !a.On {
+					t.Fatalf("%s %s starts off", r.Name, a.Name)
 				}
 			}
 			if r.Kind != "custom" {
@@ -124,7 +124,9 @@ func TestE2E(t *testing.T) {
 		equal(t, "project-atlas about", w.resource("maya", "project-atlas").About, "Folder · 3 files")
 		equal(t, "resume about", w.resource("maya", "resume-2026.pdf").About, fmt.Sprintf("File · %d bytes", len(resumeText)))
 
-		// Nothing is offered until an action is switched on.
+		// So a connection is offered all five at once, and nothing once Maya
+		// has switched every action off. The rest of the run starts from there:
+		// each step switches on what it needs.
 		var offers struct {
 			People []struct {
 				Resources []any `json:"resources"`
@@ -132,8 +134,15 @@ func TestE2E(t *testing.T) {
 		}
 		_, raw, _ := w.mcp("dev", "hop_offers", map[string]any{"person": "maya"})
 		json.Unmarshal(raw, &offers)
+		if len(offers.People) != 1 || len(offers.People[0].Resources) != 5 {
+			t.Fatalf("offers at the start, all on: %s", raw)
+		}
+		w.allOff("maya")
+		offers.People = nil
+		_, raw, _ = w.mcp("dev", "hop_offers", map[string]any{"person": "maya"})
+		json.Unmarshal(raw, &offers)
 		if len(offers.People) != 1 || len(offers.People[0].Resources) != 0 {
-			t.Fatalf("offers before anything is on: %s", raw)
+			t.Fatalf("offers once everything is off: %s", raw)
 		}
 		// Switching an action on makes it requestable.
 		w.switchAction("maya", "project-atlas", "read", true)
@@ -856,7 +865,7 @@ func TestE2E(t *testing.T) {
 		equal(t, "Maya is not asked", len(w.waiting("maya")), before)
 	})
 
-	step("Write_SavesANewVersion_ItsOwnResourceAllOff_02op7", func(t *testing.T) {
+	step("Write_SavesANewVersion_ItsOwnResourceAllOn_02op7", func(t *testing.T) {
 		w.switchAction("maya", "client-notes.md", "write", true)
 		o := w.request("dev", "maya", "client-notes.md", "write", map[string]any{"instruction": "Please add a line that you reviewed it"})
 		told(t, o, "waiting", "Access request not approved yet.")
@@ -872,9 +881,9 @@ func TestE2E(t *testing.T) {
 		eventually(t, 15*time.Second, "the new version is its own resource", func() bool { return w.resource("maya", "client-notes.v2.md") != nil })
 		v := w.resource("maya", "client-notes.v2.md")
 		equal(t, "device", v.Device.Name, "MacBook")
-		for _, a := range v.Actions {
-			if a.On {
-				t.Fatalf("%s starts on", a.Name)
+		for _, a := range v.Actions { // a new resource, so every action on (decision 37)
+			if !a.On {
+				t.Fatalf("%s starts off", a.Name)
 			}
 		}
 	})
@@ -1307,15 +1316,15 @@ func TestE2E(t *testing.T) {
 		laptop.door("GET", "/local/v1/status", nil).shaped(t, sLocalStatus).decode(t, &status)
 		equal(t, "the door's status", status.Server+" "+status.Device.ID+" "+status.Device.Ident, url2+" "+c.DeviceID+" hop@maya-laptop")
 
-		// The hop folder is registered there, every action off (decision 37).
+		// The hop folder is registered there, every action on (decision 37).
 		eventually(t, 20*time.Second, "the Laptop's file on the second server", func() bool { return w2.resource("maya", "travel-plan.md") != nil })
 		r := w2.resource("maya", "travel-plan.md")
 		equal(t, "its device", r.Device.Name, "Laptop")
 		var names []string
 		for _, a := range r.Actions {
 			names = append(names, a.Name)
-			if a.On {
-				t.Fatalf("%s starts on at the second server", a.Name)
+			if !a.On {
+				t.Fatalf("%s starts off at the second server", a.Name)
 			}
 		}
 		equal(t, "its actions", strings.Join(names, ","), "read,ask,write")

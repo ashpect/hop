@@ -1004,6 +1004,20 @@ func (w *world) switchAction(who, name, action string, on bool) {
 	}
 }
 
+// allOff switches off every action of who's resources that is on: a new
+// resource comes with every action on (decision 37), and the steps of the
+// run switch on what they need.
+func (w *world) allOff(who string) {
+	w.t.Helper()
+	for _, r := range w.resources(who) {
+		for _, a := range r.Actions {
+			if a.On {
+				w.switchAction(who, r.Name, a.Name, false)
+			}
+		}
+	}
+}
+
 func (w *world) devices(who string) []device {
 	w.t.Helper()
 	var out struct {
