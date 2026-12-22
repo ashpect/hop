@@ -24,6 +24,9 @@ type setupNow struct {
 	Step      string        `json:"step"`
 	Username  string        `json:"username"`
 	HopFolder string        `json:"hop_folder"`
+	Found     bool          `json:"found"`
+	Items     int           `json:"items"`
+	Message   string        `json:"message"`
 	Browser   *serverChange `json:"browser"`
 }
 
@@ -172,7 +175,7 @@ func TestAppBrowserSignInAsAnotherAccountGetsNothingOfTheOneBefore(t *testing.T)
 	}
 	var st setupNow
 	waitFor(t, "the folder step", func() bool { _, st = a.setupNow("GET", "/local/v1/status", ""); return st.Step == "folder" })
-	if st.Username != "omar" || st.HopFolder != filepath.Join(home, "Desktop", "hop-shared-2") || st.Browser != nil {
+	if st.Username != "omar" || st.HopFolder != mayas || !st.Found || st.Items != 1 || st.Browser != nil { // offered as it is: Maya's diary is in it
 		t.Fatalf("status: %+v", st)
 	}
 	f.mu.Lock()

@@ -165,7 +165,7 @@ func TestAppSignsInThroughTheDoor(t *testing.T) {
 		t.Fatalf("status in setup: %d %s", code, body)
 	}
 	for _, c := range [][2]string{{"GET", "/api/v1/requests"}, {"POST", "/local/v1/open-folder"}, {"GET", "/local/v1/server/change"},
-		{"POST", "/local/v1/setup/folder"}, {"POST", "/local/v1/signout"}, {"POST", "/local/v1/welcome/done"}} {
+		{"POST", "/local/v1/setup/folder"}, {"POST", "/local/v1/setup/folder/choose"}, {"POST", "/local/v1/signout"}, {"POST", "/local/v1/welcome/done"}} {
 		if code, body := a.call(c[0], c[1], ""); code != 409 || body != "hop is not set up on this Mac yet" {
 			t.Fatalf("%s in setup: %d %s", c[1], code, body)
 		}
@@ -200,7 +200,7 @@ func TestAppSignsInThroughTheDoor(t *testing.T) {
 	st = nil
 	json.Unmarshal([]byte(body), &st)
 	if code != 200 || st["step"] != "folder" || st["setup"] != true || st["username"] != "maya" || st["server"] != f.URL ||
-		st["hop_folder"] != s.Folder || st["message"] != "" {
+		st["hop_folder"] != s.Folder || st["found"] != false || st["items"] != 0.0 || st["message"] != "" {
 		t.Fatalf("setup: %d %s", code, body)
 	}
 	if _, err := os.Stat(s.Folder); err == nil {
@@ -224,8 +224,10 @@ func TestAppSignsInThroughTheDoor(t *testing.T) {
 	if err != nil || cfg.Server != f.URL || cfg.Token != deviceToken || cfg.Folder != s.Folder || !cfg.Welcome {
 		t.Fatalf("config.json: %+v %v", cfg, err)
 	}
-	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 409 || body != "hop has its folder already." {
-		t.Fatalf("setup/folder once running: %d %s", code, body)
+	for _, p := range []string{"/local/v1/setup/folder", "/local/v1/setup/folder/choose"} {
+		if code, body := a.call("POST", p, `{"folder":"`+t.TempDir()+`"}`); code != 409 || body != "hop has its folder already." {
+			t.Fatalf("%s once running: %d %s", p, code, body)
+		}
 	}
 	if code, body := a.call("POST", "/local/v1/welcome/done", ""); code != 200 || strings.Contains(body, "welcome") {
 		t.Fatalf("welcome/done: %d %s", code, body)
@@ -298,7 +300,8 @@ func TestAppMakesAnAccount(t *testing.T) {
 	if code, body := a.call("POST", "/local/v1/setup", strings.Replace(account, "%s", "maya", 1)); code != 409 || body != "This username is already taken" {
 		t.Fatalf("a taken name: %d %q", code, body)
 	}
-	if code, body := a.call("POST", "/local/v1/setup", strings.Replace(account, "%s", "nina", 1)); code != 200 || !strings.Contains(body, `"hop_folder":"`+want+`"`) {
+	if code, body := a.call("POST", "/local/v1/setup", strings.Replace(account, "%s", "nina", 1)); code != 200 || !strings.Contains(body, `"hop_folder":"`+want+`"`) ||
+		!strings.Contains(body, `"found":true`) || !strings.Contains(body, `"items":0`) {
 		t.Fatalf("a new account: %d %s", code, body)
 	}
 	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 200 || !strings.Contains(body, `"hop_folder":"`+want+`"`) {
@@ -316,42 +319,6 @@ func TestAppMakesAnAccount(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(home, "Desktop", "hop")); len(entries) != 1 {
 		t.Fatal("the folder that held things was touched")
-	}
-}
-
-func TestChooseFolder(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	home, _ := os.UserHomeDir()
-	desk := filepath.Join(home, "Desktop")
-	given := filepath.Join(t.TempDir(), "given")
-	if f, err := chooseFolder(given, ""); err != nil || f != given {
-		t.Fatalf("given: %q %v", f, err)
-	}
-	os.MkdirAll(given, 0o755)
-	os.WriteFile(filepath.Join(given, "a.txt"), nil, 0o644)
-	if _, err := chooseFolder(given, ""); err == nil || !strings.Contains(err.Error(), "already holds 1 things") {
-		t.Fatalf("a given folder that holds things: %v", err)
-	}
-	if f, err := chooseFolder(given, given); err != nil || f != given {
-		t.Fatalf("given and kept: %q %v", f, err)
-	}
-	if f, err := chooseFolder("", given); err != nil || f != given {
-		t.Fatalf("kept: %q %v", f, err)
-	}
-	if f, _ := chooseFolder("", ""); f != filepath.Join(desk, "hop-shared") {
-		t.Fatalf("first: %q", f)
-	}
-	os.MkdirAll(filepath.Join(desk, "hop", "x"), 0o755) // the folder of an older hop is not a place hop looks
-	for _, top := range folderTops {
-		os.MkdirAll(filepath.Join(desk, top, "x"), 0o755)
-	}
-	os.RemoveAll(filepath.Join(desk, "hop-shared-4", "x"))
-	if f, _ := chooseFolder("", ""); f != filepath.Join(desk, "hop-shared-4") {
-		t.Fatalf("the first free one: %q", f)
-	}
-	os.MkdirAll(filepath.Join(desk, "hop-shared-4", "x"), 0o755)
-	if f, err := chooseFolder("", ""); err == nil || f != "" {
-		t.Fatalf("all taken: %q %v", f, err)
 	}
 }
 
@@ -492,13 +459,18 @@ func TestAppGivesAnotherAccountNothingOfTheOneBefore(t *testing.T) {
 	s.Folder = "" // as Hop.app starts it
 	a := startApp(t, s)
 	a.next("state", "setup")
-	ninas := filepath.Join(home, "Desktop", "hop-shared-2")
 	if _, body := a.call("GET", "/local/v1/status", ""); !strings.Contains(body, `"username":"maya"`) || strings.Contains(body, "hop_folder") {
 		t.Fatalf("status: %s", body)
 	}
-	if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"nina","password":"nina-password-1"}`); code != 200 ||
-		!strings.Contains(body, `"hop_folder":"`+ninas+`"`) || !strings.Contains(body, `"step":"folder"`) {
-		t.Fatalf("nina signs in: %d %s", code, body)
+	// hop-shared is offered as it is, with Maya's diary in it; Nina picks a folder of her own.
+	if code, st := a.setupNow("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"nina","password":"nina-password-1"}`); code != 200 ||
+		st.HopFolder != mayas || !st.Found || st.Items != 1 || st.Step != "folder" {
+		t.Fatalf("nina signs in: %d %+v", code, st)
+	}
+	ninas := filepath.Join(home, "ninas")
+	os.Mkdir(ninas, 0o755)
+	if code, st := a.setupNow("POST", "/local/v1/setup/folder/choose", `{"folder":"`+ninas+`"}`); code != 200 || st.HopFolder != ninas || !st.Found || st.Items != 0 {
+		t.Fatalf("nina picks a folder: %d %+v", code, st)
 	}
 	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 200 || !strings.Contains(body, `"hop_folder":"`+ninas+`"`) ||
 		!strings.Contains(body, `"connected":false`) {
@@ -541,7 +513,7 @@ func TestAppSaysWhenMacOSKeepsItOut(t *testing.T) {
 		t.Fatalf("the sign in with the Desktop shut: %d %s", code, body)
 	}
 	os.Chmod(desk, 0o500)
-	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 409 || body != errKeptOut.Error() {
+	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 409 || body != keptOut(filepath.Join(desk, "hop-shared")).Error() {
 		t.Fatalf("a Desktop where nothing can be made: %d %s", code, body)
 	}
 	if cfg, err := LoadConfig(s.Home); err != nil || cfg.Folder != "" {
@@ -784,6 +756,177 @@ func TestAppStartsAtTheFolderStep(t *testing.T) {
 	if info, err := os.Stat(want); err != nil || !info.IsDir() {
 		t.Fatalf("the hop folder: %v", err)
 	}
+}
+
+// atFolderStep starts hop app signed in as maya with no hop folder, on a Mac
+// whose HOME is the test's: the folder step, as Hop.app starts it.
+func atFolderStep(t *testing.T, f *fakeServer) (*appTest, Settings) {
+	t.Helper()
+	s := appSettings(t)
+	s.Folder = ""
+	SaveConfig(s.Home, Config{Server: f.URL, Token: deviceToken, Username: "maya", DeviceID: f.id})
+	a := startApp(t, s)
+	a.next("state", "setup")
+	return a, s
+}
+
+// TestAppOffersHopSharedAsItIs: hop-shared on the Desktop is offered whatever
+// it holds, with what would become resources counted, and is taken as it is.
+func TestAppOffersHopSharedAsItIs(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	home, _ := os.UserHomeDir()
+	shared := filepath.Join(home, "Desktop", "hop-shared")
+	os.MkdirAll(filepath.Join(shared, "drafts"), 0o755)
+	os.WriteFile(filepath.Join(shared, "drafts", "plan.txt"), []byte("a plan"), 0o644)
+	os.WriteFile(filepath.Join(shared, "notes.md"), []byte("notes"), 0o644)
+	os.WriteFile(filepath.Join(shared, ".DS_Store"), nil, 0o644)                  // hidden: not a resource
+	os.Symlink(filepath.Join(home, "elsewhere"), filepath.Join(shared, "a-link")) // a link: not a resource
+	f := newFakeServer(t)
+	a, s := atFolderStep(t, f)
+	if _, st := a.setupNow("GET", "/local/v1/status", ""); st.Step != "folder" || st.HopFolder != shared || !st.Found || st.Items != 2 || st.Message != "" {
+		t.Fatalf("status: %+v", st)
+	}
+	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 200 || !strings.Contains(body, `"hop_folder":"`+shared+`"`) {
+		t.Fatalf("use it: %d %s", code, body)
+	}
+	a.next("state", "running")
+	waitFor(t, "its things to be registered", func() bool { return slices.Equal(keys(f.lastSync()), []string{"drafts", "notes.md"}) })
+	if cfg, _ := LoadConfig(s.Home); cfg.Folder != shared {
+		t.Fatalf("config.json: %+v", cfg)
+	}
+	if plan, _ := os.ReadFile(filepath.Join(shared, "drafts", "plan.txt")); string(plan) != "a plan" {
+		t.Fatal("what was in it changed")
+	}
+	if desk, _ := os.ReadDir(filepath.Join(home, "Desktop")); len(desk) != 1 {
+		t.Fatalf("the Desktop holds %d things: no other folder is made", len(desk))
+	}
+}
+
+// TestAppStepTwoRefusesAPick: each folder the choose route refuses, in its
+// words; a refusal leaves the folder offered as it was.
+func TestAppStepTwoRefusesAPick(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	home, _ := os.UserHomeDir()
+	shared := filepath.Join(home, "Desktop", "hop-shared")
+	for _, d := range []string{"Desktop", "Documents", "Downloads"} {
+		os.Mkdir(filepath.Join(home, d), 0o755)
+	}
+	file := filepath.Join(home, "a.txt")
+	os.WriteFile(file, []byte("a"), 0o644)
+	shut, shutDocs := filepath.Join(home, "shut"), filepath.Join(home, "Documents", "shut")
+	for _, d := range []string{shut, shutDocs} {
+		os.Mkdir(d, 0) // it is there, and nothing in it can be read, as when macOS keeps hop out
+		defer os.Chmod(d, 0o700)
+	}
+	f := newFakeServer(t)
+	a, s := atFolderStep(t, f)
+	os.MkdirAll(filepath.Join(s.Home, "custom"), 0o700)
+	whole := func(place string) string {
+		return "hop needs a folder of its own, not " + place + ". Choose or make a folder inside it."
+	}
+	own := "hop keeps its own files in " + s.Home + ". Choose a folder apart from them."
+	keptOutWords := func(place string) string {
+		return "macOS does not let hop use " + place + ". Allow it in System Settings, Privacy & Security, Files and Folders, then try again."
+	}
+	for _, c := range []struct {
+		folder string
+		code   int
+		says   string
+	}{
+		{"Documents", 400, "Choose a folder on this Mac."},
+		{filepath.Join(home, "nowhere"), 400, "Choose a folder on this Mac."},
+		{file, 400, "Choose a folder on this Mac."},
+		{home, 400, whole("your home folder")},
+		{filepath.Join(home, "Desktop"), 400, whole("your Desktop")},
+		{filepath.Join(home, "Documents") + "/", 400, whole("your Documents folder")},
+		{filepath.Join(home, "Downloads"), 400, whole("your Downloads folder")},
+		{"/", 400, whole("a whole disk")},
+		{s.Home, 400, own},
+		{filepath.Join(s.Home, "custom"), 400, own},
+		{filepath.Dir(s.Home), 400, own},
+		{shut, 409, keptOutWords(shut)},
+		{shutDocs, 409, keptOutWords("your Documents folder")},
+	} {
+		if code, body := a.call("POST", "/local/v1/setup/folder/choose", `{"folder":"`+c.folder+`"}`); code != c.code || body != c.says {
+			t.Fatalf("pick %s: %d %q", c.folder, code, body)
+		}
+	}
+	if code, body := a.call("POST", "/local/v1/setup/folder/choose", `{"folder":`); code != 400 || body != "Invalid JSON payload" {
+		t.Fatalf("a body that is not JSON: %d %s", code, body)
+	}
+	if _, st := a.setupNow("GET", "/local/v1/status", ""); st.HopFolder != shared || st.Found {
+		t.Fatalf("status after the refusals: %+v", st)
+	}
+	if keptOut(shared).Error() != keptOutWords("your Desktop") {
+		t.Fatalf("the Desktop's words: %v", keptOut(shared))
+	}
+}
+
+// TestAppStepTwoPicksAnotherFolder: the folder picked in the Mac's folder
+// panel is offered until it is used. Only a restart forgets it.
+func TestAppStepTwoPicksAnotherFolder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	home, _ := os.UserHomeDir()
+	shared := filepath.Join(home, "Desktop", "hop-shared")
+	mine := filepath.Join(home, "Projects", "shared with hop")
+	os.MkdirAll(mine, 0o755)
+	os.WriteFile(filepath.Join(mine, "b.txt"), []byte("b"), 0o644)
+	f := newFakeServer(t)
+	a, s := atFolderStep(t, f)
+	offered := func(a *appTest) setupNow { _, st := a.setupNow("GET", "/local/v1/status", ""); return st }
+	if st := offered(a); st.HopFolder != shared || st.Found || st.Items != 0 {
+		t.Fatalf("status before a pick: %+v", st)
+	}
+	if code, st := a.setupNow("POST", "/local/v1/setup/folder/choose", `{"folder":"`+mine+`/"}`); code != 200 || st.Step != "folder" ||
+		st.HopFolder != mine || !st.Found || st.Items != 1 {
+		t.Fatalf("pick: %d %+v", code, st)
+	}
+	a.call("POST", "/local/v1/setup/folder/choose", `{"folder":"/"}`) // refused: the pick of before stays
+	if st := offered(a); st.HopFolder != mine || !st.Found || st.Items != 1 {
+		t.Fatalf("status after a refused pick: %+v", st)
+	}
+	a.quit()
+	a = startApp(t, s)
+	a.next("state", "setup")
+	if st := offered(a); st.HopFolder != shared {
+		t.Fatalf("status after a restart: %+v", st)
+	}
+	a.call("POST", "/local/v1/setup/folder/choose", `{"folder":"`+mine+`"}`)
+	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 200 || !strings.Contains(body, `"hop_folder":"`+mine+`"`) {
+		t.Fatalf("use it: %d %s", code, body)
+	}
+	a.next("state", "running")
+	waitFor(t, "b.txt to be registered", func() bool { return slices.Equal(keys(f.lastSync()), []string{"b.txt"}) })
+	if cfg, _ := LoadConfig(s.Home); cfg.Folder != mine || !cfg.Welcome {
+		t.Fatalf("config.json: %+v", cfg)
+	}
+	if _, err := os.Stat(shared); err == nil {
+		t.Fatal("hop-shared was made")
+	}
+}
+
+// TestAppStepTwoWithTheFolderGiven: HOP_FOLDER or --folder is offered as it
+// is, and no other folder can be picked.
+func TestAppStepTwoWithTheFolderGiven(t *testing.T) {
+	f := newFakeServer(t)
+	s := appSettings(t)
+	os.MkdirAll(s.Folder, 0o755)
+	os.WriteFile(filepath.Join(s.Folder, "a.txt"), []byte("a"), 0o644)
+	a := startApp(t, s)
+	a.next("state", "setup")
+	if code, st := a.setupNow("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"maya","password":"maya-password-1"}`); code != 200 ||
+		st.Step != "folder" || st.HopFolder != s.Folder || !st.Found || st.Items != 1 || st.Message != "" {
+		t.Fatalf("status: %d %+v", code, st)
+	}
+	if code, body := a.call("POST", "/local/v1/setup/folder/choose", `{"folder":"`+t.TempDir()+`"}`); code != 409 ||
+		body != "hop was started with its folder given (HOP_FOLDER or --folder). Change it there." {
+		t.Fatalf("pick another: %d %s", code, body)
+	}
+	if code, body := a.call("POST", "/local/v1/setup/folder", ""); code != 200 || !strings.Contains(body, `"hop_folder":"`+s.Folder+`"`) {
+		t.Fatalf("use it: %d %s", code, body)
+	}
+	a.next("state", "running")
+	waitFor(t, "a.txt to be registered", func() bool { return slices.Equal(keys(f.lastSync()), []string{"a.txt"}) })
 }
 
 // TestAppMovesTheHopFolder: the watcher goes on at the new place, and the

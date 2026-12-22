@@ -36,11 +36,9 @@ const defaultServer = "https://hop.ashpect.me"
 const removedWords = "This device was removed, or its sign in ended. Sign in again."
 
 var (
-	waitEvery  = 5 * time.Second  // how often hop app counts what waits on the owner
-	olderDoor  = "127.0.0.1:3941" // the door of a hop run from before the lock; tests move it
-	turnEvery  = time.Second      // how often a busy hop app tries again
-	folderTops = []string{"hop-shared", "hop-shared-2", "hop-shared-3", "hop-shared-4", "hop-shared-5",
-		"hop-shared-6", "hop-shared-7", "hop-shared-8", "hop-shared-9"}
+	waitEvery = 5 * time.Second  // how often hop app counts what waits on the owner
+	olderDoor = "127.0.0.1:3941" // the door of a hop run from before the lock; tests move it
+	turnEvery = time.Second      // how often a busy hop app tries again
 )
 
 // App is hop app: the door from the start, the sign in when this Mac is not
@@ -300,53 +298,113 @@ func olderRun(home string, proven bool) bool {
 	return false
 }
 
-// free says whether hop may take f as its folder: it is missing or holds
-// nothing shareable. Where macOS keeps hop out, it says so.
-func free(f string) error {
-	err := emptyFolder(f)
-	if errors.Is(err, fs.ErrPermission) {
-		return errKeptOut
-	}
-	return err
-}
+// guarded are the folders of the home folder that macOS keeps an app out of
+// until the owner allows it, in the words that name them.
+var guarded = [][2]string{{"Desktop", "your Desktop"}, {"Documents", "your Documents folder"}, {"Downloads", "your Downloads folder"}}
 
-var errKeptOut = errors.New("macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.")
-
-// chooseFolder is the hop folder a sign in of hop app takes: the one given,
-// when it is the one kept or holds nothing shareable; else the one kept; else
-// the first of ~/Desktop/hop-shared, hop-shared-2 to -9 that holds
-// nothing. kept is the folder of this same account, or "": another account's
-// folder holds that account's things.
-func chooseFolder(given, kept string) (string, error) {
-	if given != "" {
-		f, err := filepath.Abs(given)
-		if err != nil {
-			return "", err
-		}
-		if f != kept {
-			if err := free(f); err != nil {
-				return f, err
+// keptOut is said when macOS keeps hop out of folder. It names the place to
+// allow in System Settings: the guarded folder it is in, else itself.
+func keptOut(folder string) error {
+	place := folder
+	if home, err := os.UserHomeDir(); err == nil {
+		for _, g := range guarded {
+			if inside(folder, filepath.Join(home, g[0])) {
+				place = g[1]
 			}
 		}
-		return f, nil
 	}
-	if kept != "" {
-		return kept, nil
+	return errors.New("macOS does not let hop use " + place + ". Allow it in System Settings, Privacy & Security, Files and Folders, then try again.")
+}
+
+// inside says whether f is dir or lies inside it.
+func inside(f, dir string) bool {
+	return f == dir || strings.HasPrefix(f, dir+string(filepath.Separator))
+}
+
+// look says whether folder is there, and how many things in it would become
+// resources: what Scan lists. A folder that cannot be read for another reason
+// counts as not there: making it then says so.
+func look(folder string) (found bool, items int, err error) {
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrPermission) {
+		return false, 0, keptOut(folder)
+	} else if err != nil {
+		return false, 0, nil
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	for _, top := range folderTops {
-		f := filepath.Join(home, "Desktop", top)
-		switch err := free(f); err {
-		case nil:
-			return f, nil
-		case errKeptOut:
-			return f, err
+	for _, e := range entries {
+		if shareable(e) {
+			items++
 		}
 	}
-	return "", errors.New("Every place hop looks for its folder holds things already: hop-shared and hop-shared-2 to hop-shared-9 on the Desktop. Empty one of them.")
+	return true, items, nil
+}
+
+// offered is the hop folder of step 2: the one the owner picked there, else
+// the one given (HOP_FOLDER or --folder), else ~/Desktop/hop-shared, whether
+// it is there or not and whatever it holds. The folder the same account kept
+// never comes here: that sign in runs with it at once.
+func (d *Door) offered() (string, error) {
+	d.mu.Lock()
+	picked, s := d.picked, d.Settings
+	d.mu.Unlock()
+	if picked != "" {
+		return picked, nil
+	}
+	return s.folder("")
+}
+
+// wholePlace names f when it is a place hop must not take whole as its
+// folder: the home folder, the Desktop, Documents or Downloads itself, or a
+// disk. info is f's.
+func wholePlace(f string, info fs.FileInfo) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		for _, g := range append([][2]string{{"", "your home folder"}}, guarded...) {
+			if gi, err := os.Stat(filepath.Join(home, g[0])); err == nil && os.SameFile(info, gi) {
+				return g[1]
+			}
+		}
+	}
+	if root, err := os.Stat("/"); (err == nil && os.SameFile(info, root)) || filepath.Dir(f) == "/Volumes" {
+		return "a whole disk"
+	}
+	return ""
+}
+
+// pickFolder is POST /local/v1/setup/folder/choose: the owner picked another
+// folder for step 2 in the Mac's folder panel. hop keeps it in memory until
+// it is used; a restart forgets it.
+func (d *Door) pickFolder(f string) (int, error) {
+	d.setupMu.Lock()
+	defer d.setupMu.Unlock()
+	if d.stateNow() != "folder" {
+		return http.StatusConflict, errors.New("hop has its folder already.")
+	}
+	if d.Given {
+		return http.StatusConflict, errors.New("hop was started with its folder given (HOP_FOLDER or --folder). Change it there.")
+	}
+	if !filepath.IsAbs(f) {
+		return http.StatusBadRequest, errors.New("Choose a folder on this Mac.")
+	}
+	f = filepath.Clean(f)
+	info, err := os.Stat(f)
+	if errors.Is(err, fs.ErrPermission) {
+		return http.StatusConflict, keptOut(f)
+	} else if err != nil || !info.IsDir() {
+		return http.StatusBadRequest, errors.New("Choose a folder on this Mac.")
+	}
+	if place := wholePlace(f, info); place != "" {
+		return http.StatusBadRequest, errors.New("hop needs a folder of its own, not " + place + ". Choose or make a folder inside it.")
+	}
+	if home, err := filepath.Abs(d.Settings.Home); err == nil && (inside(f, home) || inside(home, f)) {
+		return http.StatusBadRequest, errors.New("hop keeps its own files in " + home + ". Choose a folder apart from them.")
+	}
+	if _, _, err := look(f); err != nil {
+		return http.StatusConflict, err
+	}
+	d.mu.Lock()
+	d.picked = f
+	d.mu.Unlock()
+	return http.StatusOK, nil
 }
 
 // setupStatus is GET /local/v1/status in state setup. It never looks at the
@@ -365,15 +423,21 @@ func (d *Door) setupStatus(message string) map[string]any {
 }
 
 // folderStatus is GET /local/v1/status in state folder: hop_folder is the
-// folder POST /local/v1/setup/folder makes, message why none can be taken.
+// folder POST /local/v1/setup/folder takes, found whether it is there, items
+// how many things in it would become resources, and message why it cannot be
+// taken.
 func (d *Door) folderStatus(message string) map[string]any {
 	cfg, _ := d.server()
-	folder, err := chooseFolder(d.folder(), "")
+	folder, err := d.offered()
+	found, items := false, 0
+	if err == nil {
+		found, items, err = look(folder)
+	}
 	if err != nil && message == "" {
 		message = err.Error()
 	}
 	return map[string]any{"app": true, "setup": true, "step": "folder", "server": cfg.Server, "username": cfg.Username,
-		"hop_folder": folder, "message": message}
+		"hop_folder": folder, "found": found, "items": items, "message": message}
 }
 
 // setupRequest is the body of POST /local/v1/setup. The password goes to the
@@ -493,24 +557,28 @@ func (d *Door) keep(ctx context.Context, server, username, jwt string, kept Conf
 	return nil
 }
 
-// useFolder is POST /local/v1/setup/folder: it makes the hop folder of
+// useFolder is POST /local/v1/setup/folder: it takes the hop folder of
 // folderStatus and keeps it, and hop app runs, with the first run's last
-// steps still to show.
+// steps still to show. A missing folder is made; one that is there is taken
+// as it is, and what is in it becomes resources with every action off.
 func (d *Door) useFolder() (int, error) {
 	d.setupMu.Lock()
 	defer d.setupMu.Unlock()
 	d.mu.Lock()
-	state, given, cfg := d.state, d.Settings.Folder, d.Config
+	state, cfg := d.state, d.Config
 	d.mu.Unlock()
 	if state != "folder" {
 		return http.StatusConflict, errors.New("hop has its folder already.")
 	}
-	folder, err := chooseFolder(given, "")
+	folder, err := d.offered()
+	if err == nil {
+		_, _, err = look(folder)
+	}
 	if err != nil {
 		return http.StatusConflict, err
 	}
 	if err := os.MkdirAll(folder, 0o755); errors.Is(err, fs.ErrPermission) {
-		return http.StatusConflict, errKeptOut
+		return http.StatusConflict, keptOut(folder)
 	} else if err != nil {
 		return http.StatusConflict, fmt.Errorf("The hop folder could not be made at %s.", folder)
 	}
@@ -520,7 +588,7 @@ func (d *Door) useFolder() (int, error) {
 		return http.StatusInternalServerError, errors.New("This Mac could not keep its hop folder.")
 	}
 	d.mu.Lock()
-	d.Config, d.Settings.Folder, d.state, d.message = cfg, folder, "", ""
+	d.Config, d.Settings.Folder, d.state, d.message, d.picked = cfg, folder, "", "", ""
 	d.mu.Unlock()
 	slog.Info("this Mac is set up", "device", cfg.Ident, "hop_folder", folder)
 	if d.SignedIn != nil {

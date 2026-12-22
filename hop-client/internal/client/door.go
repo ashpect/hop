@@ -46,9 +46,10 @@ type Door struct {
 	SignedIn   func()                                          // hop app: POST /local/v1/setup set this Mac up
 	Given      bool                                            // HOP_FOLDER or --folder named the hop folder, so a move would not last
 
-	mu       sync.Mutex         // agents.json, Secret, Config, API, Settings.Folder, the state, endWork, the change of server and the newest release
+	mu       sync.Mutex         // agents.json, Secret, Config, API, Settings.Folder, the state, picked, endWork, the change of server and the newest release
 	state    string             // hop app: "busy", "setup", "folder" (signed in, no hop folder yet), or "" once it runs
 	message  string             // hop app in setup: why it signs in again
+	picked   string             // hop app in folder: the folder the owner picked for step 2; a restart forgets it
 	ended    bool               // hop app: a sign out ended the work; the loop reads it
 	latest   string             // hop app: the newest release of Hop for Mac GitHub named, such as "1.0.210"; "" until known
 	setupMu  sync.Mutex         // one sign in, choice of folder or sign out at a time
@@ -132,7 +133,8 @@ func (d *Door) Handler() http.Handler {
 				return
 			}
 			state, route := d.stateNow(), r.Method+" "+p
-			own := route == "GET /local/v1/status" || route == "POST /local/v1/setup" || (state == "folder" && route == "POST /local/v1/setup/folder") ||
+			own := route == "GET /local/v1/status" || route == "POST /local/v1/setup" ||
+				(state == "folder" && (route == "POST /local/v1/setup/folder" || route == "POST /local/v1/setup/folder/choose")) ||
 				(state == "setup" && route == "POST /local/v1/setup/browser") ||
 				// Stop waiting a moment after the browser approved: the status moves the app on
 				((state == "setup" || state == "folder") && route == "POST /local/v1/setup/browser/stop")
@@ -271,6 +273,19 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, d.status(r.Context()))
+	case "POST /local/v1/setup/folder/choose":
+		var body struct {
+			Folder string `json:"folder"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if status, err := d.pickFolder(body.Folder); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, d.statusNow(r.Context()))
 	case "POST /local/v1/welcome/done":
 		d.mu.Lock()
 		cfg := d.Config
