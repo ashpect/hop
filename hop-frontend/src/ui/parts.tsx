@@ -76,7 +76,7 @@ export function Switch({ on, label, onFlip, disabled }: { on: boolean; label: st
 
 /** the hop folder: its tile, its name and where it is, then any buttons.
     With pick it is itself a button, which chooses another folder. */
-export function FolderLine({ path, boxed, pick, children }: { path: string; boxed?: boolean; pick?: () => void; children?: ReactNode }) {
+export function FolderLine({ path, boxed, pick, disabled, children }: { path: string; boxed?: boolean; pick?: () => void; disabled?: boolean; children?: ReactNode }) {
   const className = "folder" + (boxed ? " boxed" : "");
   const inner = (
     <>
@@ -89,7 +89,7 @@ export function FolderLine({ path, boxed, pick, children }: { path: string; boxe
     </>
   );
   return pick ? (
-    <button type="button" className={className} aria-label={`Choose another folder: ${folderName(path)}`} onClick={pick}>{inner}</button>
+    <button type="button" className={className} aria-label={`Choose another folder: ${folderName(path)}`} disabled={disabled} onClick={pick}>{inner}</button>
   ) : (
     <div className={className}>{inner}</div>
   );

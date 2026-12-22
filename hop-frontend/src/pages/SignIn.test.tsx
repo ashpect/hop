@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalStatus, ServerChange, SetupStatus } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { renderPage } from "../lib/testPage";
-import { FolderCard, SignIn } from "./SignIn";
+import { FolderCard, pickFolder, SignIn } from "./SignIn";
 import { GooglePassword, GoogleUsername } from "./GoogleSteps";
 import { AgentStep, ReadyStep, Welcome } from "./Welcome";
 import privacy from "../../public/privacy.html?raw";
@@ -185,11 +185,38 @@ describe("step 2, the hop folder", () => {
     expect(asked).toEqual([{ ask: "folder" }, { ask: "folder" }, { ask: "folder" }]);
     for (const c of sent) expect(c).toEqual({ url: "/local/v1/setup/folder/choose", body: { folder: path } });
   });
+  const s = { app: true, setup: true, step: "folder", server: SERVER, username: "maya", hop_folder: "/Users/maya/Desktop/hop-shared", found: false, items: 0, message: "" } as const;
   it("shows why the door refuses the folder picked, in red", () => {
     const said = "hop needs a folder of its own, not your Desktop. Choose or make a folder inside it.";
-    const s = { app: true, setup: true, step: "folder", server: SERVER, username: "maya", hop_folder: "/Users/maya/Desktop/hop-shared", found: false, items: 0, message: "" } as const;
     const { html } = renderPage(<FolderCard s={s} err={said} busy={false} use={() => {}} pick={() => {}} />, at());
     expect(html).toContain(`<div class="say-red" role="alert">${said}</div>`);
+  });
+  it("a folder picked: the door's answer goes on the card, its refusal in red, and a cancel sends nothing", async () => {
+    let path: string | null = null;
+    shell(async () => ({ path }));
+    const answer = { ...s, hop_folder: "/Users/maya/Projects/shared", found: true, items: 3 };
+    let reply = () => new Response(JSON.stringify(answer), { status: 200 });
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(init.body);
+      return reply();
+    });
+    const setS = vi.fn(), setErr = vi.fn();
+    await pickFolder(setS, setErr);
+    expect([sent, setS.mock.calls, setErr.mock.calls]).toEqual([[], [], []]);
+    path = "/Users/maya/Projects/shared";
+    await pickFolder(setS, setErr);
+    expect(setS.mock.calls).toEqual([[answer]]);
+    const said = "hop needs a folder of its own, not your Desktop. Choose or make a folder inside it.";
+    reply = () => new Response(said, { status: 400 });
+    await pickFolder(setS, setErr);
+    expect(setS).toHaveBeenCalledTimes(1);
+    expect(setErr.mock.calls).toEqual([[""], [""], [said]]);
+  });
+  it("while Use this folder runs, neither the card nor Use another folder can be pressed", () => {
+    const { html } = renderPage(<FolderCard s={s} err="" busy={true} use={() => {}} pick={() => {}} />, at());
+    expect(html).toContain('aria-label="Choose another folder: hop-shared" disabled=""');
+    expect(html).toMatch(/<button type="button" class="btn btn-second " disabled="">Use another folder<\/button>/);
   });
   it("says why the folder cannot be taken, with no line under the card", () => {
     const said = "macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.";

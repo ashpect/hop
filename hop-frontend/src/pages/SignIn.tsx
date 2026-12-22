@@ -234,17 +234,20 @@ function FolderStep({ s: first }: { s: SetupStatus }) {
       setBusy(false);
     }
   };
-  const pick = async () => {
-    const r = await askShell<FolderPick>({ ask: "folder" });
-    if (!r?.path) return;
-    setErr("");
-    try {
-      setS(await api.chooseSetUpFolder(r.path));
-    } catch (e) {
-      setErr(errorText(e)); // why the door refuses the folder picked
-    }
-  };
-  return <FolderCard s={s} err={err} busy={busy} use={() => void use()} pick={hasShell() ? () => void pick() : undefined} />;
+  return <FolderCard s={s} err={err} busy={busy} use={() => void use()} pick={hasShell() ? () => void pickFolder(setS, setErr) : undefined} />;
+}
+
+/** the folder card and "Use another folder": the Mac's folder panel, then
+    the door's step 2 for the folder picked, or its words for why not */
+export async function pickFolder(setS: (s: SetupStatus) => void, setErr: (e: string) => void) {
+  const r = await askShell<FolderPick>({ ask: "folder" });
+  if (!r?.path) return;
+  setErr("");
+  try {
+    setS(await api.chooseSetUpFolder(r.path));
+  } catch (e) {
+    setErr(errorText(e)); // why the door refuses the folder picked
+  }
 }
 
 /** step 2 as it shows; pick only in the Hop app, where the folder panel is */
@@ -259,7 +262,7 @@ export function FolderCard({ s, err, busy, use, pick }: { s: SetupStatus; err: s
       {s.message && <div className="say-amber" role="status">{s.message}</div>}
       {s.hop_folder && (
         <div className="step-folder">
-          <FolderLine path={s.hop_folder} boxed pick={pick} />
+          <FolderLine path={s.hop_folder} boxed pick={pick} disabled={busy} />
           {!s.message && <p className="note">{said}</p>}
         </div>
       )}
