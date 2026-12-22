@@ -64,6 +64,9 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 	srv := &http.Server{Handler: door.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 	defer srv.Close()
+	if s.Update != "" { // only hop app asks for the newest Hop; hop run never does
+		go door.watchReleases(ctx, s.Update)
+	}
 	defer door.stopChange()
 	defer door.stopBrowserSignIn()
 	told := false

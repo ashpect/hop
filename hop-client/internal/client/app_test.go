@@ -389,6 +389,48 @@ func TestAppWaitsForTheHopThatRuns(t *testing.T) {
 	}
 }
 
+func TestAppSaysTheNewestHop(t *testing.T) {
+	var mu sync.Mutex
+	tag := ""
+	set := func(v string) {
+		mu.Lock()
+		tag = v
+		mu.Unlock()
+	}
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		v := tag
+		mu.Unlock()
+		if v == "" {
+			http.Error(w, "no", http.StatusInternalServerError)
+			return
+		}
+		http.Redirect(w, r, "/ashpect/hop/releases/tag/"+v, http.StatusFound)
+	}))
+	defer gh.Close()
+	s := appSettings(t)
+	s.Update = gh.URL + "/ashpect/hop/releases/latest"
+	a := startApp(t, s)
+	a.next("state", "setup")
+	status := func() string {
+		_, body := a.call("GET", "/local/v1/status", "")
+		return body
+	}
+	time.Sleep(4 * releaseEvery)
+	if body := status(); strings.Contains(body, `"latest"`) {
+		t.Fatalf("latest while GitHub fails: %s", body)
+	}
+	set("v1.0.210")
+	waitFor(t, "the newest Hop", func() bool { return strings.Contains(status(), `"latest":"1.0.210"`) })
+	set("")
+	time.Sleep(4 * releaseEvery)
+	if body := status(); !strings.Contains(body, `"latest":"1.0.210"`) {
+		t.Fatalf("a failure lost the newest Hop: %s", body)
+	}
+	set("v1.0.211")
+	waitFor(t, "a newer Hop", func() bool { return strings.Contains(status(), `"latest":"1.0.211"`) })
+}
+
 func TestAppWaitsForAnOlderHopRun(t *testing.T) {
 	var gone sync.Mutex
 	older := true

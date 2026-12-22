@@ -10,7 +10,7 @@
 //
 // Settings: HOP_CLIENT_HOME (--home), HOP_FOLDER (--folder), HOP_DOOR_ADDR
 // (--door), HOP_APP_DIR (--app), HOP_CLAUDE_BIN, HOP_CLAUDE_MODEL,
-// HOP_SANDBOX=off, and HOP_FAKE_AGENT for tests.
+// HOP_SANDBOX=off, and HOP_FAKE_AGENT and HOP_UPDATE_URL for tests.
 package main
 
 import (

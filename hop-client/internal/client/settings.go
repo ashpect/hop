@@ -24,6 +24,7 @@ type Settings struct {
 	FakeAgent string // HOP_FAKE_AGENT: a script that answers in place of Claude Code; tests only
 	Model     string // HOP_CLAUDE_MODEL: the model of a run
 	Sandbox   bool   // HOP_SANDBOX=off runs Claude Code without the sandbox-exec wrap
+	Update    string // HOP_UPDATE_URL: where hop app asks for the newest Hop (GitHub; for tests an address on this computer); "" asks nobody
 }
 
 // FromEnv reads the settings from the environment, with their defaults.
@@ -45,6 +46,7 @@ func FromEnv(getenv func(string) string) Settings {
 		FakeAgent: getenv("HOP_FAKE_AGENT"),
 		Model:     or("HOP_CLAUDE_MODEL", "haiku"),
 		Sandbox:   getenv("HOP_SANDBOX") != "off",
+		Update:    releaseAddress(getenv("HOP_UPDATE_URL")),
 	}
 }
 

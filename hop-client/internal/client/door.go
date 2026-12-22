@@ -46,10 +46,11 @@ type Door struct {
 	SignedIn   func()                                          // hop app: POST /local/v1/setup set this Mac up
 	Given      bool                                            // HOP_FOLDER or --folder named the hop folder, so a move would not last
 
-	mu       sync.Mutex         // agents.json, Secret, Config, API, Settings.Folder, the state, endWork and the change of server
+	mu       sync.Mutex         // agents.json, Secret, Config, API, Settings.Folder, the state, endWork, the change of server and the newest release
 	state    string             // hop app: "busy", "setup", "folder" (signed in, no hop folder yet), or "" once it runs
 	message  string             // hop app in setup: why it signs in again
 	ended    bool               // hop app: a sign out ended the work; the loop reads it
+	latest   string             // hop app: the newest release of Hop for Mac GitHub named, such as "1.0.210"; "" until known
 	setupMu  sync.Mutex         // one sign in, choice of folder or sign out at a time
 	agentMu  sync.Mutex         // one Connect or Disconnect at a time
 	runs     sync.RWMutex       // each run holds it for reading; a move of the hop folder takes it whole
@@ -366,20 +367,27 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// statusNow is GET /local/v1/status in hop app's state now.
+// statusNow is GET /local/v1/status in hop app's state now. Each state's
+// status has "latest" once hop app knows the newest Hop.
 func (d *Door) statusNow(ctx context.Context) any {
 	d.mu.Lock()
-	state, message := d.state, d.message
+	state, message, latest := d.state, d.message, d.latest
 	d.mu.Unlock()
+	var st map[string]any
 	switch state {
 	case "busy":
-		return map[string]any{"app": true, "busy": true}
+		st = map[string]any{"app": true, "busy": true}
 	case "setup":
-		return d.setupStatus(message)
+		st = d.setupStatus(message)
 	case "folder":
-		return d.folderStatus(message)
+		st = d.folderStatus(message)
+	default:
+		return d.status(ctx)
 	}
-	return d.status(ctx)
+	if latest != "" {
+		st["latest"] = latest
+	}
+	return st
 }
 
 // missingWords is said when the hop folder itself is not there.
@@ -457,6 +465,7 @@ type localStatus struct {
 	Agents    []localAgent `json:"agents"`
 	App       bool         `json:"app,omitempty"`     // the door of hop app
 	Welcome   bool         `json:"welcome,omitempty"` // hop app: the first run's last steps are still to show
+	Latest    string       `json:"latest,omitempty"`  // hop app: the newest release of Hop for Mac, such as "1.0.210"
 }
 
 type localDevice struct {
@@ -475,7 +484,7 @@ type localAgent struct {
 // status is GET /local/v1/status: the app runs through the client.
 func (d *Door) status(ctx context.Context) localStatus {
 	cfg, api := d.server()
-	st := localStatus{Server: cfg.Server, Username: cfg.Username, HopFolder: d.folder(), App: d.App, Welcome: cfg.Welcome,
+	st := localStatus{Server: cfg.Server, Username: cfg.Username, HopFolder: d.folder(), App: d.App, Welcome: cfg.Welcome, Latest: d.latestNow(),
 		Device: localDevice{ID: cfg.DeviceID, Ident: cfg.Ident, Name: cfg.Name}}
 	var me wire.ClientMe
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

@@ -24,6 +24,8 @@ func TestMain(m *testing.M) {
 	openOnMac = func(string) error { return nil } // hop run's door opens Change server's page: never in a test
 	olderDoor = "127.0.0.1:9"                     // never the door of a real hop run on this Mac
 	waitEvery, turnEvery = 50*time.Millisecond, 50*time.Millisecond
+	// the newest Hop is asked for at once and often
+	releaseFirst, releaseEvery = 10*time.Millisecond, 50*time.Millisecond
 	postWait = 10 * time.Millisecond // a result handed in again: no need to wait a second in a test
 	os.Exit(m.Run())
 }

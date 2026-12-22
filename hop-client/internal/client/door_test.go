@@ -316,6 +316,9 @@ func TestDoorServesTheApp(t *testing.T) {
 func TestDoorStatusAndAgents(t *testing.T) {
 	dt := newDoorTest(t)
 	code, body, _ := dt.call(t, "GET", "/local/v1/status", "", nil)
+	if strings.Contains(body, `"latest"`) { // equalStatus marshals both again, so omitempty would hide a "latest":""
+		t.Fatalf("latest before it is known: %s", body)
+	}
 	var st localStatus
 	json.Unmarshal([]byte(body), &st)
 	want := localStatus{Server: dt.f.URL, Username: "maya", HopFolder: "/Users/maya/Desktop/hop",
@@ -324,6 +327,15 @@ func TestDoorStatusAndAgents(t *testing.T) {
 	if code != 200 || !equalStatus(st, want) {
 		t.Fatalf("%d %s", code, body)
 	}
+	dt.d.mu.Lock()
+	dt.d.latest = "1.0.210"
+	dt.d.mu.Unlock()
+	if code, body, _ := dt.call(t, "GET", "/local/v1/status", "", nil); code != 200 || !strings.Contains(body, `"latest":"1.0.210"`) {
+		t.Fatalf("status with the newest Hop: %d %s", code, body)
+	}
+	dt.d.mu.Lock()
+	dt.d.latest = ""
+	dt.d.mu.Unlock()
 
 	code, body, _ = dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
 	if code != 200 || !strings.Contains(body, `"connected":true`) {
