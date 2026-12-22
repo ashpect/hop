@@ -6,20 +6,21 @@
 // this page sends them home. In the Hop app before this Mac is set up (mode
 // setup) it is step 1 of 4: signing in through the door registers this Mac,
 // or Google in the browser signs in for it, since Google refuses an app's own
-// window; then step 2, the hop folder (design: Main, OnbFolder). Steps 3 and
-// 4 are /welcome. In every mode the card ends with "Privacy", the static page
-// public/privacy.html, in a tab of its own (in the Hop app, the browser).
+// window; then step 2, the hop folder (design: Main, OnbFolder; another
+// folder from the Mac's folder panel is proposed-note-edits.md AF1). Steps 3
+// and 4 are /welcome. In every mode the card ends with "Privacy", the static
+// page public/privacy.html, in a tab of its own (in the Hop app, the browser).
 import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { errorText } from "../api/http";
-import type { LocalStatus, SetupStatus } from "../api/types";
+import type { FolderPick, LocalStatus, SetupStatus } from "../api/types";
 import { setSession, useSession } from "../lib/auth";
 import { GOOGLE_START, startByItself, swapHandover, takeFragment, wholeServer, type GoogleStep } from "../lib/google";
 import { caution } from "../lib/server";
-import { useMode } from "../lib/mode";
+import { askShell, hasShell, useMode } from "../lib/mode";
 import { peekNext } from "../lib/next";
 import { AuthWaiting, StepCard } from "../components/AuthLayout";
 import { FolderLine, LinkButton, MainButton, SecondButton } from "../ui/parts";
@@ -214,8 +215,12 @@ export function SignIn() {
 }
 
 /** step 2: where the hop folder goes. Only now does hop touch the Desktop, so
-    macOS asks here; "Use this folder" makes it and starts hop on this Mac. */
-function FolderStep({ s }: { s: SetupStatus }) {
+    macOS asks here. In the Hop app the folder card and "Use another folder"
+    open the Mac's folder panel, and the door checks the folder picked; "Use
+    this folder" takes the folder as it is (making it when it is not there)
+    and starts hop on this Mac. */
+function FolderStep({ s: first }: { s: SetupStatus }) {
+  const [s, setS] = useState(first);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const use = async () => {
@@ -225,17 +230,43 @@ function FolderStep({ s }: { s: SetupStatus }) {
       await api.setUpFolder();
       window.location.assign("/welcome");
     } catch (e) {
-      setErr(errorText(e)); // the door's words: no folder can be taken, or macOS keeps hop out
+      setErr(errorText(e)); // the door's words, such as macOS keeping hop out
       setBusy(false);
     }
   };
+  const pick = async () => {
+    const r = await askShell<FolderPick>({ ask: "folder" });
+    if (!r?.path) return;
+    setErr("");
+    try {
+      setS(await api.chooseSetUpFolder(r.path));
+    } catch (e) {
+      setErr(errorText(e)); // why the door refuses the folder picked
+    }
+  };
+  return <FolderCard s={s} err={err} busy={busy} use={() => void use()} pick={hasShell() ? () => void pick() : undefined} />;
+}
+
+/** step 2 as it shows; pick only in the Hop app, where the folder panel is */
+export function FolderCard({ s, err, busy, use, pick }: { s: SetupStatus; err: string; busy: boolean; use: () => void; pick?: () => void }) {
+  const n = s.items ?? 0;
+  const said = !s.found ? "hop makes this folder."
+    : n === 0 ? "This folder is already on your Mac. It holds nothing yet."
+    : n === 1 ? "This folder is already on your Mac, with 1 item. It shows in Resources, switched off."
+    : `This folder is already on your Mac, with ${n} items. Each shows in Resources, switched off.`;
   return (
     <StepCard step={2} title="Your hop folder." line="The default folder for your shared files and resources. You can move it later in Settings.">
       {s.message && <div className="say-amber" role="status">{s.message}</div>}
-      {s.hop_folder && <FolderLine path={s.hop_folder} boxed />}
+      {s.hop_folder && (
+        <div className="step-folder">
+          <FolderLine path={s.hop_folder} boxed pick={pick} />
+          {!s.message && <p className="note">{said}</p>}
+        </div>
+      )}
       {err && <div className="say-red" role="alert">{err}</div>}
       <div className="step-acts">
-        <MainButton disabled={busy} onClick={() => void use()}>{busy ? "…" : "Use this folder"}</MainButton>
+        <MainButton disabled={busy} onClick={use}>{busy ? "…" : "Use this folder"}</MainButton>
+        {pick && <SecondButton disabled={busy} onClick={pick}>Use another folder</SecondButton>}
       </div>
     </StepCard>
   );

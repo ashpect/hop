@@ -818,6 +818,8 @@ export function makeWorld(opts: { now?: () => number } = {}) {
     // The fixtures world is always signed in as Maya; these only keep the type.
     setUp: async () => structuredClone(local),
     setUpFolder: async () => structuredClone(local),
+    chooseSetUpFolder: async (folder: string) => ({ app: true as const, setup: true as const, step: "folder" as const, server: local.server,
+      username: local.username, hop_folder: folder, found: true, items: 0, message: "" }),
     setUpBrowser: async () => structuredClone(local),
     stopSetUpBrowser: async () => structuredClone(local),
     login: async () => ({ ...me, token: "fixtures" }),

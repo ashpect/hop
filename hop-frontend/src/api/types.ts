@@ -212,10 +212,14 @@ export interface LocalStatus {
 }
 // The Hop app's door before this Mac is set up: step 1, sign in, or with step
 // "folder" step 2, signed in with no hop folder yet. hop_folder is the folder
-// "Use this folder" makes, and message says why none can be taken ("" when it can).
+// "Use this folder" takes, found whether it is there, items how many things in
+// it would become resources, and message says why it cannot be taken ("" when it can).
 // browser: the Hop app's sign in in the browser, "waiting" (verify_url,
 // user_code) or "failed" (message); only while one waits or after one failed.
-export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string; browser?: ServerChange; latest?: string }
+export interface SetupStatus {
+  app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; found?: boolean; items?: number;
+  message: string; browser?: ServerChange; latest?: string;
+}
 // POST /local/v1/setup: sign in, or with new make the account first.
 export interface SetupRequest { server: string; username: string; password: string; new?: boolean; name?: string; email?: string }
 // Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).

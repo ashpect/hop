@@ -154,6 +154,8 @@ describe("the paths of contract part 3", () => {
     expect(last()).toMatchObject({ url: "/local/v1/setup", method: "POST", body: { server: "https://hop.ashpect.me", username: "maya", password: "x" } });
     await api.setUpFolder();
     expect(last()).toMatchObject({ url: "/local/v1/setup/folder", method: "POST", body: undefined });
+    await api.chooseSetUpFolder("/Users/maya/Projects/shared");
+    expect(last()).toMatchObject({ url: "/local/v1/setup/folder/choose", method: "POST", body: { folder: "/Users/maya/Projects/shared" } });
     await api.welcomeDone();
     expect(last()).toMatchObject({ url: "/local/v1/welcome/done", method: "POST", body: undefined });
     await api.signOutMac();

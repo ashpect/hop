@@ -91,9 +91,11 @@ const real = {
   serverChange: () => get<ServerChange>("/local/v1/server/change"),
   stopServerChange: () => post<ServerChange>("/local/v1/server/stop"),
   /** the Hop app before this Mac is set up: the door signs in (step 1), then
-      makes the hop folder (step 2); /welcome ends with welcomeDone */
+      takes the hop folder (step 2), or first another folder the owner picked;
+      /welcome ends with welcomeDone */
   setUp: (body: SetupRequest) => post<LocalStatus | SetupStatus>("/local/v1/setup", body),
   setUpFolder: () => post<LocalStatus>("/local/v1/setup/folder"),
+  chooseSetUpFolder: (folder: string) => post<SetupStatus>("/local/v1/setup/folder/choose", { folder }),
   /** step 1 by way of the browser: the door starts the sign in of hop init at
       server and opens its page; the setup status then has browser */
   setUpBrowser: (server: string) => post<LocalStatus | SetupStatus>("/local/v1/setup/browser", { server }),

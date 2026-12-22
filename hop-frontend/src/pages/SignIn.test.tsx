@@ -3,14 +3,31 @@
 // step and Another server. "Continue with Google" shows only when the server
 // says Google sign in is on. ("hop ." is the logo's own dot: the words keep a
 // space where a tag was.)
+import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalStatus, ServerChange, SetupStatus } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { renderPage } from "../lib/testPage";
-import { SignIn } from "./SignIn";
+import { FolderCard, SignIn } from "./SignIn";
 import { GooglePassword, GoogleUsername } from "./GoogleSteps";
 import { AgentStep, ReadyStep, Welcome } from "./Welcome";
 import privacy from "../../public/privacy.html?raw";
+
+// A page rendered to markup has no clicks: the folder card keeps its pick as
+// "card", and Use another folder its onClick by its words (as in Pressed.test.tsx).
+const pressed = vi.hoisted(() => new Map<string, () => unknown>());
+vi.mock("../ui/parts", async (orig) => {
+  const parts = await orig<typeof import("../ui/parts")>();
+  const SecondButton = (p: Parameters<typeof parts.SecondButton>[0] & { children?: ReactNode }) => {
+    pressed.set(String(p.children), () => p.onClick?.(undefined as never));
+    return parts.SecondButton(p);
+  };
+  const FolderLine = (p: Parameters<typeof parts.FolderLine>[0]): ReactElement => {
+    if (p.pick) pressed.set("card", p.pick);
+    return parts.FolderLine(p);
+  };
+  return { ...parts, SecondButton, FolderLine };
+});
 
 const SERVER = "https://hop.ashpect.me";
 const setup = (o: Partial<SetupStatus> = {}): Mode => ({
@@ -115,15 +132,70 @@ describe("sign in on its own", () => {
 });
 
 describe("step 2, the hop folder", () => {
-  it("shows where the folder goes, and Use this folder", () => {
-    const { words } = renderPage(<SignIn />, setup({ step: "folder", username: "maya", hop_folder: "/Users/maya/Desktop/hop-shared" }));
-    expect(words).toBe("hop . Step 2 of 4 Your hop folder. The default folder for your shared files and resources. You can move it later in Settings. hop-shared ~/Desktop/hop-shared Use this folder");
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    pressed.clear();
   });
-  it("says why no folder can be taken", () => {
-    const said = "macOS keeps hop out of the Desktop.";
-    const { words } = renderPage(<SignIn />, setup({ step: "folder", hop_folder: "", message: said }));
-    expect(words).toContain(said);
-    expect(words).not.toContain("~/");
+  const at = (o: Partial<SetupStatus> = {}) =>
+    setup({ step: "folder", username: "maya", hop_folder: "/Users/maya/Desktop/hop-shared", found: false, items: 0, ...o });
+  // the Hop app's shell, answering the folder panel with postMessage
+  const shell = (postMessage: (m: unknown) => Promise<unknown> = async () => ({ path: null })) =>
+    vi.stubGlobal("webkit", { messageHandlers: { hopAsk: { postMessage } } });
+  const TOP = "hop . Step 2 of 4 Your hop folder. The default folder for your shared files and resources. You can move it later in Settings.";
+
+  it("shows where the folder goes, that hop makes it, and Use this folder; outside the Hop app no folder panel", () => {
+    const { words, html } = renderPage(<SignIn />, at());
+    expect(words).toBe(`${TOP} hop-shared ~/Desktop/hop-shared hop makes this folder. Use this folder`);
+    expect(html).toContain('<div class="folder boxed">');
+    expect(html).not.toContain("Choose another folder");
+  });
+  it("says what a folder that is there already holds, and that it shows in Resources switched off", () => {
+    const line = (o: Partial<SetupStatus>) => renderPage(<SignIn />, at(o)).html.match(/<p class="note">([^<]*)<\/p>/)?.[1];
+    expect(line({ found: true, items: 0 })).toBe("This folder is already on your Mac. It holds nothing yet.");
+    expect(line({ found: true, items: 1 })).toBe("This folder is already on your Mac, with 1 item. It shows in Resources, switched off.");
+    expect(line({ found: true, items: 12 })).toBe("This folder is already on your Mac, with 12 items. Each shows in Resources, switched off.");
+    expect(line({ found: false })).toBe("hop makes this folder.");
+  });
+  it("in the Hop app: the folder card is a button, and Use another folder comes after Use this folder", () => {
+    shell();
+    const { words, html } = renderPage(<SignIn />, at({ found: true, items: 2 }));
+    expect(words).toBe(`${TOP} hop-shared ~/Desktop/hop-shared This folder is already on your Mac, with 2 items. Each shows in Resources, switched off. Use this folder Use another folder`);
+    expect(html).toContain('<button type="button" class="folder boxed" aria-label="Choose another folder: hop-shared">');
+    expect(html).toMatch(/<button type="button" class="btn btn-second ">Use another folder<\/button>/);
+  });
+  it("the card and Use another folder open the Mac's folder panel, and send the folder picked to the door", async () => {
+    const asked: unknown[] = [];
+    let path: string | null = null;
+    shell(async (m) => {
+      asked.push(m);
+      return { path };
+    });
+    const sent: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      sent.push({ url, body: JSON.parse(init.body as string) });
+      return new Response("{}", { status: 200 });
+    });
+    renderPage(<SignIn />, at());
+    pressed.get("card")!(); // cancelled: nothing goes to the door
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    path = "/Users/maya/Projects/shared";
+    pressed.get("card")!();
+    pressed.get("Use another folder")!();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(asked).toEqual([{ ask: "folder" }, { ask: "folder" }, { ask: "folder" }]);
+    for (const c of sent) expect(c).toEqual({ url: "/local/v1/setup/folder/choose", body: { folder: path } });
+  });
+  it("shows why the door refuses the folder picked, in red", () => {
+    const said = "hop needs a folder of its own, not your Desktop. Choose or make a folder inside it.";
+    const s = { app: true, setup: true, step: "folder", server: SERVER, username: "maya", hop_folder: "/Users/maya/Desktop/hop-shared", found: false, items: 0, message: "" } as const;
+    const { html } = renderPage(<FolderCard s={s} err={said} busy={false} use={() => {}} pick={() => {}} />, at());
+    expect(html).toContain(`<div class="say-red" role="alert">${said}</div>`);
+  });
+  it("says why the folder cannot be taken, with no line under the card", () => {
+    const said = "macOS does not let hop use your Desktop. Allow it in System Settings, Privacy & Security, Files and Folders, then try again.";
+    const { words, html } = renderPage(<SignIn />, at({ message: said }));
+    expect(words).toBe(`${TOP} ${said.replace("&", "&amp;")} hop-shared ~/Desktop/hop-shared Use this folder`);
+    expect(html).not.toContain('class="note"');
   });
 });
 
