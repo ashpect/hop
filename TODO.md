@@ -1,12 +1,12 @@
 # What is open
 
-The one list of what is left. Last change: 2026-12-20, after the custom resources build. Points about the live server's safety are in `private/live-server.md`, not in git.
+The one list of what is left. Last change: 2026-12-22, after the update button build. Points about the live server's safety are in `private/live-server.md`, not in git.
 
 ## Needs Ashish
 
 | # | What | Why |
 |---|---|---|
-| 1 | Answer `design/proposed-note-edits.md`: 167 entries, 1 seen so far (the custom resources build added ACR1 to ACR16, GCR1 to GCR7 and PCR1 to PCR12) | What the build assumed where a note was silent. Some answers change the code |
+| 1 | Answer `design/proposed-note-edits.md`: 168 entries, 1 seen so far (the custom resources build added ACR1 to ACR16, GCR1 to GCR7 and PCR1 to PCR12; the update button build added AU1) | What the build assumed where a note was silent. Some answers change the code |
 | 2 | Try Hop.app by hand: the menu bar item, macOS asking for the Desktop, Open at Login | It was only run through its own code so far |
 | 3 | Signing with your Apple Developer ID: create the "Developer ID Application" certificate and an App Store Connect API key, and set the five secrets in the repository's environment `release` (`hop-mac/README.md`, "Signing") | The membership is paid since 2026-12-22 and the release workflow signs and notarizes once the secrets are there. Until then a download still needs "Open Anyway", and a tag fails instead of releasing unsigned. After the first signed release: change the install words in `README.md`, on the site's front page and in the app's docs |
 | 4 | Google sign in: try it with your own account on the live site | It is on since 2026-12-19. Linking your account asks for its hop password once, so nobody else can do this try |
@@ -22,6 +22,7 @@ The one list of what is left. Last change: 2026-12-20, after the custom resource
 | 14 | Your own Activity, as the asker, shows an answer only once your agent was handed it: until then a request that ran shows no answer. Keep that, or show the answer at once and count the one-time run as used whenever it ran | Found by the review: an answer shown before the fetch let the asker read it, take the request back, get the one-time run back and ask again with no card, any number of times. It also showed an answer to someone you had disconnected. Changed so that a run comes back only when nothing reached the asker (AT3) |
 | 15 | An action that changes something (such as booking) can be granted for any period, forever included, and an allow rule can answer for it: every request then makes the call once. Keep that, or allow such an action only once at a time | As built: hop's check lets only the exact approved call through, once per request (GCR7) |
 | 16 | Try a custom resource with your own Claude Code and a real connector: say "Set up a custom resource in hop: my calendar's free times", approve it, switch it on, and have a connection request it | Tried by hand on 2026-12-20 with the real Claude Code and real connectors, on a scratch client and server: the tool was called, the connectors were listed, the calendar action was dry-run (the call was tried and stopped), the proposal showed in Requests, Approve registered it with its action off. NOT tried: a real request that runs through a real connector (one real call), and all of it in the installed Hop app. The dry run of a real connector takes about 11 seconds an action |
+| 17 | Try Update Hop for real: once a release newer than the first release with the button is out, open the Hop in Applications and click Update Hop at the lower right | It can only be tried with two releases: the Hop that shows the button must be older than the newest. Not tried yet: the helper going on after Hop quits in the real app, macOS asking whether Hop may change apps (App Management) for a Hop signed ad hoc, and for a signed one once Hop has quit, the swap, the new Hop opening, and what the owner sees when the installer refuses after the quit (the alert). What happened is in `~/Library/Logs/Hop/hop.log`, the lines that start with `hop update`; look also for `macOS did not let` there and for a notification that Hop was prevented from modifying apps |
 
 ## Known small problems in the code
 
@@ -93,6 +94,5 @@ Found by the reviews of the build, all rated low; 25 to 35 are what the ping-bac
 - **Adding to a request**: your own text goes with it before your agent runs it, and the asker is told. Your words: "that would be cool, to enhance the prompt".
 - **The app**: the full "Add resource" flow, the card behind "Connect more agents", the view of what an agent changed in a prompt, filtering Resources by device, and the phone.
 - **A notification with Allow and Deny.** Today the menu bar shows a count.
-- **Updates of Hop.app** by itself. Today a new version is a new download.
 - **A switch that closes sign up**, for a server of your own.
 - Bigger ideas and papers: `docs/research/README.md`, and `ideas.md` on Ashish's Mac.

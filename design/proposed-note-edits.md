@@ -6,7 +6,7 @@ For Ashish, to read after the overnight build. The notes `00` to `06` and `hop-d
 2. **Gaps** (G): where the build does less than a note says.
 3. **Proposed line changes** (P): a line of a note, and the line the build proposes in its place.
 
-Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews; `T` the ping-back build of 2026-12-20 (the asker told by itself, the time limits on the server, the take back), whose entries give line numbers as of 2026-12-20; `CR` the custom resources build of 2026-12-20 (Claude Code sets a custom resource up, the owner approves it anywhere, each action one call of one tool), line numbers as of that day too.
+Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews; `T` the ping-back build of 2026-12-20 (the asker told by itself, the time limits on the server, the take back), whose entries give line numbers as of 2026-12-20; `CR` the custom resources build of 2026-12-20 (Claude Code sets a custom resource up, the owner approves it anywhere, each action one call of one tool), line numbers as of that day too; `U` the update button build of 2026-12-22 (Update Hop in the Mac app), line numbers as of that day.
 
 The build followed the proposed answer of most open points. Where it did not, or did less, the assumption says so and names the gap.
 
@@ -73,6 +73,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | ACR14 | A request card of a custom action shows the typed values | yes |
 | ACR15 | Connect adds a second entry to Claude Code, hop-device | yes |
 | ACR16 | Whether an action changes something is the drafting agent's word | no |
+| AU1 | Hop for Mac offers Update Hop when a newer release is out, and updates itself on a click | yes |
 | G1 to G5, G-S1, G-S3 to G-S5, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
 | GR1 to GR14 | Gaps from the reviews, not fixed | see each |
 | GT1 to GT6 | Gaps from the ping-back build | see each |
@@ -513,6 +514,16 @@ Line numbers as of 2026-12-20. "D-<n>" is a decision of the build's own list (`d
 - The build: the draft's `changes` is what the agent says, as its name is (ACR13). The proposal's page shows the exact call open, with the values marked where they go; that call, not the prompt, decides what is read or changed (D-3).
 - Proposed: nothing in the notes.
 - Why: hop cannot know what a tool of another server does; it can show the call.
+
+### From the update button build
+
+Line numbers as of 2026-12-22.
+
+**AU1. Hop for Mac offers Update Hop when a newer release is out, and updates itself on a click.** Changes the code.
+- Note: none. The notes say nothing about updates. Near: `03-client-execution.md` line 37 ("One install of the client is one device. In Hop's own build the client and its UI come as one app.") and `05-onboarding.md` line 18 (step 1, Install).
+- The build: the client inside Hop.app asks GitHub which release is the newest, 30 seconds after it starts and then every 6 hours, sending nothing about the owner. In the Hop app's window, on every page but the menu bar popover, a small box at the lower right says "Version 1.0.210 is out." with "Update Hop", when that release is newer than this Hop and Hop is in an Applications folder. A click quits Hop; the installer inside the app, the same `install.sh` as the install line, downloads the newest Hop, checks it, puts it in place and opens it. If that fails after Hop quit, the Hop that was there opens again and an alert says so. Once Hop is signed with an Apple Developer ID, a new Hop is taken only from the same developer. Not built: a download before the click, release notes, a "Check for updates" menu item, skipping a version.
+- Proposed: `03-client-execution.md`, a new line after line 37: "The app tells the owner when a newer release is out, and updates itself when the owner clicks Update Hop." `hop-design.md`, a new 5.13 after 5.12: "**5.13 Update Hop.** At the lower right of the Hop app's window, above the page and below the toasts: one quiet line, "Version 1.0.210 is out.", and a Main button, "Update Hop". After a click: "Updating… Hop will open again by itself." Never in the menu bar popover or on the website."
+- Why: your words of 2026-12-22: "is there a button on hop which can be shown in the app, showing update app when a new version is available as a release? we can add it on lower right side".
 
 ## 2. Gaps: where the build does less than a note says
 
