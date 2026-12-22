@@ -12,6 +12,7 @@ What it does, in one line each:
 - It serves the app on `127.0.0.1` and passes the app's calls on to the server as the owner: the local door.
 - It moves the device to another server when the owner asks in the app: Change server.
 - In Hop.app it moves the hop folder to another place on the same disk, and signs this Mac out, when the owner asks in the app.
+- In Hop.app it asks GitHub a few times a day which release of Hop is the newest, so the app can offer Update Hop.
 
 What it never does: decide a request, read a rule, or listen on anything but `127.0.0.1`. The server decides; the client runs what the server hands it, within its own checks (decision 24).
 
@@ -445,6 +446,8 @@ What `hop app` does in each state, and what `GET /local/v1/status` answers:
 | folder | Step 2, your hop folder | `{"app":true,"setup":true,"step":"folder","server":"http://127.0.0.1:3931","username":"maya","hop_folder":"/Users/maya/Desktop/hop-shared","message":""}` |
 | running | Steps 3 and 4 (`/welcome`) while `"welcome":true`, then Home | the status of `hop run`, with `"app":true`, and `"welcome":true` until steps 3 and 4 are done |
 
+Each status also has `"latest": "1.0.210"` once hop app knows the newest Hop (below, "Updates").
+
 In setup, `server` and `username` are the ones `config.json` kept, else `https://hop.ashpect.me` and `""`, and `message` is `This device was removed, or its sign in ended. Sign in again.` after a removal, else empty. The status of setup never looks at the Desktop, so macOS asks for it only at step 2. In setup, folder and busy every other `/api/` and `/local/` call is 409 `hop is not set up on this Mac yet` (busy: `hop is already running on this Mac`), but for the sign in (with a password, and in the browser), Stop waiting of the sign in in the browser in folder too (a click just after the browser approved gets the status of step 2), and step 2 in folder. `hop app` starts in folder when `config.json` has a credential and no folder, and no `HOP_FOLDER` or `--folder` gives one.
 
 Step 1, the sign in, only in setup (else 409 `hop is set up on this Mac already.`):
@@ -516,7 +519,15 @@ In this order: the server signs the device out (`POST /api/v1/client/signout`; a
 
 A device removed while `hop app` runs sends it back to step 1 with the removal's message, and `config.json` kept; at the next start the same happens with its first call. A server that cannot be reached is not a removal: `hop app` runs and keeps trying.
 
-The app's pages also ask the shell questions with an answer through `window.webkit.messageHandlers.hopAsk`: Open at Login, and the system's folder picker for Change in Settings (`hop-mac/README.md`).
+The app's pages also ask the shell questions with an answer through `window.webkit.messageHandlers.hopAsk`: Open at Login, the system's folder picker for Change in Settings, and Update Hop (`hop-mac/README.md`).
+
+## Updates
+
+- `hop app`, and only `hop app`, asks `https://github.com/ashpect/hop/releases/latest` which release of Hop for Mac is the newest: 30 seconds after it starts, then every 6 hours while it runs (time the Mac sleeps does not count). One GET, with the User-Agent `hop` and nothing else about the owner or the Mac, and it does not follow the redirect: the version is the tag the `Location` names, `.../releases/tag/v1.0.210`, without its `v`. Only `v` and three numbers count. Anything else, an error, or no answer in 30 seconds changes nothing, says nothing, and is tried again at the next turn. `hop run` never asks.
+- The door's status carries it as `"latest": "1.0.210"`, in every state, once known; it is kept in memory only.
+- `HOP_UPDATE_URL`, for tests: an address on this computer (`http` or `https` on `127.0.0.1`, `[::1]` or `localhost`, with a port) that answers as GitHub's does. Any other value: hop app asks nobody.
+- The app shows Update Hop only in the Hop app's window, when `latest` is higher than the app's own version, number by number, and Hop is in an Applications folder. What a click does is the shell's: `hop-mac/README.md`, "Update Hop".
+- Tests: `docs/internals.md`, 9.6.
 
 ## What it logs
 
@@ -535,6 +546,8 @@ The lines of a stop, a new version and the cleaner. None holds a question or an 
 | `left-overs found` | `boxes`, `partial copies`, `new versions waiting` |
 
 The lines of custom resources, which name a resource and never hold a prompt, a draft or arguments: `a custom resource waits for the owner` (`name`, `kind`), `a custom resource is approved` (`name`), `a custom resource is left out of the registration` (a warning, `name`, `problem`), `the server refused a custom resource; the last custom resources it took are kept` (a warning, `err`), `the answers to custom resources could not be read; trying again` (a warning), `the store of custom resources could not be written` (a warning), `the hop server did not confirm a custom resource; it stays waiting` (a warning, `name`), `Claude Code has hop-device` (`as`), and `Claude Code could not add hop-device; custom resources cannot be set up from Claude Code` (a warning). A custom run is logged as any run: `run request=<id> resource=<name> action=<action> outcome=...`.
+
+hop app logs `the newest Hop` (`version`) when the version it knows changes.
 
 ## Its tests
 

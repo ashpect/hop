@@ -260,6 +260,7 @@ At every start the server logs `msg=settings rules_enabled=<true|false> ask_budg
 | `HOP_CLAUDE_MODEL` | | `haiku`: the model of a run |
 | `HOP_SANDBOX` | | on. `off` runs Claude Code without the `sandbox-exec` wrap |
 | `HOP_FAKE_AGENT` | | none. A script that answers ask and write in place of Claude Code. For trying and tests only |
+| `HOP_UPDATE_URL` | | GitHub's newest release. For tests only: an address on this computer that answers as GitHub's `/releases/latest` does; `hop app` only |
 
 The server's address comes from `hop init --server` and stays in `config.json`. Change server, in Settings in the app, moves the device to another server (`docs/client.md`).
 

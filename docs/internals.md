@@ -816,12 +816,13 @@ Anyone with the token: it is the credential, made from the request's id at the f
 | `/welcome`, steps 3 and 4 | `GET /local/v1/status`; in the Hop app's window the shell's `{ask: "login"}` | the local agent routes, the shell's `{login}`, `POST /local/v1/welcome/done` |
 | The landing page (`/` on its own, signed out) | nothing | nothing: it links the newest `Hop.dmg` of the GitHub releases, shows the Terminal line that fetches the newest `install.sh`, and links the script on GitHub, `/signin`, `/privacy.html` and the repository |
 | Sign in and the device page (the app on its own) | `GET /api/v1/auth/google` | login, register, the Google swap (the browser itself goes to `/api/v1/auth/google/start`), device/info, approve, deny |
+| Update Hop (every page of the Hop app's window, never `/menu`) | `GET /local/v1/status` every minute; the shell's `{ask: "login"}` | the shell's `{update: true}` |
 
 "Set a rule" and "Edit" on a saved rule only fill the chat box (01; 04 open point 5). The app's text: from a request, `Let <name or username> <act_phrase> <resource> ` (with a space at the end, for the time). From a person's page, `Let <name or username> `. From an exchange, that request's own sentence. From a saved rule, `Change this rule: <the rule's sentence as shown>` (the moments in the viewer's own words). Nothing is sent until the owner sends it. The app passes the text to `/rules` in its router state `{ say }`; Edit on a saved rule also passes the rule's id, `{ say, replaces }`, and the Rules room sends `replaces` with that message, so the card that follows replaces the rule (3.10).
 
 How the app calls (no wire change):
 
-- Every read but `me`, `/local/v1/status`, `/local/v1/server/change` and `device/info` is read again every 5 seconds while the page is in view, and all of them after any change, so what waits shows without a reload and an answer given on another device shows here. The rule conversation is the exception (3.10). `/local/v1/server/change` is read every 2 seconds only while a change of server waits.
+- Every read but `me`, `/local/v1/status`, `/local/v1/server/change` and `device/info` is read again every 5 seconds while the page is in view, and all of them after any change, so what waits shows without a reload and an answer given on another device shows here. The rule conversation is the exception (3.10). `/local/v1/server/change` is read every 2 seconds only while a change of server waits. Update Hop reads `/local/v1/status` every minute.
 - Every call sends `Accept: application/json`, and a body goes with `Content-Type: application/json`. On its own the app sends `Authorization: Bearer <jwt>`; through the door it sends no `Authorization`, and sends the door's key in `X-Hop-Door`, read from `localStorage` (`hop_door`) when it is there (4.9).
 - The app's own addresses: `/` (on its own and signed out, the landing page), `/welcome` (steps 3 and 4 of setting up the Hop app, with no rooms menu; only with a door, else it goes to `/`), `/requests`, `/resources` (`?add=custom` opens "Add a custom resource"), `/resources/:id`, `/proposals/:id` (an agent's request), `/people`, `/people/:username`, `/rules` (`?rule=<id>` opens and marks a rule; "Your rule" in a sentence links there), `/activity` (`?side=out`, `?open=<id>`, `?q=<words>`), `/activity/:id`, `/devices`, `/devices/:id`, `/devices/add`, `/settings`, `/learn/sharing`, `/learn/hop`, `/learn/custom`, `/device?code=` (the device sign in), and the sign in pages (`/signin` is also steps 1 and 2 of setting up the Hop app).
 - The dev server listens on `127.0.0.1:5191` and passes `/api` on to `VITE_API_BASE` (default `http://127.0.0.1:3931`), so the app never calls the server's origin itself and needs no CORS. `APP_BASE_URL=http://127.0.0.1:5191` makes the device sign in page work through it.
@@ -1054,7 +1055,7 @@ Body up to 70 MB; the route sets its own read deadline of 5 minutes. One of:
 
 The door's own routes, JSON:
 
-`GET /local/v1/status`: client mode exists. The app calls it first on its own origin, with `Accept: application/json`: a 200 whose JSON has a `username` string and a `device` means it runs through the client and needs no sign in; 401 means it was opened from the door without `hop open`, and the app shows only "Run hop open to open hop."; anything else (a 404 from another host, a 200 HTML page from a dev server, a network error) means it runs on its own, with its sign in. `username` and `device` are read live from `GET /api/v1/client/me`, from `config.json` when the server cannot be reached. `found` is true when the CLI is on the PATH or at `~/.local/bin/claude`; `connected` is true when the client made Claude Code's key and has not revoked it. The door of `hop app` adds `"app": true`, and `"welcome": true` while steps 3 and 4 of setting up are not done (4.11); both are left out otherwise.
+`GET /local/v1/status`: client mode exists. The app calls it first on its own origin, with `Accept: application/json`: a 200 whose JSON has a `username` string and a `device` means it runs through the client and needs no sign in; 401 means it was opened from the door without `hop open`, and the app shows only "Run hop open to open hop."; anything else (a 404 from another host, a 200 HTML page from a dev server, a network error) means it runs on its own, with its sign in. `username` and `device` are read live from `GET /api/v1/client/me`, from `config.json` when the server cannot be reached. `found` is true when the CLI is on the PATH or at `~/.local/bin/claude`; `connected` is true when the client made Claude Code's key and has not revoked it. The door of `hop app` adds `"app": true`, and `"welcome": true` while steps 3 and 4 of setting up are not done (4.11); both are left out otherwise. The door of `hop app` also adds `"latest"`, the newest release of Hop for Mac, once it knows it (4.11).
 
 ```json
 { "server": "http://127.0.0.1:3931", "username": "maya",
@@ -1107,6 +1108,7 @@ Errors of connect and disconnect: 400 `Invalid JSON payload`, 400 `unknown agent
 | `HOP_CLAUDE_BIN` | | `claude` |
 | `HOP_CLAUDE_MODEL` | | `haiku`: the model of a run |
 | `HOP_SANDBOX` | | on; `off` runs Claude Code with its own limits only, without the `sandbox-exec` wrap |
+| `HOP_UPDATE_URL` | | `https://github.com/ashpect/hop/releases/latest`: where `hop app` asks for the newest Hop. For tests, an address on this computer (`http` or `https` on `127.0.0.1`, `[::1]` or `localhost`, with a port); any other value: it asks nobody. `hop run` never asks |
 | `HOP_FAKE_AGENT` | | off (part 8.2) |
 
 `hop app` (4.11) takes a free port unless `--door` names one, and does not read `HOP_DOOR_ADDR`; `hop app --no-browser` opens nothing on the Mac, as `hop run`'s (the end to end run passes it, Hop.app never does). The server's address comes from `hop init --server`, from `hop app`'s sign in, or later from Change server (4.9), and is kept in `config.json`. `--no-browser` on `hop init` prints the sign in address and does not open it; on `hop run` the door opens nothing on the Mac. Every test sets the home and the folder to a scratch place, and calls the binary by its full path. `hop open` finds the door through `--door` or `HOP_DOOR_ADDR`, so a client run on another port is opened with the same setting.
@@ -1137,6 +1139,8 @@ The door's states: `busy`; `setup`, nobody signed in (step 1 of setting up); `fo
 { "app": true, "setup": true, "step": "folder", "server": "https://hop.ashpect.me", "username": "maya", "hop_folder": "/Users/maya/Desktop/hop-shared", "message": "" }
 ```
 
+Each of them, and the running status, has `"latest": "1.0.210"` once `hop app` knows the newest release (keys in any order): it asks `GET https://github.com/ashpect/hop/releases/latest` (or `HOP_UPDATE_URL`) 30 seconds after it starts and every 6 hours, with the User-Agent `hop`, does not follow the redirect, and takes the `Location`'s `.../releases/tag/v<n>.<n>.<n>` without the `v`. A failure keeps what it had.
+
 In `setup` only, while a sign in in the browser waits or after one failed, the status also has `browser`, the shape of Change server's (4.9) with `user_code`:
 
 ```json
@@ -1163,7 +1167,7 @@ A device removed while `hop app` runs sends it back to `setup` with the removal'
 
 The card of step 1 asks the card's server itself whether Google is on (`GET <server>/api/v1/auth/google`, only for a whole `http` or `https` address, again 600 ms after typing stops, never polled), with a plain `fetch` that sends only `Accept`: the door's key and a session never leave the Mac this way. The door refuses `/api/` in `setup`, which is why the page asks the server. Anything but a 200 with `"on": true` is off.
 
-In the app's pages: `window.webkit.messageHandlers.hop.postMessage({open: "/requests"})` asks the shell to show the window at that path, and `postMessage({height: N})` tells it the height of the `/menu` page in CSS pixels; both only when that handler exists. A second handler, `window.webkit.messageHandlers.hopAsk.postMessage(m)`, answers with a promise: `{ask: "login"}` gives `{on, can, version}` (Open at Login is on; it can be, as Hop is in an Applications folder; the app's version), `{login: true}` or `{login: false}` switches it and gives the same, `{ask: "folder"}` shows the system's folder picker and gives `{path}`, `null` when cancelled; anything else is refused (`hop-mac/README.md`). Both handlers hear only the door's own pages, in their main frame. The shell reloads the window at `/` and the popover at `/menu` on every `state` event. On a `waiting` event it fires `hop:waiting` on the window of both pages, which then read everything again: a page that does not show does not poll.
+In the app's pages: `window.webkit.messageHandlers.hop.postMessage({open: "/requests"})` asks the shell to show the window at that path, and `postMessage({height: N})` tells it the height of the `/menu` page in CSS pixels; both only when that handler exists. A second handler, `window.webkit.messageHandlers.hopAsk.postMessage(m)`, answers with a promise: `{ask: "login"}` gives `{on, can, version}` (Open at Login is on; it can be, as Hop is in an Applications folder; the app's version), `{login: true}` or `{login: false}` switches it and gives the same, `{ask: "folder"}` shows the system's folder picker and gives `{path}`, `null` when cancelled; `{update: true}` gives `{"started": true}` and Hop quits a moment later while the installer inside it updates it, or `{"started": false, "message"}` with the reason (`hop-mac/README.md`, "Update Hop"); anything else is refused (`hop-mac/README.md`). Both handlers hear only the door's own pages, in their main frame. The shell reloads the window at `/` and the popover at `/menu` on every `state` event. On a `waiting` event it fires `hop:waiting` on the window of both pages, which then read everything again: a page that does not show does not poll.
 
 ### 4.12 `POST` and `GET /api/v1/client/proposals`: a draft, and how it was answered
 
@@ -2156,13 +2160,14 @@ export interface LocalStatus {
   agents: { id: string; name: string; found: boolean; connected: boolean }[];
   app?: true; // the door belongs to the Hop app ("hop app"), not to hop run
   welcome?: true; // steps 3 and 4 of setting up are not done yet (/welcome)
+  latest?: string; // the Hop app: the newest release of Hop for Mac its client has seen, such as "1.0.210"
 }
 // The Hop app's door before this Mac is set up: step 1, sign in, or with step
 // "folder" step 2, signed in with no hop folder yet. hop_folder is the folder
 // "Use this folder" makes, and message says why none can be taken ("" when it can).
 // browser: the Hop app's sign in in the browser, "waiting" (verify_url,
 // user_code) or "failed" (message); only while one waits or after one failed.
-export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string; browser?: ServerChange }
+export interface SetupStatus { app: true; setup: true; step?: "folder"; server: string; username: string; hop_folder?: string; message: string; browser?: ServerChange; latest?: string }
 // POST /local/v1/setup: sign in, or with new make the account first.
 export interface SetupRequest { server: string; username: string; password: string; new?: boolean; name?: string; email?: string }
 // Change server (GET and POST /local/v1/server/change, POST /local/v1/server/stop).
@@ -2177,10 +2182,12 @@ export interface ServerChange {
 }
 
 // The Hop app's shell answers these (window.webkit.messageHandlers.hopAsk).
-export type ShellAsk = { ask: "login" } | { login: boolean } | { ask: "folder" };
+export type ShellAsk = { ask: "login" } | { login: boolean } | { ask: "folder" } | { update: true };
 // Open Hop when you log in: can is false when Hop is not in an Applications folder.
 export interface LoginItem { on: boolean; can: boolean; version: string }
 export interface FolderPick { path: string | null }
+// Update Hop: started, and Hop quits by itself; or why it could not start, in one sentence.
+export interface UpdateStart { started: boolean; message?: string }
 
 // Sign in (the app on its own). LoginRequest and LoginResponse are /api/v1/login's.
 // Google sign in, run by the server. GET /api/v1/auth/google says whether it
@@ -2938,6 +2945,22 @@ When the draft takes the place of one that waited, the first line ends ` It take
 | A request card | a custom action's typed values, `day 2026-12-21 · length 30` |
 | The menu bar | `<n> from your agents` and `Review`, after the people's rows; the count `N waiting` includes them |
 
+### Update Hop
+
+The app's (`src/lib/update.ts`), the shell's (`hop-mac/Logic.swift`) and `install.sh`'s:
+
+| Where | Words |
+|---|---|
+| The line, before a click | `Version {latest} is out.` (such as `Version 1.0.210 is out.`) |
+| The button | `Update Hop` |
+| The line after a click | `Updating… Hop will open again by itself.` |
+| The line when the shell refused | the shell's `message`, word for word: `Move Hop to your Applications folder first, then update it.`, `Rename this app to Hop, then update it.`, `This account cannot change <folder>, so Hop cannot update itself there.` |
+| The line when the ask failed, the helper did not start, or the shell gave no message | `Hop could not start the update.` |
+| The box's label (`aria-label`) | `A newer Hop` |
+| The alert when the installer fails after Hop quit | `Hop could not update itself.` and `The Hop you had is still there. What went wrong is in the log: <the log's path>` |
+| `install.sh`, the new Hop of another developer | `The new Hop is not signed by the same developer as the Hop that is here. Nothing was changed.` |
+| `install.sh`, the new Hop could not be put in place | `macOS did not let the new Hop into <folder>. The Hop that was there is back.` |
+
 ---
 
 ## 8. A fake model for tests
@@ -3166,6 +3189,20 @@ The end to end run (`e2e/custom_test.go`, after `CustomResource_HopsOwnClientRef
 | `CustomResource_FilesStayRegisteredThroughout` | the MacBook's files and switches were the same after each of the seven steps before |
 
 `e2e/hopapp_test.go` checks Claude Code's calls of 4.9: Connect adds `hop-device` with `hop app`'s own home and folder after the http entry, and a sign out removes `hop-device`, then `hop`.
+
+### 9.6 The tests of the update button build
+
+| Test | Proves |
+|---|---|
+| `TestLatestRelease` (`hop-client`) | only a 3xx whose `Location` ends in `/releases/tag/v<n>.<n>.<n>` gives a version; every other tag, a 200, a 404 and a closed server give none; each request is one GET with the User-Agent `hop`, no query, cookie or `Authorization`, and the redirect is never followed |
+| `TestReleaseAddress` (`hop-client`) | `HOP_UPDATE_URL` is taken only on this computer with a port; `FromEnv` gives GitHub's address when it is not set |
+| `TestAppSaysTheNewestHop` (`hop-client`) | `hop app`'s status has no `latest` while the stand-in GitHub fails, then `"latest":"1.0.210"`, keeps it through a failure, and moves on to `1.0.211` |
+| `TestDoorStatusAndAgents` (`hop-client`) | the running status leaves `latest` out until it is known, then has it |
+| `src/ui/UpdateHop.test.tsx` (the app) | `newer`, the line's three sentences, the ask `{update: true}` and its answers; the box on a room, on sign in, the busy page and `/welcome` through the app's routes; never at `/menu`, on the website, outside an Applications folder, or for a Hop as new; the CSS that keeps the toasts above it |
+| `Hop --check` (the shell) | the ask `{update: true}` and the asks it refuses, one from another origin too; the four refusals; `install.sh` inside the app; the helper with a stand-in installer, `open` and alert: it waits for the pid, hands over `HOP_INSTALL_DIR`, opens the Hop and shows the alert only when the installer fails, and says exactly its two log lines |
+| The end to end run | `HOP_UPDATE_URL` points at a port nothing listens on, so `hop app` never asks GitHub; `sLocalStatus` and `sSetupStatus` allow `latest?` |
+
+The update itself is tried by hand: `install.sh` in a scratch folder with stand-ins (a team of the same developer, of another, none; Hop opened during the download; the second move refused), and the click only once a release newer than the one with the button exists (`TODO.md`).
 
 ## 10. Ports and names
 

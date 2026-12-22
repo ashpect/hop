@@ -32,11 +32,14 @@ hop-mac/build.sh --no-dmg   # only build/Hop.app
 
 It needs Go 1.25 or newer, Node 22.12 or newer (`npm ci` runs when `hop-frontend/node_modules` is missing) and the Xcode
 command line tools. It builds the client and the shell for arm64 and x86_64, the React app, the
-icon (`icon.swift` draws it), signs ad hoc, and makes the DMG with a link to Applications. It
+icon (`icon.swift` draws it), copies `install.sh` from the repo root into `Contents/Resources`
+(Update Hop runs it), signs ad hoc, and makes the DMG with a link to Applications. It
 assembles in a temporary folder, so a failed build leaves the last good `build/Hop.app`.
 
 `build/Hop.app/Contents/MacOS/Hop --check` tests the shell's own logic with no window: the events,
-the paths a page may open, the door's origin, the menu bar title, the questions `hopAsk` takes, and
+the paths a page may open, the door's origin, the menu bar title, the questions `hopAsk` takes
+(Update Hop's too), why Hop cannot update itself where it is, that `install.sh` is inside the app,
+the update's helper with a stand-in installer, a stand-in `open` and a stand-in alert, and
 `hopAsk` itself answering a page of the door and refusing a page of another origin. With a script after it
 (`--check hop-mac/check-child.sh`) it also runs that stand-in as the child: its events arrive,
 its stderr reaches the log, it is started again when it ends, and quitting ends it. CI runs both.
@@ -64,6 +67,7 @@ which returns a promise:
 | `{ask: "login"}` | `{on, can, version}`: Open at Login is on; it can be (Hop is in an Applications folder); the app's version, such as `"1.0.107"` |
 | `{login: true}` or `{login: false}` | switches Open at Login (on only from an Applications folder), then the same as `{ask: "login"}` with what is true now |
 | `{ask: "folder"}` | the folder picker as a sheet on the window (one folder, "Choose"): `{path: "/Users/maya/Documents"}`, or `{path: null}` when the owner cancels |
+| `{update: true}` | `{started: true}`, and Hop quits by itself a moment later while the installer inside it updates it; or `{started: false, message}` with one of the sentences of "Update Hop" below |
 
 Anything else, or a question from another page, rejects the promise.
 Only the door's own pages are heard, in their main frame. Any other address opens in the default browser.
@@ -100,10 +104,21 @@ Login once, and macOS tells the owner. After that it is the owner's to switch, f
 the menu bar item, the app's own switch (the last step of setting up, and Settings), or System Settings.
 From any other place it cannot be switched on.
 
+## Update Hop
+
+- What the owner sees: at the lower right of the window, on every page but the popover, `Version 1.0.210 is out.` and `Update Hop`, when the client has seen a newer release (`docs/client.md`, "Updates") and Hop is in `/Applications` or `~/Applications`. A Hop run from its build folder never shows it.
+- A click: the page asks `{update: true}`. The shell reads `Contents/Resources/install.sh` at the click and starts `/bin/sh -c <updateScript> hop-update <its pid> <the installer's text> <the folder Hop is in> <the log>` with the system's PATH, its output appended to the log. It answers `{started: true}` and quits as Quit Hop does. The helper waits for that Hop to end (60 seconds at most) and hands the installer's text to `/bin/sh` with `HOP_INSTALL_DIR` set to the folder Hop was in. The installer does what the install line does: downloads the newest `Hop.dmg`, checks the app's signature (and its developer, below), looks again that no Hop runs, swaps it in and opens it. The text of the helper is `updateScript` in `Logic.swift`.
+- It never runs an installer it downloaded, nor a copy in a file: the one it runs came inside the app, under the app's signature, and is handed over in memory.
+- The refusals before Hop quits show on the button's line, word for word: `Move Hop to your Applications folder first, then update it.`, `Rename this app to Hop, then update it.` (`install.sh` replaces only `Hop.app`; Finder's Keep Both makes `Hop 2.app`), `This account cannot change <folder>, so Hop cannot update itself there.`, and `Hop could not start the update.` when `install.sh` is missing or the helper did not start.
+- If the installer refuses or fails after Hop has quit (the new Hop is not signed by the same developer, macOS kept it from replacing the app, Hop was opened again or runs in another account, or the download failed), the helper opens the Hop that is there again and an alert says `Hop could not update itself.` and `The Hop you had is still there. What went wrong is in the log: <the log's path>`. Update Hop then shows again; the reason is in the log: the lines that start with `hop update`, and the installer's own sentence.
+- The log: the shell writes `hop update: refused: <message>`, `hop update: could not start: <the system's reason>`, or `hop update: Hop quits, then the installer inside it updates the Hop in <folder>`. The helper appends, after Hop quit, `hop update: Hop quit; its installer runs`, then the installer's own lines (`Downloading Hop...`, `Hop 1.0.210 is in /Applications.`, or its sentence of refusal), and on a failure `hop update: the installer did not finish; the Hop that is there opens again`; or, when Hop never quit, `hop update: Hop did not quit, so nothing was changed`.
+- Once Hop is signed with an Apple Developer ID, `install.sh` takes a new Hop over one that carries a team id only when it is Hop (`me.ashpect.hop`) signed with a Developer ID of that same team. So once releases are signed, never release with `HOP_UNSIGNED_RELEASE_OK`: every signed Hop would refuse that release.
+- It cannot be tried without a release newer than the Hop that shows it; `--check` tests the helper with stand-ins.
+
 ## Release
 
 A release is a tag. GitHub builds `Hop.dmg` from the tagged commit (`.github/workflows/release.yml`)
-and attaches it, with `install.sh` as it is in that commit, to a release of that tag. The README's
+and attaches it, with `install.sh` as it is in that commit, to a release of that tag. The same `install.sh` is inside the app, for Update Hop. The README's
 install line and its download link, and the website's front page (`hop-frontend/src/pages/Landing.tsx`), point at the newest release, so a change to either reaches
 people only with a release.
 The tag must be on `main` and must be the version the build gives that commit. The build refuses

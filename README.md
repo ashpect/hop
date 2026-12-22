@@ -81,7 +81,7 @@ Your mark, at the right of the top menu, opens a small menu: Settings, Open hop 
 
 ### Update, and remove
 
-To update: quit Hop, and run the install line again. You stay signed in. macOS may ask again whether Hop may use your Desktop: allow it. Then check in Settings that "Open Hop when you log in" is still on. With a new `Hop.dmg` from the browser instead, macOS also asks you to allow the new one again, as on the first open.
+To update: when Update Hop shows at the lower right of the Hop window, click it. Hop quits, puts the newest Hop in its place and opens it again. Or quit Hop, and run the install line again. You stay signed in. macOS may ask again whether Hop may use your Desktop: allow it. Then check in Settings that "Open Hop when you log in" is still on. With a new `Hop.dmg` from the browser instead, macOS also asks you to allow the new one again, as on the first open.
 
 To remove hop from this Mac: on this device's page in Devices, disconnect Claude Code, then click "Remove this device". Quit Hop, and delete it from Applications, and the folder `~/.hop-client`. The files in your hop folder stay.
 
