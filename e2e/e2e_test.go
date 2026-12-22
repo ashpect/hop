@@ -1356,6 +1356,7 @@ func TestE2E(t *testing.T) {
 	step("HopApp_SignsUp_ThenItsFolder_ThenWelcome_EachStepStaysOverAQuit_CountsWhatWaits_03_05", app.signUp)
 	step("HopApp_MovesItsFolder_TheListSwitchesAndGrantStay_RefusesWhatCannotBeDone_05", app.moveFolder)
 	step("HopApp_SignsOutAndInAgain_TheSameDeviceSwitchesAndGrant_D40_05", app.signOutIn)
+	step("HopApp_LinksAFolderWhereItIs_ReadAndAskNeverWrite_CopiesOneIn_UnlinkEndsTheGrant_02", app.linkAndCopy)
 	step("HopApp_AnotherAccountAfterASignOut_ANewDeviceAndFolder_NothingOfTheFirst_D40_05", app.anotherAccount)
 	step("HopApp_SignsInWithGoogleInTheBrowser_TheSameAccountGetsItsDeviceBack_D40_05", app.googleInTheBrowser)
 

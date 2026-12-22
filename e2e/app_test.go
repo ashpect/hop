@@ -86,7 +86,8 @@ var (
 	sConnections = shape{"connections": list{sConnRow}}
 	sLocalStatus = shape{"server": "string", "username": "string", "device": shape{"id": "string", "ident": "string", "name": "string"},
 		"hop_folder": "string", "agents": list{shape{"id": "string", "name": "string", "found": "bool", "connected": "bool"}},
-		"app?": "bool", "welcome?": "bool", "latest?": "string"}
+		"links?": list{shape{"folder": "string", "name": "string", "resource_id": "string"}},
+		"app?":   "bool", "welcome?": "bool", "latest?": "string"}
 	sServerChange = shape{"state": "string", "server?": "string", "verify_url?": "string", "message?": "string",
 		"old_server?": "string", "device_id?": "string", "user_code?": "string"}
 	sSetupStatus = shape{"app": "bool", "setup": "bool", "step?": "string", "server": "string", "username": "string",

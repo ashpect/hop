@@ -189,6 +189,11 @@ type appStatus struct {
 		Found     bool `json:"found"`
 		Connected bool `json:"connected"`
 	} `json:"agents"`
+	Links []struct {
+		Folder     string `json:"folder"`
+		Name       string `json:"name"`
+		ResourceID string `json:"resource_id"`
+	} `json:"links"`
 }
 
 // appConfig is what hop app keeps in config.json.
@@ -606,6 +611,131 @@ func (s *appScenario) signOutIn(t *testing.T) {
 	got := w.request("dev", "nina", "nina-notes.md", "read", period("1h"))
 	ranFile(t, got, "nina-notes.md")
 	equal(t, "on the same grant", w.itemOf("nina", got.ID).Grant.ID, s.grant)
+}
+
+// linkAndCopy: Nina links a folder that stays where it is, outside her hop
+// folder. It is shared with read and ask only, both on: Dev is offered two
+// actions, reads it (the package leaves out what a folder's package leaves
+// out) and asks about it, and a write on it is denied. Its place never
+// reaches the server. Copy puts another folder into the hop folder, with
+// read, ask and write. Unlink ends the linked folder and Dev's grant on it.
+func (s *appScenario) linkAndCopy(t *testing.T) {
+	s.started(t)
+	w, c := s.w, s.c
+	code := filepath.Join(c.dir, "user", "code")
+	site, design := filepath.Join(code, "nina-site"), filepath.Join(code, "nina-design")
+	writeFile(t, filepath.Join(site, "plan.md"), "Client A's launch is planned for 14 March.\n")
+	writeFile(t, filepath.Join(site, ".env"), "KEY=secret\n")
+	writeFile(t, filepath.Join(site, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeFile(t, filepath.Join(design, "logo.svg"), "<svg/>\n")
+	writeFile(t, filepath.Join(design, ".brand"), "ink\n")
+	done := shape{"status": "string", "name": "string"}
+	var out struct{ Status, Name string }
+
+	// Linked through the door, and registered before it answers: read and ask, both on.
+	c.door("POST", "/local/v1/links", map[string]string{"folder": site}).shaped(t, done).decode(t, &out)
+	equal(t, "link", out.Status+" "+out.Name, "linked nina-site")
+	r := w.resource("nina", "nina-site")
+	if r == nil {
+		t.Fatal("nina-site is not registered once the door answered")
+	}
+	var acts []string
+	for _, a := range r.Actions {
+		acts = append(acts, fmt.Sprintf("%s %v", a.Name, a.On))
+	}
+	equal(t, "its actions", strings.Join(acts, ", "), "read true, ask true")
+	equal(t, "its kind and about", r.Kind+" "+r.About, "folder Folder · 1 file")
+	st := c.appStatus("GET", "/local/v1/status", nil)
+	if len(st.Links) != 1 || st.Links[0].Folder != site || st.Links[0].Name != "nina-site" || st.Links[0].ResourceID != r.ID {
+		t.Fatalf("the status's links: %+v", st.Links)
+	}
+	_, raw, _ := w.mcp("dev", "hop_offers", map[string]any{"person": "nina"})
+	var offers struct {
+		People []struct {
+			Resources []struct {
+				Name    string `json:"name"`
+				Actions []struct {
+					Action string `json:"action"`
+				} `json:"actions"`
+			} `json:"resources"`
+		} `json:"people"`
+	}
+	json.Unmarshal(raw, &offers)
+	offered := ""
+	for _, x := range offers.People[0].Resources {
+		if x.Name == "nina-site" {
+			for _, a := range x.Actions {
+				offered += a.Action + " "
+			}
+		}
+	}
+	equal(t, "Dev is offered", offered, "read ask ")
+
+	// Dev reads it, Nina allows: the package leaves out .env and .git.
+	o := w.request("dev", "nina", "nina-site", "read", period("1h"))
+	told(t, o, "waiting", "Access request not approved yet.")
+	w.decide("nina", o.ID, "allow")
+	eventually(t, 30*time.Second, "the read runs", func() bool { return w.itemOf("nina", o.ID).State == "ran" })
+	got := w.request("dev", "nina", "nina-site", "read", period("1h"))
+	ranFile(t, got, "nina-site.zip")
+	equal(t, "the package", strings.Join(download(t, got.Res.URL), ","), "nina-site/plan.md")
+	// An ask runs in a box, with the fake agent.
+	question := map[string]any{"question": "What is the timeline of the site?", "period": "1h"}
+	ask := w.request("dev", "nina", "nina-site", "ask", question)
+	told(t, ask, "waiting", "Access request not approved yet.")
+	w.decide("nina", ask.ID, "allow")
+	eventually(t, 30*time.Second, "the ask runs", func() bool { return w.itemOf("nina", ask.ID).State == "ran" })
+	ranText(t, w.request("dev", "nina", "nina-site", "ask", question), "Client A's launch is planned for 14 March.")
+	// Write is not an action of a linked folder: denied, as any action it does not have.
+	told(t, w.request("dev", "nina", "nina-site", "write", map[string]any{"instruction": "Add a line."}), "denied", "Denied by the owner.")
+	equal(t, "the folder is as it was", readFile(t, filepath.Join(site, "plan.md")), "Client A's launch is planned for 14 March.\n")
+	// Its place reaches neither the server nor Dev.
+	for what, text := range map[string]string{"hop_offers": string(raw), "Nina's resources": w.as("nina", "GET", "/api/v1/resources", nil).text,
+		"the server's log": readFile(t, w.server.log)} {
+		if strings.Contains(text, site) {
+			t.Fatalf("%s holds the linked folder's place", what)
+		}
+	}
+
+	// Copy: a second folder, whole, into the hop folder, with read, ask and write.
+	c.door("POST", "/local/v1/copy", map[string]string{"folder": design}).shaped(t, done).decode(t, &out)
+	equal(t, "copy", out.Status+" "+out.Name, "copied nina-design")
+	equal(t, "a hidden file comes too", readFile(t, filepath.Join(c.hop, "nina-design", ".brand")), "ink\n")
+	r = w.resource("nina", "nina-design")
+	if r == nil {
+		t.Fatal("nina-design is not registered once the door answered")
+	}
+	acts = nil
+	for _, a := range r.Actions {
+		acts = append(acts, fmt.Sprintf("%s %v", a.Name, a.On))
+	}
+	equal(t, "the copy's actions", strings.Join(acts, ", "), "read true, ask true, write true")
+	refused(t, "a second copy", c.door("POST", "/local/v1/copy", map[string]string{"folder": design}), http.StatusBadRequest,
+		"Your hop folder already has something named nina-design.")
+	refused(t, "a second link", c.door("POST", "/local/v1/links", map[string]string{"folder": site}), http.StatusBadRequest,
+		"That folder is linked already.")
+
+	// Unlink: the resource ends, and Dev's grant on it with it. The folder stays.
+	var unlinked struct{ Status string }
+	c.door("POST", "/local/v1/links/remove", map[string]string{"resource_id": st.Links[0].ResourceID}).shaped(t, shape{"status": "string"}).decode(t, &unlinked)
+	equal(t, "unlink", unlinked.Status, "unlinked")
+	if w.resource("nina", "nina-site") != nil {
+		t.Fatal("nina-site is still registered once the door answered")
+	}
+	for _, g := range w.grants("nina", "person=dev") {
+		if g.Resource.Name == "nina-site" {
+			t.Fatalf("Dev's grant on nina-site is live: %+v", g)
+		}
+	}
+	equal(t, "the status after unlink", len(c.appStatus("GET", "/local/v1/status", nil).Links), 0)
+	refused(t, "unlink again", c.door("POST", "/local/v1/links/remove", map[string]string{"resource_id": st.Links[0].ResourceID}), http.StatusNotFound,
+		"not a linked folder of this device")
+	equal(t, "the folder stays", readFile(t, filepath.Join(site, "plan.md")), "Client A's launch is planned for 14 March.\n")
+	s.grantStays(t)
+
+	// The copy goes again, so the steps that follow find the hop folder as it was.
+	os.RemoveAll(filepath.Join(c.hop, "nina-design"))
+	eventually(t, 30*time.Second, "nina-design leaves the list", func() bool { return w.resource("nina", "nina-design") == nil })
 }
 
 // anotherAccount: after Nina signs out, Omar signs up on the same Mac. He
