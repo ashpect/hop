@@ -816,7 +816,7 @@ Anyone with the token: it is the credential, made from the request's id at the f
 | `/welcome`, steps 3 and 4 | `GET /local/v1/status`; in the Hop app's window the shell's `{ask: "login"}` | the local agent routes, the shell's `{login}`, `POST /local/v1/welcome/done` |
 | The landing page (`/` on its own, signed out) | nothing | nothing: it links the newest `Hop.dmg` of the GitHub releases, shows the Terminal line that fetches the newest `install.sh`, and links the script on GitHub, `/signin`, `/privacy.html` and the repository |
 | Sign in and the device page (the app on its own) | `GET /api/v1/auth/google` | login, register, the Google swap (the browser itself goes to `/api/v1/auth/google/start`), device/info, approve, deny |
-| Update Hop (every page of the Hop app's window, never `/menu`) | `GET /local/v1/status` every minute; the shell's `{ask: "login"}` | the shell's `{update: true}` |
+| Update Hop (every page of the Hop app's window, never `/menu`) | `GET /local/v1/status` every 5 seconds until it has `latest`, then every minute; the shell's `{ask: "login"}` | the shell's `{update: true}` |
 
 "Set a rule" and "Edit" on a saved rule only fill the chat box (01; 04 open point 5). The app's text: from a request, `Let <name or username> <act_phrase> <resource> ` (with a space at the end, for the time). From a person's page, `Let <name or username> `. From an exchange, that request's own sentence. From a saved rule, `Change this rule: <the rule's sentence as shown>` (the moments in the viewer's own words). Nothing is sent until the owner sends it. The app passes the text to `/rules` in its router state `{ say }`; Edit on a saved rule also passes the rule's id, `{ say, replaces }`, and the Rules room sends `replaces` with that message, so the card that follows replaces the rule (3.10).
 
@@ -1139,7 +1139,7 @@ The door's states: `busy`; `setup`, nobody signed in (step 1 of setting up); `fo
 { "app": true, "setup": true, "step": "folder", "server": "https://hop.ashpect.me", "username": "maya", "hop_folder": "/Users/maya/Desktop/hop-shared", "found": true, "items": 3, "message": "" }
 ```
 
-Each of them, and the running status, has `"latest": "1.0.210"` once `hop app` knows the newest release (keys in any order): it asks `GET https://github.com/ashpect/hop/releases/latest` (or `HOP_UPDATE_URL`) 30 seconds after it starts and every 6 hours, with the User-Agent `hop`, does not follow the redirect, and takes the `Location`'s `.../releases/tag/v<n>.<n>.<n>` without the `v`. A failure keeps what it had.
+Each of them, and the running status, has `"latest": "1.0.210"` once `hop app` knows the newest release (keys in any order): it asks `GET https://github.com/ashpect/hop/releases/latest` (or `HOP_UPDATE_URL`) 5 seconds after it starts and every 6 hours, with the User-Agent `hop`, does not follow the redirect, and takes the `Location`'s `.../releases/tag/v<n>.<n>.<n>` without the `v`. A failure keeps what it had.
 
 In `setup` only, while a sign in in the browser waits or after one failed, the status also has `browser`, the shape of Change server's (4.9) with `user_code`:
 
