@@ -349,10 +349,14 @@ func (s *appScenario) googleInTheBrowser(t *testing.T) {
 	approve(b)
 	var su setupStatus
 	eventually(t, 30*time.Second, "hop app at step 2", func() bool { su = c.setupStatus("GET", "/local/v1/status", nil); return su.Step == "folder" })
-	folder := filepath.Join(filepath.Dir(c.hop), "hop-shared-3") // Nina's and Omar's hold their things
-	if su.Username != "gina" || su.Server != w.url || su.HopFolder != folder || su.Browser != nil || su.Message != "" {
-		t.Fatalf("status at step 2: %+v", su)
+	if su.Username != "gina" || su.Server != w.url || su.HopFolder != c.hop || !su.Found || su.Items != 2 || su.Browser != nil || su.Message != "" {
+		t.Fatalf("status at step 2: %+v", su) // Nina's hop-shared, as it is
 	}
+	folder := filepath.Join(filepath.Dir(c.hop), "gina-shared") // a folder of her own, made in the Mac's folder panel
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c.setupStatus("POST", "/local/v1/setup/folder/choose", map[string]string{"folder": folder})
 	run := c.appStatus("POST", "/local/v1/setup/folder", nil)
 	s.a.next("state", "running")
 	devices := w.devices("gina")

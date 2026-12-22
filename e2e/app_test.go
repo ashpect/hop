@@ -90,7 +90,7 @@ var (
 	sServerChange = shape{"state": "string", "server?": "string", "verify_url?": "string", "message?": "string",
 		"old_server?": "string", "device_id?": "string", "user_code?": "string"}
 	sSetupStatus = shape{"app": "bool", "setup": "bool", "step?": "string", "server": "string", "username": "string",
-		"hop_folder?": "string", "message": "string", "browser?": sServerChange, "latest?": "string"}
+		"hop_folder?": "string", "found?": "bool", "items?": "number", "message": "string", "browser?": sServerChange, "latest?": "string"}
 	// Google sign in: GoogleOn, and GoogleSwapResponse's three answers.
 	sGoogleOn       = shape{"on": "bool"}
 	sSession        = shape{"id": "string", "username": "string", "name": "string", "email": "string", "token": "string"}

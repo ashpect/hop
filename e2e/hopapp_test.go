@@ -169,6 +169,8 @@ type setupStatus struct {
 	Server    string        `json:"server"`
 	Username  string        `json:"username"`
 	HopFolder string        `json:"hop_folder"`
+	Found     bool          `json:"found"` // step 2: the hop folder is there already
+	Items     int           `json:"items"` // step 2: how many things in it would become resources
 	Message   string        `json:"message"`
 	Browser   *serverChange `json:"browser"` // a sign in in the browser that waits or failed
 }
@@ -328,7 +330,7 @@ func (s *appScenario) signUp(t *testing.T) {
 	// It adds this Mac as a device, and makes no folder: macOS asks for the Desktop only at step 2.
 	st = c.setupStatus("POST", "/local/v1/setup", map[string]any{"server": w.url, "new": true, "username": "nina",
 		"name": "Nina Shah", "email": "nina@example.test", "password": password})
-	if !st.Setup || st.Step != "folder" || st.Server != w.url || st.Username != "nina" || st.HopFolder != c.hop || st.Message != "" {
+	if !st.Setup || st.Step != "folder" || st.Server != w.url || st.Username != "nina" || st.HopFolder != c.hop || st.Found || st.Items != 0 || st.Message != "" {
 		t.Fatalf("status after the sign in: %+v", st)
 	}
 	if _, err := os.Stat(filepath.Join(c.dir, "user", "Desktop")); !os.IsNotExist(err) {
@@ -607,7 +609,8 @@ func (s *appScenario) signOutIn(t *testing.T) {
 }
 
 // anotherAccount: after Nina signs out, Omar signs up on the same Mac. He
-// gets a new device and a new hop folder, and nothing of Nina's.
+// gets a new device, and is offered Nina's hop-shared as it is, with her
+// things counted; he picks a folder of his own, and gets nothing of Nina's.
 func (s *appScenario) anotherAccount(t *testing.T) {
 	s.started(t)
 	w, c := s.w, s.c
@@ -623,9 +626,8 @@ func (s *appScenario) anotherAccount(t *testing.T) {
 
 	st := c.setupStatus("POST", "/local/v1/setup", map[string]any{"server": w.url, "new": true, "username": "omar",
 		"name": "Omar Haddad", "email": "omar@example.test", "password": password})
-	folder := filepath.Join(filepath.Dir(nina.Folder), "hop-shared-2") // Nina's holds her things
-	if st.Step != "folder" || st.Username != "omar" || st.HopFolder != folder || st.Message != "" {
-		t.Fatalf("status after Omar's sign in: %+v", st)
+	if st.Step != "folder" || st.Username != "omar" || st.HopFolder != nina.Folder || !st.Found || st.Items != 2 || st.Message != "" {
+		t.Fatalf("status after Omar's sign in: %+v", st) // nina-notes.md and nina-drafts
 	}
 	w.login("omar", "Omar Haddad")
 	devices := w.devices("omar")
@@ -634,6 +636,15 @@ func (s *appScenario) anotherAccount(t *testing.T) {
 	}
 	if cfg := c.config(); cfg.Username != "omar" || cfg.DeviceID != devices[0].ID || cfg.Folder != "" || cfg.Agent || cfg.Welcome {
 		t.Fatalf("config.json after Omar's sign in: %+v", cfg)
+	}
+	// He picks a folder of his own, made in the Mac's folder panel.
+	folder := filepath.Join(filepath.Dir(nina.Folder), "omar-shared")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if st := c.setupStatus("POST", "/local/v1/setup/folder/choose", map[string]string{"folder": folder}); st.Step != "folder" ||
+		st.HopFolder != folder || !st.Found || st.Items != 0 {
+		t.Fatalf("status after Omar's pick: %+v", st)
 	}
 	run := c.appStatus("POST", "/local/v1/setup/folder", nil)
 	if run.HopFolder != folder || run.Device.ID != devices[0].ID || run.Username != "omar" || !run.Welcome || len(run.Agents) != 1 || run.Agents[0].Connected {
