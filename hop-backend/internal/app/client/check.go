@@ -15,7 +15,8 @@ import (
 const MaxResources = 5000
 
 // FileActions are the three actions of a file or a folder, with what each
-// needs and gives (docs/internals.md, part 2).
+// needs and gives (docs/internals.md, part 2). A linked folder, which stays
+// where it is on its Mac, has the first two only.
 var FileActions = []wire.Action{
 	{Name: "read", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "file"}},
 	{Name: "ask", Needs: wire.Needs{Kind: "question"}, Gives: wire.Gives{Kind: "text"}},
@@ -58,9 +59,12 @@ func Check(list []wire.ClientResource) string {
 		res := fmt.Sprintf("resource %q: ", c.Name)
 		switch c.Kind {
 		case "file", "folder":
-			if len(c.Actions) != 3 || !slices.ContainsFunc(c.Actions, named("read")) ||
-				!slices.ContainsFunc(c.Actions, named("ask")) || !slices.ContainsFunc(c.Actions, named("write")) {
-				return res + "a file or folder has exactly the actions read, ask and write"
+			names := make([]string, 0, len(c.Actions))
+			for _, a := range c.Actions {
+				names = append(names, a.Name)
+			}
+			if slices.Sort(names); !slices.Equal(names, []string{"ask", "read", "write"}) && !slices.Equal(names, []string{"ask", "read"}) {
+				return res + "a file or folder has the actions read, ask and write, or read and ask"
 			}
 			for _, a := range c.Actions {
 				want := FileActions[slices.IndexFunc(FileActions, named(a.Name))]

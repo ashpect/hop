@@ -288,6 +288,7 @@ func AskedOut(agent string, owner wire.Person, action, resource string) Sentence
 //	write                          -> "write", " to your "
 //	a custom action A              -> "A", " on your "
 //	every action (no action), file or folder -> "read, ask about or write", " to your "
+//	every action, linked folder    -> "read or ask about", " your "
 //	every action, custom           -> "a1, a2 or a3", " on your " (the actions in order)
 //
 // every is the resource's actions in order; denyReadCoversWrite is true for a
@@ -297,6 +298,9 @@ func RuleAction(action string, every []string, denyReadCoversWrite bool) (act, b
 	if action == "" {
 		if slices.Equal(every, []string{"read", "ask", "write"}) {
 			return "read, ask about or write", " to your "
+		}
+		if slices.Equal(every, []string{"read", "ask"}) {
+			return "read or ask about", " your "
 		}
 		return listWith(every, " or "), " on your "
 	}

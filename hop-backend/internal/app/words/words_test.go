@@ -39,6 +39,9 @@ func TestTheContractsExamples(t *testing.T) {
 		Card(sana, false, "read or write", " your ", "project-atlas", nil, nil).Text:       "Sana Kapoor (sana) cannot read or write your project-atlas, with no end.",
 		Card(aditya, true, "read event titles", " on your ", "Calendar", &at, &later).Text: "Aditya Rao (aditya) can read event titles on your Calendar from [[2026-12-10T14:43:00Z]] until [[2026-12-10T16:43:00Z]].",
 		Card(bare, false, "read or write", " your ", "project-atlas", nil, nil).Text:       "sana cannot read or write your project-atlas, with no end.",
+		cardOf(sana, false, "", []string{"read", "ask", "write"}):                          "Sana Kapoor (sana) cannot read, ask about or write to your project-atlas, with no end.",
+		cardOf(sana, false, "", []string{"read", "ask"}):                                   "Sana Kapoor (sana) cannot read or ask about your project-atlas, with no end.",
+		cardOf(sana, false, "read", []string{"read", "ask"}):                               "Sana Kapoor (sana) cannot read your project-atlas, with no end.",
 		ActionOff("write", "project-atlas"):                                                "Write is off on project-atlas, so nobody can request it yet. Save the rule anyway?",
 		GrantEndsNow(ashish, "ask", "client-notes.md", 6*24*time.Hour+time.Hour):           "This rule ends Ashish's grant to ask about client-notes.md now. It had 6 days left.",
 		GrantCut(dev, "read", "project-atlas", at):                                         "This rule cuts Dev's grant to read project-atlas to end at [[2026-12-10T14:43:00Z]].",
@@ -58,6 +61,13 @@ func TestTheContractsExamples(t *testing.T) {
 			t.Errorf("got  %q\nwant %q", got, want)
 		}
 	}
+}
+
+// cardOf is a card sentence about project-atlas with no end, its action
+// part from RuleAction; a deny on read covers write when the resource has it.
+func cardOf(p wire.Person, allow bool, action string, every []string) string {
+	act, before := RuleAction(action, every, !allow && action == "read" && len(every) == 3)
+	return Card(p, allow, act, before, "project-atlas", nil, nil).Text
 }
 
 // What the asker's agent is told, by the reason a request did not go

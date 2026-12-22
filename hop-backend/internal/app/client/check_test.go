@@ -25,8 +25,8 @@ func TestCheckTheList(t *testing.T) {
 	if p := Check([]wire.ClientResource{file("a", "notes.md"), custom("Calendar", slot)}); p != "" {
 		t.Fatalf("a good list: %s", p)
 	}
-	noWrite := file("b", "b.md")
-	noWrite.Actions = noWrite.Actions[:2]
+	readWrite := file("b", "b.md")
+	readWrite.Actions = []wire.Action{FileActions[0], FileActions[2]}
 	badNeeds := file("c", "c.md")
 	badNeeds.Actions[1].Needs.Kind = "nothing"
 	free := slot
@@ -43,7 +43,7 @@ func TestCheckTheList(t *testing.T) {
 		{[]wire.ClientResource{file("a", "my/notes")}, `resource 1: name must be 1-180 characters with no "/"`},
 		{[]wire.ClientResource{file("a", strings.Repeat("n", 181))}, `resource 1: name must be 1-180 characters with no "/"`},
 		{[]wire.ClientResource{{Key: "a", Name: "x", Kind: "app"}}, `resource "x": kind must be file, folder or custom`},
-		{[]wire.ClientResource{noWrite}, `resource "b.md": a file or folder has exactly the actions read, ask and write`},
+		{[]wire.ClientResource{readWrite}, `resource "b.md": a file or folder has the actions read, ask and write, or read and ask`},
 		{[]wire.ClientResource{badNeeds}, `resource "c.md": action "ask": must need question and give text`},
 		{[]wire.ClientResource{custom("Cal")}, `resource "Cal": a custom resource has 1 to 20 actions`},
 		{[]wire.ClientResource{custom("Cal", free)}, `resource "Cal": action "find a free slot": needs must be nothing or params`},
@@ -59,5 +59,25 @@ func TestCheckTheList(t *testing.T) {
 	long[0].About = strings.Repeat("é", 120)
 	if Check(long); len([]rune(long[0].About)) != 100 {
 		t.Errorf("about is cut to 100 characters: %d", len([]rune(long[0].About)))
+	}
+}
+
+// A linked folder has read and ask only; a file or folder of the hop folder
+// still has all three. Any other set is refused with one sentence.
+func TestCheckLinkedFolder(t *testing.T) {
+	folder := func(actions ...wire.Action) wire.ClientResource {
+		return wire.ClientResource{Key: ".link-0123456789abcdef", Name: "project-atlas-site", Kind: "folder", Actions: actions}
+	}
+	read, ask, write := FileActions[0], FileActions[1], FileActions[2]
+	for _, ok := range [][]wire.Action{{read, ask}, {ask, read}, {read, ask, write}} {
+		if p := Check([]wire.ClientResource{folder(ok...)}); p != "" {
+			t.Errorf("%v: %s", ok, p)
+		}
+	}
+	const want = `resource "project-atlas-site": a file or folder has the actions read, ask and write, or read and ask`
+	for _, bad := range [][]wire.Action{{read}, {read, write}, {ask, write}, {read, read}, {read, ask, ask}, {read, ask, write, write}, {}} {
+		if p := Check([]wire.ClientResource{folder(bad...)}); p != want {
+			t.Errorf("%v: %q", bad, p)
+		}
 	}
 }
