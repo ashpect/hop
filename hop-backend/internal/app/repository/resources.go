@@ -233,8 +233,9 @@ func heldOf(ctx context.Context, tx *sql.Tx, deviceID string) (map[string]held, 
 }
 
 // syncActions makes a resource's actions the ones sent: a new one starts
-// off, one that keeps its name keeps its switch, and one that is missing goes
-// with its grants and requests.
+// on (decision 37: on only makes it requestable, and only a grant lets a
+// request through), one that keeps its name keeps its switch, and one that
+// is missing goes with its grants and requests.
 func syncActions(ctx context.Context, tx *sql.Tx, h held, actions []wire.Action) error {
 	var drop []string
 	for name := range h.actions {
@@ -257,7 +258,7 @@ func syncActions(ctx context.Context, tx *sql.Tx, h held, actions []wire.Action)
 		old, ok := h.actions[a.Name]
 		switch {
 		case !ok:
-			_, err = tx.ExecContext(ctx, `INSERT INTO actions (resource_id, name, needs, gives, position) VALUES (?, ?, ?, ?, ?);`,
+			_, err = tx.ExecContext(ctx, `INSERT INTO actions (resource_id, name, needs, gives, is_on, position) VALUES (?, ?, ?, ?, 1, ?);`,
 				h.id, a.Name, needs, gives, i)
 		case old.needs != string(needs) || old.gives != string(gives) || old.position != i:
 			_, err = tx.ExecContext(ctx, `UPDATE actions SET needs = ?, gives = ?, position = ? WHERE resource_id = ? AND name = ?;`,

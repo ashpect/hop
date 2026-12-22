@@ -165,7 +165,8 @@ func InitDB(dsn string) (database *DB, err error) {
 	// hop folder, or a custom resource, never a path. A name is unique among
 	// the owner's live resources, and a key among its device's, through the
 	// generated columns that are NULL once the resource is gone. Every action
-	// starts switched off (decision 37).
+	// starts switched on (decision 37): the server writes is_on = 1 when it
+	// adds one, whatever the column's own default.
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS resources (
 			id CHAR(36) PRIMARY KEY,
 			owner_id CHAR(36) NOT NULL,

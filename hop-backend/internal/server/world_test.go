@@ -94,6 +94,9 @@ func newWorldWith(t *testing.T, fake string, set func(*config.Config)) *world {
 	w.mac, w.home = w.addDevice("MacBook"), w.addDevice("Home server")
 	w.sync(w.mac, files("client-notes.md", "resume-2026.pdf", "design-drafts"), calendar())
 	w.sync(w.home, folder("project-atlas"))
+	// Every action starts on (decision 37; TestD37_RegisterStartsOn). In this
+	// world Maya has switched them all off, so each test switches on what it needs.
+	w.exec(`UPDATE actions a JOIN resources x ON x.id = a.resource_id SET a.is_on = 0 WHERE x.owner_id = ?`, w.p["maya"].id)
 	return w
 }
 

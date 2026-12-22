@@ -715,25 +715,34 @@ func TestD36_GrantFilters(t *testing.T) {
 }
 
 // D37: a resource is a name and actions; a file has read, ask and write,
-// all off at the start, so nothing can be requested.
-func TestD37_RegisterStartsOff(t *testing.T) {
-	w := newWorld(t, nil)
+// all on at the start: a connection sees them and can request them, and a
+// request still waits for the owner. What was there keeps its switches.
+func TestD37_RegisterStartsOn(t *testing.T) {
+	w := newWorld(t, nil) // its five resources are switched off by Maya
+	w.sync(w.mac, files("client-notes.md", "resume-2026.pdf", "design-drafts", "new-plan.md"), calendar())
 	list, _ := w.as("maya").get("/api/v1/resources").body["resources"].([]any)
 	var names []string
 	for _, x := range list {
 		r := x.(map[string]any)
 		names = append(names, r["device"].(map[string]any)["name"].(string)+" "+r["name"].(string))
 		for _, a := range r["actions"].([]any) {
-			if a.(map[string]any)["on"] != false {
-				t.Errorf("%s %v is on", r["name"], a)
+			if on := r["name"] == "new-plan.md"; a.(map[string]any)["on"] != on {
+				t.Errorf("%s %v: on should be %v", r["name"], a, on)
 			}
 		}
 	}
-	check(t, "the list", names, []string{"Home server project-atlas", "MacBook Calendar", "MacBook client-notes.md", "MacBook design-drafts", "MacBook resume-2026.pdf"})
+	check(t, "the list", names, []string{"Home server project-atlas", "MacBook Calendar", "MacBook client-notes.md", "MacBook design-drafts", "MacBook new-plan.md", "MacBook resume-2026.pdf"})
 	_, offers := w.offers("dev", w.p["maya"].username)
-	check(t, "offers", len(offers.People[0].Resources), 0)
-	check(t, "a request", w.ask("dev", "maya", "project-atlas", "read", nil).text, "Denied by the owner.")
-	check(t, "its reason", w.one(`SELECT reason FROM requests WHERE asker_id = ?`, w.p["dev"].id), "action_off")
+	var offered []string
+	for _, r := range offers.People[0].Resources {
+		for _, a := range r.Actions {
+			offered = append(offered, r.Name+" "+a.Action)
+		}
+	}
+	check(t, "offers", offered, []string{"new-plan.md read", "new-plan.md ask", "new-plan.md write"})
+	check(t, "requestable, and not given", w.ask("dev", "maya", "new-plan.md", "read", nil).out.State, "waiting")
+	check(t, "one that is off", w.ask("dev", "maya", "project-atlas", "read", nil).text, "Denied by the owner.")
+	check(t, "its reason", w.one(`SELECT reason FROM requests WHERE asker_id = ? AND state = 'denied'`, w.p["dev"].id), "action_off")
 }
 
 // D37: switching an action on only makes it requestable; switching it off
