@@ -5,16 +5,22 @@
 // approved: its prompt, read only, and the exact call, folded (custom
 // resources contract 7.5); a change that waits says so, with Review. One with
 // no setup shows what the server has: what each action needs and gives back.
-import { Link, useParams } from "react-router-dom";
+// A linked folder (linked folders contract 4) has read and ask, a Write row
+// with no switch, and, on the Mac that holds it, where it is and Unlink.
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import type { Grant, Person } from "../api/types";
-import { useActivity, useChange, useDevices, useGrants, useResources, useRevokeGrant, soonestFirst } from "../lib/queries";
+import { toast } from "../components/Toast";
+import { hasDoor, useMode } from "../lib/mode";
+import { useActivity, useChange, useDevices, useGrants, useLocal, useResources, useRevokeGrant, soonestFirst } from "../lib/queries";
+import { isLinked, placeOf } from "../lib/resources";
+import { folderName } from "../lib/server";
 import { ago, pie, timeLeft } from "../lib/time";
 import { useNow } from "../lib/useTick";
-import { FILE_ACTION_WORDS, deviceState, nameOf, reachable, upperFirst } from "../lib/words";
+import { FILE_ACTION_WORDS, LINKED_ACTION_WORDS, deviceState, nameOf, reachable, upperFirst } from "../lib/words";
 import { Avatar, Dot, Pie, Thing } from "../ui/marks";
 import { CustomAction } from "../ui/CustomAction";
-import { BackLink, Empty, Failed, StopButton, Switch } from "../ui/parts";
+import { BackLink, Empty, Failed, SecondButton, StopButton, Switch } from "../ui/parts";
 import { Sentence } from "../ui/Sentence";
 
 export function ResourcePage() {
@@ -27,6 +33,12 @@ export function ResourcePage() {
   const lately = useActivity({ resource: id, state: "allowed,denied,lapsed,ran,failed", limit: 5 }).data?.items ?? [];
   const flip = useChange((v: { action: string; on: boolean }) => api.switchAction(id, v.action, v.on));
   const { revoke, isGone, withGone } = useRevokeGrant<Grant>();
+  const local = useLocal(hasDoor(useMode())).data;
+  const navigate = useNavigate();
+  const unlink = useChange((_name: string) => api.unlinkFolder(id), (_r, name) => {
+    toast(`Unlinked ${name}.`, "ok");
+    navigate("/resources");
+  });
   if (resources.error) return <Failed error={resources.error} />;
   if (!list) return null;
 
@@ -42,6 +54,9 @@ export function ResourcePage() {
   const d = devices?.find((x) => x.id === r.device.id);
   const up = reachable(d);
   const setup = r.setup ?? null; // an older server sends none
+  const linked = isLinked(r);
+  const place = placeOf(r, local?.links); // "" but on the Mac that holds it
+  const hop = local && local.device.id === r.device.id ? folderName(local.hop_folder) : "hop-shared";
   // one entry per person, each with the actions they hold here
   const holders: { person: Person; grants: Grant[] }[] = [];
   for (const g of withGone(grants).sort(soonestFirst)) {
@@ -57,8 +72,12 @@ export function ResourcePage() {
         <div className="detail-head">
           <Thing r={r} big />
           <div className="detail-title">
-            <h1 className="h1 room-h">{r.name}</h1>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px" }}>
+              <h1 className="h1 room-h">{r.name}</h1>
+              {linked && <span className="pill down">Linked folder</span>}
+            </div>
             <span>{r.about}</span>
+            {place && <span>Shared from {place}.</span>}
           </div>
           <span className={"pill" + (up ? "" : " down")}>
             <Dot up={up} />
@@ -86,10 +105,20 @@ export function ResourcePage() {
                   <div className="act-body">
                     {r.kind === "custom" ? (
                       <CustomAction a={a} s={setup?.actions.find((x) => x.name === a.name)} server={setup?.server_words} callOpen={false} />
-                    ) : <p>{FILE_ACTION_WORDS[a.name] ?? a.gives_words}</p>}
+                    ) : <p>{(linked ? LINKED_ACTION_WORDS : FILE_ACTION_WORDS)[a.name] ?? a.gives_words}</p>}
                   </div>
                 </div>
               ))}
+              {linked && (
+                <div>
+                  <div className="act-head plain">
+                    <span className="act-name" style={{ color: "var(--meta)" }}>Write</span>
+                  </div>
+                  <div className="act-body">
+                    <p>Not for a linked folder. To allow write, copy it into {hop}</p>
+                  </div>
+                </div>
+              )}
             </div>
             {r.kind === "folder" && <p className="note" style={{ fontSize: 13 }}>A folder is one thing. Whatever is inside comes with it.</p>}
             {setup ? (
@@ -99,6 +128,12 @@ export function ResourcePage() {
               </>
             ) : (
               <p className="note">{r.kind === "custom" ? "Prompts stay on this device." : "Its path stays on this device."}</p>
+            )}
+            {place && (
+              <div className="step-acts" style={{ gap: "8px 14px", marginTop: 14 }}>
+                <SecondButton disabled={unlink.isPending} onClick={() => unlink.mutate(r.name)}>Unlink</SecondButton>
+                <span className="small-meta">hop stops sharing it and its grants end.</span>
+              </div>
             )}
           </div>
 

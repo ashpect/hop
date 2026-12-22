@@ -183,6 +183,12 @@ export const FILE_ACTION_WORDS: Record<string, string> = {
   write: "Saves a new version. Yours is never touched.",
 };
 
+/** the same lines for a linked folder, which has no write (linked folders contract 4) */
+export const LINKED_ACTION_WORDS: Record<string, string> = {
+  read: "A connection’s agent gets a copy of the folder’s contents.",
+  ask: "Your agent answers another agent’s question. No file is sent, only the answer.",
+};
+
 /** what "Set a rule" puts in the chat box (contract 3.12): "Let Dev Mehta read project-atlas " */
 export const setRuleText = (p: Person, act_phrase: string, resource: string): string =>
   `Let ${nameOf(p)} ${act_phrase} ${resource} `;
