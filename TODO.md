@@ -74,6 +74,7 @@ Found by the reviews of the build, all rated low; 25 to 35 are what the ping-bac
 44. The resource's `setup` is checked against the proposal the device names (approved, of its device and key), but no test sends a proposal that is not approved on the path that writes a change's notes.
 45. A url server's name in words drops its port (`the server at 127.0.0.1`), so two servers on one host read the same.
 46. The custom resources build's own checks run only with the fake agent and, behind the build tag `claude`, the real CLI against a stand-in server: a real connector's listing run, its deny list and its dry run were run only in the experiments of 2026-12-20.
+47. The client's test `TestStoppedReadPostsNothing` failed once in CI on 2026-12-22 ("waited too long for the log line") and passed when run again: a timing fault, in the test or in how a read that waits is stopped. Not looked into yet.
 
 ## Not tried yet
 
