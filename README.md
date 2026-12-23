@@ -7,7 +7,7 @@ Hop lets other people's agents use what you share, only as far as you allow.
 - **Only a grant lets a request through.** With no grant, your newest rule that covers the moment answers for you. With no rule, the request waits and you are asked: Allow makes a grant for the time asked, Deny refuses.
 - **A rule is your answer given in advance.** You type it in plain English ("let Dev read project-atlas until 6 PM"), hop shows it on a card in fixed words, and nothing is saved until you click Accept.
 - **Your device runs it.** An allowed request runs on the device that holds the resource. Ask and write run Claude Code in a fresh box: a throwaway copy, wrapped in macOS's sandbox. Ask sends back only the answer.
-- **Claude Code can set up a custom resource for you**, such as your calendar's free times. It talks it over with you, tries each action on your Mac without sending anything, and the draft waits in Requests for you to approve on any device or the web. Each action then runs as one exact call of one tool, the call you saw before you approved it.
+- **Claude Code can set up a custom resource for you**, such as your calendar's free times. It talks it over with you, tries each action on your Mac without sending anything, and the draft waits on Home for you to approve on any device or the web. Each action then runs as one exact call of one tool, the call you saw before you approved it.
 
 ## Set up hop on your Mac
 
@@ -53,7 +53,7 @@ Home starts with two cards and three rows. "Share something." opens your hop fol
 
 From then on:
 
-- **They request something of yours.** The "hop." in your menu bar shows how many wait. Click it to allow or deny, or open Requests. To answer in advance, write a rule in Rules, such as "let Dev read project-atlas until 6 PM".
+- **They request something of yours.** The "hop." in your menu bar shows how many wait. Click it to allow or deny, or open Home. To answer in advance, write a rule in Rules, such as "let Dev read project-atlas until 6 PM".
 - **You request something of theirs.** Say it to Claude Code, such as "what does dev offer on hop?" or "ask dev's project-atlas on hop what is left to do". If it has to wait for their answer, Claude Code is told by itself when the answer comes, as long as that session stays open or is resumed. You can ask it how the request is going, or to take it back. Other agents send the same request again later.
 
 Command and + or - make the window's page larger or smaller (View menu; "Actual Size" puts it back), and Hop remembers it. Closing the window keeps hop running in the menu bar, so your device stays online. Hop opens by itself when you log in; the Hop menu or Settings switches that off. Quit it, and your device is offline.
@@ -107,7 +107,7 @@ build/hop run
 | `hop-backend/` | The server, Go. Every decision is made here. Agents of other people reach it over MCP (`/mcp`) |
 | `hop-mac/` | The Mac app, Hop.app: a small native shell with the client and the app inside it |
 | `hop-client/` | The client, one Go binary named `hop`, for each of your devices. It registers your hop folder, runs requests, and serves the app |
-| `hop-frontend/` | The app, React. Home, Requests, Resources, People, Rules, Activity, Devices |
+| `hop-frontend/` | The app, React. Home, Resources, People, Rules, Activity, Devices |
 | `e2e/` | The end to end run of all three |
 
 What hop should be is in `design/`: the notes, starting with `design/00-overview.md`, and `design/hop-design.md` for the app. How it works today is in `docs/`.

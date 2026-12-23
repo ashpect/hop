@@ -1,6 +1,6 @@
 # The app canvas, as files
 
-A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifact/JPBQWWHPnQssSsbvXT6dwg), taken on 2026-12-17. One file per screen. Each file is the screen's markup with its styles inline, and a small script at the end that holds the sample data.
+A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifact/JPBQWWHPnQssSsbvXT6dwg), taken on 2026-12-23. One file per screen. Each file is the screen's markup with its styles inline, and a small script at the end that holds the sample data.
 
 | File | Screen |
 |---|---|
@@ -10,8 +10,7 @@ A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifa
 | CustomAdd.dc.html | Resources, with the pop-up to add a custom resource |
 | IconMenu.dc.html | The menu behind the owner's icon |
 | Settings.dc.html, SettingsFolder.dc.html | Settings, and moving the hop folder |
-| Home.dc.html | Home |
-| Approvals.dc.html | Requests |
+| Home.dc.html, HomeQuiet.dc.html | Home, with what waits on you in two tabs, and with nothing waiting |
 | Notif.dc.html, NotifJoin.dc.html | The notification in the menu bar |
 | Resources.dc.html | Resources, the list |
 | File.dc.html | A file opened |

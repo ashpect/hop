@@ -9,11 +9,11 @@ Read it before drawing or changing any hop screen.
 
 | | |
 |---|---|
-| Status | Every room is designed and approved. Onboarding, Settings, the icon's menu and the learn pages were approved on 17 December 2026. |
+| Status | Every room is designed and approved. Onboarding, Settings, the icon's menu and the learn pages were approved on 17 December 2026. Home took the Requests room in on 23 December 2026. |
 | Source of truth for pixels | The design canvas "hop · the app", page "Main" (32 screens). This document explains it; where the two disagree, the canvas wins and this document should be corrected. |
 | Source of truth for behaviour | The product notes `00-overview.md` to `04-design.md`. A design never changes what the product does. Where a screen needs behaviour the notes do not have, record it as a backend need, do not assume it. |
 | Scope | The owner's desktop app and the menu bar notification. Not covered: phone screens, the asker's side, the landing page, groups. |
-| Last updated | 17 December 2026 |
+| Last updated | 23 December 2026 |
 
 ---
 
@@ -163,7 +163,8 @@ client-notes.md". Keep the word the request card used when the same fact reappea
 | Use | Not |
 |---|---|
 | action | permission, scope |
-| Requests (the room), request | approvals, pending hops |
+| request; "Waiting on you" (where requests wait, on Home) | approvals, pending hops, a Requests room |
+| live grant, "Live grants" (what is open now, on Home) | "things are open", "Open now" |
 | Allow / Deny (a person's request), Approve / Review (an agent's own request) | Accept, Reject, Yes, No |
 | Revoke, then "Revoked" with "Undo" | Remove access, Cancel |
 | once | a number such as "1" |
@@ -212,7 +213,7 @@ gradients or elevation. Colour is used only for meaning.
 | Body | `#55493A` | Running text, section labels |
 | Meta | `#756A5C` | Times, secondary facts, table headers. Never use lighter text than this. |
 | Accent | `#B04E26`, darker `#8F3E1D` | Links, the current menu underline, the logo dot. The darker tone for link text on paper. |
-| Waiting (amber) | fill `#FBF4E3`, border `#EBDDBC`, pale `#F8EDD3`, text `#7E5A10`, dot `#C08A22` | A request card, the Requests badge, anything that needs the owner |
+| Waiting (amber) | fill `#FBF4E3`, border `#EBDDBC`, pale `#F8EDD3`, text `#7E5A10`, dot `#C08A22` | A request card, the count on Home in the menu, anything that needs the owner |
 | Live (green) | `#3E7A52`, text `#2E5C3E`, pill fill `#E9F1E7`, soft fill `#F0F5EC`, border `#D9E4D4` | Online, connected, answered, a healthy pie |
 | Stop (red) | `#A33D2E` | Deny, Revoke, an action held off until approved |
 | Sentence underline | `#8C8171` | The thin underline that marks sentence parts |
@@ -278,9 +279,9 @@ The serif carries voice (headings, the action word, quotes). Do not set long tex
 Reuse these. A screen that needs something not listed here should first try to be built from them.
 
 ### 5.1 Top menu
-Logo, then the rooms in fixed order: Home, Requests, Resources, People, Rules, Activity, Devices.
-The current room is ink, weight 600, with a 2px accent underline. Requests carries an amber count
-badge when something waits, and no badge at zero. At the right: the status pill and the owner's
+Logo, then the rooms in fixed order: Home, Resources, People, Rules, Activity, Devices.
+The current room is ink, weight 600, with a 2px accent underline. Home carries an amber count
+badge when something waits (the people's requests and the agents' own), and no badge at zero. At the right: the status pill and the owner's
 avatar. The menu is identical on every screen.
 
 **Status pill.** A green pill that reads "N devices", N being the devices online now. It links to
@@ -296,7 +297,7 @@ While it is open the mark carries an accent ring.
 ### 5.2 The marked sentence
 Who, resource and time: bold ink with a 1px underline, offset 4px, colour `#8C8171`. The action:
 serif italic with the same underline. Joining words: regular weight, body colour, no underline.
-In quiet lists (Lately, Answered today) the same parts are bold or italic without the underline.
+In quiet lists (Lately) the same parts are bold or italic without the underline.
 The underline marks parts of a sentence. It is not a link style.
 
 ### 5.3 Buttons and links
@@ -306,7 +307,7 @@ The underline marks parts of a sentence. It is not a link style.
 | Main | White pill, 1.5px ink outline, ink text | Allow, Approve, Accept, Send, Connect |
 | Second | White pill, 1px control outline | Review, Edit, Disconnect, Rename |
 | Stop | Red text, no box | Deny, Revoke, Remove |
-| Link | Accent text, weight 600, no underline | "Set a rule", "All requests", "Your rule", back links, "Show all" |
+| Link | Accent text, weight 600, no underline | "Set a rule", "All activity", "Your rule", back links, "Show all" |
 
 - No black filled buttons anywhere. A solid ink button was judged too heavy for a page whose
   main act is a careful yes.
@@ -324,8 +325,9 @@ question in serif italic under the meta line. An agent's own request uses the sq
 the buttons Approve and Review.
 
 - No time picker, no level control, no explanation text.
-- Answering makes the card leave. The decision appears as a sentence in "Answered today" and in
-  Activity. There is no receipt state on the card.
+- Answering makes the card leave. The decision appears as a sentence in "Lately" and in
+  Activity, and an allow as a line under "Live grants" with its Revoke. There is no receipt state
+  on the card.
 - "Set a rule" opens the Rules room.
 
 ### 5.5 Open access line
@@ -384,42 +386,50 @@ waits on you." "Nothing is shared yet." No illustrations.
 For each room: what it is for, what it holds, and the decisions that shaped it.
 
 ### 6.1 Home
-**Job:** answer the owner's four questions in one look, and let them answer the most urgent
-request without leaving.
+**Job:** answer the owner's four questions in one look, and be the one place where the owner
+says yes or no.
 
-- Heading "Good evening, Maya." and one line: "6 requests wait on you. 4 things are open."
-- Main column: "Waiting on you · 6" with the first two request cards (answerable in place), then
-  a line of small avatars and "4 more"; link "All requests". Then "Open now · 4": the open access
-  lines, soonest to close first; link "People".
+- Heading "Good evening, Maya." and one line: "6 requests wait on you. 4 live grants."
+- Main column: "Waiting on you · 6". While something waits it has two tabs, "From people 4" and
+  "From your agents 2", and opens on the one that has requests. Each shows its first two cards
+  (answerable in place), then a line with "2 more" and "Show all", which opens the rest in place
+  ("Show fewer" closes it). With nothing waiting there are no tabs, only "Nothing waits on you."
+- Then "Live grants · 4": the open access lines, soonest to close first; link "People". Empty:
+  "No live grants." Then the three learn rows (6.11).
 - Right column, unboxed: "Lately" (four sentences, link "All activity") and "Your devices" (dot,
   name, state; link "Devices").
 
 Decisions and reasons:
 - Home is built only from pieces of the other rooms. An earlier round of six original concepts
   was rejected; the single idea that survived was showing what is open by when it closes.
-- Home never repeats a whole room. It shows a few lines of each thing and links in.
+- Home shows a few lines of each thing and links in. Requests are the exception since 23
+  December 2026: every one of them is answered here.
 - A time-line of bars and a one-line-per-room index were drawn as alternatives. The chosen layout
   won because the owner can act from it and see exposure in the same look.
 - The answer-check block (reviewing an agent's drafted answer before it leaves) is not shown.
   Per-answer approval is not part of the current product.
+- "Live grants" replaced "Open now", and "4 live grants." replaced "4 things are open.": "4 things
+  are open is weird".
 
-### 6.2 Requests
-**Job:** the one place where the owner says yes or no.
+### 6.2 Requests, now a part of Home
+The Requests room is gone since 23 December 2026: "requests page is a bit redundant". Home's
+"Waiting on you" already showed the requests, so it now shows all of them, and the menu's amber
+count moved to Home.
 
-- Heading "Waiting on you." and the line "Nothing runs until you answer."
-- "From people · N": request cards, newest first. "From your agents · N": the agents' own
-  requests (add a resource, change one), with Approve and Review.
-- Right column: "Answered today" (the owner's and the rules' decisions as sentences, each allow
-  with time left and Revoke) and one dashed note that offers a rule for repeated asks.
+- Two ways were drawn (canvas page "Home takes Requests · experiments"): the agents' requests
+  under the people's, or the two as tabs. The tabs were chosen.
+- "Answered today" is gone: "activity logs all". An allow shows under "Live grants" with its
+  Revoke, and every answer in "Lately" and in Activity.
+- The dashed note that offered a rule is gone: every card has "Set a rule".
 
-Decisions and reasons:
+Decisions about the card, which stand:
 - The card allows exactly what was asked. Time pickers, dials, escalation levels and "allow for
   longer" controls were all explored and removed. Standing or longer answers are rules.
 - Three card situations, one shape: a time was asked ("Allow | 1 hour"), once was asked
   ("Allow | once"), and an Ask, which adds the question.
 - An Ask card shows the question itself. Other actions show only who and what.
 - An answered card leaves the list. A post-decision state on the card was removed: the decision
-  already shows in "Answered today" and in Activity.
+  already shows in "Lately" and in Activity.
 - Decisions are listed as sentences. A terser log-like wording was tried and reverted.
 - Pending requests do not appear in the Resources list. Mixing "what needs me" into a glance of
   "what I share" was confusing.
@@ -558,7 +568,7 @@ Decisions and reasons:
 - Joining uses the same request pattern as everything else, so the owner learns one way to say
   yes.
 - There is no "add resource" on a device. Resources are added in Resources, or registered by an
-  agent and approved in Requests.
+  agent and approved on Home.
 
 ### 6.8 Onboarding
 **Job:** set hop up in four small steps, one thing on each, with nothing shared by any of them.
@@ -617,7 +627,7 @@ at the top right.
 
 Decisions and reasons:
 - The rows stand under the two cards of the first Home. Once hops come, they go to the end of
-  Home, under "Open now". When they leave for good is not decided.
+  Home, under "Live grants". When they leave for good is not decided.
 - Read, ask and write are explained once, on the first page. The hop page uses ask only.
 - The steps are made of the app's own pieces (the request card, the switch, the marked sentence),
   so a new owner meets the real thing first as a picture. "Read" and "ask" are used there only as
@@ -633,12 +643,12 @@ Decisions and reasons:
 |---|---|---|
 | Any screen | Menu item | That room |
 | Any screen | Status pill "N devices" | Devices |
-| Home | "All requests", "4 more", Review | Requests |
-| Home, Requests, Person, Exchange | "Set a rule" | Rules |
+| Home | "Show all" under the cards; a tab | The rest of the cards, in place; the other kind of request |
+| Home, Person, Exchange | "Set a rule" | Rules |
 | Any decision line | "Your rule" | Rules |
 | Home | "People", "All activity", "Devices" | People, Activity, Devices |
 | Resources list | A resource name | Its resource page |
-| Resource page | "‹ Resources"; "See what changed" | Resources; Requests |
+| Resource page | "‹ Resources"; "See what changed" | Resources; Home |
 | People list | A row | The person page |
 | Person page | A line in "Hops" | Activity |
 | Activity | "See details" on an opened row | The exchange page |
@@ -648,7 +658,7 @@ Decisions and reasons:
 | Home | The three "i" rows | The learn pages |
 | Learn pages | The button at the end | The next page; People; Resources with the pop-up |
 | Settings | This Mac's row | Its page in Devices |
-| Notification | "Open hop", the agents line | Requests |
+| Notification | "Open hop", the agents line | Home |
 
 State does not carry between screens in the prototype: answering on one screen does not change
 the counts on another.
@@ -658,7 +668,7 @@ the counts on another.
 ## 8. Behaviour
 
 - **Answer in place.** Allow, Deny and Approve remove the card, add the decision sentence to the
-  top of "Answered today", and lower every count that included it (section label, menu badge,
+  top of "Lately" (an allow also adds a line to "Live grants"), and lower every count that included it (section label, menu badge,
   heading line). When the last card leaves, the quiet empty line shows.
 - **Revoke is reversible for a moment.** The line dims, reads "Revoked", and offers "Undo".
 - **Accepting a rule** folds the composer back, puts the rule on top with a green strip stating
@@ -696,11 +706,12 @@ Use exactly this on every screen. The clock is 5:13 PM, Thursday 10 December.
   Uber, 2 hours (14m). Priya Nair, read event titles on Calendar, once (31m). Aditya Rao, ask
   about client-notes.md, once (40m), with the question "What is client A's timeline?". Hermes,
   change Uber. Claude Code, add Notion.
-- **Open now, 4:** Aditya Rao, read event titles on Calendar, 47m remaining, by a rule. Priya
+- **Live grants, 4:** Aditya Rao, read event titles on Calendar, 47m remaining, by a rule. Priya
   Nair, get ride status on Uber, 23h remaining. Ashish Gupta, ask about client-notes.md, 6 days
   remaining. Aditya Rao, find a free slot on Calendar, forever, by a rule.
-- **Answered today:** allowed Priya Nair (Uber), a rule allowed Aditya Rao (Calendar, 2:36 PM),
-  denied Dev Mehta write on project-atlas (11:02 AM).
+- **Lately:** Priya Nair got ride status from Uber (5:02 PM), Ashish Gupta asked about
+  client-notes.md (4:47 PM), a rule allowed Aditya Rao (Calendar, 2:36 PM), denied Dev Mehta write
+  on project-atlas (11:02 AM).
 - **Rules:** 10 active, 15 ended. The next to end is Aditya's on Calendar at 6 PM today.
 - **Activity today:** 4 answered, 2 did not go through. Hop in 8, Hop out 3.
 
@@ -741,8 +752,8 @@ These are known. Do not copy them as if they were decisions.
    Home still show "no end" in the time column, and the fixed rule sentence reads "with no end"
    because it comes from the product notes. The labels should become "forever"; the fixed
    sentence changes only if the notes change.
-2. **Underlined links.** "Your rule" in Requests and "Write a rule" are still underlined. The
-   rule (5.3) says they should not be.
+2. **Underlined links.** "Your rule" was still underlined in the old Requests frame. The rule
+   (5.3) says it should not be.
 3. **Filled buttons from before the rule.** "Add resource" on Resources and "Approve" on the
    resource page are still solid ink. They should become the main white pill.
 4. **Dead ends in the prototype.** The Home server and iPhone rows, a rule card, "Review", "Add
@@ -756,7 +767,8 @@ These are known. Do not copy them as if they were decisions.
    filtering by device; several actions in one rule.
 7. **Undecided:** whether "on" for a resource means switched on or held by someone.
 8. **Wording drafted during prototyping, not reviewed:** "once · just now", "You approved Hermes
-   to change Uber", the empty lines in Requests, and "found on this Mac" on the added agent rows.
+   to change Uber", the empty lines of the two tabs on Home, and "found on this Mac" on the added
+   agent rows.
 
 ---
 

@@ -737,7 +737,7 @@ curl -s "$HOP/api/v1/client/proposals?ids=x" -H "Authorization: Bearer $MAYA"
 # this route is for a device      (403)
 ```
 
-The owner sees it in Requests, under "From your agents":
+The owner sees it on Home, under "From your agents":
 
 ```bash
 curl -s $HOP/api/v1/requests -H "Authorization: Bearer $MAYA" | jq -c '.proposals'
@@ -864,7 +864,7 @@ curl -s $HOP/api/v1/requests -H "Authorization: Bearer $MAYA" | jq --arg id "$TA
 # 0
 ```
 
-The card has left Maya's Requests. Her Allow or Deny on it, from a page opened before, answers 409 `The request was taken back.`
+The card has left Maya's Home. Her Allow or Deny on it, from a page opened before, answers 409 `The request was taken back.`
 
 **A result that comes by itself.** Dev's ask, the same as before, is a new request, since its result was fetched. It runs at once on the grant of 7 days: the task answers at once, and its result comes when the MacBook has answered.
 

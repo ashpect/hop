@@ -83,6 +83,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PR1 to PR3 | Proposed lines from the reviews | see each |
 | PT1 to PT12 | Proposed lines from the ping-back build | see each |
 | PCR1 to PCR12 | Proposed lines from the custom resources build | see each |
+| PHR1 to PHR4 | Proposed lines from the build that put Requests into Home | see each |
 
 ## 1. Assumptions
 
@@ -1278,3 +1279,31 @@ Line numbers as of 2026-12-20. Each is from this build; "As it is" is copied fro
 - As it is: "| Owner's agent | The owner's device | Does the thinking in a run when the client invokes it. Sends the owner's own requests to other people | Switches an action on. Only the owner does that |"
 - Proposed: "| Owner's agent | The owner's device | Does the thinking in a run when the client invokes it. Sends the owner's own requests to other people. Proposes custom resources on its own device, through hop-device | Switches an action on, or approves its own proposal. Only the owner does that |"
 - Why: ACR1 and ACR13.
+
+### From the build that put Requests into Home (2026-12-23)
+
+Your words: "we could collapse the home and requests page", "Answered today, is not needed as activity logs all", "4 things are open is weird. write x live grants", "same with open now, just use live grants". The app has no Requests room any more. Home's "Waiting on you" holds every request, in two tabs ("From people", "From your agents"), and "Open now" reads "Live grants" (`hop-design.md` 6.1 and 6.2). The notes still name the old room and the old words.
+
+**PHR1. The app's rooms.**
+- Note: `00-overview.md` line 123, and `03-client-execution.md` line 33.
+- As it is: "The app: Home, Requests, Resources, People, Rules, Activity, Devices." and "The rooms: Home, Requests, Resources, People, Rules, Activity, Devices."
+- Proposed: the same lists without "Requests".
+- Why: the room is gone.
+
+**PHR2. "Open now" is "Live grants".**
+- Note: `00-overview.md` lines 53, 89 and 96 (decisions 36, 21 and 25), and `04-grants.md` lines 118 and 127.
+- As it is: "under "Open now" on Home", ""Open now" on Home lists grants only.", "such as "Open now" on Home", ""Open now": every live grant, the soonest to end first, each with Revoke", ""Open now" lists grants only."
+- Proposed: the same sentences with "Live grants" in place of "Open now".
+- Why: your word for it. What each decision says does not change.
+
+**PHR3. Where a request that waits shows.**
+- Note: `04-grants.md` line 63, and lines 118 and 119 (the table of what each room shows).
+- As it is: "It shows in Requests, on Home, on the person's page, and in the notification on every device." and the rows "Home | "Waiting on you": what the owner has to answer. ..." and "Requests | "From people", "From your agents", and "Answered today"".
+- Proposed: "It shows on Home, on the person's page, and in the notification on every device." and one row: "Home | "Waiting on you": what the owner has to answer, as "From people" and "From your agents". "Live grants": every live grant, the soonest to end first, each with Revoke".
+- Why: Home is where the owner answers, and "Answered today" is gone: an allow shows under "Live grants", every answer in "Lately" and in Activity.
+
+**PHR4. Where an agent's draft waits.**
+- Note: `02-resources.md` line 222, and `05-onboarding.md` line 117 (open point 4).
+- As it is: "The draft waits in Requests under "From your agents"" and "Requests has "From people" and "From your agents", and People has "Connect a person"."
+- Proposed: "The draft waits on Home under "From your agents"" and "Home has "From people" and "From your agents", and People has "Connect a person"."
+- Why: the same list, in its new place.

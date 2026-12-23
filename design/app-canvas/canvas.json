@@ -20,23 +20,67 @@
    "x": 0,
    "y": 10667
   },
-  "Approvals.dc.html": {
+  "ActivityExchange.dc.html": {
    "expand": "fill",
-   "h": 1327,
+   "h": 920,
    "is_interactive": true,
-   "title": "Requests",
+   "title": "Activity · one exchange, opened",
    "w": 1280,
-   "x": 0,
-   "y": 3420
+   "x": 1360,
+   "y": 10667
+  },
+  "CustomAdd.dc.html": {
+   "expand": "fill",
+   "h": 800,
+   "is_interactive": true,
+   "title": "Resources, empty · add a custom resource",
+   "w": 1280,
+   "x": 10880,
+   "y": -3300
+  },
+  "CustomLearn.dc.html": {
+   "expand": "fill",
+   "h": 900,
+   "is_interactive": true,
+   "title": "Learn 3 · custom resources",
+   "w": 1280,
+   "x": 9520,
+   "y": -3300
+  },
+  "Device.dc.html": {
+   "expand": "fill",
+   "h": 820,
+   "is_interactive": true,
+   "title": "Devices · a device opened",
+   "w": 1280,
+   "x": 1360,
+   "y": 12527
+  },
+  "DeviceAdd.dc.html": {
+   "expand": "fill",
+   "h": 560,
+   "title": "Devices · add a device",
+   "w": 1280,
+   "x": 2720,
+   "y": 12527
   },
   "Devices.dc.html": {
    "expand": "fill",
    "h": 660,
+   "is_interactive": true,
    "title": "Devices · the list",
    "w": 1280,
    "x": 0,
-   "y": 12527,
-   "is_interactive": true
+   "y": 12527
+  },
+  "DevicesJoin.dc.html": {
+   "expand": "fill",
+   "h": 760,
+   "is_interactive": true,
+   "title": "Devices · a device waiting to join",
+   "w": 1280,
+   "x": 4080,
+   "y": 12527
   },
   "File.dc.html": {
    "expand": "fill",
@@ -49,12 +93,30 @@
   },
   "Home.dc.html": {
    "expand": "fill",
-   "h": 1000,
-   "title": "Home",
+   "h": 1245,
+   "is_interactive": true,
+   "title": "Home · with what waits on you",
    "w": 1280,
    "x": -67,
-   "y": -290,
-   "is_interactive": true
+   "y": -290
+  },
+  "HopLearn.dc.html": {
+   "expand": "fill",
+   "h": 1125,
+   "is_interactive": true,
+   "title": "Learn 2 · how a hop works, in and out",
+   "w": 1280,
+   "x": 8160,
+   "y": -3300
+  },
+  "IconMenu.dc.html": {
+   "expand": "fill",
+   "h": 1000,
+   "is_interactive": true,
+   "title": "The menu behind your icon",
+   "w": 1280,
+   "x": 0,
+   "y": -1890
   },
   "Main.dc.html": {
    "expand": "fill",
@@ -69,19 +131,82 @@
    "expand": "fill",
    "h": 603,
    "is_interactive": true,
-   "title": "Requests · the notif in the menu bar",
+   "title": "The notif in the menu bar",
    "w": 1280,
    "x": 1360,
    "y": 3420
   },
+  "NotifJoin.dc.html": {
+   "expand": "fill",
+   "h": 640,
+   "is_interactive": true,
+   "title": "Devices · the join ask in the notif",
+   "w": 1280,
+   "x": 5440,
+   "y": 12527
+  },
+  "OnbAgent.dc.html": {
+   "expand": "fill",
+   "h": 800,
+   "is_interactive": true,
+   "title": "Onboarding 3 · connect your agent",
+   "w": 1280,
+   "x": 2720,
+   "y": -3300
+  },
+  "OnbFolder.dc.html": {
+   "expand": "fill",
+   "h": 800,
+   "is_interactive": true,
+   "title": "Onboarding 2 · your hop folder",
+   "w": 1280,
+   "x": 1360,
+   "y": -3300
+  },
+  "OnbHome.dc.html": {
+   "expand": "fill",
+   "h": 800,
+   "is_interactive": true,
+   "title": "The first Home, after onboarding",
+   "w": 1280,
+   "x": 5440,
+   "y": -3300
+  },
+  "OnbHomeHops.dc.html": {
+   "expand": "fill",
+   "h": 930,
+   "is_interactive": true,
+   "title": "Home once hops come · the learn rows move down",
+   "w": 1280,
+   "x": 12240,
+   "y": -3300
+  },
+  "OnbReady.dc.html": {
+   "expand": "fill",
+   "h": 800,
+   "is_interactive": true,
+   "title": "Onboarding 4 · you are set",
+   "w": 1280,
+   "x": 4080,
+   "y": -3300
+  },
+  "People.dc.html": {
+   "expand": "fill",
+   "h": 720,
+   "is_interactive": true,
+   "title": "People · the list",
+   "w": 1280,
+   "x": 0,
+   "y": 5447
+  },
   "Person.dc.html": {
    "expand": "fill",
    "h": 1380,
+   "is_interactive": true,
    "title": "People · a person opened",
    "w": 1280,
    "x": 1360,
-   "y": 5447,
-   "is_interactive": true
+   "y": 5447
   },
   "ResourceCalendar.dc.html": {
    "expand": "fill",
@@ -102,192 +227,67 @@
    "y": 1530
   },
   "Rules.dc.html": {
-   "x": 0,
-   "y": 7527,
-   "w": 1280,
+   "expand": "fill",
    "h": 1100,
+   "is_interactive": true,
    "title": "Rules · at rest",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "ActivityExchange.dc.html": {
-   "x": 1360,
-   "y": 10667,
    "w": 1280,
-   "h": 920,
-   "title": "Activity · one exchange, opened",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "People.dc.html": {
    "x": 0,
-   "y": 5447,
-   "w": 1280,
-   "h": 720,
-   "title": "People · the list",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "Device.dc.html": {
-   "x": 1360,
-   "y": 12527,
-   "w": 1280,
-   "h": 820,
-   "title": "Devices · a device opened",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "DeviceAdd.dc.html": {
-   "x": 2720,
-   "y": 12527,
-   "w": 1280,
-   "h": 560,
-   "title": "Devices · add a device",
-   "expand": "fill"
-  },
-  "DevicesJoin.dc.html": {
-   "x": 4080,
-   "y": 12527,
-   "w": 1280,
-   "h": 760,
-   "title": "Devices · a device waiting to join",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "NotifJoin.dc.html": {
-   "x": 5440,
-   "y": 12527,
-   "w": 1280,
-   "h": 640,
-   "title": "Devices · the join ask in the notif",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "RulesTalking.dc.html": {
-   "x": 1360,
-   "y": 7527,
-   "w": 1280,
-   "h": 1460,
-   "title": "Rules · in a conversation",
-   "expand": "fill",
-   "is_interactive": true
+   "y": 7527
   },
   "RulesAll.dc.html": {
-   "x": 2720,
-   "y": 7527,
-   "w": 1280,
+   "expand": "fill",
    "h": 2440,
+   "is_interactive": true,
    "title": "Rules · all rules open",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "OnbFolder.dc.html": {
-   "x": 1360,
-   "y": -3300,
    "w": 1280,
-   "h": 800,
-   "title": "Onboarding 2 · your hop folder",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "OnbAgent.dc.html": {
    "x": 2720,
-   "y": -3300,
-   "w": 1280,
-   "h": 800,
-   "title": "Onboarding 3 · connect your agent",
-   "expand": "fill",
-   "is_interactive": true
+   "y": 7527
   },
-  "OnbReady.dc.html": {
-   "x": 4080,
-   "y": -3300,
-   "w": 1280,
-   "h": 800,
-   "title": "Onboarding 4 · you are set",
+  "RulesTalking.dc.html": {
    "expand": "fill",
-   "is_interactive": true
-  },
-  "OnbHome.dc.html": {
-   "x": 5440,
-   "y": -3300,
+   "h": 1460,
+   "is_interactive": true,
+   "title": "Rules · in a conversation",
    "w": 1280,
-   "h": 800,
-   "title": "The first Home, after onboarding",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "IconMenu.dc.html": {
-   "x": 0,
-   "y": -1890,
-   "w": 1280,
-   "h": 1000,
-   "title": "The menu behind your icon",
-   "expand": "fill",
-   "is_interactive": true
+   "x": 1360,
+   "y": 7527
   },
   "Settings.dc.html": {
-   "x": 1360,
-   "y": -1890,
-   "w": 1280,
-   "h": 800,
-   "title": "Settings",
    "expand": "fill",
-   "is_interactive": true
+   "h": 800,
+   "is_interactive": true,
+   "title": "Settings",
+   "w": 1280,
+   "x": 1360,
+   "y": -1890
   },
   "SettingsFolder.dc.html": {
-   "x": 2720,
-   "y": -1890,
-   "w": 1280,
+   "expand": "fill",
    "h": 800,
+   "is_interactive": true,
    "title": "Settings · moving the hop folder",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "CustomLearn.dc.html": {
-   "x": 9520,
-   "y": -3300,
    "w": 1280,
-   "h": 900,
-   "title": "Learn 3 · custom resources",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "CustomAdd.dc.html": {
-   "x": 10880,
-   "y": -3300,
-   "w": 1280,
-   "h": 800,
-   "title": "Resources, empty · add a custom resource",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "HopLearn.dc.html": {
-   "x": 8160,
-   "y": -3300,
-   "w": 1280,
-   "h": 1125,
-   "title": "Learn 2 · how a hop works, in and out",
-   "expand": "fill",
-   "is_interactive": true
+   "x": 2720,
+   "y": -1890
   },
   "ShareLearn.dc.html": {
    "expand": "fill",
-   "is_interactive": true,
-   "x": 6800,
-   "y": -3300,
-   "w": 1280,
    "h": 1020,
-   "title": "Learn 1 · concept of resource sharing"
-  },
-  "OnbHomeHops.dc.html": {
-   "expand": "fill",
    "is_interactive": true,
-   "x": 12240,
-   "y": -3300,
+   "title": "Learn 1 · concept of resource sharing",
+   "w": 1280,
+   "x": 6800,
+   "y": -3300
+  },
+  "HomeQuiet.dc.html": {
+   "x": 1293,
+   "y": -290,
    "w": 1280,
    "h": 880,
-   "title": "Home once hops come · the learn rows move down"
+   "title": "Home · nothing waiting",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "createdOnFiles": {
@@ -298,7 +298,34 @@
  "launch": {
   "view": "canvas"
  },
+ "noteOrder": [
+  "t1",
+  "t2",
+  "t3",
+  "t4",
+  "t5",
+  "t6",
+  "t7",
+  "s-onboarding",
+  "s-settings"
+ ],
  "notes": {
+  "s-onboarding": {
+   "h": 1285,
+   "kind": "section",
+   "name": "Onboarding",
+   "w": 13680,
+   "x": -80,
+   "y": -3380
+  },
+  "s-settings": {
+   "h": 1160,
+   "kind": "section",
+   "name": "Your icon, and Settings",
+   "w": 4160,
+   "x": -80,
+   "y": -1970
+  },
   "t1": {
    "kind": "title1",
    "maxW": 2640,
@@ -318,7 +345,7 @@
   "t3": {
    "kind": "title1",
    "maxW": 2640,
-   "text": "Requests",
+   "text": "The menu bar notification",
    "w": 240,
    "x": 0,
    "y": 3120
@@ -354,22 +381,6 @@
    "w": 240,
    "x": 0,
    "y": 12227
-  },
-  "s-onboarding": {
-   "kind": "section",
-   "x": -80,
-   "y": -3380,
-   "w": 13680,
-   "h": 1285,
-   "name": "Onboarding"
-  },
-  "s-settings": {
-   "kind": "section",
-   "x": -80,
-   "y": -1970,
-   "w": 4160,
-   "h": 1160,
-   "name": "Your icon, and Settings"
   }
  },
  "order": [
@@ -379,7 +390,6 @@
   "Action.dc.html",
   "ResourceCalendar.dc.html",
   "File.dc.html",
-  "Approvals.dc.html",
   "Notif.dc.html",
   "People.dc.html",
   "Person.dc.html",
@@ -404,7 +414,8 @@
   "CustomLearn.dc.html",
   "CustomAdd.dc.html",
   "ShareLearn.dc.html",
-  "OnbHomeHops.dc.html"
+  "OnbHomeHops.dc.html",
+  "HomeQuiet.dc.html"
  ],
  "pages": [
   {
