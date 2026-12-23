@@ -132,6 +132,10 @@ func writePrivate(path string, data []byte) error {
 		tmp.Close()
 		return err
 	}
+	if err := tmp.Sync(); err != nil { // whole on the disk before it takes the old one's place, also at a power cut
+		tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}

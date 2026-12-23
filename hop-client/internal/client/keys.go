@@ -10,10 +10,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -22,16 +25,20 @@ import (
 // of a deleted file to a new one, which would then have its grants.
 type fileID struct {
 	Ino  uint64 `json:"ino"`
-	Born int64  `json:"born"` // in nanoseconds; 0 on a disk that does not keep it
+	Born int64  `json:"born"` // in nanoseconds; 0 when the number says nothing, so the item is known by its name only
 }
 
 func idOf(info fs.FileInfo) fileID {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
+	if !ok || st.Ino > math.MaxInt64 { // FAT makes up the number of an empty file, another one at each mount
 		return fileID{}
 	}
 	return fileID{Ino: st.Ino, Born: st.Birthtimespec.Nano()}
 }
+
+// randomKey is the start of a key that is not a name; no item's name starts
+// with a dot.
+const randomKey = ".item-"
 
 // kept is an item of the hop folder as it was last seen.
 type kept struct {
@@ -48,19 +55,24 @@ type kept struct {
 // many programs save by making a new file and giving it the old name. A
 // known file under another name was renamed.
 //
-// ponytail: a file renamed, with a new file under its old name, all between
-// two looks (3 seconds, or while hop does not run) reads as such a save: the
-// new file keeps the resource, and the renamed one is a new resource.
+// ponytail: two things between two looks (3 seconds, or while hop does not
+// run) hide a rename. With a new file under the old name it reads as a save
+// with a backup: the new file keeps the resource. And a file also saved as a
+// new file has neither its name nor its number. The renamed one is then a new
+// resource.
 func giveKeys(held []kept, items []Item) []kept {
 	at := map[string]fileID{}  // the file each name has now
 	now := map[fileID]bool{}   // the files that are there now
 	known := map[fileID]bool{} // the files that were held
 	byName := map[string]int{}
 	for _, it := range items {
-		at[it.Name], now[it.id] = it.id, true
+		at[it.Name], now[it.id] = it.id, it.id.Born != 0
 	}
 	for i, k := range held {
-		known[k.fileID], byName[k.Name] = true, i
+		known[k.fileID] = k.Born != 0
+		if _, ok := byName[k.Name]; !ok { // what is there comes before what is gone
+			byName[k.Name] = i
+		}
 	}
 	taken := make([]bool, len(held))
 	take := func(it *Item, i int) { it.key, taken[i] = held[i].Key, true }
@@ -79,7 +91,7 @@ func giveKeys(held []kept, items []Item) []kept {
 	}
 	for n := range items { // a known file under another name
 		it := &items[n]
-		if it.key != "" || it.id.Born == 0 || !known[it.id] {
+		if it.key != "" || !known[it.id] {
 			continue
 		}
 		if find(func(k kept) bool { return k.Name == it.Name && !now[k.fileID] }) >= 0 {
@@ -100,24 +112,23 @@ func giveKeys(held []kept, items []Item) []kept {
 			take(&items[n], i)
 		}
 	}
-	// A new item's key is its name. Once some key is another name than its
-	// item's, a name could meet it (the server ignores case and accents), so
-	// from then on a new item gets a random key.
-	own := slices.ContainsFunc(items, func(it Item) bool { return it.key != "" && it.key != it.Name })
 	var gone []kept
 	for i, k := range held {
 		if !taken[i] {
 			gone = append(gone, k)
-			own = own || k.Key != k.Name
 		}
 	}
+	// A new item's key is its name. While some key is not the name of an item
+	// that is there, a name could meet it (the server ignores case and
+	// accents), so a new item then gets a random key.
+	own := len(gone) > 0 || slices.ContainsFunc(items, func(it Item) bool { return it.key != "" && it.key != it.Name })
 	next := make([]kept, 0, len(items)+len(gone))
 	for n := range items {
 		it := &items[n]
 		if it.key == "" {
-			it.key = it.Name
+			it.key = strings.TrimSpace(it.Name) // as the server keeps it
 			if own {
-				it.key = ".item-" + randomHex(8)
+				it.key = randomKey + randomHex(8)
 			}
 		}
 		next = append(next, kept{Key: it.key, Name: it.Name, fileID: it.id})
@@ -126,34 +137,46 @@ func giveKeys(held []kept, items []Item) []kept {
 }
 
 // keep gives the items their keys and writes down what changed, before the
-// server hears of it: a key it was told and hop forgot would be a new
-// resource at the next start. Only Once calls it.
-func (w *Watcher) keep(items []Item) error {
+// server hears of it, and gives the items that can be sent. When the file
+// cannot be written, one with a random key that is not in it waits: told to
+// the server and forgotten, it would be a new resource at the next start.
+// Like the store of the custom resources, a file that is there and cannot be
+// read sends nothing: with other keys every switch and grant would go. Only
+// Once calls it.
+func (w *Watcher) keep(items []Item) ([]Item, error) {
 	if w.held == nil && w.Keys != "" {
 		data, err := os.ReadFile(w.Keys)
+		if err == nil {
+			err = json.Unmarshal(data, &w.held)
+		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if err == nil && json.Unmarshal(data, &w.held) != nil {
-			slog.Warn("the keys of the hop folder's items could not be read; a renamed item is a new resource now", "file", w.Keys)
 			w.held = nil
+			return nil, fmt.Errorf("the keys of the hop folder's items: %w", err)
 		}
+		w.wrote = bytes.TrimSpace(data)
 	}
-	return w.hold(giveKeys(w.held, items))
+	if !w.hold(giveKeys(w.held, items)) {
+		items = slices.DeleteFunc(slices.Clone(items), func(it Item) bool {
+			return strings.HasPrefix(it.key, randomKey) && !bytes.Contains(w.wrote, []byte(it.key))
+		})
+	}
+	return items, nil
 }
 
-// hold keeps held, in the file when it changed.
-func (w *Watcher) hold(held []kept) error {
+// hold keeps held, and says whether the file has it too.
+func (w *Watcher) hold(held []kept) bool {
 	w.held = held
 	data, _ := json.Marshal(held)
-	if bytes.Equal(data, w.wrote) {
-		return nil
-	}
-	if w.Keys != "" {
+	if w.Keys != "" && !bytes.Equal(data, w.wrote) {
 		if err := writePrivate(w.Keys, append(data, '\n')); err != nil {
-			return err
+			if !w.unwritten { // said once, not on every look
+				slog.Warn("the keys of the hop folder's items could not be written; trying again", "err", err)
+			}
+			w.unwritten = true
+			return false
 		}
+		w.wrote = data
 	}
-	w.wrote = data
-	return nil
+	w.unwritten = false
+	return true
 }

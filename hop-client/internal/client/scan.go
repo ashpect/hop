@@ -177,18 +177,19 @@ type Watcher struct {
 	// them only while the watcher lives.
 	Keys string
 
-	look    sync.Mutex // one look at a time: the watcher's own, or the door's at once
-	kick    chan struct{}
-	mu      sync.Mutex
-	items   map[string]Item
-	ids     map[string]string     // the server's id of each key it took, from its last answer
-	counts  map[string]counted    // each linked folder's about line, by key; only Once uses it
-	held    []kept                // the hop folder's items, and those gone that the server may still have; only Once uses it
-	wrote   []byte                // held, as the file Keys has it
-	sent    []byte                // the list the server last took
-	took    []wire.ClientResource // the custom resources of that list
-	refused []byte                // the last list the server refused for a custom resource: not sent again
-	said    string                // that refusal, said once
+	look      sync.Mutex // one look at a time: the watcher's own, or the door's at once
+	kick      chan struct{}
+	mu        sync.Mutex
+	items     map[string]Item
+	ids       map[string]string     // the server's id of each key it took, from its last answer
+	counts    map[string]counted    // each linked folder's about line, by key; only Once uses it
+	held      []kept                // the hop folder's items, and those gone that the server may still have; only Once uses it
+	wrote     []byte                // held, as the file Keys has it
+	unwritten bool                  // the file could not be written, and that was said
+	sent      []byte                // the list the server last took
+	took      []wire.ClientResource // the custom resources of that list
+	refused   []byte                // the last list the server refused for a custom resource: not sent again
+	said      string                // that refusal, said once
 }
 
 // Run looks at the hop folder until ctx ends.
@@ -222,7 +223,8 @@ func (w *Watcher) Once(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := w.keep(items); err != nil {
+	there := len(items)
+	if items, err = w.keep(items); err != nil {
 		return err
 	}
 	var linked []Item
@@ -306,9 +308,7 @@ func (w *Watcher) Once(ctx context.Context) error {
 	w.mu.Lock()
 	w.sent, w.took, w.ids = data, extra, ids
 	w.mu.Unlock()
-	if err := w.hold(w.held[:len(items)]); err != nil { // the server let go of what is gone; the next look writes it again
-		slog.Warn("the keys of the hop folder's items could not be written", "err", err)
-	}
+	w.hold(w.held[:there]) // the server let go of what is gone
 	slog.Info("registered the hop folder", "resources", len(list))
 	return nil
 }

@@ -50,6 +50,11 @@ func TestResourceSync(t *testing.T) {
 	before := w.sync(w.mac, files("design-drafts"), []wire.ClientResource{file("resume-2026.pdf", "resume-2026.pdf"), file("client-notes.md", "notes-2026.md")}, calendar())
 	traded := w.sync(w.mac, files("design-drafts"), []wire.ClientResource{file("resume-2026.pdf", "notes-2026.md"), file("client-notes.md", "resume-2026.pdf")}, calendar())
 	check(t, "traded names", []any{traded[1].ID, traded[1].Name, traded[2].ID, traded[2].Name}, []any{before[1].ID, "notes-2026.md", before[2].ID, "resume-2026.pdf"})
+	// One that only carries its device's name keeps it when another of that
+	// name comes first in the list.
+	w.sync(w.mac, []wire.ClientResource{file("one", "project-atlas")}) // the Home server has the plain name
+	both := w.sync(w.mac, []wire.ClientResource{file("two", "project-atlas"), file("one", "project-atlas")})
+	check(t, "names that carry the device's", []any{both[0].Name, both[1].Name}, []any{"project-atlas (MacBook) 2", "project-atlas (MacBook)"})
 	w.sync(w.mac, renamed, calendar())
 	check(t, "the dropped action's grant", w.one(`SELECT end_reason FROM grants WHERE holder_id = ?`, w.p["dev"].id), "gone")
 	// The Home server drops its copy: it leaves the list.

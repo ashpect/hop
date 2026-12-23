@@ -1167,7 +1167,7 @@ func TestE2E(t *testing.T) {
 	step("CustomResource_HopMCP_AnswersClaudeCode", cr.hopMCP)
 	step("CustomResource_RefusedDraft_SaysWhy", cr.refusedDraft)
 	step("CustomResource_Proposed_WaitsInRequestsEverywhere", cr.proposed)
-	step("CustomResource_ApprovedOnAnotherDevice_RegisteredOff", cr.approved)
+	step("CustomResource_ApprovedOnAnotherDevice_RegisteredOn", cr.approved)
 	step("CustomResource_RunsWithTypedValues_GivesFields", cr.runs)
 	step("CustomResource_ValueOutsideTheLimits_Refused", cr.outsideLimits)
 	step("CustomResource_ChangeWaits_TheOldOneAnswers", cr.changeWaits)

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
@@ -33,6 +34,8 @@ func TestGiveKeys(t *testing.T) {
 		{"a new file while a renamed one is gone and the server may not know", "a.md:b.md=A", "a.md=X", "new"},
 		{"gone and back before the server knew", "a.md:b.md=A", "c.md=A", "a.md"},
 		{"a second name of the same file", "a.md:a.md=A", "a.md=A b.md=A", "a.md new"},
+		{"a second name of a file, while one of its first name is gone", "b.md:a.md=B a.md:a.md=A", "B.md=B a.md=B", "new b.md"},
+		{"a new file whose name is that of a gone one but for its case", "Notes.md:Notes.md=A", "notes.md=X", "new"},
 		{"one of two names of a file renamed", "a.md:a.md=A b.md:b.md=A", "a.md=A c.md=A", "a.md b.md"},
 	} {
 		var held []kept
@@ -67,9 +70,24 @@ func TestGiveKeys(t *testing.T) {
 	// A disk that does not keep when a file was made: a number alone proves nothing.
 	items := []Item{{Name: "b.md", id: fileID{Ino: 7}}}
 	giveKeys([]kept{{Key: "a.md", Name: "a.md", fileID: fileID{Ino: 7}}}, items)
-	if items[0].key != "b.md" {
-		t.Errorf("another file with a number used again got the key %q", items[0].key)
+	if items[0].key == "a.md" {
+		t.Error("another file with a number used again got the key of the first")
 	}
+	if id := idOf(madeUp{}); id.Born != 0 {
+		t.Errorf("a number FAT made up counts as the file's own: %+v", id)
+	}
+	// The server keeps a key without the spaces around it, and hands runs out with that.
+	items = []Item{{Name: "notes.md ", id: id("A")}}
+	if giveKeys(nil, items); items[0].key != "notes.md" {
+		t.Errorf("the key %q is not the one the server keeps", items[0].key)
+	}
+}
+
+// madeUp is an empty file on a FAT disk.
+type madeUp struct{ os.FileInfo }
+
+func (madeUp) Sys() any {
+	return &syscall.Stat_t{Ino: 1<<64 - 8, Birthtimespec: syscall.Timespec{Sec: 1797993888}}
 }
 
 // TestARenamedFileIsTheSameResource: through real files, also renamed while
@@ -149,9 +167,27 @@ func TestARenamedFileIsTheSameResource(t *testing.T) {
 		t.Fatalf("keys %q", got)
 	}
 
-	// A file of keys that cannot be read never stops the hop folder.
+	// The file cannot be written: what is known by its name goes on, also over
+	// a restart, and a new item waits until its random key is kept.
+	items := filepath.Dir(file)
+	os.Chmod(items, 0o500)
+	defer os.Chmod(items, 0o700)
+	known := keys(f.lastSync())[1]
+	mv("other.md", "other-2.md")
+	os.WriteFile(filepath.Join(dir, "waits.md"), []byte("x"), 0o644)
+	look(w, "atlas as atlas-2026", known+" as other-2.md")
+	w = start()
+	look(w, "atlas as atlas-2026", known+" as other-2.md")
+	os.Chmod(items, 0o700)
+	w.Once(context.Background())
+	if got := keys(f.lastSync()); len(got) != 3 || got[1] != known {
+		t.Fatalf("keys %q once the file can be written again", got)
+	}
+
+	// A file of keys that cannot be read: nothing is sent, so nothing is lost.
 	os.WriteFile(file, []byte("{"), 0o600)
-	if err := start().Once(context.Background()); err != nil {
-		t.Fatal(err)
+	before := len(f.syncs)
+	if err := start().Once(context.Background()); err == nil || len(f.syncs) != before {
+		t.Fatalf("a broken file of keys: %v, %d lists sent", err, len(f.syncs)-before)
 	}
 }
