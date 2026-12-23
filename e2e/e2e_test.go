@@ -920,6 +920,8 @@ func TestE2E(t *testing.T) {
 	})
 
 	step("RenamedInTheHopFolder_TheSameResource_SwitchesGrantRulesStay_02op8", func(t *testing.T) {
+		w.switchAction("maya", "project-atlas", "write", false) // a new resource would have it on
+		defer w.switchAction("maya", "project-atlas", "write", true)
 		was := w.resource("maya", "project-atlas")
 		about := func(name string) (n int) {
 			for _, r := range w.rules() {
@@ -951,9 +953,6 @@ func TestE2E(t *testing.T) {
 			if err := os.Rename(filepath.Join(w.home.hop, from), filepath.Join(w.home.hop, to)); err != nil {
 				t.Fatal(err)
 			}
-		}
-		if on := was.Actions[2]; on.Name != "write" || on.On {
-			t.Fatalf("write of project-atlas is to be off before the rename: %+v", on)
 		}
 		mv("project-atlas", "atlas-2026")
 		same("atlas-2026")
