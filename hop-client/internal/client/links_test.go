@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
@@ -59,7 +60,7 @@ func newLinkTest(t *testing.T) *linkTest {
 	lt.d.Settings.Folder, lt.d.Config.Folder, lt.d.Config.Token = lt.hop, lt.hop, deviceToken
 	lt.w = watcherFor(lt.f, lt.hop)
 	lt.w.Links, lt.w.Unlink = lt.d.links, lt.d.dropLink
-	lt.d.watcher = lt.w
+	lt.d.watcher, lt.d.watcherAPI = lt.w, lt.d.API
 	if err := lt.w.Once(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,23 @@ func (lt *linkTest) post(t *testing.T, path, folder string) (int, string) {
 func (lt *linkTest) kept(t *testing.T) []string {
 	t.Helper()
 	cfg, _ := LoadConfig(lt.d.Settings.Home)
-	return cfg.Links
+	var out []string
+	for _, l := range cfg.Links {
+		out = append(out, l.Folder)
+	}
+	return out
+}
+
+// keyOf is the key config.json keeps for a linked folder, or "".
+func (lt *linkTest) keyOf(t *testing.T, folder string) string {
+	t.Helper()
+	cfg, _ := LoadConfig(lt.d.Settings.Home)
+	for _, l := range cfg.Links {
+		if l.Folder == folder {
+			return l.Key
+		}
+	}
+	return ""
 }
 
 var linkKeyRule = regexp.MustCompile(`^\.link-[0-9a-f]{16}$`)
@@ -91,7 +108,7 @@ func TestLinkedFolderIsRegistered(t *testing.T) {
 	if code, body := lt.post(t, "/local/v1/links", lt.project+"/"); code != 200 || body != `{"name":"project-atlas-site","status":"linked"}` {
 		t.Fatalf("link: %d %s", code, body)
 	}
-	key := linkKey(lt.project)
+	key := lt.keyOf(t, lt.project)
 	if !linkKeyRule.MatchString(key) || strings.Contains(key, "atlas") {
 		t.Fatalf("the key %q", key)
 	}
@@ -208,7 +225,7 @@ func TestLinkRefusals(t *testing.T) {
 func TestUnlink(t *testing.T) {
 	lt := newLinkTest(t)
 	lt.post(t, "/local/v1/links", lt.project)
-	id := lt.w.ID(linkKey(lt.project))
+	id := lt.w.ID(lt.keyOf(t, lt.project))
 	for _, other := range []string{"", "id-notes.md", "nope"} {
 		if code, body, _ := lt.call(t, "POST", "/local/v1/links/remove", `{"resource_id":"`+other+`"}`, nil); code != 404 ||
 			strings.TrimSpace(body) != "not a linked folder of this device" {
@@ -324,11 +341,11 @@ func TestRunsOnALinkedFolder(t *testing.T) {
 		os.WriteFile(filepath.Join(project, name), []byte(body), 0o644)
 	}
 	project, _ = filepath.EvalSymlinks(project)
-	s.w.Links, s.w.Unlink = func() []string { return []string{project} }, func(string) {}
+	key := ".link-0123456789abcdef"
+	s.w.Links, s.w.Unlink = func() []Link { return []Link{{Folder: project, Key: key}} }, func(string) {}
 	if err := s.w.Once(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	key := linkKey(project)
 
 	res := s.r.Handle(context.Background(), true, runOf("r1", key, "folder", "read", true, wire.Inputs{}))
 	data, _ := base64.StdEncoding.DecodeString(res.DataBase64)
@@ -361,5 +378,225 @@ func TestRunsOnALinkedFolder(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(project); len(entries) != 3 {
 		t.Fatalf("the linked folder was changed: %d entries", len(entries))
+	}
+}
+
+// A server older than linked folders refuses a list with one (a folder with
+// two actions). The hop folder is still registered without it; a folder
+// linked there is taken out again, in plain words. A server that cannot be
+// reached gets the link at the next look.
+func TestLinkOnAServerThatRefusesIt(t *testing.T) {
+	lt := newLinkTest(t)
+	lt.f.mu.Lock()
+	lt.f.oldCheck = true
+	lt.f.mu.Unlock()
+	if code, body := lt.post(t, "/local/v1/links", lt.project); code != 400 || body != "This hop server does not take linked folders yet." {
+		t.Fatalf("link: %d %q", code, body)
+	}
+	if got := keys(lt.f.lastSync()); !slices.Equal(got, []string{"notes.md"}) || len(lt.kept(t)) != 0 {
+		t.Fatalf("after the refusal: registered %v, kept %q", got, lt.kept(t))
+	}
+	// A device that holds a link already, now on such a server (Change
+	// server to an older one): the link waits, and the hop folder goes on.
+	lt.d.mu.Lock()
+	lt.d.Config.Links = []Link{{Folder: lt.project, Key: ".link-0123456789abcdef"}}
+	SaveConfig(lt.d.Settings.Home, lt.d.Config)
+	lt.d.mu.Unlock()
+	os.WriteFile(filepath.Join(lt.hop, "new.txt"), []byte("new"), 0o644)
+	syncs := len(lt.f.syncs)
+	if err := lt.w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(lt.f.lastSync()); !slices.Equal(got, []string{"new.txt", "notes.md"}) || len(lt.f.syncs) != syncs+2 {
+		t.Fatalf("an older server: registered %v in %d syncs", got, len(lt.f.syncs)-syncs)
+	}
+	lt.w.Once(context.Background())
+	if len(lt.f.syncs) != syncs+2 || !slices.Equal(lt.kept(t), []string{lt.project}) {
+		t.Fatalf("the refused list is sent again (%d syncs), or the link is gone: %q", len(lt.f.syncs)-syncs, lt.kept(t))
+	}
+
+	// No server at all: linked, and registered at the next look.
+	lt.d.mu.Lock()
+	lt.d.Config.Links = nil
+	lt.d.mu.Unlock()
+	lt.f.Close()
+	if code, body := lt.post(t, "/local/v1/links", lt.project); code != 200 || body != `{"name":"project-atlas-site","status":"linked"}` {
+		t.Fatalf("link with no server: %d %q", code, body)
+	}
+	if !slices.Equal(lt.kept(t), []string{lt.project}) {
+		t.Fatalf("config.json keeps %q", lt.kept(t))
+	}
+}
+
+// Keys are made at random, one for each link, and kept: a link's key says
+// nothing of its path, and stays over a look, a restart and a move.
+func TestLinkKeysAreRandomAndKept(t *testing.T) {
+	lt := newLinkTest(t)
+	other := filepath.Join(lt.root, "code", "other")
+	lt.post(t, "/local/v1/links", lt.project)
+	lt.post(t, "/local/v1/links", other)
+	a, b := lt.keyOf(t, lt.project), lt.keyOf(t, other)
+	if !linkKeyRule.MatchString(a) || !linkKeyRule.MatchString(b) || a == b {
+		t.Fatalf("keys %q %q", a, b)
+	}
+	if got := keys(lt.f.lastSync()); !slices.Equal(got, []string{"notes.md", a, b}) {
+		t.Fatalf("registered %v", got)
+	}
+	cfg, _ := LoadConfig(lt.d.Settings.Home)
+	data, _ := json.Marshal(cfg.Links)
+	if want := `[{"folder":"` + lt.project + `","key":"` + a + `"},{"folder":"` + other + `","key":"` + b + `"}]`; string(data) != want {
+		t.Fatalf("config.json keeps %s", data)
+	}
+}
+
+// A link whose parent is not there (a disk that is not connected) is left
+// out and kept, and comes back by itself with its key; one whose parent is
+// a file now is gone. Its files are counted once a minute, a new link at once.
+func TestLinkThatComesBack(t *testing.T) {
+	lt := newLinkTest(t)
+	disk := filepath.Join(lt.root, "disk")
+	folder, flat := filepath.Join(disk, "photos"), filepath.Join(lt.root, "flat", "notes")
+	os.MkdirAll(folder, 0o755)
+	os.MkdirAll(flat, 0o755)
+	os.WriteFile(filepath.Join(folder, "a.jpg"), []byte("a"), 0o644)
+	lt.post(t, "/local/v1/links", folder)
+	lt.post(t, "/local/v1/links", flat)
+	key := lt.keyOf(t, folder)
+	if got := lt.f.lastSync(); len(got) != 3 || got[1].Key != key || got[1].About != "Folder · 1 file" {
+		t.Fatalf("registered %+v", got)
+	}
+
+	os.Rename(disk, disk+"-away")
+	lt.w.Once(context.Background())
+	if got := keys(lt.f.lastSync()); !slices.Equal(got, []string{"notes.md", lt.keyOf(t, flat)}) || len(lt.kept(t)) != 2 {
+		t.Fatalf("its disk away: registered %v, kept %q", got, lt.kept(t))
+	}
+	os.Rename(disk+"-away", disk)
+	lt.w.Once(context.Background())
+	if got := keys(lt.f.lastSync()); !slices.Equal(got, []string{"notes.md", key, lt.keyOf(t, flat)}) {
+		t.Fatalf("its disk back: registered %v", got)
+	}
+
+	// Counted once a minute: a new file shows in the about line later.
+	os.WriteFile(filepath.Join(folder, "b.jpg"), []byte("b"), 0o644)
+	lt.w.Once(context.Background())
+	if about := lt.f.lastSync()[1].About; about != "Folder · 1 file" {
+		t.Fatalf("counted again within the minute: %q", about)
+	}
+	defer func(every time.Duration) { linkCountEvery = every }(linkCountEvery)
+	linkCountEvery = 0
+	lt.w.Once(context.Background())
+	if about := lt.f.lastSync()[1].About; about != "Folder · 2 files" {
+		t.Fatalf("counted after the minute: %q", about)
+	}
+
+	// Its parent is a file now: gone.
+	os.RemoveAll(filepath.Dir(flat))
+	os.WriteFile(filepath.Dir(flat), []byte("a file"), 0o644)
+	lt.w.Once(context.Background())
+	if got := lt.kept(t); !slices.Equal(got, []string{folder}) {
+		t.Fatalf("its parent a file: kept %q", got)
+	}
+}
+
+// A hidden folder, or one whose name the server cannot take, is never linked
+// or copied: nothing is written. Another spelling of a linked folder (case,
+// on a disk that ignores it) is linked already.
+func TestLinkAndCopyRefuseWhatCannotShow(t *testing.T) {
+	lt := newLinkTest(t)
+	hidden, long := filepath.Join(lt.root, ".secret"), filepath.Join(lt.root, strings.Repeat("n", 181))
+	os.Mkdir(hidden, 0o755)
+	os.Mkdir(long, 0o755)
+	const says = "hop cannot share a folder with that name. Rename it, then try again."
+	for _, route := range []string{"/local/v1/links", "/local/v1/copy"} {
+		for _, f := range []string{hidden, long} {
+			if code, body := lt.post(t, route, f); code != 400 || body != says {
+				t.Errorf("%s %s: %d %q", route, filepath.Base(f)[:7], code, body)
+			}
+		}
+	}
+	if entries, _ := os.ReadDir(lt.hop); len(entries) != 1 || len(lt.kept(t)) != 0 {
+		t.Fatalf("the hop folder holds %d things, %d links", len(entries), len(lt.kept(t)))
+	}
+
+	lt.post(t, "/local/v1/links", lt.project)
+	upper := filepath.Join(filepath.Dir(lt.project), strings.ToUpper(filepath.Base(lt.project)))
+	if _, err := os.Stat(upper); err != nil {
+		t.Skip("this disk tells case apart")
+	}
+	if code, body := lt.post(t, "/local/v1/links", upper); code != 400 || body != "That folder is linked already." {
+		t.Fatalf("another spelling: %d %q", code, body)
+	}
+}
+
+// The watcher of a round that ended (before a Change server or a sign in)
+// is never used: a link made in between goes to no server, and its first
+// look of the new round registers it.
+func TestLinkNeverGoesToTheServerLeft(t *testing.T) {
+	lt := newLinkTest(t)
+	lt.d.mu.Lock()
+	lt.d.API = &API{Base: "http://127.0.0.1:9", Token: tokenB} // the new server; its work has not started yet
+	lt.d.mu.Unlock()
+	syncs := len(lt.f.syncs)
+	if code, body := lt.post(t, "/local/v1/links", lt.project); code != 200 || len(lt.f.syncs) != syncs {
+		t.Fatalf("link: %d %s, %d syncs to the server left", code, body, len(lt.f.syncs)-syncs)
+	}
+	if _, body, _ := lt.call(t, "GET", "/local/v1/status", "", nil); !strings.Contains(body, `"resource_id":""`) {
+		t.Fatalf("status %s", body)
+	}
+}
+
+// Runner.clean leaves the hidden copy of a copy that runs now, through a
+// Change server or a sign out and in; one left by a hop that ended goes.
+func TestCleanLeavesARunningCopy(t *testing.T) {
+	folder := t.TempDir()
+	running, left := filepath.Join(folder, ".hop-saving-copy-aaaa"), filepath.Join(folder, ".hop-saving-copy-bbbb")
+	for _, d := range []string{running, left} {
+		os.MkdirAll(filepath.Join(d, "src"), 0o755)
+	}
+	r := &Runner{Folder: folder, waiting: map[string]string{}, Copying: func(p string) bool { return p == running }}
+	r.clean()
+	if _, err := os.Stat(filepath.Join(running, "src")); err != nil {
+		t.Fatal("the running copy was cleaned")
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatalf("the copy left: %v", err)
+	}
+}
+
+// Links and custom resources in one list: a server that refuses the links
+// still takes a custom resource that is fine, and a custom resource the
+// server refuses never takes the links away.
+func TestWatcher_LinksAndCustomsAreBlamedApart(t *testing.T) {
+	lt := newLinkTest(t)
+	custom := func(key string) wire.ClientResource {
+		return wire.ClientResource{Key: key, Name: key[1:], Kind: "custom", About: customAbout,
+			Actions: []wire.Action{{Name: "find a free slot", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}}}}
+	}
+	extra := []wire.ClientResource{custom(".custom-one")}
+	lt.w.Extra = func(context.Context) ([]wire.ClientResource, error) { return extra, nil }
+	lt.d.mu.Lock()
+	lt.d.Config.Links = []Link{{Folder: lt.project, Key: ".link-0123456789abcdef"}}
+	lt.d.mu.Unlock()
+
+	lt.f.mu.Lock()
+	lt.f.oldCheck = true
+	lt.f.mu.Unlock()
+	if err := lt.w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(lt.f.lastSync()); !slices.Equal(got, []string{"notes.md", ".custom-one"}) {
+		t.Fatalf("an older server: registered %v", got)
+	}
+
+	lt.f.mu.Lock()
+	lt.f.oldCheck, lt.f.refuseKey = false, ".custom-two"
+	lt.f.mu.Unlock()
+	extra = []wire.ClientResource{custom(".custom-two")}
+	if err := lt.w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(lt.f.lastSync()); !slices.Equal(got, []string{"notes.md", ".link-0123456789abcdef", ".custom-one"}) {
+		t.Fatalf("a custom resource refused: registered %v", got)
 	}
 }

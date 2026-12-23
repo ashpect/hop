@@ -70,6 +70,7 @@ type fakeServer struct {
 	hold           chan struct{}
 	refuseKey      string            // a resource sync that holds this key is refused with 400
 	refuseAll      bool              // every resource sync is refused with 400
+	oldCheck       bool              // refuses a file or folder without read, ask and write, as a server from before linked folders
 	proposals      map[string]string // proposal id to its state
 	proposalKeys   map[string]string // proposal id to its key
 	proposalIns    []wire.ProposalIn // every proposal posted
@@ -172,6 +173,10 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		for _, res := range req.Resources {
 			if f.refuseAll || (f.refuseKey != "" && res.Key == f.refuseKey) {
 				http.Error(w, fmt.Sprintf("resource %q: refused by the fake server", res.Name), http.StatusBadRequest)
+				return
+			}
+			if f.oldCheck && res.Kind != "custom" && len(res.Actions) != 3 {
+				http.Error(w, fmt.Sprintf("resource %q: a file or folder has exactly the actions read, ask and write", res.Name), http.StatusBadRequest)
 				return
 			}
 		}

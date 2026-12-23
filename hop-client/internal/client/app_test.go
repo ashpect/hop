@@ -649,7 +649,12 @@ func TestAppSignsOutAndBackIn(t *testing.T) {
 	if code, body := a.call("POST", "/local/v1/links", `{"folder":"`+project+`"}`); code != 200 || body != `{"name":"`+filepath.Base(project)+`","status":"linked"}` {
 		t.Fatalf("link: %d %s", code, body)
 	}
-	if got := keys(f.lastSync()); !slices.Equal(got, []string{"a.txt", linkKey(project)}) {
+	linked, _ := LoadConfig(s.Home)
+	if len(linked.Links) != 1 || linked.Links[0].Folder != project {
+		t.Fatalf("config.json keeps %+v", linked.Links)
+	}
+	key := linked.Links[0].Key
+	if got := keys(f.lastSync()); !slices.Equal(got, []string{"a.txt", key}) {
 		t.Fatalf("registered %v", got)
 	}
 
@@ -697,12 +702,12 @@ func TestAppSignsOutAndBackIn(t *testing.T) {
 	if !slices.Equal(ids, []string{"", f.id}) || made != 2 {
 		t.Fatalf("device ids sent %q, keys made %d", ids, made)
 	}
-	if cfg, _ := LoadConfig(s.Home); cfg.Token != deviceToken || cfg.Agent || cfg.Folder != s.Folder || !slices.Equal(cfg.Links, []string{project}) {
+	if cfg, _ := LoadConfig(s.Home); cfg.Token != deviceToken || cfg.Agent || cfg.Folder != s.Folder || !slices.Equal(cfg.Links, []Link{{Folder: project, Key: key}}) {
 		t.Fatalf("config.json signed in again: %+v", cfg)
 	}
 	waitFor(t, "the linked folder in the status, with its id", func() bool { // "" until the first look registers it
 		_, body := a.call("GET", "/local/v1/status", "")
-		return strings.Contains(body, `"links":[{"folder":"`+project+`","name":"`+filepath.Base(project)+`","resource_id":"id-`+linkKey(project)+`"}]`)
+		return strings.Contains(body, `"links":[{"folder":"`+project+`","name":"`+filepath.Base(project)+`","resource_id":"id-`+key+`"}]`) // the same key: the same resource and grants
 	})
 	if id, name := readEntry(s.Home); id != "key-2" || name != "hop" {
 		t.Fatalf("agents.json signed in again: %q %q", id, name)

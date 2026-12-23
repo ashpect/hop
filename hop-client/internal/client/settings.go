@@ -52,16 +52,24 @@ func FromEnv(getenv func(string) string) Settings {
 
 // Config is what hop init keeps in <home>/config.json (part 4.1, step 5).
 type Config struct {
-	Server   string   `json:"server"`
-	DeviceID string   `json:"device_id"`
-	Ident    string   `json:"ident"` // hop@username-devicename
-	Name     string   `json:"name"`
-	Token    string   `json:"token"` // the device credential, hopd_...
-	Username string   `json:"username"`
-	Folder   string   `json:"folder"`            // the hop folder hop init set up
-	Welcome  bool     `json:"welcome,omitempty"` // hop app: steps 3 and 4 of the first run are not done
-	Agent    bool     `json:"agent,omitempty"`   // Claude Code was connected when the owner signed out
-	Links    []string `json:"links,omitempty"`   // the linked folders: real paths, outside the hop folder
+	Server   string `json:"server"`
+	DeviceID string `json:"device_id"`
+	Ident    string `json:"ident"` // hop@username-devicename
+	Name     string `json:"name"`
+	Token    string `json:"token"` // the device credential, hopd_...
+	Username string `json:"username"`
+	Folder   string `json:"folder"`            // the hop folder hop init set up
+	Welcome  bool   `json:"welcome,omitempty"` // hop app: steps 3 and 4 of the first run are not done
+	Agent    bool   `json:"agent,omitempty"`   // Claude Code was connected when the owner signed out
+	Links    []Link `json:"links,omitempty"`   // the linked folders, outside the hop folder
+}
+
+// Link is a linked folder: its real path, and the key it is registered
+// under, made at random when it was linked, so the key tells nothing of the
+// path. It stays the same as long as the link does.
+type Link struct {
+	Folder string `json:"folder"`
+	Key    string `json:"key"`
 }
 
 // folder is the hop folder as an absolute path: the one given, else the one

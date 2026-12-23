@@ -61,6 +61,8 @@ func TestChangeServerMovesTheDevice(t *testing.T) {
 	moved := make(chan struct{}, 1)
 	dt.d.Moved = func() { moved <- struct{}{} }
 	dt.d.Config.Folder = "/Users/maya/Desktop/hop"
+	linked := []Link{{Folder: "/Users/maya/code/project-atlas-site", Key: ".link-0123456789abcdef"}} // kept, key and all: the same resource at the new server
+	dt.d.Config.Links = linked
 	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 {
 		t.Fatalf("connect: %d %s", code, body)
 	}
@@ -84,7 +86,7 @@ func TestChangeServerMovesTheDevice(t *testing.T) {
 
 	cfg, err := LoadConfig(dt.d.Settings.Home)
 	if want := (Config{Server: b.URL, DeviceID: b.id, Ident: "hop@maya-macbook", Name: "MacBook", Token: tokenB,
-		Username: "maya", Folder: "/Users/maya/Desktop/hop"}); err != nil || !reflect.DeepEqual(cfg, want) {
+		Username: "maya", Folder: "/Users/maya/Desktop/hop", Links: linked}); err != nil || !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("config.json holds %+v, %v", cfg, err)
 	}
 	// The door now passes the app's calls on to the new server, as the new device.

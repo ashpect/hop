@@ -60,6 +60,7 @@ type Runner struct {
 	MaxCopy  int64                         // MaxCopy
 	Custom   func(key string) (Live, bool) // the live definition of a custom resource, from this device's store
 	Scoped   agent.Scoped                  // runs a custom action: Claude Code, or the fake
+	Copying  func(path string) bool        // a copy into the hop folder that runs now, which clean leaves; nil for none
 
 	saving  sync.Mutex
 	mu      sync.Mutex
@@ -385,8 +386,8 @@ func (r *Runner) clean() {
 	entries, _ := os.ReadDir(r.Folder)
 	r.mu.Lock()
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".hop-saving-") {
-			os.RemoveAll(filepath.Join(r.Folder, e.Name()))
+		if p := filepath.Join(r.Folder, e.Name()); strings.HasPrefix(e.Name(), ".hop-saving-") && (r.Copying == nil || !r.Copying(p)) {
+			os.RemoveAll(p) // a copy of the door that runs through a sign in or a Change server stays
 			partial++
 		} else if id, version, ok := hiddenVersion(e.Name()); ok {
 			r.waiting[id] = version

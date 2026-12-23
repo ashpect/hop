@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,13 +30,15 @@ type Item struct {
 	Folder bool
 	About  string // "File · 14 KB", "Folder · 128 files"
 	Link   string // a linked folder's real path, outside the hop folder; "" for an item of the hop folder
+
+	linkKey string // a linked folder's key, kept with it in config.json
 }
 
 // Key is the resource's key: its name in the hop folder, or a linked
 // folder's key, which never holds its path.
 func (it Item) Key() string {
 	if it.Link != "" {
-		return linkKey(it.Link)
+		return it.linkKey
 	}
 	return it.Name
 }
@@ -175,15 +178,16 @@ type Watcher struct {
 	// sends nothing that round.
 	Extra func(ctx context.Context) ([]wire.ClientResource, error)
 	// Links is the linked folders kept in config.json; nil for none. Unlink
-	// takes one that is gone out of config.json.
-	Links  func() []string
-	Unlink func(folder string)
+	// takes the one of a key, gone, out of config.json.
+	Links  func() []Link
+	Unlink func(key string)
 
 	look    sync.Mutex // one look at a time: the watcher's own, or the door's at once
 	kick    chan struct{}
 	mu      sync.Mutex
 	items   map[string]Item
 	ids     map[string]string     // the server's id of each key it took, from its last answer
+	counts  map[string]counted    // each linked folder's about line, by key; only Once uses it
 	sent    []byte                // the list the server last took
 	took    []wire.ClientResource // the custom resources of that list
 	refused []byte                // the last list the server refused for a custom resource: not sent again
@@ -221,18 +225,20 @@ func (w *Watcher) Once(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var linked []Item
 	if w.Links != nil {
-		linked, gone := scanLinks(w.Links())
-		for _, folder := range gone {
-			w.Unlink(folder)
+		var gone []string
+		linked, gone = w.scanLinks(w.Links())
+		for _, key := range gone {
+			w.Unlink(key)
 		}
-		items = append(items, linked...)
 	}
-	byKey := make(map[string]Item, len(items))
-	for _, it := range items {
+	byKey := make(map[string]Item, len(items)+len(linked))
+	for _, it := range append(slices.Clip(items), linked...) {
 		byKey[it.Key()] = it
 	}
-	list := resources(items)
+	files := append(resources(items), resources(linked)...)
+	list := slices.Clip(files)
 	var extra []wire.ClientResource
 	if w.Extra != nil {
 		if extra, err = w.Extra(ctx); err != nil {
@@ -241,6 +247,7 @@ func (w *Watcher) Once(ctx context.Context) error {
 		list = append(list, extra...)
 	}
 	data, _ := json.Marshal(list)
+	full := data
 	w.mu.Lock()
 	w.items = byKey
 	same := bytes.Equal(data, w.sent) || bytes.Equal(data, w.refused)
@@ -250,13 +257,31 @@ func (w *Watcher) Once(ctx context.Context) error {
 		return nil
 	}
 	held, err := w.Sync(ctx, list)
+	// A server that refuses linked folders (one older than them) never stops
+	// the hop folder: the list goes again without them, and they wait in
+	// config.json. They are tried first, so a custom resource the server
+	// takes is not blamed for them.
+	withoutLinks := func(customs []wire.ClientResource) {
+		if len(linked) == 0 || !refusedList(err) {
+			return
+		}
+		cut := append(resources(items), customs...)
+		if held, err = w.Sync(ctx, cut); err == nil {
+			w.mu.Lock()
+			w.refused = full
+			w.mu.Unlock()
+			slog.Warn("the server refused the linked folders; the hop folder is registered without them")
+			list = cut
+		}
+	}
+	withoutLinks(extra)
 	var he *HTTPError
 	if err != nil && errors.As(err, &he) && he.Status == http.StatusBadRequest && len(extra) > 0 {
 		// A custom resource the server refuses never stops the files, and
 		// never takes away the custom resources the server took before: a
 		// resource left out goes, with every grant on it.
 		w.mu.Lock()
-		w.refused = data
+		w.refused = full
 		said := w.said == err.Error()
 		w.said = err.Error()
 		w.mu.Unlock()
@@ -266,13 +291,14 @@ func (w *Watcher) Once(ctx context.Context) error {
 		if !said {
 			slog.Warn("the server refused a custom resource; the last custom resources it took are kept", "err", err)
 		}
-		extra, list = took, append(resources(items), took...)
-		data, _ = json.Marshal(list)
+		extra, list = took, append(slices.Clip(files), took...)
 		held, err = w.Sync(ctx, list)
+		withoutLinks(took)
 	}
 	if err != nil {
 		return err
 	}
+	data, _ = json.Marshal(list)
 	ids := make(map[string]string, len(held))
 	for _, h := range held {
 		ids[h.Key] = h.ID
@@ -282,6 +308,13 @@ func (w *Watcher) Once(ctx context.Context) error {
 	w.mu.Unlock()
 	slog.Info("registered the hop folder", "resources", len(list))
 	return nil
+}
+
+// refusedList says the server answered a list and refused it: a 4xx, but
+// never a credential it no longer knows.
+func refusedList(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.Status/100 == 4 && he.Status != http.StatusUnauthorized
 }
 
 // Kick asks for a look at the hop folder now, as after a new version is saved.

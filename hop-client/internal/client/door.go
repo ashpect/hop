@@ -63,7 +63,9 @@ type Door struct {
 	// change of server, which Settings shows.
 	browser     serverChange
 	stopBrowser context.CancelFunc // stops it while it starts or waits for the owner; nil once it cannot be stopped
-	watcher     *Watcher           // the watcher that runs now, for a look at once and the server's ids; nil before the first
+	watcher     *Watcher           // the watcher of the work, for a look at once and the server's ids; nil before the first
+	watcherAPI  *API               // the server that watcher registers with
+	copies      map[string]bool    // the hidden names in the hop folder of the copies that run now
 }
 
 // folder is the hop folder; hop app's sign in may set it.
@@ -470,7 +472,7 @@ func (d *Door) moveFolder(to string) (int, error) {
 		return http.StatusBadRequest, errors.New("The hop folder cannot go inside itself.")
 	case to == filepath.Dir(folder):
 		return http.StatusBadRequest, errors.New("The hop folder is there already.")
-	case slices.ContainsFunc(d.links(), func(l string) bool { return under(to, l) }): // a linked folder would share it whole
+	case slices.ContainsFunc(d.links(), func(l Link) bool { return under(to, l.Folder) }): // a linked folder would share it whole
 		return http.StatusBadRequest, errors.New("That place is in a linked folder. Choose a place outside it.")
 	case err == nil:
 		return http.StatusConflict, fmt.Errorf("There is a %s in %s already. Choose another place.", name, to)

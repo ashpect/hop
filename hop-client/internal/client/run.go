@@ -142,7 +142,7 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 			return held.Resources, err
 		}, Extra: custom.Sync, Links: door.links, Unlink: door.dropLink}
 		door.mu.Lock()
-		door.watcher = watcher
+		door.watcher, door.watcherAPI = watcher, api
 		door.mu.Unlock()
 		if err := watcher.Once(work); signedOut(err) {
 			stop()
@@ -169,7 +169,7 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 		scoped, _ := runAgent.(agent.Scoped)
 		runner := &Runner{API: api, Folder: folder, Own: watcher.Item, Agent: runAgent, Saved: watcher.Kick, Runs: &door.runs,
 			Limit: RunLimit, Slots: Slots, TempRoot: boxRoot(s.Home), MaxFile: MaxFile, MaxCopy: MaxCopy,
-			Custom: custom.Live, Scoped: scoped}
+			Custom: custom.Live, Scoped: scoped, Copying: door.copying}
 		ended := make(chan error, 1)
 		go func() { ended <- runner.Loop(work) }()
 		select {
