@@ -119,8 +119,7 @@ func giveKeys(held []kept, items []Item) []kept {
 		}
 	}
 	// A new item's key is its name. While some key is not the name of an item
-	// that is there, a name could meet it (the server ignores case and
-	// accents), so a new item then gets a random key.
+	// that is there, a name could meet it, so a new item then gets a random key.
 	own := len(gone) > 0 || slices.ContainsFunc(items, func(it Item) bool { return it.key != "" && it.key != it.Name })
 	next := make([]kept, 0, len(items)+len(gone))
 	for n := range items {

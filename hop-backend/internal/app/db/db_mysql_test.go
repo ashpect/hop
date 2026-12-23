@@ -130,3 +130,92 @@ func TestInitDBRefusesTheOldSchema(t *testing.T) {
 		t.Fatalf("InitDB on the old schema: %v, want ErrOldSchema", err)
 	}
 }
+
+// A database made when resources had the default collation for its keys takes
+// two keys that differ only by accents from the next start on, and what it
+// holds stays as it is. Names are still compared with accents ignored.
+func TestInitDBComparesKeysExactly(t *testing.T) {
+	baseDSN := os.Getenv("TEST_DSN")
+	if baseDSN == "" {
+		t.Skip("TEST_DSN not set")
+	}
+	config, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminConfig := config.Clone()
+	adminConfig.DBName = ""
+	admin, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	name := fmt.Sprintf("%s_keys_%d", config.DBName, time.Now().UnixNano())
+	if _, err := admin.Exec("CREATE DATABASE `" + name + "`"); err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Exec("DROP DATABASE IF EXISTS `" + name + "`")
+	testConfig := config.Clone()
+	testConfig.DBName = name
+	start := func() *sql.DB {
+		t.Helper()
+		database, err := InitDB(testConfig.FormatDSN())
+		if err != nil {
+			t.Fatalf("InitDB: %v", err)
+		}
+		t.Cleanup(func() { database.Close() })
+		return database.Conn()
+	}
+	conn := start()
+	add := func(id, key, name string) error {
+		_, err := conn.Exec(`INSERT INTO resources (id, owner_id, device_id, client_key, name, kind) VALUES (?, 'o', 'd', ?, ?, 'file')`, id, key, name)
+		return err
+	}
+	rows := func() (out string) {
+		t.Helper()
+		if err := conn.QueryRow(`SELECT GROUP_CONCAT(CONCAT_WS('|', id, client_key, name, created_at, IFNULL(gone_at, '-'), IFNULL(live_name, '-'), IFNULL(live_key, '-')) ORDER BY id)
+			FROM resources`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, q := range []string{
+		// The two columns as they were made before.
+		`ALTER TABLE resources MODIFY COLUMN client_key VARCHAR(255) NOT NULL,
+			MODIFY COLUMN live_key VARCHAR(300) AS (IF(gone_at IS NULL, CONCAT(device_id, '/', client_key), NULL)) STORED`,
+		`INSERT INTO users (id, username, name, password) VALUES ('o', 'maya', 'Maya', '')`,
+		`INSERT INTO devices (id, owner_id, ident, name, token_hash) VALUES ('d', 'o', 'hop@maya-macbook', 'MacBook', '')`,
+	} {
+		if _, err := conn.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := add("1", "résumé.md", "résumé.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := add("2", "old.md", "old.md"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(`UPDATE resources SET gone_at = NOW() WHERE id = '2'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := add("3", "resume.md", "other.md"); err == nil {
+		t.Fatal("the table from before takes both keys, so this test proves nothing")
+	}
+
+	before := rows()
+	conn = start()
+	if after := rows(); after != before {
+		t.Errorf("the resources changed:\n%s\nwere\n%s", after, before)
+	}
+	if err := add("3", "resume.md", "other.md"); err != nil {
+		t.Errorf("a key that differs only by accents: %v", err)
+	}
+	if err := add("4", "resume.md", "third.md"); err == nil {
+		t.Error("the same key was taken twice")
+	}
+	if err := add("5", "five.md", "resume.md"); err == nil {
+		t.Error("a name that differs only by accents was taken twice")
+	}
+	start() // and again, with both there
+}

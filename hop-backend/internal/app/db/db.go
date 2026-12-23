@@ -164,21 +164,23 @@ func InitDB(dsn string) (database *DB, err error) {
 	// The server half of a resource (02-resources.md): a file or folder in a
 	// hop folder, or a custom resource, never a path. A name is unique among
 	// the owner's live resources, and a key among its device's, through the
-	// generated columns that are NULL once the resource is gone. Every action
+	// generated columns that are NULL once the resource is gone. Names are
+	// compared with case and accents ignored, keys exactly, as client.Check
+	// compares them: resume.md and résumé.md are two files. Every action
 	// starts switched on (decision 37): the server writes is_on = 1 when it
 	// adds one, whatever the column's own default.
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS resources (
 			id CHAR(36) PRIMARY KEY,
 			owner_id CHAR(36) NOT NULL,
 			device_id CHAR(36) NOT NULL,
-			client_key VARCHAR(255) NOT NULL,
+			client_key VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL,
 			name VARCHAR(255) NOT NULL,
 			kind ENUM('file','folder','custom') NOT NULL,
 			about VARCHAR(100) NOT NULL DEFAULT '',
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			gone_at TIMESTAMP NULL,
 			live_name VARCHAR(300) AS (IF(gone_at IS NULL, CONCAT(owner_id, '/', name), NULL)) STORED,
-			live_key VARCHAR(300) AS (IF(gone_at IS NULL, CONCAT(device_id, '/', client_key), NULL)) STORED,
+			live_key VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin AS (IF(gone_at IS NULL, CONCAT(device_id, '/', client_key), NULL)) STORED,
 			UNIQUE KEY uniq_resources_live_name (live_name),
 			UNIQUE KEY uniq_resources_live_key (live_key),
 			INDEX idx_resources_owner (owner_id, gone_at),
@@ -186,6 +188,9 @@ func InitDB(dsn string) (database *DB, err error) {
 			FOREIGN KEY (owner_id) REFERENCES users(id),
 			FOREIGN KEY (device_id) REFERENCES devices(id)
 		)`); err != nil {
+		return nil, err
+	}
+	if err = exactKeys(conn); err != nil {
 		return nil, err
 	}
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS actions (
@@ -658,6 +663,25 @@ func emptyToNull(conn *sql.DB, table, column, definition string) error {
 	}
 	_, err = conn.ExecContext(context.Background(),
 		`UPDATE `+table+` SET `+column+` = NULL WHERE `+column+` = ''`)
+	return err
+}
+
+// exactKeys makes a resources table from before keys were compared exactly
+// compare them so. It runs once, and changes how keys compare, never a key or
+// a row: keys that differed with case and accents ignored still differ.
+func exactKeys(conn *sql.DB) error {
+	var collation string
+	err := conn.QueryRowContext(
+		context.Background(),
+		`SELECT COLLATION_NAME FROM information_schema.COLUMNS
+		 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'resources' AND COLUMN_NAME = 'live_key'`,
+	).Scan(&collation)
+	if err != nil || collation == "utf8mb4_0900_bin" {
+		return err
+	}
+	_, err = conn.ExecContext(context.Background(), `ALTER TABLE resources
+		MODIFY COLUMN client_key VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL,
+		MODIFY COLUMN live_key VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin AS (IF(gone_at IS NULL, CONCAT(device_id, '/', client_key), NULL)) STORED`)
 	return err
 }
 

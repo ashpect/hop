@@ -4,7 +4,7 @@ The server's MySQL schema, as built in `hop-backend/internal/app/db/db.go`. Why 
 
 ## How the schema is made
 
-- `db.InitDB` runs at every start. It takes a named lock (so two servers starting at once do not race), then runs `CREATE TABLE IF NOT EXISTS` for the 17 tables below. A column or index added later goes through `ensureColumn` or `ensureIndex`, which look in `information_schema` first. Nothing is ever dropped. There is no migration tool and no seed: a new account holds nothing until a device registers resources.
+- `db.InitDB` runs at every start. It takes a named lock (so two servers starting at once do not race), then runs `CREATE TABLE IF NOT EXISTS` for the 17 tables below. A column or index added later goes through `ensureColumn` or `ensureIndex`, which look in `information_schema` first. Two steps change columns of a table that is there, each once: `emptyToNull` (`users.email`) and `exactKeys` (`resources.client_key` and `live_key`). Nothing is ever dropped. There is no migration tool and no seed: a new account holds nothing until a device registers resources.
 - **An old database is refused.** When `resources` exists without the column `client_key`, or `rules` without `resource_id`, the server stops at start with: `db.InitDB: this database has the schema from before Version 1; drop it and create it again (docs/db.md, "Full reset")`. The old tables (`resource_types`, `resource_permissions`, `access_grants`, `access_requests`, `hops`, `daemons`, `daemon_capabilities`, `pairing_codes`) are not made, read or dropped.
 - The database itself must exist: `CREATE DATABASE <name>`.
 
@@ -81,13 +81,15 @@ Decline, withdraw and remove delete the row.
 |---|---|---|
 | `id` | `CHAR(36)` | |
 | `owner_id`, `device_id` | `CHAR(36)` | Whose, and which device holds it |
-| `client_key` | `VARCHAR(255)` | The client's own key for it. Never a path. Hop's client uses the name the item had when it was first seen, so it stays when the item is renamed |
+| `client_key` | `VARCHAR(255)`, compared exactly (`utf8mb4_0900_bin`) | The client's own key for it. Never a path. Hop's client uses the name the item had when it was first seen, so it stays when the item is renamed |
 | `name` | `VARCHAR(255)` | Unique among the owner's live resources (case and accents ignored). A taken name gets ` (<device name>)` |
 | `kind` | `file`, `folder` or `custom` | |
 | `about` | `VARCHAR(100)` | Such as `File · 14 KB` |
 | `created_at`, `gone_at` | `TIMESTAMP` | A resource that left the device's list keeps its row with `gone_at` |
-| `live_name`, `live_key` | generated, unique | `owner/name` and `device/key` while not gone, NULL after. They make the two "unique among live" rules |
+| `live_name`, `live_key` | generated, unique | `owner/name` and `device/key` while not gone, NULL after. They make the two "unique among live" rules: `live_name` with case and accents ignored, `live_key` exactly (`utf8mb4_0900_bin`) |
 | `proposal_id` | `CHAR(36)`, NULL | A custom resource Claude Code set up: the proposal whose definition the device says it runs, as the device registered it. NULL for the rest. Added through `ensureColumn` |
+
+A database made before keys were compared exactly has the default collation on `client_key` and `live_key`, which refused `résumé.md` beside `resume.md`. `exactKeys` changes the two columns at the next start; every resource keeps its id, key and name.
 
 ### `actions`
 

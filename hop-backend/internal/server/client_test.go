@@ -72,6 +72,23 @@ func TestResourceSync(t *testing.T) {
 	}
 }
 
+// Names of one device that differ only by accents or case are two resources:
+// the keys are compared exactly, and the names are not, so the second one
+// carries the device's name.
+func TestResourceSyncAccentsAndCase(t *testing.T) {
+	w := newWorld(t, nil)
+	list := files("resume.md", "résumé.md", "Resume.md")
+	first := w.sync(w.mac, list)
+	check(t, "names", []string{first[0].Name, first[1].Name, first[2].Name},
+		[]string{"resume.md", "résumé.md (MacBook)", "Resume.md (MacBook) 2"})
+	check(t, "keys", []string{first[0].Key, first[1].Key, first[2].Key}, []string{"resume.md", "résumé.md", "Resume.md"})
+	if first[0].ID == first[1].ID || first[0].ID == first[2].ID || first[1].ID == first[2].ID {
+		t.Errorf("three resources, got the ids %s, %s and %s", first[0].ID, first[1].ID, first[2].ID)
+	}
+	check(t, "the same list again", w.sync(w.mac, list), first)
+	check(t, "one of them alone", w.sync(w.mac, list[1:2])[0].ID, first[1].ID)
+}
+
 // A list over 4 MB is refused whole, and so is a list that breaks a rule.
 func TestResourceSyncRefuses(t *testing.T) {
 	w := newWorld(t, nil)
