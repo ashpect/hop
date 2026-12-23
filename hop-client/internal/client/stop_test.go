@@ -237,7 +237,7 @@ func TestRunLimitFollowsTheDeadline(t *testing.T) {
 			t.Errorf("%s: limit %s, want %s", what, got, RunLimit)
 		}
 	}
-	run.Deadline = time.Now().Add(150 * time.Second).Format(time.RFC3339Nano)
+	run.Deadline = time.Now().Add(150*time.Second - time.Millisecond).Format(time.RFC3339Nano) // as after the way here, however fast this runs
 	if got := s.r.limitOf(run); got != 119*time.Second {
 		t.Errorf("the server's 150 seconds: limit %s, want 119s", got)
 	}
