@@ -77,3 +77,32 @@ func TestInitNeedsAServerAddress(t *testing.T) {
 		t.Fatalf("no config.json: %v", err)
 	}
 }
+
+// hop init again keeps the linked folders only for the same account on the
+// same server, as hop app's sign in does: another account on this Mac gets
+// none of them.
+func TestInitKeepsTheLinksOfTheSameAccountOnly(t *testing.T) {
+	f := newFakeServer(t)
+	s := Settings{Home: filepath.Join(t.TempDir(), "home"), Folder: filepath.Join(t.TempDir(), "hop")}
+	ctx := context.Background()
+	cfg, err := SignIn(ctx, s, f.URL, "MacBook", nil, &strings.Builder{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := []Link{{Folder: "/Users/maya/code/project-atlas-site", Key: ".link-0123456789abcdef"}}
+	cfg.Links = linked
+	SaveConfig(s.Home, cfg)
+	if again, err := SignIn(ctx, Settings{Home: s.Home}, f.URL, "MacBook", nil, &strings.Builder{}); err != nil || !reflect.DeepEqual(again.Links, linked) {
+		t.Fatalf("Maya again: %+v, %v", again.Links, err)
+	}
+	f.mu.Lock()
+	f.pollUser = "sana"
+	f.mu.Unlock()
+	other, err := SignIn(ctx, Settings{Home: s.Home}, f.URL, "MacBook", nil, &strings.Builder{})
+	if err != nil || other.Username != "sana" || other.Links != nil {
+		t.Fatalf("another account: %q %+v, %v", other.Username, other.Links, err)
+	}
+	if kept, _ := LoadConfig(s.Home); kept.Links != nil {
+		t.Fatalf("config.json keeps %+v", kept.Links)
+	}
+}
