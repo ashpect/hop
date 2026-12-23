@@ -79,33 +79,34 @@ const shell = (path: string | null) => {
 const addButton = (html: string) => html.match(/<button type="button" class="btn btn-main [^>]*>/)![0];
 
 describe("Add resource in the Hop app", () => {
-  it("opens a chooser, closed at first", () => {
+  it("opens a card over the page, closed at first", () => {
     shell(null);
     const { html, words } = page("/resources", { kind: "fixtures" }, resources, local);
-    expect(addButton(html)).toContain('aria-expanded="false"');
+    expect(addButton(html)).toContain('aria-haspopup="dialog"');
     expect(words).toContain("Add resource Add a custom resource");
-    expect(html).not.toContain("add-ways");
+    expect(html).not.toMatch(/ways-pop|Copy it into|Link a folder/); // nothing of it on the page until the button is pressed
   });
   it("is unchanged outside the Hop app: it opens the hop folder", () => {
     const { html } = page("/resources", { kind: "fixtures" }, resources, local);
     expect(addButton(html)).toBe('<button type="button" class="btn btn-main " style="padding:0 20px 0 16px;gap:8px">');
   });
   const ways = (o: { err?: string; busy?: boolean } = {}) =>
-    renderPage(<AddWays hop="hop-shared" busy={!!o.busy} err={o.err ?? ""} choose={() => {}} close={() => {}} />, { kind: "client", status: local });
+    renderPage(<AddWays hop="hop-shared" busy={!!o.busy} err={o.err ?? ""} choose={() => {}} onClose={() => {}} />, { kind: "client", status: local });
   it("has two ways, each a real button, with their words", () => {
     const { html, words } = ways();
-    expect(words).toBe("Copy it into hop-shared hop clones the folder. Read, ask and write Link a folder where it is It stays where it is. Read and ask. Never write");
+    expect(words).toBe("Add a resource. Copy it into hop-shared hop clones the folder. Read, ask and write Link a folder where it is It stays where it is. Read and ask. Never write Close");
     expect(html.match(/<button type="button" class="way">/g)).toHaveLength(2);
-    expect(html).toContain('<div role="group" aria-label="Add resource" class="ways">');
+    expect(html).toMatch(/^<dialog class="pop ways-pop" aria-labelledby="ways-h"><h2 id="ways-h">Add a resource.<\/h2><div role="group" aria-labelledby="ways-h" class="ways">/);
+    expect(html).toContain('<button type="button" class="btn-quiet big">Close</button>');
     expect(html).not.toContain("say-red");
     expect(ways({ busy: true }).html.match(/<button type="button" class="way" disabled="">/g)).toHaveLength(2);
   });
   it("says the door's refusal under the two ways, in red", () => {
     const { html } = ways({ err: "That folder is linked already." });
-    expect(html).toMatch(/<\/div><div class="say-red" role="alert">That folder is linked already.<\/div><\/div>$/);
+    expect(html).toMatch(/<\/div><div class="say-red" role="alert">That folder is linked already.<\/div><div class="step-acts">/);
   });
   it("names the hop folder by its own name", () => {
-    const words = renderPage(<AddWays hop="shared-with-hop" busy={false} err="" choose={() => {}} close={() => {}} />, { kind: "fixtures" }).words;
+    const words = renderPage(<AddWays hop="shared-with-hop" busy={false} err="" choose={() => {}} onClose={() => {}} />, { kind: "fixtures" }).words;
     expect(words).toContain("Copy it into shared-with-hop hop clones the folder.");
   });
 

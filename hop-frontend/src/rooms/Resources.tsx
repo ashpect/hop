@@ -134,13 +134,21 @@ function CustomAdd({ onClose, claudeOff }: { onClose: () => void; claudeOff: boo
   );
 }
 
-/** the two ways of Add resource in the Hop app (design: linked folders, board
-    1): two real buttons in one card, each opening the Mac's folder panel, and
-    the door's sentence under them when it refuses. hop is the hop folder's name. */
-export function AddWays({ hop, busy, err, choose, close }: { hop: string; busy: boolean; err: string; choose: (how: "copy" | "link") => void; close: () => void }) {
+/** Add resource in the Hop app (design: linked folders, board 1): a card over
+    the page, as Add a custom resource is, with the two ways as two real
+    buttons, each opening the Mac's folder panel, and the door's sentence
+    under them when it refuses. Escape and Close close it. hop is the hop
+    folder's name. */
+export function AddWays({ hop, busy, err, choose, onClose }: { hop: string; busy: boolean; err: string; choose: (how: "copy" | "link") => void; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+  }, []);
   return (
-    <div id="add-ways" className="add-ways" onKeyDown={(e) => e.key === "Escape" && close()}>
-      <div role="group" aria-label="Add resource" className="ways">
+    <dialog ref={ref} className="pop ways-pop" aria-labelledby="ways-h" onClose={onClose}>
+      <h2 id="ways-h">Add a resource.</h2>
+      <div role="group" aria-labelledby="ways-h" className="ways">
         <button type="button" className="way" disabled={busy} onClick={() => choose("copy")}>
           <span className="way-name">{Icon.copy()}Copy it into {hop}</span>
           <span className="way-line">hop clones the folder.</span>
@@ -153,7 +161,10 @@ export function AddWays({ hop, busy, err, choose, close }: { hop: string; busy: 
         </button>
       </div>
       {err && <div className="say-red" role="alert">{err}</div>}
-    </div>
+      <div className="step-acts">
+        <button type="button" className="btn-quiet big" onClick={() => ref.current?.close()}>Close</button>
+      </div>
+    </dialog>
   );
 }
 
@@ -238,15 +249,13 @@ export function Resources() {
               <input type="search" aria-label="Find a resource or a file" placeholder="Find a resource or a file" value={q} onChange={(e) => setQ(e.target.value)} />
             </label>
             <MainButton ref={addBtn} style={{ padding: "0 20px 0 16px", gap: 8 }} disabled={add.isPending}
-              aria-expanded={shellHere ? adding : undefined} aria-controls={adding ? "add-ways" : undefined}
-              onClick={() => (!shellHere ? add.mutate(undefined) : adding ? close() : openWays())}
-              onKeyDown={(e) => e.key === "Escape" && adding && close()}>
+              aria-haspopup={shellHere ? "dialog" : undefined}
+              onClick={() => (shellHere ? openWays() : add.mutate(undefined))}>
               {Icon.plus()}Add resource
             </MainButton>
             <SecondButton onClick={() => setParams({ add: "custom" })}>Add a custom resource</SecondButton>
           </div>
         </div>
-        {adding && <AddWays hop={hop} busy={busy} err={addErr} choose={(how) => void choose(how, hop)} close={close} />}
         {groups.length > 0 && (
           <nav aria-label="Your devices" className="jump">
             <span>Your devices:</span>
@@ -331,6 +340,7 @@ export function Resources() {
           <Empty>{view === "on" ? "Nothing is shared yet." : view === "off" ? "Nothing is off." : "Nothing is here yet."}</Empty>
         ))}
 
+      {adding && <AddWays hop={hop} busy={busy} err={addErr} choose={(how) => void choose(how, hop)} onClose={close} />}
       {params.get("add") === "custom" && (
         <CustomAdd onClose={() => setParams({}, { replace: true })} claudeOff={!!local && !local.agents.some((a) => a.id === "claude-code" && a.connected)} />
       )}
