@@ -964,6 +964,19 @@ func TestE2E(t *testing.T) {
 		w.home.run()
 		eventually(t, 30*time.Second, "the Home server is online again", func() bool { return w.deviceNamed(w.home.ident).Online })
 		same("project-atlas")
+		// A name that differs only by a space at the end is one more resource.
+		beside := filepath.Join(w.home.hop, "project-atlas ")
+		if err := os.WriteFile(beside, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		second := "project-atlas (" + w.deviceNamed(w.home.ident).Name + ")"
+		eventually(t, 30*time.Second, "the second one is there", func() bool { return w.resource("maya", second) != nil })
+		same("project-atlas")
+		if err := os.Remove(beside); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, 30*time.Second, "the second one is gone", func() bool { return w.resource("maya", second) == nil })
+		same("project-atlas")
 	})
 
 	step("FileTakenOutOfTheHopFolder_ItsGrantsEnd_RulesStay_02op4", func(t *testing.T) {

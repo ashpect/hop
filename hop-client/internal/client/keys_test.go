@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -189,5 +190,95 @@ func TestARenamedFileIsTheSameResource(t *testing.T) {
 	before := len(f.syncs)
 	if err := start().Once(context.Background()); err == nil || len(f.syncs) != before {
 		t.Fatalf("a broken file of keys: %v, %d lists sent", err, len(f.syncs)-before)
+	}
+}
+
+// TestNamesThatDifferOnlyBySpaces: the server keeps a key without the spaces
+// around it and refuses a whole list that has one twice, so of such names one
+// has it: the name that is the key, else the first.
+func TestNamesThatDifferOnlyBySpaces(t *testing.T) {
+	f := newFakeServer(t)
+	dir := hopFolder(t)
+	file := filepath.Join(t.TempDir(), "items", "d1.json")
+	var w *Watcher
+	start := func() {
+		w = watcherFor(f, dir)
+		w.Keys = file
+	}
+	look := func() map[string]string { // the key of each name
+		t.Helper()
+		if err := w.Once(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		got, names := map[string]string{}, map[string]string{}
+		for _, r := range f.lastSync() {
+			if other, ok := names[r.Key]; ok {
+				t.Fatalf("%q and %q have the key %q", other, r.Name, r.Key)
+			}
+			got[r.Name], names[r.Key] = r.Key, r.Name
+		}
+		return got
+	}
+	add := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start()
+	look()
+	add(" notes.md") // before notes.md in the list
+	add("notes.md ")
+	first := look()
+	if len(first) != 4 || first["notes.md"] != "notes.md" {
+		t.Fatalf("keys %q", first)
+	}
+	if again := look(); !maps.Equal(again, first) {
+		t.Errorf("the next look: keys %q, were %q", again, first)
+	}
+	start()
+	if again := look(); !maps.Equal(again, first) {
+		t.Errorf("after a restart: keys %q, were %q", again, first)
+	}
+
+	// The file of a hop that gave all three the one key.
+	twice := func() {
+		t.Helper()
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := strings.NewReplacer(first[" notes.md"], "notes.md", first["notes.md "], "notes.md").Replace(string(data))
+		if err := os.WriteFile(file, []byte(s), 0o600); err != nil || strings.Count(s, `"key":"notes.md"`) != 3 {
+			t.Fatalf("%v: %s", err, s)
+		}
+	}
+	twice()
+	start()
+	if first = look(); len(first) != 4 || first["notes.md"] != "notes.md" {
+		t.Errorf("with one key kept for three names: keys %q", first)
+	}
+	twice()
+	data, _ := os.ReadFile(file) // and notes.md was renamed since
+	os.WriteFile(file, []byte(strings.Replace(string(data), `"name":"notes.md"`, `"name":"plans.md"`, 1)), 0o600)
+	os.Rename(filepath.Join(dir, "notes.md"), filepath.Join(dir, "plans.md"))
+	start()
+	if first = look(); len(first) != 4 || first["plans.md"] != "notes.md" {
+		t.Errorf("with one key kept for three names, one renamed: keys %q", first)
+	}
+	os.Rename(filepath.Join(dir, "plans.md"), filepath.Join(dir, "notes.md"))
+	look()
+	twice()
+	os.Remove(filepath.Join(dir, "notes.md"))
+	start()
+	if got := look(); len(got) != 3 || got[" notes.md"] == "notes.md" || got["notes.md "] == "notes.md" {
+		t.Errorf("another file got the key of the one that is gone: %q", got)
+	}
+
+	// No name is the key itself.
+	items := []Item{{Name: " a.md", id: fileID{1, 1}}, {Name: "a.md ", id: fileID{2, 1}}}
+	giveKeys(nil, items)
+	if items[0].key != "a.md" || !strings.HasPrefix(items[1].key, randomKey) {
+		t.Errorf("keys %q and %q", items[0].key, items[1].key)
 	}
 }

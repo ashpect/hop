@@ -87,6 +87,12 @@ func TestResourceSyncAccentsAndCase(t *testing.T) {
 	}
 	check(t, "the same list again", w.sync(w.mac, list), first)
 	check(t, "one of them alone", w.sync(w.mac, list[1:2])[0].ID, first[1].ID)
+	// Names that differ only by the spaces around them, as hop's client sends them.
+	list = files("notes.md", "notes.md ")
+	list[1].Key = ".item-0123456789abcdef"
+	spaces := w.sync(w.mac, list)
+	check(t, "names with spaces around them", []string{spaces[0].Name, spaces[1].Name}, []string{"notes.md", "notes.md (MacBook)"})
+	check(t, "the same list again", w.sync(w.mac, list), spaces)
 }
 
 // A list over 4 MB is refused whole, and so is a list that breaks a rule.

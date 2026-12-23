@@ -118,17 +118,20 @@ func giveKeys(held []kept, items []Item) []kept {
 			gone = append(gone, k)
 		}
 	}
-	// A new item's key is its name. While some key is not the name of an item
-	// that is there, a name could meet it, so a new item then gets a random key.
+	// A new item's key is its name, without the spaces around it, as the server
+	// keeps it. While some key is not the name of an item that is there, a name
+	// could meet it, so a new item then gets a random key; so does one whose name
+	// is another's but for those spaces, since the server takes a key once.
 	own := len(gone) > 0 || slices.ContainsFunc(items, func(it Item) bool { return it.key != "" && it.key != it.Name })
 	next := make([]kept, 0, len(items)+len(gone))
 	for n := range items {
 		it := &items[n]
 		if it.key == "" {
-			it.key = strings.TrimSpace(it.Name) // as the server keeps it
-			if own {
-				it.key = randomKey + randomHex(8)
+			key := strings.TrimSpace(it.Name)
+			if own || key != it.Name && slices.ContainsFunc(items, func(o Item) bool { return o.key == key || o.Name == key }) {
+				key = randomKey + randomHex(8)
 			}
+			it.key = key
 		}
 		next = append(next, kept{Key: it.key, Name: it.Name, fileID: it.id})
 	}
@@ -153,6 +156,16 @@ func (w *Watcher) keep(items []Item) ([]Item, error) {
 			return nil, fmt.Errorf("the keys of the hop folder's items: %w", err)
 		}
 		w.wrote = bytes.TrimSpace(data)
+		// Hop 1.0.260 could keep one key for names that differ only by the spaces
+		// around them. The name that is the key keeps it, else the one renamed
+		// since; the server took no list with the others, so they are new.
+		has := map[string]string{}
+		for _, k := range w.held {
+			if name, ok := has[k.Key]; !ok || k.Name == k.Key || name != k.Key && strings.TrimSpace(name) == k.Key {
+				has[k.Key] = k.Name
+			}
+		}
+		w.held = slices.DeleteFunc(w.held, func(k kept) bool { return has[k.Key] != k.Name })
 	}
 	if !w.hold(giveKeys(w.held, items)) {
 		items = slices.DeleteFunc(slices.Clone(items), func(it Item) bool {
