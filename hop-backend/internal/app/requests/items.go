@@ -40,7 +40,7 @@ type WaitingItem struct {
 	CreatedAt     string         `json:"created_at"`
 }
 
-// ProposalCard is one agent's request in Requests, "From your agents": a
+// ProposalCard is one agent's request on Home, "From your agents": a
 // custom resource to add or change (the custom resources build, contract 5.5).
 type ProposalCard struct {
 	ID        string         `json:"id"`

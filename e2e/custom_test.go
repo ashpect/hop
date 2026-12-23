@@ -3,7 +3,7 @@ package e2e
 // Custom resources set up by Claude Code (docs/internals.md, 4.12 to 4.14):
 // hop mcp on the MacBook is started as Claude Code starts hop-device, and
 // driven over its standard input and output. A draft is refused with its
-// reason, then proposed: it waits in Requests on every device and on the web,
+// reason, then proposed: it waits on Home on every device and on the web,
 // is approved on the second MacBook, registered with every action on, and
 // runs on the MacBook with the fake agent. A change waits while the live one
 // answers, is approved and takes its place with the grants kept; another is
@@ -22,7 +22,7 @@ import (
 
 // The descriptions of hop-device's two tools, word for word.
 const (
-	proposeAbout = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner in Requests; nothing is shared until they approve it there. Once approved, its actions are on: the owner's connections can request them, and nothing is given until the owner allows it.
+	proposeAbout = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner on Home; nothing is shared until they approve it there. Once approved, its actions are on: the owner's connections can request them, and nothing is given until the owner allows it.
 
 Before you call this, talk with the owner: what to share, which actions, and for each what the asker sends and what comes back. Prefer narrow actions ("find a free slot", not "read my calendar"). Then call this tool once with the whole draft.
 
@@ -41,7 +41,7 @@ The draft:
 
 Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times"}]}]}
 
-hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" in Requests on every device and on the web.`
+hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home on every device and on the web.`
 	resourcesAbout = `Lists the custom resources this Mac has on hop: each with its state (live, waiting for the owner, or live with a change waiting) and its whole draft as hop_propose_resource takes it. Call it before you change one: send the whole new draft with replaces set to its name.`
 )
 
@@ -54,7 +54,7 @@ const (
 	calendarSet = "Work calendar"
 	suggestTool = "mcp__claude_ai_Google_Calendar__suggest_time"
 	slotsAbout  = "a list of start and end times"
-	theDryRun   = "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them in Requests."
+	theDryRun   = "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them on Home."
 )
 
 // findAction is "find a free slot" of contract 2.2 with the prompt given.
@@ -236,7 +236,7 @@ func (s *customScenario) refusedDraft(t *testing.T) {
 	equal(t, "the MacBook's custom resources", len(s.deviceResources(t)), 0)
 }
 
-// Step 3: the calendar draft is taken, and waits in Requests on every device and on the web.
+// Step 3: the calendar draft is taken, and waits on Home on every device and on the web.
 func (s *customScenario) proposed(t *testing.T) {
 	s.started(t)
 	w := s.w
@@ -247,7 +247,7 @@ func (s *customScenario) proposed(t *testing.T) {
 	text, isError := s.m.tool("hop_propose_resource", map[string]any{"name": calendarSet, "server": map[string]any{"kind": "connector"},
 		"actions": []any{findAction(calPrompt)}})
 	equal(t, "isError", isError, false)
-	equal(t, "the answer", text, `Sent to hop. The owner sees "Claude Code is requesting to add Work calendar" in Requests, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, every action is on: their connections can request it, and nothing is given until the owner allows it.`+theDryRun)
+	equal(t, "the answer", text, `Sent to hop. The owner sees "Claude Code is requesting to add Work calendar" on Home, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, every action is on: their connections can request it, and nothing is given until the owner allows it.`+theDryRun)
 
 	// Maya's web session and the second MacBook's door both list it.
 	web := w.proposals("maya")
@@ -381,7 +381,7 @@ func (s *customScenario) changeWaits(t *testing.T) {
 	}
 	text, isError := s.m.tool("hop_propose_resource", change(v2Prompt))
 	equal(t, "isError", isError, false)
-	equal(t, "the answer", text, `Sent to hop. The owner sees "Claude Code is requesting to change Work calendar" in Requests, on every device and on the web. Work calendar keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`+theDryRun)
+	equal(t, "the answer", text, `Sent to hop. The owner sees "Claude Code is requesting to change Work calendar" on Home, on every device and on the web. Work calendar keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`+theDryRun)
 	ps := w.proposals("maya")
 	if len(ps) != 1 || ps[0].Sentence.Text != "Claude Code is requesting to change Work calendar" || ps[0].Kind != "change" {
 		t.Fatalf("the agents' requests: %+v", ps)

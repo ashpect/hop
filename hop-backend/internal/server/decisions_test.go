@@ -320,7 +320,7 @@ func TestD20_RuleDenyLogLine(t *testing.T) {
 	}
 }
 
-// D21: "Open now" lists grants only: someone with an allow rule shows there
+// D21: "Live grants" lists grants only: someone with an allow rule shows there
 // after they first ask.
 func TestD21_OpenNowGrantsOnly(t *testing.T) {
 	w := newWorld(t, nil)

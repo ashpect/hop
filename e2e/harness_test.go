@@ -750,7 +750,7 @@ type resource struct {
 	Setup  *setupJ `json:"setup"` // a custom resource Claude Code set up: what its device runs
 }
 
-// proposalCard is one of the agents' requests in Requests (ProposalCard).
+// proposalCard is one of the agents' requests on Home (ProposalCard).
 type proposalCard struct {
 	ID     string `json:"id"`
 	Agent  string `json:"agent"`

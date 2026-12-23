@@ -589,7 +589,7 @@ func TestD31_AnotherAccountCannotUseTheTask(t *testing.T) {
 }
 
 // D1 of the cases: a request taken back while it waits leaves Maya's
-// Requests, and Allow and Deny say it was taken back.
+// Home, and Allow and Deny say it was taken back.
 func TestTakeBackWhileWaiting(t *testing.T) {
 	w := newWorld(t, nil)
 	w.on("project-atlas", "read")

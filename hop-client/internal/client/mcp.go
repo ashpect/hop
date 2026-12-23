@@ -94,7 +94,7 @@ const proposeSchema = `{
   }
 }`
 
-const proposeAbout = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner in Requests; nothing is shared until they approve it there. Once approved, its actions are on: the owner's connections can request them, and nothing is given until the owner allows it.
+const proposeAbout = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner on Home; nothing is shared until they approve it there. Once approved, its actions are on: the owner's connections can request them, and nothing is given until the owner allows it.
 
 Before you call this, talk with the owner: what to share, which actions, and for each what the asker sends and what comes back. Prefer narrow actions ("find a free slot", not "read my calendar"). Then call this tool once with the whole draft.
 
@@ -113,7 +113,7 @@ The draft:
 
 Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times"}]}]}
 
-hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" in Requests on every device and on the web.`
+hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home on every device and on the web.`
 
 const resourcesAbout = `Lists the custom resources this Mac has on hop: each with its state (live, waiting for the owner, or live with a change waiting) and its whole draft as hop_propose_resource takes it. Call it before you change one: send the whole new draft with replaces set to its name.`
 
@@ -562,18 +562,18 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 		return refuse("the hop server said: " + strings.TrimSuffix(he.Text, ".") + ".")
 	default:
 		slog.Warn("the hop server did not confirm a custom resource; it stays waiting", "name", d.Name, "err", err)
-		return fmt.Sprintf(`hop could not confirm that the hop server got this. If "Claude Code is requesting to %s %s" shows in Requests, it is there; if not, it is dropped in a few minutes and you can call hop_propose_resource again.`, dec.kind, shown), false, true
+		return fmt.Sprintf(`hop could not confirm that the hop server got this. If "Claude Code is requesting to %s %s" shows on Home, it is there; if not, it is dropped in a few minutes and you can call hop_propose_resource again.`, dec.kind, shown), false, true
 	}
 	takes := ""
 	if dec.replaced {
 		takes = " It takes the place of the one that was waiting."
 	}
-	first := fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to add %s" in Requests, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, every action is on: their connections can request it, and nothing is given until the owner allows it.`, shown)
+	first := fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to add %s" on Home, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, every action is on: their connections can request it, and nothing is given until the owner allows it.`, shown)
 	if dec.kind == "change" {
-		first = fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to change %s" in Requests, on every device and on the web. %s keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`, shown, shown)
+		first = fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to change %s" on Home, on every device and on the web. %s keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`, shown, shown)
 	}
 	slog.Info("a custom resource waits for the owner", "name", d.Name, "kind", dec.kind)
-	return first + takes + "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them in Requests.", false, true
+	return first + takes + "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them on Home.", false, true
 }
 
 // lineOf is one line on why a run did not end: the CLI's first line, or that

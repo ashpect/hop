@@ -11,7 +11,7 @@ import (
 // The words of a custom resource an agent proposes (the custom resources
 // build, contract 5.7).
 
-// Proposal is an agent's request in Requests: "Claude Code is requesting to
+// Proposal is an agent's request on Home: "Claude Code is requesting to
 // add Calendar", "Claude Code is requesting to change Calendar".
 func Proposal(agent, kind, name string) Sentence {
 	return join(mark(MarkWho, agent), plain(" is requesting to "), mark(MarkAct, kind), plain(" "), mark(MarkRes, name))

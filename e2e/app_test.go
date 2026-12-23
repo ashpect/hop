@@ -236,11 +236,11 @@ func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 	itemID := items[0].ID
 	rid := w.rules()[0].ID
 	dev := w.devices("maya")[0].ID
-	midnight := time.Now().Truncate(24 * time.Hour).UTC().Format(time.RFC3339)
 	state := "state=" + url.QueryEscape("allowed,denied,lapsed,ran,failed")
 
-	// Every room's page is the app.
-	for _, p := range []string{"/", "/welcome", "/requests", "/resources", "/resources/" + resID, "/people", "/people/dev",
+	// Every room's page is the app. Home's address that opens the agents' tab is one;
+	// the old /requests is still served the app, whose router sends it to Home.
+	for _, p := range []string{"/", "/?waiting=agents", "/welcome", "/requests", "/resources", "/resources/" + resID, "/people", "/people/dev",
 		"/rules", "/rules?rule=1", "/activity", "/activity/" + itemID, "/devices", "/devices/" + dev, "/devices/add",
 		"/settings", "/learn/sharing", "/learn/hop", "/learn/custom", "/proposals/" + w.proposalID} {
 		status, text := get(p)
@@ -260,7 +260,6 @@ func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 		{"Home", "/api/v1/devices", sDevices},
 		{"Home", "/api/v1/resources", sResources},
 		{"Home", "/api/v1/connections", sConnections},
-		{"Requests", "/api/v1/activity?side=in&basis=" + url.QueryEscape("owner,rule") + "&since=" + url.QueryEscape(midnight), sActivity},
 		{"A resource", "/api/v1/grants?resource=" + resID, sGrants},
 		{"A resource", "/api/v1/activity?resource=" + resID + "&" + state + "&limit=5", sActivity},
 		{"A person", "/api/v1/grants?person=dev", sGrants},

@@ -128,7 +128,7 @@ func asJSON(t *testing.T, s string) any {
 	return v
 }
 
-// A device's draft waits in Requests for every credential of the owner, with
+// A device's draft waits on Home for every credential of the owner, with
 // the sentence of 5.5, and its page says what 5.5 says. Nobody else sees it.
 func TestProposals_AddWaits_ShowsInRequestsOnEveryCredential(t *testing.T) {
 	w := newWorld(t, nil)

@@ -1,5 +1,5 @@
 // Package grants serves the owner's live grants and Revoke (decisions 25 and
-// 36): "Open now" on Home, a person's page, "Shared with" on a resource, and
+// 36): "Live grants" on Home, a person's page, "Shared with" on a resource, and
 // what the owner holds of others, which has no Revoke.
 package grants
 
