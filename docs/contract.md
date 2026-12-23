@@ -315,7 +315,7 @@ curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -
 # {"resources":[{"key":"calendar","id":"<uuid>","name":"Calendar","actions":[{"name":"find a free slot","on":false}]}]}
 ```
 
-One call carries the whole list: a new key is a new resource, every action on (decision 37); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name. A name is unique among the owner's resources; a taken name gets the device's name after it, as `Calendar (Studio Mac)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
+One call carries the whole list: a new key is a new resource, every action on (decision 37); a file or folder has read, ask and write, or read and ask alone (a linked folder: one that stays where it is on the device; the server holds no path and nothing else about it); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name. A name is unique among the owner's resources; a taken name gets the device's name after it, as `Calendar (Studio Mac)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
 
 | Part | Rule |
 |---|---|

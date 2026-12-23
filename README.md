@@ -47,7 +47,7 @@ Signing in again later as the same person on the same server skips steps 2 to 4:
 
 Home starts with two cards and three rows. "Share something." opens your hop folder. "Connect a person." opens People. The rows open pages that show, in pictures of the app, how sharing works, how a hop works, and what custom resources will be.
 
-1. Put a file or a folder in your hop folder. It shows in Resources after a few seconds, under "On": your connections can request it.
+1. Put a file or a folder in your hop folder. It shows in Resources after a few seconds, under "On": your connections can request it. Or click "Add resource" in Resources: "Copy it into hop-shared" copies a folder in for you, and "Link a folder where it is" shares a folder, such as a project, from where it is, with read and ask and never write.
 2. Open it in Resources and switch off what should not be requested: read, ask or write.
 3. In People, click "Connect a person" and type their username. They accept it in their own app.
 

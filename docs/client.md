@@ -6,6 +6,7 @@ What it does, in one line each:
 
 - It signs the owner in on this device and keeps the device's credential.
 - It registers each item at the top of the hop folder as a resource with read, ask and write, every action on.
+- It registers each linked folder too: a folder that stays where it is on this Mac, with read and ask and no write (below, "Linked folders, and copying a folder in").
 - It runs the requests the server hands it, after checking each one itself.
 - It runs ask and write in a fresh box with Claude Code, wrapped in macOS's sandbox.
 - It lets Claude Code on this Mac set up a custom resource (`hop mcp`, started by Claude Code as `hop-device`): it checks the draft, tries each action with every call stopped, keeps it, and sends a copy for the owner to approve anywhere. Once approved it registers it, and runs each request as one call of one tool, let through by its own check (`hop check-call`).
@@ -52,7 +53,7 @@ In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mod
 
 | File | What |
 |---|---|
-| `config.json` | `{"server", "device_id", "ident", "name", "token", "username", "folder"}`. `folder` is the hop folder `hop init` or `hop app` set up. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password. Change server writes it again for the new server, with the same `folder`, and a move of the hop folder with the new one. `hop app` also keeps `"welcome": true` until steps 3 and 4 of setting up are done, and `"agent": true` when Claude Code was connected as the owner signed out; both are left out otherwise. A sign out keeps everything but `token` |
+| `config.json` | `{"server", "device_id", "ident", "name", "token", "username", "folder", "links"}`. `folder` is the hop folder `hop init` or `hop app` set up. `links` is the linked folders, each as `{"folder": "<its real absolute path>", "key": ".link-<16 hex>"}`, left out when there are none. `token` is the device credential, `hopd_` and 64 hex characters. It acts as the owner on the owner's routes, so treat it like a password. Change server writes it again for the new server, with the same `folder`, and a move of the hop folder with the new one. `hop app` also keeps `"welcome": true` until steps 3 and 4 of setting up are done, and `"agent": true` when Claude Code was connected as the owner signed out; both are left out otherwise. A sign out keeps everything but `token` |
 | `door-secret` | The secret `hop open` puts in the address. A new one after each use. Removed when `hop run` ends |
 | `lock` | Held (an `flock`) by `hop run` and `hop app` while they run: one hop at a time with this home. Never removed |
 | `agents.json` | `{"claude-code": {"key_id": "...", "name": "hop", "device_name": "hop-device", "device_exe": "...", "device_home": "...", "device_folder": "..."}}`: the id of the API key made when Claude Code was connected, the name of the entry Connect added to Claude Code, and the `hop-device` entry it added with the hop binary, client home and hop folder it runs with (below). Missing before the first Connect, `{}` after Disconnect |
@@ -80,7 +81,7 @@ Nothing runs unless every check passes. A failed check posts `failed` with the r
 | The request's id is 1 to 64 letters, digits or `-` (it becomes part of a file name) | `refused`: `This request has an id this device cannot use.` |
 | The resource is in this device's own list, as the same kind | `refused` |
 | A custom resource: the checks of "A custom action" below, in their order | `refused`: `This custom resource is not set up on this device.` and the others |
-| The action is read, ask or write, and it is on | `refused`: `The action read is switched off.` |
+| The action is one of the item's own (read, ask and write; read and ask for a linked folder), and it is on | `refused`: `The action read is switched off.`; a write on a linked folder: `Write is not offered for a linked folder.` |
 | What was sent fits what the action needs, at most 4000 characters | `refused` |
 | For ask and write: Claude Code was connected through the app, and not disconnected since | `refused`: `Claude Code is not connected on this device.` |
 
@@ -365,6 +366,53 @@ It is one rename, so only on the same disk. Then `config.json` gets the new plac
 | `to` is on another disk | 409 `hop can move its folder only on the same disk.` |
 | The rename fails otherwise | 500 `The hop folder could not be moved.` |
 | `config.json` cannot be written | 500 `This Mac could not keep the new place of the hop folder. Nothing has changed.` |
+
+### Linked folders, and copying a folder in
+
+A linked folder stays where it is on this Mac, such as a project folder, and is shared from there. It has read and ask, and no write action at all. "Add resource" in the Hop app makes one, or copies a folder into the hop folder instead, where it is a resource like any other with read, ask and write.
+
+- `config.json` keeps the linked folders in `links`, each with its real absolute path (links in the path are resolved when it is linked) and its key. At most 20.
+- At every look the list holds one folder for each of them: its name is the folder's own name, its about line counts what a copy would hold, as for a folder in the hop folder, and its key is `.link-` and 16 random hex characters, made when the folder is linked and kept with it. The key has nothing of the path in it, so nobody can work the path out from what the server holds. The path itself never leaves this Mac: not in the key, the name, the about line or a failure's detail (which says `the linked folder`). A hop folder item never starts with a dot and a custom resource's key starts `.custom-`, so the three never meet.
+- A linked folder's files are counted at most once a minute, and at once when it is linked; in between the last about line is kept. Project folders are the big ones.
+- A linked folder that is gone, or is no longer a folder (a link put in its place counts, and so does a parent that is now a file), leaves the list and `config.json`, so the server ends the resource and its grants, as for a file taken out of the hop folder. When its parent folder is missing too (a disk that is not there), it leaves the list but stays in `config.json`, and comes back by itself with the same key. One macOS keeps hop out of for now is kept the same way.
+- A server that does not take linked folders yet (one older than this build) refuses a list that holds one. The watcher then sends the list again without the linked folders, so the hop folder is registered as ever, and the links wait in `config.json`. Linking against such a server is refused, and the link is not kept: `This hop server does not take linked folders yet.`
+- Read and ask run exactly as on a folder in the hop folder, with the linked folder as the source: the same copy into a box, the same left-outs (`.git`, `.env` files, what `.gitignore` excludes), the same limits. The folder itself is never changed. A read whose folder is gone fails with `The linked folder is not there any more.`
+- The links stay, with their keys, through a sign out and sign in with the same account, Change server, and a move of the hop folder. Another account on this Mac gets none of them, in the Hop app and with `hop init` alike. The hop folder cannot move into a linked folder: `That place is in a linked folder. Choose a place outside it.`
+
+The door's three routes, each only in the running state, with the key as every `/local/` call:
+
+```bash
+curl -s -X POST $DOOR/local/v1/links -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -H 'Content-Type: application/json' -d '{"folder": "/Users/maya/code/project-atlas"}'
+# {"status":"linked","name":"project-atlas"}
+curl -s -X POST $DOOR/local/v1/links/remove -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -H 'Content-Type: application/json' -d '{"resource_id": "<the server's id>"}'
+# {"status":"unlinked"}
+curl -s -X POST $DOOR/local/v1/copy -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
+  -H 'Content-Type: application/json' -d '{"folder": "/Users/maya/code/project-atlas"}'
+# {"status":"copied","name":"project-atlas"}
+```
+
+Each looks at the folders at once before it answers, so the server has the change (when the server cannot be reached it still answers, and the next look registers it). The status has every linked folder with its place and the server's id, for the app on this Mac only: `"links": [{"folder": "/Users/maya/code/project-atlas", "name": "project-atlas", "resource_id": "<id, or empty until the first look>"}]`, an empty list when there are none.
+
+A copy takes everything in the folder, hidden files, `.git` and `.env` too, and skips links and anything that is not a plain file or folder. It is written under a hidden name in the hop folder (`.hop-saving-copy-<16 hex>`) and put in place when whole, so a half copy is never registered; one left by a hop that ended mid-copy is deleted at the next start. The hop folder cannot move while a copy runs.
+
+A refusal is 400 with one sentence, which the app shows as it is:
+
+| When | Link | Copy |
+|---|---|---|
+| Not an absolute path, missing, or not a folder | `Choose a folder on this Mac.` | the same |
+| The home folder, Desktop, Documents, Downloads, a whole disk, hop's own folder, more than 5000 things, a folder macOS keeps hop out of | step 2's sentences | the same |
+| In the hop folder | `That folder is in your hop folder already.` | the same |
+| Holds the hop folder | `That folder holds your hop folder. Link a folder beside it.` | `That folder holds your hop folder. Copy a folder beside it.` |
+| A name hop cannot share (it starts with a dot, is longer than 180 characters, or holds a control character) | `hop cannot share a folder with that name. Rename it, then try again.` | the same |
+| Linked already, also under another spelling of the same path | `That folder is linked already.` | |
+| The server does not take linked folders yet | `This hop server does not take linked folders yet.` | |
+| A 21st link | `You can link 20 folders at most.` | |
+| The hop folder has that name | | `Your hop folder already has something named <name>.` |
+| More than 500 MB | | `That folder is too big to copy: more than 500 MB.` |
+
+Unlink of an id that is not a linked folder of this device: 404 `not a linked folder of this device`. When `config.json` cannot be written: 500 `This Mac could not keep the link.` or `This Mac could not keep the change.`; a copy that fails: 500 `The folder could not be copied.`, with nothing left behind.
 
 ### Change server
 
