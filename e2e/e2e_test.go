@@ -919,6 +919,54 @@ func TestE2E(t *testing.T) {
 		equal(t, "on the same grant", w.item(got.ID).Grant.ID, ex16Grant)
 	})
 
+	step("RenamedInTheHopFolder_TheSameResource_SwitchesGrantRulesStay_02op8", func(t *testing.T) {
+		was := w.resource("maya", "project-atlas")
+		about := func(name string) (n int) {
+			for _, r := range w.rules() {
+				if r.Resource.Name == name && !r.Resource.Gone {
+					n++
+				}
+			}
+			return n
+		}
+		rules := about("project-atlas")
+		if rules == 0 {
+			t.Fatal("no rule about project-atlas to keep")
+		}
+		same := func(name string) {
+			t.Helper()
+			eventually(t, 30*time.Second, "it is called "+name, func() bool { return w.resource("maya", name) != nil })
+			r := w.resource("maya", name)
+			equal(t, "the resource", r.ID, was.ID)
+			for i, a := range r.Actions {
+				equal(t, a.Name+" of "+name, a.On, was.Actions[i].On)
+			}
+			equal(t, "the rules about "+name, about(name), rules)
+			got := w.request("dev", "maya", name, "read", period("1h"))
+			ranFile(t, got, name+".zip")
+			equal(t, "on the same grant", w.item(got.ID).Grant.ID, ex16Grant)
+		}
+		mv := func(from, to string) {
+			t.Helper()
+			if err := os.Rename(filepath.Join(w.home.hop, from), filepath.Join(w.home.hop, to)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if on := was.Actions[2]; on.Name != "write" || on.On {
+			t.Fatalf("write of project-atlas is to be off before the rename: %+v", on)
+		}
+		mv("project-atlas", "atlas-2026")
+		same("atlas-2026")
+		if w.resource("maya", "project-atlas") != nil {
+			t.Fatal("the old name is still a resource")
+		}
+		w.home.stop() // and back, while hop does not run
+		mv("atlas-2026", "project-atlas")
+		w.home.run()
+		eventually(t, 30*time.Second, "the Home server is online again", func() bool { return w.deviceNamed(w.home.ident).Online })
+		same("project-atlas")
+	})
+
 	step("FileTakenOutOfTheHopFolder_ItsGrantsEnd_RulesStay_02op4", func(t *testing.T) {
 		o := w.request("dev", "maya", "resume-2026.pdf", "read", period("1h"))
 		told(t, o, "waiting", "Access request not approved yet.")

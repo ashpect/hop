@@ -820,10 +820,16 @@ type Customs struct {
 var errNoDevice = errors.New("this device has no id")
 
 func (c *Customs) path(ext string) (string, error) {
-	if c.DeviceID == "" || filepath.Base(c.DeviceID) != c.DeviceID || strings.HasPrefix(c.DeviceID, ".") {
+	return deviceFile(c.Home, "custom", c.DeviceID, ext)
+}
+
+// deviceFile is a file of one device in a folder of the client home. The id
+// is the server's word, so it is never a path.
+func deviceFile(home, folder, deviceID, ext string) (string, error) {
+	if deviceID == "" || filepath.Base(deviceID) != deviceID || strings.HasPrefix(deviceID, ".") {
 		return "", errNoDevice
 	}
-	return filepath.Join(c.Home, "custom", c.DeviceID+ext), nil
+	return filepath.Join(home, folder, deviceID+ext), nil
 }
 
 // read reads the store without the lock: a write is one rename, so it sees

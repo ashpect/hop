@@ -134,7 +134,8 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 		work, stop := context.WithCancel(ctx)
 		// The custom resources live in this device's own store; they go in the same whole list.
 		custom := &Customs{Home: s.Home, DeviceID: cfg.DeviceID, API: api}
-		watcher := &Watcher{Folder: folder, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) ([]wire.SyncedResource, error) {
+		keys, _ := deviceFile(s.Home, "items", cfg.DeviceID, ".json") // a config.json with no id keeps none
+		watcher := &Watcher{Folder: folder, Keys: keys, Every: 3 * time.Second, Sync: func(ctx context.Context, list []wire.ClientResource) ([]wire.SyncedResource, error) {
 			ctx, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
 			var held wire.SyncResourcesResponse

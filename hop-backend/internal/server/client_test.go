@@ -42,6 +42,15 @@ func TestResourceSync(t *testing.T) {
 		notes["actions"].([]any)[0].(map[string]any)["on"] != true || len(byName["Calendar"]["actions"].([]any)) != 1 {
 		t.Errorf("the renamed file: %v", notes)
 	}
+	// Two files trade names in one list: each keeps its resource and gets the
+	// other's name, whole.
+	file := func(key, name string) wire.ClientResource {
+		return wire.ClientResource{Key: key, Name: name, Kind: "file", About: "File · 15 KB", Actions: fileActions()}
+	}
+	before := w.sync(w.mac, files("design-drafts"), []wire.ClientResource{file("resume-2026.pdf", "resume-2026.pdf"), file("client-notes.md", "notes-2026.md")}, calendar())
+	traded := w.sync(w.mac, files("design-drafts"), []wire.ClientResource{file("resume-2026.pdf", "notes-2026.md"), file("client-notes.md", "resume-2026.pdf")}, calendar())
+	check(t, "traded names", []any{traded[1].ID, traded[1].Name, traded[2].ID, traded[2].Name}, []any{before[1].ID, "notes-2026.md", before[2].ID, "resume-2026.pdf"})
+	w.sync(w.mac, renamed, calendar())
 	check(t, "the dropped action's grant", w.one(`SELECT end_reason FROM grants WHERE holder_id = ?`, w.p["dev"].id), "gone")
 	// The Home server drops its copy: it leaves the list.
 	w.sync(w.home, folder("project-atlas"))

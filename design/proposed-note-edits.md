@@ -138,9 +138,8 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A02-8. Names.** Changes the code.
 - Note: `02-resources.md` line 269, open point 8.
 - As it is: "Proposed: a name is unique for an owner, and the second `drafts` shows as "drafts (Home server)". A renamed file is the same resource and keeps its grants and rules."
-- The build: names are unique (case and accents ignored), and a taken name gets ` (<device name>)`. A renamed file on Hop's own client is a new resource (G3). The device's name in a name is shown to connections too (PR1). Two devices with the same name make the qualifier point at no single device (GR9).
-- Proposed: see G3, PR1 and GR9.
-- Why: the server keys a resource by the client's key; Hop's client uses the file's name as its key.
+- The build: names are unique (case and accents ignored), and a taken name gets ` (<device name>)`. A renamed file is the same resource, as the note says (G3, built on 2026-12-23). The device's name in a name is shown to connections too (PR1). Two devices with the same name make the qualifier point at no single device (GR9).
+- Proposed: see PR1 and GR9.
 
 **A02-9. The hop folder on the desktop.** Changes the code.
 - Note: `02-resources.md` line 270, open point 9; and `05-onboarding.md` line 119, open point 6.
@@ -599,6 +598,7 @@ Line numbers as of 2026-12-23.
 - The build: the server keeps a resource when a client sends the same key with a new name. Hop's own client keys an item by its name, so a renamed item is a new resource, with every switch off, no grants, and no rules about it.
 - Proposed: keep the note; the client changes later.
 - Why: keeping a key across renames needs the client to track files by more than their name. The server already allows it.
+- Since 2026-12-23: built, as the note says. The client keeps an item's key with its file, so a renamed file keeps its switches, grants and rules (`docs/internals.md`, 4.4). Nothing to answer.
 
 **G4. "Lately" on a resource shows requests only.**
 - Note: `02-resources.md` line 178, "A resource's page".

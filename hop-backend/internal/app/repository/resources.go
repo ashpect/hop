@@ -104,6 +104,15 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 		if err := goneResources(ctx, tx, gone); err != nil {
 			return fmt.Errorf("repository.ResourceRepository.Sync: %w", err)
 		}
+		// The names that change are free too, so two resources of one list can
+		// take each other's.
+		for _, c := range list {
+			if h, ok := had[c.Key]; ok && c.Name != h.name {
+				if _, err := tx.ExecContext(ctx, `UPDATE resources SET name = id WHERE id = ?;`, h.id); err != nil {
+					return fmt.Errorf("repository.ResourceRepository.Sync: rename: %w", err)
+				}
+			}
+		}
 		for _, c := range list {
 			h, ok := had[c.Key]
 			if !ok {

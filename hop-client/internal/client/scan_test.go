@@ -73,7 +73,7 @@ func TestD37_RegistersTopItems(t *testing.T) {
 	if got := f.lastSync(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("registered %+v\nwant %+v", got, want)
 	}
-	// The three actions, as the contract writes them; the server starts each one off.
+	// The three actions, as the contract writes them; the server starts each one on.
 	data, _ := json.Marshal(fileActions)
 	const contract = `[{"name":"read","needs":{"kind":"nothing"},"gives":{"kind":"file"}},` +
 		`{"name":"ask","needs":{"kind":"question"},"gives":{"kind":"text"}},` +
@@ -113,11 +113,14 @@ func TestWatcherFollowsTheHopFolder(t *testing.T) {
 	step("remove", "atlas", "new.txt")
 
 	os.Rename(filepath.Join(dir, "new.txt"), filepath.Join(dir, "renamed.txt"))
-	step("rename", "atlas", "renamed.txt")
+	step("rename", "atlas", "new.txt")
+	if name := f.lastSync()[1].Name; name != "renamed.txt" {
+		t.Fatalf("a renamed file is registered as %q", name)
+	}
 
 	os.MkdirAll(filepath.Join(dir, "atlas", "more", "deeper"), 0o755)
 	os.WriteFile(filepath.Join(dir, "atlas", "more", "deeper", "x.md"), []byte("x"), 0o644)
-	step("a folder inside a folder", "atlas", "renamed.txt")
+	step("a folder inside a folder", "atlas", "new.txt")
 	if about := f.lastSync()[0].About; about != "Folder · 3 files" {
 		t.Fatalf("a nested folder is part of its folder: %q", about)
 	}

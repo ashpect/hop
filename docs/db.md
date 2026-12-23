@@ -81,7 +81,7 @@ Decline, withdraw and remove delete the row.
 |---|---|---|
 | `id` | `CHAR(36)` | |
 | `owner_id`, `device_id` | `CHAR(36)` | Whose, and which device holds it |
-| `client_key` | `VARCHAR(255)` | The client's own key for it. Never a path. Hop's client uses the item's name |
+| `client_key` | `VARCHAR(255)` | The client's own key for it. Never a path. Hop's client uses the name the item had when it was first seen, so it stays when the item is renamed |
 | `name` | `VARCHAR(255)` | Unique among the owner's live resources (case and accents ignored). A taken name gets ` (<device name>)` |
 | `kind` | `file`, `folder` or `custom` | |
 | `about` | `VARCHAR(100)` | Such as `File · 14 KB` |

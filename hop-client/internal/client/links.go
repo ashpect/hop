@@ -61,7 +61,7 @@ func (w *Watcher) scanLinks(links []Link) (items []Item, gone []string) {
 				c = counted{folderAbout(l.Folder), time.Now()}
 			}
 			counts[l.Key] = c
-			items = append(items, Item{Name: name, Folder: true, About: c.about, Link: l.Folder, linkKey: l.Key})
+			items = append(items, Item{Name: name, Folder: true, About: c.about, Link: l.Folder, key: l.Key})
 		case err == nil, errors.Is(err, syscall.ENOTDIR), errors.Is(err, fs.ErrNotExist) && isDir(filepath.Dir(l.Folder)):
 			gone = append(gone, l.Key)
 		}

@@ -319,7 +319,7 @@ One call carries the whole list: a new key is a new resource, every action on (d
 
 | Part | Rule |
 |---|---|
-| `key` | 1 to 255 characters, unique on the device. Hop's client uses the item's name |
+| `key` | 1 to 255 characters, unique on the device. The same key with another name is the same resource, renamed. Hop's client uses the name the item had when it was first seen |
 | `name` | 1 to 180 characters, no `/` |
 | `kind` | `file`, `folder` or `custom` |
 | `about` | Cut to 100 characters |

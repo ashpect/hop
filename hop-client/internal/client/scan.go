@@ -31,16 +31,8 @@ type Item struct {
 	About  string // "File · 14 KB", "Folder · 128 files"
 	Link   string // a linked folder's real path, outside the hop folder; "" for an item of the hop folder
 
-	linkKey string // a linked folder's key, kept with it in config.json
-}
-
-// Key is the resource's key: its name in the hop folder, or a linked
-// folder's key, which never holds its path.
-func (it Item) Key() string {
-	if it.Link != "" {
-		return it.linkKey
-	}
-	return it.Name
+	key string // the resource's key, never a path: kept in items/ (keys.go), or a linked folder's in config.json
+	id  fileID // an item of the hop folder: the file, under any name
 }
 
 // path is where the item is on this Mac.
@@ -97,16 +89,15 @@ func Scan(folder string) ([]Item, error) {
 		if !shareable(e) {
 			continue
 		}
-		switch {
-		case e.Type().IsRegular():
-			info, err := e.Info()
-			if err != nil {
-				continue
-			}
-			items = append(items, Item{Name: name, About: "File · " + sizeWords(info.Size())})
-		case e.IsDir():
-			items = append(items, Item{Name: name, Folder: true, About: folderAbout(filepath.Join(folder, name))})
+		info, err := e.Info()
+		if err != nil {
+			continue
 		}
+		it := Item{Name: name, Folder: e.IsDir(), About: "File · " + sizeWords(info.Size()), id: idOf(info)}
+		if it.Folder {
+			it.About = folderAbout(filepath.Join(folder, name))
+		}
+		items = append(items, it)
 	}
 	if _, err := os.Stat(folder); err != nil { // moved while it was looked at: the list may be cut short
 		return nil, errNoFolder
@@ -157,14 +148,15 @@ func sizeWords(n int64) string {
 func resources(items []Item) []wire.ClientResource {
 	list := make([]wire.ClientResource, 0, len(items))
 	for _, it := range items {
-		list = append(list, wire.ClientResource{Key: it.Key(), Name: it.Name, Kind: it.Kind(), About: it.About, Actions: it.actions()})
+		list = append(list, wire.ClientResource{Key: it.key, Name: it.Name, Kind: it.Kind(), About: it.About, Actions: it.actions()})
 	}
 	return list
 }
 
 // Watcher keeps the server's list of this device's resources the same as
 // the hop folder and the linked folders: an item that comes is registered
-// with every action on, an item that leaves is taken off.
+// with every action on, one that gets another name stays what it was, and one
+// that leaves is taken off.
 //
 // ponytail: it looks every few seconds rather than asking macOS for file
 // events, and counts a folder's files each time; fine for a hop folder of
@@ -181,6 +173,9 @@ type Watcher struct {
 	// takes the one of a key, gone, out of config.json.
 	Links  func() []Link
 	Unlink func(key string)
+	// Keys is the file that keeps the items' keys across renames; "" keeps
+	// them only while the watcher lives.
+	Keys string
 
 	look    sync.Mutex // one look at a time: the watcher's own, or the door's at once
 	kick    chan struct{}
@@ -188,6 +183,8 @@ type Watcher struct {
 	items   map[string]Item
 	ids     map[string]string     // the server's id of each key it took, from its last answer
 	counts  map[string]counted    // each linked folder's about line, by key; only Once uses it
+	held    []kept                // the hop folder's items, and those gone that the server may still have; only Once uses it
+	wrote   []byte                // held, as the file Keys has it
 	sent    []byte                // the list the server last took
 	took    []wire.ClientResource // the custom resources of that list
 	refused []byte                // the last list the server refused for a custom resource: not sent again
@@ -225,6 +222,9 @@ func (w *Watcher) Once(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := w.keep(items); err != nil {
+		return err
+	}
 	var linked []Item
 	if w.Links != nil {
 		var gone []string
@@ -235,7 +235,7 @@ func (w *Watcher) Once(ctx context.Context) error {
 	}
 	byKey := make(map[string]Item, len(items)+len(linked))
 	for _, it := range append(slices.Clip(items), linked...) {
-		byKey[it.Key()] = it
+		byKey[it.key] = it
 	}
 	files := append(resources(items), resources(linked)...)
 	list := slices.Clip(files)
@@ -306,6 +306,9 @@ func (w *Watcher) Once(ctx context.Context) error {
 	w.mu.Lock()
 	w.sent, w.took, w.ids = data, extra, ids
 	w.mu.Unlock()
+	if err := w.hold(w.held[:len(items)]); err != nil { // the server let go of what is gone; the next look writes it again
+		slog.Warn("the keys of the hop folder's items could not be written", "err", err)
+	}
 	slog.Info("registered the hop folder", "resources", len(list))
 	return nil
 }
