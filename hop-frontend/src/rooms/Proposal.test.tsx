@@ -32,7 +32,7 @@ describe("the page of an agent's request", () => {
   it("an add: every line, the exact call open, Approve and Deny", () => {
     const { words, html } = page(notion);
     expect(words).toBe(
-      "Requests N Notion Set up by Claude Code MacBook · online Claude Code is requesting to add Notion " +
+      "Home N Notion Set up by Claude Code MacBook · online Claude Code is requesting to add Notion " +
       "What others may do Read my project page starts on " +
       "Agent’s internal prompt visible only to you Open the project page and give back a summary of at most five lines. Never give back comments or the names of people. " +
       "Required parameters for agent None. It takes no input. Agent responds with summary a short summary of the page " +
@@ -42,7 +42,7 @@ describe("the page of an agent's request", () => {
     expect(html).toContain('<pre class="call">{\n  &quot;id&quot;: &quot;project-atlas&quot;\n}</pre>');
     expect(html).not.toContain("<details");
     expect(html).not.toMatch(/role="switch"|<input|<textarea/);
-    expect(html).toContain('href="/requests"');
+    expect(html).toContain('<a class="back" href="/?waiting=agents" data-discover="true">'); // back to Home, its agents' tab
     expect(html).toMatch(/<button type="button" class="btn btn-main [^"]*">Approve<\/button><button type="button" class="btn-stop [^"]*">Deny<\/button>/);
   });
   it("a change: its notes above the actions, what changes something, and each kept action keeps its switch", () => {
@@ -70,7 +70,7 @@ describe("the page of an agent's request", () => {
     }
   });
   it("one that is not there: says so, with the way back", () => {
-    expect(page(new ApiError("proposal not found", 404)).words).toBe("Requests This request is not here any more.");
+    expect(page(new ApiError("proposal not found", 404)).words).toBe("Home This request is not here any more.");
     expect(page(new ApiError("hop cannot reach the server right now.", 0)).words).toBe("hop cannot reach the server right now.");
   });
   it("the toast after an answer", () => {

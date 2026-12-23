@@ -11,7 +11,6 @@ import { Shell } from "./ui/Shell";
 import { UpdateHop } from "./ui/UpdateHop";
 import { Welcome } from "./pages/Welcome";
 import { Home } from "./rooms/Home";
-import { Requests } from "./rooms/Requests";
 import { Resources } from "./rooms/Resources";
 import { ResourcePage } from "./rooms/Resource";
 import { ProposalPage } from "./rooms/Proposal";
@@ -63,7 +62,6 @@ function Pages() {
         <Route path="/welcome" element={<Welcome />} />
         <Route element={<Shell />}>
           <Route path="/" element={<Home />} />
-          <Route path="/requests" element={<Requests />} />
           <Route path="/resources" element={<Resources />} />
           <Route path="/resources/:id" element={<ResourcePage />} />
           <Route path="/proposals/:id" element={<ProposalPage />} />

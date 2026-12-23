@@ -1,11 +1,14 @@
 // Home (hop-design.md 6.1): the owner's four questions in one look. Waiting
-// on you (the first two cards, answerable here), Open now (every live grant,
-// soonest to end first, decision 21 and 36), Lately, and the devices. While
-// nothing waits, nothing is open, nothing happened lately, and either nobody
-// is connected or nothing is on, Home is the first Home (design: OnbHome).
-// Both end with the three ways into the learn pages. While setting up the Hop
-// app is not done (the door's status says welcome), Home is /welcome.
-import { Link, Navigate } from "react-router-dom";
+// on you, in two tabs: From people (a request card each) and From your agents
+// (an agent's own request each), the first two of each, then Show all. Live
+// grants (every live grant, soonest to end first, decision 21 and 36), Lately,
+// and the devices. ?waiting=agents opens From your agents; the tab picked and
+// Show all stay in the address. While nothing waits, nothing is live, nothing
+// happened lately, and either nobody is connected or nothing is on, Home is
+// the first Home (design: OnbHome). Both end with the three ways into the
+// learn pages. While setting up the Hop app is not done (the door's status
+// says welcome), Home is /welcome.
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import type { Device, Grant, Me } from "../api/types";
 import { hasDoor, useMode } from "../lib/mode";
@@ -17,11 +20,12 @@ import { useNow } from "../lib/useTick";
 import { deviceState, firstOf, reachable } from "../lib/words";
 import { Avatar, Dot, Icon } from "../ui/marks";
 import { OpenLine } from "../ui/OpenLine";
-import { Empty, Failed, Heading, MainButton, SectionHead } from "../ui/parts";
+import { AgentCard } from "../ui/AgentCard";
+import { Empty, Failed, Heading, LinkButton, MainButton, SectionHead } from "../ui/parts";
 import { RequestCard } from "../ui/RequestCard";
 import { Sentence } from "../ui/Sentence";
 
-/** cards shown on Home; the rest wait behind "n more" */
+/** cards shown in a tab; the rest wait behind "n more" and Show all */
 const SHOW = 2;
 
 const LEARN: [string, string, string][] = [
@@ -101,6 +105,7 @@ function FirstHome({ me, now, somethingOn, devices }: { me: Me; now: number; som
 export function Home() {
   const now = useNow();
   const mode = useMode();
+  const [params, setParams] = useSearchParams();
   const me = useMe().data;
   const localQ = useLocal(hasDoor(mode));
   const waitingQ = useWaiting();
@@ -116,43 +121,73 @@ export function Home() {
   if (!me || (hasDoor(mode) && localQ.isPending) || [waitingQ, grantsQ, latelyQ, resourcesQ, peopleQ].some((q) => q.isPending)) return null;
 
   const reqs = waitingQ.data?.requests ?? [];
+  const agents = waitingQ.data?.proposals ?? []; // an older server sends none
+  const n = reqs.length + agents.length;
   const open = withGone((grantsQ.data?.grants ?? []).filter((g) => isLive(g.ends_at, now))).sort(soonestFirst);
   const openN = open.filter((g) => !isGone(g.id)).length;
   const lately = latelyQ.data?.items ?? [];
   const people = peopleQ.data?.connections;
   const resources = resourcesQ.data?.resources;
   const somethingOn = !!resources?.some(isOn);
-  if (people && resources && !reqs.length && !open.length && !lately.length && (!people.some((c) => c.state === "connected") || !somethingOn))
+  if (people && resources && !n && !open.length && !lately.length && (!people.some((c) => c.state === "connected") || !somethingOn))
     return <FirstHome me={me} now={now} somethingOn={somethingOn} devices={devices} />;
 
-  const rest = reqs.slice(SHOW);
+  const picked = params.get("waiting");
+  const tab = picked === "people" || picked === "agents" ? picked : reqs.length || !agents.length ? "people" : "agents";
+  const all = params.has("all");
+  const go = (p: Record<string, string>) => setParams(p, { replace: true });
+  const cards = tab === "people"
+    ? reqs.map((r) => <RequestCard key={r.id} r={r} now={now} />)
+    : agents.map((p) => <AgentCard key={p.id} p={p} now={now} />);
+  const tabs: [string, string, number][] = [["people", "From people", reqs.length], ["agents", "From your agents", agents.length]];
   return (
     <main className="page">
       <Heading title={`${greeting(now)}, ${firstOf(me)}.`}>
-        {reqs.length ? <><strong>{reqs.length}</strong> {reqs.length === 1 ? "request waits on you." : "requests wait on you."}</> : "Nothing waits on you."}{" "}
-        {openN ? <><strong>{openN}</strong> {openN === 1 ? "thing is open." : "things are open."}</> : "Nothing is open."}
+        {n ? <><strong>{n}</strong> {n === 1 ? "request waits on you." : "requests wait on you."}</> : "Nothing waits on you."}{" "}
+        {openN ? <><strong>{openN}</strong> {openN === 1 ? "live grant." : "live grants."}</> : "No live grants."}
       </Heading>
       <div className="cols">
         <div className="col-main">
           <section aria-label="Waiting on you" className="section">
-            <SectionHead label={`Waiting on you · ${reqs.length}`} to="/requests" link="All requests" />
-            {reqs.slice(0, SHOW).map((r) => <RequestCard key={r.id} r={r} now={now} />)}
-            {rest.length > 0 && (
-              <div className="more">
-                <span aria-hidden="true" className="more-marks">
-                  {rest.map((r) => <Avatar key={r.id} p={r.person} size={28} />)}
-                </span>
-                <Link className="link small" to="/requests" aria-label={`${rest.length} more ${rest.length === 1 ? "request" : "requests"}`}>
-                  {rest.length} more
-                </Link>
-              </div>
+            <SectionHead label={`Waiting on you · ${n}`} />
+            {n ? (
+              <>
+                <div role="tablist" aria-label="Who is asking" className="tabs waiting-tabs">
+                  {tabs.map(([k, label, count]) => (
+                    <button key={k} id={`waiting-${k}`} type="button" role="tab" aria-selected={tab === k} className="tab" onClick={() => go({ waiting: k })}>
+                      {label}<span className="tab-count">{count}</span>
+                    </button>
+                  ))}
+                </div>
+                <div role="tabpanel" aria-labelledby={`waiting-${tab}`} className="section">
+                  {all ? cards : cards.slice(0, SHOW)}
+                  {cards.length > SHOW && (
+                    // one row, so the focus stays on the button when Show all turns into Show fewer
+                    <div className="more" style={all ? { marginLeft: -4 } : undefined}>
+                      {!all && tab === "people" && (
+                        <span aria-hidden="true" className="more-marks">
+                          {reqs.slice(SHOW).map((r) => <Avatar key={r.id} p={r.person} size={28} />)}
+                        </span>
+                      )}
+                      {!all && <span className="more-n">{cards.length - SHOW} more</span>}
+                      <LinkButton className="small" aria-expanded={all}
+                        aria-label={all ? undefined : `Show all ${cards.length} requests from ${tab === "people" ? "people" : "your agents"}`}
+                        onClick={() => go(all ? { waiting: tab } : { waiting: tab, all: "1" })}>
+                        {all ? "Show fewer" : "Show all"}
+                      </LinkButton>
+                    </div>
+                  )}
+                  {!cards.length && <Empty>{tab === "people" ? "No one is waiting." : "Nothing from your agents."}</Empty>}
+                </div>
+              </>
+            ) : (
+              <Empty>Nothing waits on you.</Empty>
             )}
-            {!reqs.length && <Empty>Nothing waits on you.</Empty>}
           </section>
-          <section aria-label="Open now" className="section">
-            <SectionHead label={`Open now · ${openN}`} to="/people" link="People" />
+          <section aria-label="Live grants" className="section">
+            <SectionHead label={`Live grants · ${openN}`} to="/people" link="People" />
             {open.map((g) => <OpenLine key={g.id} g={g} now={now} gone={isGone(g.id)} onRevoke={() => revoke(g)} />)}
-            {!open.length && <Empty>Nothing is open.</Empty>}
+            {!open.length && <Empty>No live grants.</Empty>}
           </section>
           <LearnRows />
         </div>

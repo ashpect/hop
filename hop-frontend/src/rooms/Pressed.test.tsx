@@ -1,7 +1,8 @@
 // The buttons of an agent's request and of "Add a custom resource", pressed
-// (custom resources contract 7.3, 7.4, 7.7): which answer each one sends, and
-// what Copy copies. A page rendered to markup has no clicks, so each button
-// keeps its onClick by its words, and the test calls it.
+// (custom resources contract 7.3, 7.4, 7.7): which answer each one sends,
+// where the page goes after it, and what Copy copies. A page rendered to
+// markup has no clicks, so each button keeps its onClick by its words, and the
+// test calls it.
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeWorld } from "../api/fixtures";
@@ -13,7 +14,11 @@ import { Resources } from "./Resources";
 const pressed = vi.hoisted(() => ({ sent: [] as unknown[], on: new Map<string, () => unknown>() }));
 vi.mock("../lib/queries", async (orig) => ({
   ...(await orig<typeof import("../lib/queries")>()),
-  useDecideProposal: () => ({ mutate: (v: unknown) => pressed.sent.push(v), isPending: false }),
+  useDecideProposal: (after?: () => void) => ({ mutate: (v: unknown) => (pressed.sent.push(v), after?.()), isPending: false }),
+}));
+vi.mock("react-router-dom", async (orig) => ({
+  ...(await orig<typeof import("react-router-dom")>()),
+  useNavigate: () => (to: string) => pressed.sent.push({ went: to }),
 }));
 vi.mock("../ui/parts", async (orig) => {
   const parts = await orig<typeof import("../ui/parts")>();
@@ -33,14 +38,14 @@ afterEach(() => {
 const world = makeWorld().api;
 
 describe("an agent's request, answered", () => {
-  it("Approve and Deny on its page send their own answers", async () => {
+  it("Approve and Deny on its page send their own answers, then go to Home", async () => {
     const p = await world.proposal("p-claude-notion");
     renderPage(<ProposalPage />, { kind: "fixtures" }, [[["proposal", p.id], p]], `/proposals/${p.id}`, "/proposals/:id");
     pressed.on.get("Approve")!();
     pressed.on.get("Deny")!();
-    expect(pressed.sent).toEqual([{ id: p.id, answer: "approve" }, { id: p.id, answer: "deny" }]);
+    expect(pressed.sent).toEqual([{ id: p.id, answer: "approve" }, { went: "/" }, { id: p.id, answer: "deny" }, { went: "/" }]);
   });
-  it("Approve on its card in Requests approves it", async () => {
+  it("Approve on its card on Home approves it", async () => {
     const card = (await world.waiting()).proposals![1];
     renderPage(<AgentCard p={card} now={Date.parse(card.created_at)} />, { kind: "fixtures" });
     pressed.on.get("Approve")!();

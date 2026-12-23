@@ -18,9 +18,10 @@ import WebKit
     expect(lines.feed(Data(#"{"event":"waiting","count":-1}"#.utf8 + Data("\n".utf8))).isEmpty, "a count below zero")
     expect(lines.feed(Data(#"{"event":"waiting","count":0}"#.utf8 + Data("\n".utf8))) == [.waiting(0)], "a count of zero")
 
-    expect(openTarget("/requests", door: door)?.absoluteString == "http://127.0.0.1:5000/requests", "a path opens")
+    expect(openTarget("/people", door: door)?.absoluteString == "http://127.0.0.1:5000/people", "a path opens")
     expect(openTarget("/", door: door) != nil, "the root opens")
-    for bad: Any in ["//evil.com/x", "/\\evil.com", "https://evil.com/", "requests", "", 5, "javascript:alert(1)"] {
+    expect(openTarget("/?waiting=agents", door: door)?.absoluteString == "http://127.0.0.1:5000/?waiting=agents", "a query opens")
+    for bad: Any in ["//evil.com/x", "/\\evil.com", "https://evil.com/", "people", "", 5, "javascript:alert(1)"] {
         expect(openTarget(bad, door: door) == nil, "refuses \(bad)")
     }
     expect(openTarget("/x", door: nil) == nil, "nothing before the door")

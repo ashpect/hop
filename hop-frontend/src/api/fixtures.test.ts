@@ -32,7 +32,7 @@ describe("the sample world (hop-design.md 9)", () => {
     expect(grants[0].made_by).toBe("rule");
     expect(grants[3].ends_at).toBeNull();
   });
-  it("answers Answered today with the owner's and the rules' decisions", async () => {
+  it("answers with the owner's and the rules' decisions since a moment", async () => {
     const { items } = await world().activity({ side: "in", basis: "owner,rule", since: "2026-12-10T00:00:00Z" });
     expect(items.map((i) => i.line.text)).toEqual([
       "You allowed Priya Nair to get ride status on Uber",
@@ -176,7 +176,7 @@ describe("Revoke (decisions 14, 25)", () => {
     expect(await api.revokeGrant(41)).toEqual({ status: "revoked" });
     expect((await api.grants()).grants.map((g) => g.id)).toEqual([38, 30, 39]);
     expect((await api.resources()).resources.find((r) => r.name === "Uber")!.shared).toBe(0);
-    // Answered today keeps the line; its grant is no longer live
+    // Activity keeps the line; its grant is no longer live
     const { items } = await api.activity({ id: "a-priya-uber" });
     expect(items[0].grant?.live).toBe(false);
   });

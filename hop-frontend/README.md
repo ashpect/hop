@@ -79,16 +79,16 @@ npm run lint       # oxlint
 | `src/lib/server.ts` | Change server: the caution for a plain http address beyond a home network; paths as `~/...` |
 | `src/lib/testPage.tsx` | For the tests: a page rendered to markup in a mode, with its reads answered |
 | `src/ui/` | The design system of `hop-design.md` sections 4 and 5, and `hop.css` |
-| `src/rooms/` | Home, Requests, Resources, People, Rules, Activity, Devices, their pages, Settings and the learn pages |
+| `src/rooms/` | Home, Resources, People, Rules, Activity, Devices, their pages, an agent's request, Settings and the learn pages |
 | `src/pages/` | The landing page, sign in (and steps 1 and 2 of the Hop app), the steps after Google, `/welcome` (steps 3 and 4), and `/device` (approving `hop init`) |
 
 ## Pages
 
 | Path | Page |
 |---|---|
-| `/` | Home; the first Home while nothing waits, nothing is open, nothing happened lately, and nobody is connected or nothing is on. On its own and signed out, the landing page: what hop is, and the newest `Hop.dmg` with how to install it |
+| `/` | Home: what waits on you, in two tabs (From people, From your agents; `?waiting=agents` opens the second), and the live grants; the first Home while nothing waits, no grant is live, nothing happened lately, and nobody is connected or nothing is on. On its own and signed out, the landing page: what hop is, and the newest `Hop.dmg` with how to install it |
 | `/welcome` | Setting up the Hop app, steps 3 and 4: connect your agent, then "You're set." Only with a door, and with no rooms menu |
-| `/requests` | Requests |
+| `/proposals/:id` | An agent's request to add or change a custom resource, with Approve and Deny |
 | `/resources`, `/resources/:id` | Resources, and a resource's page. `?add=custom` opens "Add a custom resource" (not in this version yet) |
 | `/people`, `/people/:username` | People, and a person's page |
 | `/rules` | Rules: the conversation, active and ended rules. `?rule=<id>` points at one rule |

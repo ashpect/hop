@@ -37,9 +37,9 @@ describe("the landing page", () => {
   });
   it("is not another page signed out: that goes to sign in, and is kept for after", () => {
     const m = kept();
-    const { words } = renderPage(<AppRoutes />, standalone, [], "/requests");
+    const { words } = renderPage(<AppRoutes />, standalone, [], "/people");
     expect(words).toBe("to /signin");
-    expect([...m.values()]).toEqual(["/requests"]);
+    expect([...m.values()]).toEqual(["/people"]);
   });
   it("is not the Hop app before this Mac is set up: that is sign in", () => {
     const setup: Mode = { kind: "setup", status: { app: true, setup: true, server: "https://hop.ashpect.me", username: "", message: "" } };
@@ -64,13 +64,19 @@ describe("the landing page", () => {
   });
 });
 
+describe("the old address of Requests", () => {
+  it("goes to Home, where what waits is now", () => {
+    expect(renderPage(<AppRoutes />, { kind: "fixtures" }, [], "/requests").words).toBe("to /");
+  });
+});
+
 describe("the page of an agent's request", () => {
   it("is /proposals/:id, inside the rooms", async () => {
     const { makeWorld } = await import("./api/fixtures");
     const p = await makeWorld().api.proposal("p-claude-notion");
     const { words, html } = renderPage(<AppRoutes />, { kind: "fixtures" }, [[["proposal", p.id], p]], `/proposals/${p.id}`);
     expect(html).toContain('class="rooms"');
-    expect(html).toContain('<a class="room" aria-current="page" href="/requests"'); // it is in Requests
+    expect(html).toContain('<a class="room" aria-current="page" href="/"'); // it is on Home
     expect(words).toContain("Claude Code is requesting to add Notion");
   });
 });

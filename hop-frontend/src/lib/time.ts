@@ -128,12 +128,6 @@ export function when(at: string, now: number): string {
   return dayMonth(at);
 }
 
-/** the viewer's midnight today, for "Answered today" */
-export function midnight(now: number): string {
-  const d = new Date(now);
-  return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime());
-}
-
 /** "Good evening" by the viewer's own clock */
 export function greeting(now: number): string {
   const h = new Date(now).getHours();

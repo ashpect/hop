@@ -87,7 +87,7 @@ export function MenuBar() {
         ) : (
           <span className="mquiet">{quiet}</span>
         )}
-        <a className="link small" href="/requests" onClick={open(mode.kind === "setup" || mode.kind === "busy" ? "/" : "/requests")}>
+        <a className="link small" href="/" onClick={open("/")}>
           Open hop
         </a>
       </div>
@@ -110,7 +110,7 @@ export function MenuBar() {
           {agents > 0 && (
             <li className="mrow">
               <div className="mtext magents">{agents} from your agents</div>
-              <a className="link small" href="/requests" onClick={open("/requests")}>Review</a>
+              <a className="link small" href="/?waiting=agents" onClick={open("/?waiting=agents")}>Review</a>
             </li>
           )}
         </ul>

@@ -59,7 +59,7 @@ its stderr reaches the log, it is started again when it ends, and quitting ends 
 | `{"event":"waiting","count":N}` | requests and people waiting on the owner | shows N in the menu bar, and fires `hop:waiting` in both pages, which read again |
 
 The pages talk back with `window.webkit.messageHandlers.hop.postMessage(...)`:
-`{open: "/requests"}` shows the window at that path, `{height: N}` sizes the popover (80 to 600).
+`{open: "/people"}` shows the window at that path, `{height: N}` sizes the popover (80 to 600).
 
 A question with an answer goes to the second handler, `window.webkit.messageHandlers.hopAsk.postMessage(m)`,
 which returns a promise:

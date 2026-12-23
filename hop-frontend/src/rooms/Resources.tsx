@@ -86,7 +86,7 @@ const IDEAS: [string, string][] = [
 /** Add a custom resource: a real dialog, and a pointer (decision D-11 of the
     custom resources build). It starts no run and sends nothing: it says the
     sentence to tell Claude Code, which sets the resource up and sends it to
-    Requests. The ideas fill the field. Escape and Close close it, and focus
+    Home. The ideas fill the field. Escape and Close close it, and focus
     goes back. What Copy did is said inside the dialog: a toast would sit under
     its backdrop, where a screen reader does not reach while it is open.
     claudeOff: this Mac's door says Claude Code is not connected. */
@@ -121,7 +121,7 @@ function CustomAdd({ onClose, claudeOff }: { onClose: () => void; claudeOff: boo
       <div className="pop-field">
         <span className="field-label">Say this in Claude Code</span>
         <p className="say-quote">“{say}”</p>
-        <p className="lede">When it is ready, it waits in Requests for you to approve.</p>
+        <p className="lede">When it is ready, it waits on Home for you to approve.</p>
       </div>
       {claudeOff && <p className="say-amber">Claude Code is not connected to hop on this Mac. Connect it first, on this Mac’s page in Devices.</p>}
       <div className="step-acts">

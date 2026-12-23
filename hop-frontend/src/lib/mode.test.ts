@@ -69,12 +69,12 @@ describe("the Hop app's shell", () => {
   };
   it("shows its window at a page when it is there, and the page goes there itself when not", () => {
     const went: string[] = [];
-    openPage("/requests", (p) => went.push(p));
-    expect(went).toEqual(["/requests"]);
+    openPage("/?waiting=agents", (p) => went.push(p));
+    expect(went).toEqual(["/?waiting=agents"]);
     const sent = bridge();
-    openPage("/requests", (p) => went.push(p));
-    expect(sent).toEqual([{ open: "/requests" }]);
-    expect(went).toEqual(["/requests"]);
+    openPage("/?waiting=agents", (p) => went.push(p));
+    expect(sent).toEqual([{ open: "/?waiting=agents" }]);
+    expect(went).toEqual(["/?waiting=agents"]);
     expect(inApp({ kind: "standalone" })).toBe(true);
   });
   it("asks the shell with a reply, and nothing without it", async () => {

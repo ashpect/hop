@@ -84,7 +84,7 @@ describe("Update Hop", () => {
 
   it("shows at the lower right of the Hop app's window, on a room", () => {
     shell();
-    const { words, html } = box("/requests");
+    const { words, html } = box("/people");
     expect(words).toBe("Version 1.0.210 is out. Update Hop");
     expect(html).toContain('class="update"');
     expect(html).toContain('aria-label="A newer Hop"');
@@ -93,7 +93,7 @@ describe("Update Hop", () => {
   it("asks the shell to update when Update Hop is pressed", () => {
     const ask = vi.fn(async () => ({ started: true }));
     shell(ask);
-    box("/requests");
+    box("/people");
     on.get("Update Hop")!();
     expect(ask).toHaveBeenCalledWith({ update: true });
   });
@@ -105,7 +105,7 @@ describe("Update Hop", () => {
     expect(at({ kind: "setup", status: setup }, "/signin")).toContain("Update Hop");
     expect(at({ kind: "busy" }, "/")).toContain("Update Hop");
     expect(at(client(local({ welcome: true })), "/welcome")).toContain("Update Hop");
-    expect(at(client(), "/requests")).toContain("Update Hop");
+    expect(at(client(), "/people")).toContain("Update Hop");
     expect(at(client(), "/menu")).not.toContain("Update Hop");
   });
 

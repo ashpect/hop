@@ -59,7 +59,7 @@ describe("spans and the Allow button", () => {
 });
 
 describe("the grant line and the decision lines", () => {
-  it("says what is open now (decision 36)", () => {
+  it("says what a live grant gives (decision 36)", () => {
     const s = openSentence(aditya, "read event titles", "Calendar");
     expect(s.text).toBe("Aditya Rao can read event titles on your Calendar");
     expect(s.parts).toEqual([

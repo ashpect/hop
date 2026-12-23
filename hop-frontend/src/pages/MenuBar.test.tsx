@@ -36,6 +36,7 @@ describe("the menu bar popover", () => {
     const { html, words } = popover(w);
     const n = w.requests.length + 1 + w.proposals!.length;
     expect(words.startsWith(`${n} waiting Open hop`)).toBe(true);
+    expect(html).toContain('<a class="link small" href="/">Open hop</a>'); // Home
     expect(html.match(/class="mrow"/g)).toHaveLength(w.requests.length + 2); // the agents' requests are one row
     for (const r of w.requests) {
       expect(words).toContain(`${r.action} · ${r.resource.name} · ${r.allow_words}`);
@@ -49,7 +50,7 @@ describe("the menu bar popover", () => {
     const w = await makeWorld().api.waiting();
     const { html, words } = popover({ requests: [], connections: [], proposals: w.proposals!.slice(0, 1) });
     expect(words).toBe("1 waiting Open hop 1 from your agents Review");
-    expect(html).toContain('<a class="link small" href="/requests">Review</a>');
+    expect(html).toContain('<a class="link small" href="/?waiting=agents">Review</a>'); // Home, its agents' tab
     expect(popover(w).words).toMatch(/Decline 2 from your agents Review$/);
     expect(popover({ requests: [], connections: [], proposals: [] }).words).toBe("Nothing waits on you. Open hop");
   });
@@ -69,6 +70,7 @@ describe("the menu bar popover", () => {
   it("says why there is nothing before this Mac is set up, or while another hop runs", () => {
     const setup: Mode = { kind: "setup", status: { app: true, setup: true, server: "https://hop.ashpect.me", username: "", message: "" } };
     expect(popover(null, setup).words).toBe("hop is not set up on this Mac yet. Open hop");
+    expect(popover(null, setup).html).toContain('<a class="link small" href="/">Open hop</a>');
     expect(popover(null, { kind: "busy" }).words).toBe("hop is already running on this Mac. Open hop");
   });
 });

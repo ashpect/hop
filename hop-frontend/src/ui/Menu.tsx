@@ -1,7 +1,7 @@
 // The top menu (hop-design.md 5.1), the same on every screen: the logo, the
-// rooms in fixed order, the amber count on Requests when something waits,
-// the status pill with the devices online now, and the owner's mark with the
-// account menu. The learn pages count as Home.
+// rooms in fixed order, the amber count on Home when something waits, the
+// status pill with the devices online now, and the owner's mark with the
+// account menu. The learn pages and an agent's request count as Home.
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
@@ -16,7 +16,7 @@ import { Dot } from "./marks";
 import { MainButton } from "./parts";
 
 const ROOMS: [string, string][] = [
-  ["/", "Home"], ["/requests", "Requests"], ["/resources", "Resources"], ["/people", "People"],
+  ["/", "Home"], ["/resources", "Resources"], ["/people", "People"],
   ["/rules", "Rules"], ["/activity", "Activity"], ["/devices", "Devices"],
 ];
 
@@ -27,8 +27,7 @@ export function Menu() {
   const devices = useDevices().data?.devices;
   const online = devices?.filter((d) => d.online).length ?? 0;
   const here = (to: string) =>
-    to === "/" ? pathname === "/" || pathname.startsWith("/learn")
-    : pathname.startsWith(to) || (to === "/requests" && pathname.startsWith("/proposals")); // an agent's request is in Requests
+    to === "/" ? pathname === "/" || pathname.startsWith("/learn") || pathname.startsWith("/proposals") : pathname.startsWith(to);
   return (
     <nav aria-label="Rooms" className="menu">
       <div className="menu-left">
@@ -37,7 +36,7 @@ export function Menu() {
           {ROOMS.map(([to, name]) => (
             <Link key={to} to={to} className="room" aria-current={here(to) ? "page" : undefined}>
               {name}
-              {to === "/requests" && waiting > 0 && (
+              {to === "/" && waiting > 0 && (
                 <span className="badge">{waiting}<span className="sr-only"> waiting</span></span>
               )}
             </Link>

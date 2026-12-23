@@ -30,11 +30,11 @@ export function ProposalPage() {
   const proposal = useProposal(id);
   const devices = useDevices().data?.devices;
   const resources = useResources().data?.resources;
-  const decide = useDecideProposal(() => navigate("/requests"));
+  const decide = useDecideProposal(() => navigate("/"));
   if (proposal.error instanceof ApiError && proposal.error.status === 404)
     return (
       <main className="page wide">
-        <BackLink to="/requests">Requests</BackLink>
+        <BackLink to="/?waiting=agents">Home</BackLink>
         <Empty>This request is not here any more.</Empty>
       </main>
     );
@@ -55,7 +55,7 @@ export function ProposalPage() {
   };
   return (
     <main className="page wide">
-      <BackLink to="/requests">Requests</BackLink>
+      <BackLink to="/?waiting=agents">Home</BackLink>
       <div className="section" style={{ gap: 26 }}>
         <div className="section">
           <div className="detail-head">

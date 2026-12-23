@@ -32,7 +32,7 @@ describe("Add a custom resource", () => {
       "Add a custom resource. A resource can be anything, go wild. Claude Code sets it up, and you approve it. " +
       "What do you want to share? Calendar Reminders Cab status " +
       "Say this in Claude Code “Set up a custom resource in hop: My calendar, so people can find a free slot.” " +
-      "When it is ready, it waits in Requests for you to approve. Copy Close How it works");
+      "When it is ready, it waits on Home for you to approve. Copy Close How it works");
     expect(pop).toMatch(/<button type="button" class="btn btn-main [^"]*">Copy<\/button>/);
     expect(pop).not.toMatch(/Coming later|Not in this version|disabled/);
     expect(pop).toContain('<textarea id="pop-what" class="input" rows="2" placeholder="My calendar, so people can find a free slot"></textarea>');
