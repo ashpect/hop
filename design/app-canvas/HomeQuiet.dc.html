@@ -100,7 +100,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #B04E26;outline-offset:2p
 <sc-for list="{{ open }}" as="o" hint-placeholder-count="4">
 <article style="display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; padding: 8px 12px 8px 22px; border-radius: 16px; background: #FFFEFA; border: 1px solid #E6DECD">
 <span style="flex: 1 1 auto; min-width: 0; font-size: 17px; line-height: 1.45; color: {{ o.plainFg }}"><span style="font-weight: 600; color: {{ o.ink }}; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: {{ o.line }}">{{ o.who }}</span> can <em style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 1.1em; color: {{ o.ink }}; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: {{ o.line }}">{{ o.act }}</em> {{ o.join }}<span style="font-weight: 600; color: {{ o.ink }}; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: {{ o.line }}">{{ o.res }}</span></span>
-<span style="flex: 0 0 132px; display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: #55493A; white-space: nowrap"><sc-if value="{{ o.live }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="flex: none; width: 12px; height: 12px; border-radius: 999px; background: {{ o.pie }}"></span>{{ o.left }}</sc-if><sc-if value="{{ o.gone }}" hint-placeholder-val="{{ false }}"><span style="color: #756A5C">Revoked</span></sc-if></span>
+<span style="flex: 0 0 132px; display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: #55493A; white-space: nowrap"><sc-if value="{{ o.live }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="flex: none; width: 12px; height: 12px; border-radius: 999px; background: {{ o.pie }}; display: {{ o.pieShow }}"></span>{{ o.left }}</sc-if><sc-if value="{{ o.gone }}" hint-placeholder-val="{{ false }}"><span style="color: #756A5C">Revoked</span></sc-if></span>
 <span style="flex: 0 0 76px; display: flex; justify-content: flex-end"><sc-if value="{{ o.live }}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{ o.revokeSay }}" onClick="{{ o.revoke }}" style="min-height: 44px; padding: 0 10px; border: 0; background: none; color: #A33D2E; font-size: 14.5px; font-weight: 600; cursor: pointer">Revoke</button></sc-if><sc-if value="{{ o.gone }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ o.undo }}" style="min-height: 44px; padding: 0 10px; border: 0; background: none; color: #55493A; font-size: 14.5px; font-weight: 600; cursor: pointer">Undo</button></sc-if></span>
 </article>
 </sc-for>
@@ -163,7 +163,7 @@ class Component extends DCLogic {
     // newest first: id, who, initial, avatar bg, avatar ink, action, join, resource, time, where, question
     const Q = [].map((x) => ({ id: x[0], who: x[1], ini: x[2], bg: x[3], ink: x[4], act: x[5], join: x[6], res: x[7], time: x[8], where: x[9], q: x[10], agent: x[0][0] === 'g' }))
       .filter((c) => !done[c.id]);
-    // an answer: the card leaves, the line shows in Lately, and an allow shows in Open now with its Revoke
+    // an answer: the card leaves, the line shows in Lately, and an allow shows in Live grants with its Revoke
     const answer = (c, line, grant) => () => set({ done: Object.assign({}, done, { [c.id]: true }),
       said: [Object.assign({ time: 'just now' }, line)].concat(said), made: grant ? [grant].concat(made) : made });
     const yours = (c) => (c.join || '') + 'your ';
@@ -180,17 +180,18 @@ class Component extends DCLogic {
     const rest = all ? [] : people.slice(SHOW);
     const tab = s.tab || null || (people.length || !agents.length ? 'people' : 'agents');
 
-    // soonest to close first: id, who, action, join, resource, time left, pie, minutes left
+    // soonest to close first: id, who, action, join, resource, time left, pie, minutes left.
+    // "once" and "forever" show only their word, as the app does
     const OPEN = made.concat([
       ['o1', 'Aditya Rao', 'read event titles', 'on your ', 'Calendar', '47m remaining', 'conic-gradient(#B07C1F 10%, #F2E7CC 0)', 47],
       ['o2', 'Priya Nair', 'get ride status', 'on your ', 'Uber', '23h remaining', 'conic-gradient(#3E7A52 95%, #D9E4D4 0)', 1380],
       ['o3', 'Ashish Gupta', 'ask', 'about your ', 'client-notes.md', '6 days remaining', 'conic-gradient(#3E7A52 85%, #D9E4D4 0)', 8640],
-      ['o4', 'Aditya Rao', 'find a free slot', 'on your ', 'Calendar', 'forever', FULL, Infinity]
+      ['o4', 'Aditya Rao', 'find a free slot', 'on your ', 'Calendar', 'forever', 'transparent', Infinity]
     ]).sort((a, b) => a[7] - b[7]);
     // a revoked line stays, dimmed, so its Undo is where she clicked
     const open = OPEN.map((x) => {
       const gone = !!rv[x[0]];
-      return { who: x[1], act: x[2], join: x[3], res: x[4], left: x[5], pie: x[6], live: !gone, gone: gone,
+      return { who: x[1], act: x[2], join: x[3], res: x[4], left: x[5], pie: x[6], pieShow: x[6] === 'transparent' ? 'none' : 'block', live: !gone, gone: gone,
         plainFg: gone ? '#756A5C' : '#55493A', ink: gone ? '#55493A' : '#27211A', line: gone ? '#C9BEA8' : '#8C8171',
         revokeSay: 'Revoke ' + x[1] + ' on ' + x[4], revoke: flip(x[0], true), undo: flip(x[0], false) };
     });

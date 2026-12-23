@@ -182,10 +182,10 @@ approved yet."
 
 ### 3.3 Mechanics
 
-- Sentence case everywhere. The only capitals are the small section labels ("FROM PEOPLE · 4").
+- Sentence case everywhere. The only capitals are the small section labels ("WAITING ON YOU · 6").
 - No em dashes. Curly apostrophes. A middle dot separates short facts ("MacBook · asked 2m ago").
-- A room heading is a short serif phrase with a full stop: "Waiting on you." "Your rules."
-  "Your resources." "Your devices." "People." "Activity." Home greets: "Good evening, Maya."
+- A room heading is a short serif phrase with a full stop: "Your rules." "Your resources."
+  "Your devices." "People." "Activity." Home greets: "Good evening, Maya."
 - A button says what it gives in words. "Allow | 1 hour", "Allow | once", never a bare "Allow"
   when a time is known, never a count badge (a "1" beside "1h" was found confusing).
 - Counts sit in the label of the thing they count ("Active · 10", "Hop in 8"), not in buttons.
@@ -335,11 +335,10 @@ A white card or row: the marked sentence "[Who] can [action] on your [resource]"
 the time left, then Revoke at the right end. One line per action a person holds, each with its own
 time, because one person can hold two actions of one resource for different times.
 
-### 5.6 Answered and lately lines
-A quiet sentence (14px) with a small meta line under it: for an allow, the pie, the time left and
-Revoke; for a deny or a past event, the time. Hairlines between lines. In a side column these
-lists are unboxed.
-After Revoke the line dims and reads "Revoked" with "Undo".
+### 5.6 Lately lines
+A quiet sentence (14px) with the time under it. Hairlines between lines. In a side column the
+list is unboxed. (The "Answered today" lines, with their pie and Revoke, went with the Requests
+room, 6.2. Revoke is on the open access line, 5.5.)
 
 ### 5.7 Glance list
 A white container, a band-coloured header strip with column names, then uniform rows. A row is
@@ -391,7 +390,9 @@ says yes or no.
 
 - Heading "Good evening, Maya." and one line: "6 requests wait on you. 4 live grants."
 - Main column: "Waiting on you · 6". While something waits it has two tabs, "From people 4" and
-  "From your agents 2", and opens on the one that has requests. Each shows its first two cards
+  "From your agents 2", and opens on the one that has requests (the people's when both have). The
+  tab that opened by itself stays open while it has cards, so a request that arrives never puts
+  another card under the pointer. Each shows its first two cards
   (answerable in place), then a line with "2 more" and "Show all", which opens the rest in place
   ("Show fewer" closes it). With nothing waiting there are no tabs, only "Nothing waits on you."
 - Then "Live grants · 4": the open access lines, soonest to close first; link "People". Empty:
@@ -711,7 +712,8 @@ Use exactly this on every screen. The clock is 5:13 PM, Thursday 10 December.
   remaining. Aditya Rao, find a free slot on Calendar, forever, by a rule.
 - **Lately:** Priya Nair got ride status from Uber (5:02 PM), Ashish Gupta asked about
   client-notes.md (4:47 PM), a rule allowed Aditya Rao (Calendar, 2:36 PM), denied Dev Mehta write
-  on project-atlas (11:02 AM).
+  on project-atlas (11:02 AM). These four are the canvas frames' lines. The app's sample world
+  (`hop-frontend/src/api/fixtures.ts`) shows its own newest four.
 - **Rules:** 10 active, 15 ended. The next to end is Aditya's on Calendar at 6 PM today.
 - **Activity today:** 4 answered, 2 did not go through. Hop in 8, Hop out 3.
 
@@ -748,8 +750,8 @@ nothing. The design language in this document is the tool.
 
 These are known. Do not copy them as if they were decisions.
 
-1. **"forever" and "no end".** The label for unlimited time is "forever". The Rules room and
-   Home still show "no end" in the time column, and the fixed rule sentence reads "with no end"
+1. **"forever" and "no end".** The label for unlimited time is "forever". The Rules room
+   still shows "no end" in the time column (Home says "forever" since 2026-12-23), and the fixed rule sentence reads "with no end"
    because it comes from the product notes. The labels should become "forever"; the fixed
    sentence changes only if the notes change.
 2. **Underlined links.** "Your rule" was still underlined in the old Requests frame. The rule

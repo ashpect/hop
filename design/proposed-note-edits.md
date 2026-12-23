@@ -83,7 +83,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PR1 to PR3 | Proposed lines from the reviews | see each |
 | PT1 to PT12 | Proposed lines from the ping-back build | see each |
 | PCR1 to PCR12 | Proposed lines from the custom resources build | see each |
-| PHR1 to PHR4 | Proposed lines from the build that put Requests into Home | see each |
+| PHR1 to PHR5 | Proposed lines from the build that put Requests into Home | see each |
 
 ## 1. Assumptions
 
@@ -483,6 +483,7 @@ Line numbers as of 2026-12-20. "D-<n>" is a decision of the build's own list (`d
 - The build: Requests shows the agents' requests under "From your agents · n", each card with the square mark, the sentence, the device and when, Approve and Review. The count beside Requests and the menu bar's "N waiting" include them, and the popover has one row, "n from your agents" with Review. Home's count does not (GCR3).
 - Proposed: PCR9 and PCR11.
 - Why: D-14 left the count to the build; it costs one more number.
+- Since 2026-12-23: the cards are on Home, in the tab "From your agents n", and the count sits on Home in the rooms menu (PHR3). Home's count includes them.
 
 **ACR12. A disconnected Claude Code leaves its custom resources registered; their runs are refused.**
 - Note: `05-onboarding.md` line 97, and `02-resources.md` line 265, open point 4.
@@ -712,6 +713,7 @@ Line numbers as of 2026-12-23.
 - The build: a rule answers the waiting requests when it is accepted, if it covers that moment. A rule accepted to start later ("from 3 PM to 5 PM") does not settle the requests that still wait when it starts: they stay in Requests, and the asker's agent, sending the same request again, is still told "Access request not approved yet." When the owner clicks Allow on one while a deny rule answers, the rule answers it: no grant is made, nothing runs, and the log says "Your rule denied Dev Mehta read on project-atlas". The app shows no message for that case; the line appears in "Answered today". Deny refuses it as the owner's Deny.
 - Proposed: say whether a sweep should settle waiting requests when a rule starts.
 - Why: the review found that Allow during such a deny ran the request on a grant that ended at once (RSA-3); the fix keeps to what Allow touches.
+- Since 2026-12-23: read "they stay on Home" for "they stay in Requests" (PHR3).
 
 ### From the Google sign in build
 
@@ -790,6 +792,7 @@ Line numbers as of 2026-12-23.
 - The build: the list reads requests asked since midnight, so a request asked last night and allowed this morning leaves its card and shows nowhere in Requests. The list, and Home's "Lately", are ordered by when a request was asked while they show when it was answered.
 - Proposed: no change to the note; read by when it was answered.
 - Why: review rev-app, finding 2.
+- Since 2026-12-23: there is no "Answered today" any more (PHR3), so that part is void. What is left: Home's "Lately" is ordered by when a request was asked.
 
 **GR11. "Last accessed" shows when the request was asked.** Changes the code.
 - Note: `hop-design.md` line 431.
@@ -881,12 +884,14 @@ Line numbers as of 2026-12-20.
 - The build: Approve and Deny of an agent's request show a toast and leave the card; nothing of it is logged. The proposal's page still reads "Approved." or "Denied." by its address.
 - Proposed: none.
 - Why: Activity is the log of requests (decision 20); an agent's request is not one.
+- Since 2026-12-23: there is no "Answered today" any more (PHR3). The rest holds: an agent's request is not in Activity.
 
 **GCR3. Home's count does not include the agents' requests.**
 - Note: `hop-design.md`, Home.
 - The build: the count beside Requests in the top menu and the menu bar's include them (ACR11); Home's card counts people's requests only.
 - Proposed: none.
 - Why: left as the build's contract said.
+- Since 2026-12-23: answered by the build that put Requests into Home (PHR3). Home counts the agents' requests too: its line, "Waiting on you · n" and the count on Home in the rooms menu.
 
 **GCR4. Custom resources are not carried over a Change server or a new device.**
 - Note: `05-onboarding.md`, "Leaving".
@@ -1243,6 +1248,7 @@ Line numbers as of 2026-12-20. Each is from this build; "As it is" is copied fro
 - As it is: "2. **Draft.** The agent drafts the resource: its name, its actions, and for each action the prompt, the parameters and the response. It hands the draft to the client on its device." (line 221); "3. **Confirm.** The owner reviews it in the app. The draft waits in Requests under "From your agents": "Claude Code is requesting to add Notion", with Approve and Review. Review opens the resource's page, where each action shows its prompt, its parameters and its response." (line 222); "4. **Register.** The device keeps the device half and sends the server half to the server." (line 223); "- **Any change needs approval again.** If the agent rewrites a prompt, the action goes off: "Hermes changed this prompt on 6 Dec. It stays off until you approve it." The request reads "Hermes is requesting to change Uber", and the page offers Approve and "See what changed"." (line 228)
 - Proposed: line 221: "2. **Draft.** The agent drafts the resource with the owner: its name, its one MCP server, its actions, and for each action the prompt, the tool and its exact call, the parameters and the response. It hands the draft to the client on its device, which checks it and tries each action with the call stopped before it is sent." Line 222: "3. **Confirm.** The owner reviews it in the app, on any device or the web. The draft waits in Requests under "From your agents": "Claude Code is requesting to add Notion", with Approve and Review. Review opens the proposal's page, where each action shows its prompt, its parameters, its response and the exact call." Line 223: "4. **Register.** The device keeps the draft and runs only that; the server keeps a copy for the owner to read. Once it is approved, the device registers it." Line 228: "- **Any change needs approval again.** A change is a new proposal for the same resource: "Claude Code is requesting to change Calendar". The live one keeps working as it is until the owner approves; then the new one takes its place, whole. An action that keeps its name keeps its switch and grants; Deny changes nothing."
 - Why: ACR3 and ACR4.
+- Since 2026-12-23: in the proposed line 222, read "The draft waits on Home under "From your agents"" (PHR4, which is this line with that one change).
 
 **PCR7. "Off until you approve it" goes.**
 - Note: `02-resources.md` line 91.
@@ -1267,12 +1273,14 @@ Line numbers as of 2026-12-20. Each is from this build; "As it is" is copied fro
 - As it is: "- Hop's own client does not add a custom resource, such as a calendar, in Version 1. How a client lets an agent set one up is later and not decided. The design so far: the owner asks their agent to set it up, and approves its proposal (`02-resources.md`, "the proposal")."
 - Proposed: "- A custom resource, such as a calendar, is set up by Claude Code: the owner asks it, it drafts the resource with them and tries it on this Mac, and the owner approves its proposal in Requests (`02-resources.md`, "the proposal"). "Add a custom resource" in Resources says what to tell Claude Code."
 - Why: ACR1, and D-11.
+- Since 2026-12-23: in the proposed line, read "approves its proposal on Home" (PHR4).
 
 **PCR11. The app's lines for a changed prompt, the learn page, and the menu bar's count.**
 - Note: `hop-design.md` lines 361, 446 and 626, and section 6.9 (lines 589 and 590).
 - As it is: "An action whose prompt changed stays off in red until the owner approves it." (line 361); "- A prompt an agent changed keeps its action off, in red, with "Approve"." (line 446); "- "Add a custom resource" opens a pop-up on Resources: "A resource can be anything, go wild." How" and "it reaches the agent is not decided." (lines 625 and 626); ""hop." with the waiting count in the menu bar. The popover: "N waiting", a link "Open hop", then" and "notification rows (5.11) for people, and one line linking to the agents' requests." (lines 589 and 590)
 - Proposed: line 361 goes. Line 446: "- A change an agent proposed shows as "<agent> is requesting to change <name>." with Review above the actions; the live actions keep running as they are until it is approved." Lines 625 and 626: "- "Add a custom resource" opens a pop-up on Resources: "A resource can be anything, go wild." It gives the sentence to say in Claude Code, with Copy, and says that it then waits in Requests." Lines 589 and 590: "... The popover: "N waiting" (people's requests and the agents' together), a link "Open hop", then notification rows (5.11) for people, and one line, "n from your agents" with Review."
 - Why: ACR4, ACR11 and D-11.
+- Since 2026-12-23: where a proposed line says the draft waits "in Requests", read "on Home" (PHR4).
 
 **PCR12. The owner's agent also sets up custom resources.**
 - Note: `00-overview.md` line 124, the Owner's agent row.
@@ -1282,7 +1290,7 @@ Line numbers as of 2026-12-20. Each is from this build; "As it is" is copied fro
 
 ### From the build that put Requests into Home (2026-12-23)
 
-Your words: "we could collapse the home and requests page", "Answered today, is not needed as activity logs all", "4 things are open is weird. write x live grants", "same with open now, just use live grants". The app has no Requests room any more. Home's "Waiting on you" holds every request, in two tabs ("From people", "From your agents"), and "Open now" reads "Live grants" (`hop-design.md` 6.1 and 6.2). The notes still name the old room and the old words.
+Your words: "we could collapse the home and requests page", "Answered today, is not needed as activity logs all", "4 things are open is weird. write x live grants", "same with open now, just use live grants". The app has no Requests room any more. Home's "Waiting on you" holds every request, in two tabs ("From people", "From your agents"), and "Open now" reads "Live grants" (`hop-design.md` 6.1 and 6.2). The notes still name the old room and the old words. Older entries that this build overtakes carry a line "Since 2026-12-23": GF1, GR10, GCR2, GCR3, ACR11, PCR6, PCR10 and PCR11.
 
 **PHR1. The app's rooms.**
 - Note: `00-overview.md` line 123, and `03-client-execution.md` line 33.
@@ -1307,3 +1315,9 @@ Your words: "we could collapse the home and requests page", "Answered today, is 
 - As it is: "The draft waits in Requests under "From your agents"" and "Requests has "From people" and "From your agents", and People has "Connect a person"."
 - Proposed: "The draft waits on Home under "From your agents"" and "Home has "From people" and "From your agents", and People has "Connect a person"."
 - Why: the same list, in its new place.
+
+**PHR5. Two more lines that name the old room and the old list.**
+- Note: `00-overview.md` line 95 (decision 24), and `04-grants.md` line 164.
+- As it is: "A request that waits for the owner shows on every device of the owner, in Requests and as a notification with Allow and Deny." and "- **A grant:** Revoke, on Home, on the person's page, on the resource's page, in "Answered today", or on an exchange in Activity."
+- Proposed: "A request that waits for the owner shows on every device of the owner, on Home and as a notification with Allow and Deny." and "- **A grant:** Revoke, on Home, on the person's page, on the resource's page, or on an exchange in Activity."
+- Why: the room and the list are gone. What decision 24 says does not change. (G1 also quotes line 95, for the notification.)

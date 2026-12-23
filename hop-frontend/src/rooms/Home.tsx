@@ -3,16 +3,18 @@
 // (an agent's own request each), the first two of each, then Show all. Live
 // grants (every live grant, soonest to end first, decision 21 and 36), Lately,
 // and the devices. ?waiting=agents opens From your agents; the tab picked and
-// Show all stay in the address. While nothing waits, nothing is live, nothing
+// Show all stay in the address. The tab that opens by itself stays open while
+// it has cards. While nothing waits, nothing is live, nothing
 // happened lately, and either nobody is connected or nothing is on, Home is
 // the first Home (design: OnbHome). Both end with the three ways into the
 // learn pages. While setting up the Hop app is not done (the door's status
 // says welcome), Home is /welcome.
+import { useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import type { Device, Grant, Me } from "../api/types";
 import { hasDoor, useMode } from "../lib/mode";
-import { useActivity, useChange, useConnections, useDevices, useGrants, useLocal, useMe, useResources, useRevokeGrant, useWaiting, soonestFirst } from "../lib/queries";
+import { useActivity, useChange, useConnections, useDevices, useGrants, useLocal, useMe, useResources, useRevokeGrant, useWaiting, openTab, soonestFirst } from "../lib/queries";
 import { isOn } from "../lib/resources";
 import { folderName } from "../lib/server";
 import { greeting, isLive, when } from "../lib/time";
@@ -115,6 +117,7 @@ export function Home() {
   const resourcesQ = useResources();
   const peopleQ = useConnections();
   const { revoke, isGone, withGone } = useRevokeGrant<Grant>();
+  const [opened, setOpened] = useState<"people" | "agents" | null>(null);
 
   if (waitingQ.error) return <Failed error={waitingQ.error} />;
   if (localQ.data?.welcome) return <Navigate to="/welcome" replace />;
@@ -133,7 +136,9 @@ export function Home() {
     return <FirstHome me={me} now={now} somethingOn={somethingOn} devices={devices} />;
 
   const picked = params.get("waiting");
-  const tab = picked === "people" || picked === "agents" ? picked : reqs.length || !agents.length ? "people" : "agents";
+  const opens = openTab(opened, reqs.length, agents.length);
+  if (opens !== opened) setOpened(opens); // kept: the next poll must not swap the cards
+  const tab = picked === "people" || picked === "agents" ? picked : opens;
   const all = params.has("all");
   const go = (p: Record<string, string>) => setParams(p, { replace: true });
   const cards = tab === "people"

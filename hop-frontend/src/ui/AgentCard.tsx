@@ -1,5 +1,5 @@
 // An agent's own request on Home, "From your agents" (custom resources
-// contract 7.3, design: Approvals): the agent's square mark, the server's
+// contract 7.3, design: Home): the agent's square mark, the server's
 // sentence, the device and when, then Approve and Review. As the canvas has
 // it, no Deny here: Deny is on the request's page. Approving makes it leave.
 import { Link } from "react-router-dom";

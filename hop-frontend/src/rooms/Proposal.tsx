@@ -7,7 +7,7 @@
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../api/http";
 import type { Proposal } from "../api/types";
-import { useDecideProposal, useDevices, useProposal, useResources } from "../lib/queries";
+import { useDecideProposal, useDevices, useProposal, useResources, useWaiting } from "../lib/queries";
 import { useNow } from "../lib/useTick";
 import { deviceState, reachable, upperFirst } from "../lib/words";
 import { CustomAction } from "../ui/CustomAction";
@@ -30,7 +30,9 @@ export function ProposalPage() {
   const proposal = useProposal(id);
   const devices = useDevices().data?.devices;
   const resources = useResources().data?.resources;
-  const decide = useDecideProposal(() => navigate("/"));
+  // back to the agents' tab while another of their requests waits there, else to Home as it opens
+  const others = useWaiting().data?.proposals?.some((x) => x.id !== id);
+  const decide = useDecideProposal(() => navigate(others ? "/?waiting=agents" : "/"));
   if (proposal.error instanceof ApiError && proposal.error.status === 404)
     return (
       <main className="page wide">

@@ -83,6 +83,12 @@ export function useRevokeGrant<T extends { id: number }>() {
   };
 }
 
+/** Home's tab that opens by itself: the people's when they have requests or
+    nobody has, else the agents'. It stays the one it was while that still has
+    cards, so a request that arrives never puts another card under the pointer */
+export const openTab = (was: "people" | "agents" | null, people: number, agents: number): "people" | "agents" =>
+  was && (was === "people" ? people : agents) ? was : people || !agents ? "people" : "agents";
+
 /** grants soonest to end first, no end last (decision 36) */
 export function soonestFirst(a: { ends_at: string | null }, b: { ends_at: string | null }): number {
   const x = a.ends_at ?? "9999", y = b.ends_at ?? "9999";

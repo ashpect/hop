@@ -45,6 +45,12 @@ describe("an agent's request, answered", () => {
     pressed.on.get("Deny")!();
     expect(pressed.sent).toEqual([{ id: p.id, answer: "approve" }, { went: "/" }, { id: p.id, answer: "deny" }, { went: "/" }]);
   });
+  it("while another agent's request waits, an answer goes back to From your agents", async () => {
+    const p = await world.proposal("p-claude-notion");
+    renderPage(<ProposalPage />, { kind: "fixtures" }, [[["proposal", p.id], p], [["requests"], await world.waiting()]], `/proposals/${p.id}`, "/proposals/:id");
+    pressed.on.get("Deny")!();
+    expect(pressed.sent).toEqual([{ id: p.id, answer: "deny" }, { went: "/?waiting=agents" }]);
+  });
   it("Approve on its card on Home approves it", async () => {
     const card = (await world.waiting()).proposals![1];
     renderPage(<AgentCard p={card} now={Date.parse(card.created_at)} />, { kind: "fixtures" });

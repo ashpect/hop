@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeWorld } from "../api/fixtures";
 import type { ActivityItem, ConnectionRow, Device, Grant, LocalStatus, ProposalCard, Resource, WaitingRequest, WaitingResponse } from "../api/types";
 import type { Mode } from "../lib/mode";
+import { openTab } from "../lib/queries";
 import { renderPage } from "../lib/testPage";
 import { proposalSentence } from "../lib/words";
 import { Menu } from "../ui/Menu";
@@ -137,6 +138,14 @@ describe("Waiting on you", () => {
     expect(html).toContain('<button type="button" class="btn btn-main " aria-label="Approve Claude Code’s request to add Notion">Approve</button>');
     expect(html).toContain('<a class="btn btn-second" aria-label="Review Hermes’s request to change Uber" href="/proposals/p-hermes-uber" data-discover="true">Review</a>');
     expect(words).not.toContain("Share something.");
+  });
+  it("the tab that opened by itself stays while it has cards, and moves once it has none", () => {
+    expect(openTab(null, 0, 1)).toBe("agents");
+    expect(openTab("agents", 1, 1)).toBe("agents"); // a person's request arrives: Approve does not turn into Allow
+    expect(openTab("agents", 1, 0)).toBe("people");
+    expect(openTab("people", 0, 2)).toBe("agents");
+    expect(openTab("people", 3, 2)).toBe("people");
+    expect(openTab(null, 0, 0)).toBe("people");
   });
   it("both: From people is open, and the count counts both", () => {
     const { words, html } = home({ waiting: reqs.slice(0, 2), proposals: agents });
