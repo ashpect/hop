@@ -1,6 +1,6 @@
 # The app canvas, as files
 
-A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifact/JPBQWWHPnQssSsbvXT6dwg), taken on 2026-12-23. One file per screen. Each file is the screen's markup with its styles inline, and a small script at the end that holds the sample data.
+A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifact/JPBQWWHPnQssSsbvXT6dwg), taken on 2026-12-25. One file per screen. Each file is the screen's markup with its styles inline, and a small script at the end that holds the sample data.
 
 | File | Screen |
 |---|---|

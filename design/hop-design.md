@@ -9,11 +9,11 @@ Read it before drawing or changing any hop screen.
 
 | | |
 |---|---|
-| Status | Every room is designed and approved. Onboarding, Settings, the icon's menu and the learn pages were approved on 17 December 2026. Home took the Requests room in on 23 December 2026. |
+| Status | Every room is designed and approved. Onboarding, Settings, the icon's menu and the learn pages were approved on 17 December 2026. Home took the Requests room in on 23 December 2026. The Filter button of People, the line of the learn pages and the short lines of "Lately" were approved on 25 December 2026. |
 | Source of truth for pixels | The design canvas "hop · the app", page "Main" (32 screens). This document explains it; where the two disagree, the canvas wins and this document should be corrected. |
 | Source of truth for behaviour | The product notes `00-overview.md` to `04-design.md`. A design never changes what the product does. Where a screen needs behaviour the notes do not have, record it as a backend need, do not assume it. |
 | Scope | The owner's desktop app and the menu bar notification. Not covered: phone screens, the asker's side, the landing page, groups. |
-| Last updated | 23 December 2026 |
+| Last updated | 25 December 2026 |
 
 ---
 
@@ -337,8 +337,18 @@ time, because one person can hold two actions of one resource for different time
 
 ### 5.6 Lately lines
 A quiet sentence (14px) with the time under it. Hairlines between lines. In a side column the
-list is unboxed. (The "Answered today" lines, with their pie and Revoke, went with the Requests
-room, 6.2. Revoke is on the open access line, 5.5.)
+list is unboxed. On Home a line opens its exchange in Activity.
+
+It says who did what and nothing else: no agent, no device, no "asked to". "Priya Nair got ride
+status on your Uber." "You asked about Ashish Gupta’s design-notes.md." What the owner or a rule
+answered reads "You allowed ..." or "Your rule denied ...". Only a request that ran reads as done;
+one that did not go through reads "Dev Mehta tried to read your project-atlas". The past of the
+action is made by the app; an action whose name starts with no verb it knows reads "used weather
+lookup on your Home". Reason, his words: the log lines were "too cluttered and I will not just
+read them"; whoever wants the agent and the device clicks and sees Activity.
+
+(The "Answered today" lines, with their pie and Revoke, went with the Requests room, 6.2. Revoke is
+on the open access line, 5.5.)
 
 ### 5.7 Glance list
 A white container, a band-coloured header strip with column names, then uniform rows. A row is
@@ -348,6 +358,12 @@ Rows never wrap at desktop widths: columns shrink, long text ends in an ellipsis
 Above a list: a filter as text tabs with counts (selected tab ink with an accent underline), one
 search box (a pill input with a magnifier, a short placeholder such as "Find a person"), and at
 most one add action. A pill-shaped segmented filter was tried and dropped in favour of plain tabs.
+
+People has one **Filter** button in place of the tabs (since 2026-12-25), because most people just
+want to see everyone, and more filters may come. It stands between the search and the add action,
+beside the heading. Its panel has one row for each filter: the name, the count, a tick (accent) by
+the one that is on. A filter that is on shows as a band pill with an x above the list. The panel
+closes on Escape and on a click beside it. Resources and Activity keep their tabs.
 
 Search looks inside the current tab and offers "Look in All" when it finds nothing.
 
@@ -476,8 +492,9 @@ Decisions and reasons:
 ### 6.4 People
 **Job:** show who is connected, what each holds, and what each is asking.
 
-The list: heading "People." with a one-line summary; tabs Has access, No access, All; search;
-"Connect a person". Columns: Person, Holds now (with time left), Waiting on you, Last asked.
+The list opens on everyone: heading "People." with "5 connections."; beside it the search, "Filter"
+(Has access, No access; 5.7) and "Connect a person". A search that finds only people the filter
+hides says "Nobody like that right now." with "Show everyone". Columns: Person, Holds now (with time left), Waiting on you, Last asked.
 A row opens the person.
 
 The person page, in one column with one right column:
@@ -617,8 +634,12 @@ Decisions and reasons:
 ### 6.11 The learn pages
 **Job:** let a new owner understand sharing, a hop and custom resources from pictures.
 
-Three rows with an "i" on Home, in this order, each opening a page. The pages link to each other
-at the top right.
+Three rows with an "i" on Home, in this order, each opening a page. The pages stand on one line at
+the top, after "‹ Home", in the order to read them, with an arrow between them: "Resource sharing →
+How a hop works → Custom resources". The open one sits in a band pill, and the names keep their
+place from page to page. Names and arrows are links, and an arrow never leads to the open page. A
+page ends with the way back ("‹ Resource sharing") and "Next: Custom resources →"; the last one
+with "Add a custom resource".
 
 | Row | Page | What it shows |
 |---|---|---|
@@ -633,6 +654,9 @@ Decisions and reasons:
 - The steps are made of the app's own pieces (the request card, the switch, the marked sentence),
   so a new owner meets the real thing first as a picture. "Read" and "ask" are used there only as
   the names of actions.
+- The line and "Next" came on 2026-12-25: he read one page, went back to Home and did not open the
+  next, and the small links at the right did not say "read this after this". "Connect a person" at
+  the end of "How a hop works" went with it, so that page leads on too.
 - "Add a custom resource" opens a pop-up on Resources: "A resource can be anything, go wild." How
   it reaches the agent is not decided.
 
@@ -648,6 +672,7 @@ Decisions and reasons:
 | Home, Person, Exchange | "Set a rule" | Rules |
 | Any decision line | "Your rule" | Rules |
 | Home | "People", "All activity", "Devices" | People, Activity, Devices |
+| Home | A line of "Lately" | Its exchange, opened in Activity |
 | Resources list | A resource name | Its resource page |
 | Resource page | "‹ Resources"; "See what changed" | Resources; Home |
 | People list | A row | The person page |
@@ -657,7 +682,7 @@ Decisions and reasons:
 | Device page | A resource row | Its resource page |
 | Any screen | The icon's menu: Settings, How hop works, Sign out | Settings; How a hop works; the sign in |
 | Home | The three "i" rows | The learn pages |
-| Learn pages | The button at the end | The next page; People; Resources with the pop-up |
+| Learn pages | A name or an arrow on the line; the links at the end | That page; the page before, the next page, on the last one Resources with the pop-up |
 | Settings | This Mac's row | Its page in Devices |
 | Notification | "Open hop", the agents line | Home |
 

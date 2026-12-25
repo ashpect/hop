@@ -736,6 +736,7 @@ Newest first. An item:
 - `rule` when a rule answered: `{"id": 7, "name": "sana-project-atlas-read-deny-7", "sentence": <Sentence>, "created_at": "2026-12-08T10:00:00Z"}`. The words "Your rule" in the line open it (decision 20).
 - On `side: "out"`: `person` is the owner who was asked, `agent` is the label of the owner's own agent that asked, and `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are `null`, because an asker never learns who answered or where it ran. `resource.name` is the name as the asker sent it, never the owner's spelling of it, so a refused request does not tell which names the owner has (decision 30). On the owner's own requests and on `side: "in"` it is the owner's name of the resource.
 - Rules' "Lately" is `basis=rule`. A person's "Hops" is `side=all&person=<username>`. A resource's "Lately" is `resource=<id>`. The exchange page is `id=<id>`.
+- The app shows `line` everywhere but in the "Lately" of Home and of a resource. There it makes a shorter one itself, with no agent and no device (`hop-frontend/src/lib/lately.ts`): `Priya Nair got ride status on your Uber`, `You asked about Ashish Gupta's design-notes.md`. Only `ran` reads as done, any other state reads `tried to`, and with `basis` `owner` or `rule` it stays `line`.
 
 Errors: 400 `side must be in, out or all`, 400 `limit must be 1 to 200`, 400 `since and before must be RFC 3339 moments`. A `person` that is no account gives `{"items": []}`. Unknown words in `basis` or `state` match nothing.
 

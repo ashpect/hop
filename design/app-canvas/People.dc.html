@@ -36,25 +36,33 @@ input::placeholder{color:#756A5C;opacity:1}
 </div>
 </nav>
 <main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 40px 44px 52px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 24px">
 <div style="display: flex; flex-direction: column; gap: 6px">
 <h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.15; color: #27211A">People.</h1>
 <p style="margin: 0; color: #55493A">{{ summary }}</p>
 </div>
-<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; border-bottom: 1px solid #E6DECD">
-<div role="tablist" aria-label="Show" style="display: flex; gap: 28px">
-<sc-for list="{{ tabs }}" as="c" hint-placeholder-count="3">
-<button type="button" role="tab" aria-selected="{{ c.pressed }}" onClick="{{ c.pick }}" style="display: inline-flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: -1px; padding: 0 2px; border: 0; background: none; font-size: 15px; font-weight: 600; color: {{ c.fg }}; box-shadow: {{ c.line }}; cursor: pointer">{{ c.label }}<span style="font-weight: 500; color: #756A5C">{{ c.count }}</span></button>
-</sc-for>
-</div>
-<div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; padding-bottom: 10px">
-<div style="position: relative; flex: 0 1 260px; min-width: 180px">
+<div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 10px">
+<div style="position: relative; flex: 0 1 260px; min-width: 200px">
 <label for="pq" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Find a person</label>
 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#756A5C" stroke-width="2" stroke-linecap="round" style="position: absolute; left: 17px; top: 14px; pointer-events: none"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
 <input id="pq" type="search" value="{{ q }}" onChange="{{ onQ }}" placeholder="Find a person" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 16px 0 44px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; font-size: 15px; color: #27211A">
 </div>
+<div style="position: relative; flex: none">
+<button type="button" aria-expanded="{{ panelAria }}" onClick="{{ panelFlip }}" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px 0 14px; border: 1px solid {{ btnEdge }}; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#27211A" stroke-width="1.7" stroke-linecap="round"><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"></path></svg>Filter</button>
+<sc-if value="{{ panel }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close" tabindex="-1" onClick="{{ panelFlip }}" style="position: fixed; z-index: 3; inset: 0; border: 0; background: none; cursor: default"></button><div role="group" aria-label="Show only" style="position: absolute; z-index: 4; top: 52px; right: 0; width: 240px; box-sizing: border-box; background: #FFFEFA; border: 1px solid #D8CDB6; border-radius: 14px; overflow: hidden">
+<div style="padding: 6px 0">
+<sc-for list="{{ filters }}" as="f" hint-placeholder-count="2">
+<button type="button" aria-pressed="{{ f.pressed }}" onClick="{{ f.flip }}" style="display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 16px; border: 0; border-top: {{ f.topLine }}; background: none; font-size: 14.5px; font-weight: 500; color: #27211A; text-align: left; cursor: pointer">{{ f.label }}<span style="font-size: 13.5px; color: #756A5C">{{ f.count }}</span><span aria-hidden="true" style="margin-left: auto"></span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="#B04E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; display: {{ f.checkShow }}"><path d="M2 6.4l2.7 2.7L10 3.4"></path></svg></button>
+</sc-for>
+</div>
+</div></sc-if>
+</div>
 <button type="button" style="flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px 0 14px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#27211A" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"></path></svg>Connect a person</button>
 </div>
 </div>
+<sc-if value="{{ filtered }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: -8px 0 -14px; font-size: 13.5px">
+<sc-for list="{{ chips }}" as="f" hint-placeholder-count="1"><button type="button" aria-label="{{ f.offSay }}" onClick="{{ f.flip }}" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; cursor: pointer"><span style="display: inline-flex; align-items: center; gap: 8px; height: 32px; box-sizing: border-box; padding: 0 11px 0 13px; border: 1px solid #C9BEA8; border-radius: 999px; background: #F2EBDC; font-size: 13.5px; font-weight: 600; color: #27211A; white-space: nowrap">{{ f.label }}<svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#55493A" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path></svg></span></button></sc-for>
+</div></sc-if>
 <section aria-label="People" style="background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; overflow: hidden">
 <div aria-hidden="true" style="display: flex; flex-wrap: nowrap; align-items: center; gap: 0 16px; padding: 12px 22px 10px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #756A5C">
 <span style="flex: 0 1 210px; min-width: 0">Person</span>
@@ -92,8 +100,8 @@ input::placeholder{color:#756A5C;opacity:1}
 </sc-if>
 <sc-if value="{{ none }}" hint-placeholder-val="{{ false }}">
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; padding: 10px 22px; border-top: 1px solid #EFE8D8">
-<span style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 16px; color: #55493A">Nobody here by that name.</span>
-<sc-if value="{{ canWiden }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ lookAll }}" style="min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 13.5px; font-weight: 600; color: #8F3E1D; cursor: pointer">Look in All</button></sc-if>
+<span style="font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 16px; color: #55493A">{{ noneText }}</span>
+<sc-if value="{{ canWiden }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ lookAll }}" style="min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 13.5px; font-weight: 600; color: #8F3E1D; cursor: pointer">Show everyone</button></sc-if>
 </div>
 </sc-if>
 </section>
@@ -105,7 +113,7 @@ class Component extends DCLogic {
   renderVals() {
     const s = this.state || {};
     const set = (o) => this.setState(o);
-    const view = s.view || 'all';
+    const on = s.on || {};
     const q = (s.q || '').trim().toLowerCase();
     const CAP = 8;
     // mins: minutes left, for "soonest first"; once and forever sort last
@@ -133,8 +141,14 @@ class Component extends DCLogic {
     const hit = (p) => !q || [p.name, p.handle]
       .concat(p.holds.map((h) => h.act + ' ' + h.res), p.wait ? [p.wait.act + ' ' + p.wait.res] : [])
       .join(' ').toLowerCase().indexOf(q) >= 0;
+    // of one group only one can be on: picking the other moves it. Filters of two groups work together
+    const F = [
+      { id: 'has', group: 'access', label: 'Has access', fits: has },
+      { id: 'no', group: 'access', label: 'No access', fits: (p) => !has(p) }
+    ];
     const hits = P.filter(hit);
-    const list = hits.filter((p) => view === 'all' || (view === 'has') === has(p)).sort((a, b) => a.lastMin - b.lastMin);
+    const list = hits.filter((p) => F.every((f) => !on[f.id] || f.fits(p))).sort((a, b) => a.lastMin - b.lastMin);
+    const anyOn = F.some((f) => on[f.id]);
     const open = !!s.more;
     const rows = (open ? list : list.slice(0, CAP)).map((p) => {
       const hs = p.holds.slice().sort((a, b) => a.mins - b.mins);
@@ -152,19 +166,26 @@ class Component extends DCLogic {
         last: p.last
       };
     });
-    const tab = (val, label, n) => {
-      const a = view === val;
-      return { label: label, count: n, pressed: a ? 'true' : 'false', fg: a ? '#27211A' : '#756A5C', line: a ? 'inset 0 -2px 0 #B04E26' : 'none', pick: () => set({ view: val }) };
-    };
+    const filters = F.map((f, i) => {
+      const a = !!on[f.id];
+      return { label: f.label, count: hits.filter((p) => f.fits(p) && F.every((g) => g.group === f.group || !on[g.id] || g.fits(p))).length, pressed: a ? 'true' : 'false', on: a,
+        fg: a ? '#27211A' : '#55493A', bg: a ? '#F2EBDC' : 'transparent', edge: a ? '#8C8171' : '#D8CDB6', countFg: a ? '#55493A' : '#756A5C', checkShow: a ? 'block' : 'none',
+        gapShow: i && F[i - 1].group !== f.group && F[i - 1].group === 'access' ? 'block' : 'none', topLine: i && F[i - 1].group === 'access' && f.group !== 'access' ? '1px solid #EFE8D8' : '0',
+        offSay: 'Stop showing only: ' + f.label,
+        flip: () => { const n = Object.assign({}, on); F.forEach((g) => { if (g.group === f.group) delete n[g.id]; }); if (!a) n[f.id] = true; set({ on: n, more: false }); } };
+    });
+    const panel = s.panel != null ? s.panel : false;
     const mo = s.mo != null ? s.mo : false;
     return { menuOpen: mo, menuAria: mo ? 'true' : 'false', ring: mo ? '0 0 0 2px #FBF7EF, 0 0 0 3.5px #B04E26' : 'none', menuRest: !s.out, menuOut: !!s.out, menuFlip: () => this.setState({ mo: !mo, out: false }), askOut: () => this.setState({ out: true }), stay: () => this.setState({ out: false }),
-      summary: P.length + ' connections. ' + P.filter(has).length + ' can reach something now.',
+      summary: P.length + ' connections.',
       q: s.q || '', onQ: (e) => set({ q: e.target.value }),
-      tabs: [tab('has', 'Has access', hits.filter(has).length), tab('no', 'No access', hits.filter((p) => !has(p)).length), tab('all', 'All', hits.length)],
+      filters: filters, chips: filters.filter((f) => f.on), filtered: anyOn, onCount: filters.filter((f) => f.on).length,
+      countText: list.length + ' of ' + P.length + ' people', clear: () => set({ on: {}, q: '', more: false }),
+      panel: panel, panelAria: panel ? 'true' : 'false', panelFlip: () => set({ panel: !panel }), btnEdge: anyOn || panel ? '#8C8171' : '#D8CDB6',
       rows: rows,
       hasMore: list.length > CAP, moreSay: open ? 'true' : 'false', moreText: open ? 'Show fewer' : 'Show all ' + list.length,
       toggleMore: () => set({ more: !open }),
-      none: list.length === 0, canWiden: view !== 'all', lookAll: () => set({ view: 'all' })
+      none: list.length === 0, noneText: hits.length ? 'Nobody like that right now.' : 'Nobody here by that name.', canWiden: anyOn, lookAll: () => set({ on: {}, q: '' })
     };
   }
 }

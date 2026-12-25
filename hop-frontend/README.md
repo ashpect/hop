@@ -70,7 +70,8 @@ npm run lint       # oxlint
 | `src/lib/words.ts` | The sentence builders of contract part 7, in TypeScript |
 | `src/lib/time.ts` | Moments in sentences, time left and its pie, "asked 2m ago" |
 | `src/lib/resources.ts` | The Resources list: tabs, search, groups by device, four files then Show all |
-| `src/lib/people.ts` | The People list: rows, the Has access, No access and All tabs, search |
+| `src/lib/people.ts` | The People list: rows, the filters Has access and No access, search |
+| `src/lib/lately.ts` | The short lines of "Lately": who did what, and the past of an action's name |
 | `src/lib/activity.ts` | Activity: what an exchange came to, its words, days, search, the summary |
 | `src/lib/rules.ts` | Rules: what a rule did and has left, what ends soon, what goes in the chat box |
 | `src/lib/queries.ts` | Each room's reads (they poll every 5 seconds) and changes |
