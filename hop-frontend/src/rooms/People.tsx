@@ -1,8 +1,9 @@
 // People (hop-design.md 6.4, 05-onboarding.md step 7): who is connected, what
 // each holds, and what each wants. A wish to connect shows at the top with
-// Accept and Decline (05 open point 4). Tabs Has access, No access and All,
-// one search, and "Connect a person": search a username, ask to connect, and
-// the other person accepts (decision 27). A row opens the person.
+// Accept and Decline (05 open point 4). It opens on everyone; one Filter
+// button shows only those who have access, or only those who have none. One
+// search, and "Connect a person": search a username, ask to connect, and the
+// other person accepts (decision 27). A row opens the person.
 import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
@@ -12,12 +13,37 @@ import { toast } from "../components/Toast";
 import { PEOPLE_CAP, holdText, peopleCounts, peopleInView, peopleRows, peopleSummary, waitText, type PeopleView } from "../lib/people";
 import { useChange, useConnections, useGrants, useWaiting } from "../lib/queries";
 import { ago, pie, timeLeft } from "../lib/time";
+import { usePopover } from "../lib/usePopover";
 import { useNow } from "../lib/useTick";
 import { nameOf } from "../lib/words";
 import { Avatar, Icon, Pie } from "../ui/marks";
 import { Failed, Heading, LinkButton, MainButton, SecondButton, StopButton } from "../ui/parts";
 
-const TABS: [PeopleView, string][] = [["has", "Has access"], ["no", "No access"], ["all", "All"]];
+const FILTERS: [PeopleView, string][] = [["has", "Has access"], ["no", "No access"]];
+
+/** the Filter button, and its panel: a row for each filter, a tick by the one
+    that is on. Of these two only one can be on; a click on it takes it off */
+function Filter({ view, counts, onView, pop }: { view: PeopleView; counts: Record<PeopleView, number>; onView: (v: PeopleView) => void; pop: ReturnType<typeof usePopover> }) {
+  return (
+    <div ref={pop.box} className="filter">
+      <SecondButton ref={pop.btn} className={"filter-btn" + (view === "all" ? "" : " on")} aria-expanded={pop.open} onClick={() => pop.setOpen(!pop.open)}>
+        {Icon.filter()}Filter
+      </SecondButton>
+      {pop.open && <FilterPanel view={view} counts={counts} onView={onView} />}
+    </div>
+  );
+}
+
+export const FilterPanel = ({ view, counts, onView }: { view: PeopleView; counts: Record<PeopleView, number>; onView: (v: PeopleView) => void }) => (
+  <div role="group" aria-label="Show only" className="filter-panel">
+    {FILTERS.map(([v, label]) => (
+      <button key={v} type="button" className="acct-item" aria-pressed={view === v} onClick={() => onView(view === v ? "all" : v)}>
+        {label}<span className="tab-count">{counts[v]}</span>
+        {view === v && Icon.tick()}
+      </button>
+    ))}
+  </div>
+);
 
 /** "Connect a person": find a username, then ask to connect */
 function ConnectPerson({ onClose }: { onClose: () => void }) {
@@ -85,6 +111,7 @@ export function People() {
   const grantsQ = useGrants();
   const waitingQ = useWaiting();
   const [view, setView] = useState<PeopleView>("all");
+  const pop = usePopover();
   const [q, setQ] = useState("");
   const [all, setAll] = useState(false);
   // "Connect a person" on the first Home and on a learn page opens the search at once
@@ -98,6 +125,7 @@ export function People() {
   const rows = peopleRows(connsQ.data.connections, grantsQ.data.grants, waitingQ.data.requests, now);
   const counts = peopleCounts(rows, q);
   const list = peopleInView(rows, view, q);
+  const on = FILTERS.find(([v]) => v === view);
   const shown = all ? list : list.slice(0, PEOPLE_CAP);
   const wishes = waitingQ.data.connections;
   const sent = connsQ.data.connections.filter((c) => c.state === "sent");
@@ -105,7 +133,22 @@ export function People() {
 
   return (
     <main className="page wide">
-      <Heading title="People." size="room-h">{peopleSummary(rows)}</Heading>
+      <div className="section">
+        <div className="room-bar">
+          <Heading title="People." size="room-h">{peopleSummary(rows)}</Heading>
+          <div className="tools">
+            <label className="search">
+              {Icon.search()}
+              <input type="search" aria-label="Find a person" placeholder="Find a person" value={q} onChange={(e) => setQ(e.target.value)} />
+            </label>
+            {rows.length > 0 && <Filter view={view} counts={counts} onView={setView} pop={pop} />}
+            <SecondButton style={{ padding: "0 18px 0 14px", gap: 8 }} aria-expanded={adding} onClick={() => setAdding(!adding)}>
+              {Icon.plus()}Connect a person
+            </SecondButton>
+          </div>
+        </div>
+        {adding && <ConnectPerson onClose={() => setAdding(false)} />}
+      </div>
 
       {wishes.length > 0 && (
         <section aria-label="Wants to connect" className="section">
@@ -128,27 +171,14 @@ export function People() {
         </section>
       )}
 
-      <div className="section" style={{ gap: 14 }}>
-        <div className="tabs-bar">
-          <div role="tablist" aria-label="Show" className="tabs">
-            {TABS.map(([v, label]) => (
-              <button key={v} type="button" role="tab" aria-selected={view === v} className="tab" onClick={() => setView(v)}>
-                {label}<span className="tab-count">{counts[v]}</span>
-              </button>
-            ))}
-          </div>
-          <div className="tools">
-            <label className="search">
-              {Icon.search()}
-              <input type="search" aria-label="Find a person" placeholder="Find a person" value={q} onChange={(e) => setQ(e.target.value)} />
-            </label>
-            <SecondButton style={{ padding: "0 18px 0 14px", gap: 8 }} aria-expanded={adding} onClick={() => setAdding(!adding)}>
-              {Icon.plus()}Connect a person
-            </SecondButton>
-          </div>
+      {on && (
+        <div className="filter-on">
+          <button type="button" className="filter-chip" aria-label={`Stop showing only: ${on[1]}`} onClick={() => { setView("all"); pop.btn.current?.focus(); }}>
+            <span>{on[1]}{Icon.x()}</span>
+          </button>
         </div>
-        {adding && <ConnectPerson onClose={() => setAdding(false)} />}
-      </div>
+      )}
+      <span role="status" className="sr-only">{on && `${list.length} of ${rows.length} people`}</span>
 
       {rows.length > 0 && (
         <section aria-label="People" className="glance">
@@ -203,8 +233,8 @@ export function People() {
           )}
           {!list.length && (
             <div className="nothing in-list">
-              <span>Nobody here by that name.</span>
-              {view !== "all" && <LinkButton className="small" onClick={() => setView("all")}>Look in All</LinkButton>}
+              <span>{counts.all ? "Nobody like that right now." : "Nobody here by that name."}</span>
+              {counts.all > 0 && <LinkButton className="small" onClick={() => { setView("all"); setQ(""); }}>Show everyone</LinkButton>}
             </div>
           )}
         </section>

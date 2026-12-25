@@ -1,6 +1,6 @@
 // The People list as pure logic (hop-design.md 6.4): one row per connection
 // with what they hold now, what waits on the owner from them and when they
-// last sent a request; the tabs Has access, No access and All; one search.
+// last sent a request; the filters Has access and No access; one search.
 import type { ConnectionRow, Grant, Person, WaitingRequest } from "../api/types";
 import { isLive } from "./time";
 import { upperFirst } from "./words";
@@ -48,7 +48,7 @@ export function personMatches(r: PersonRow, q: string): boolean {
     .join(" ").toLowerCase().includes(needle);
 }
 
-/** the counts beside the tabs, of what the search finds */
+/** the counts beside the filters, of what the search finds */
 export function peopleCounts(rows: PersonRow[], q: string): Record<PeopleView, number> {
   const hits = rows.filter((r) => personMatches(r, q));
   const has = hits.filter(hasAccess).length;
@@ -58,10 +58,6 @@ export function peopleCounts(rows: PersonRow[], q: string): Record<PeopleView, n
 export const peopleInView = (rows: PersonRow[], view: PeopleView, q: string): PersonRow[] =>
   rows.filter((r) => personMatches(r, q) && (view === "all" || (view === "has") === hasAccess(r)));
 
-/** "5 connections. 3 can reach something now." */
-export function peopleSummary(rows: PersonRow[]): string {
-  if (!rows.length) return "No connections yet.";
-  const n = rows.length;
-  const reach = rows.filter(hasAccess).length;
-  return `${n} ${n === 1 ? "connection" : "connections"}. ${reach ? `${reach} can reach something now.` : "Nobody can reach anything now."}`;
-}
+/** "5 connections." Who can reach something is the filter's count */
+export const peopleSummary = (rows: PersonRow[]): string =>
+  !rows.length ? "No connections yet." : rows.length === 1 ? "1 connection." : `${rows.length} connections.`;

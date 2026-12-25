@@ -1,0 +1,58 @@
+// The short lines of "Lately" (hop-design.md 5.6): who did what, with no agent
+// and no device; the whole story is in Activity. "Priya Nair got ride status
+// on your Uber", "You read Ashish Gupta's launch-plan.md". Only a request that
+// ran reads as done; any other reads "tried to". What the owner or a rule
+// answered keeps the server's sentence: "You allowed ...".
+import type { ActivityItem, Sentence } from "../api/types";
+import { join, joiner, nameOf } from "./words";
+
+/** verbs whose past is not just -ed */
+const PAST = new Map((
+  "ban:banned begin:began bring:brought build:built buy:bought catch:caught chat:chatted choose:chose cut:cut do:did draw:drew drive:drove drop:dropped " +
+  "eat:ate feed:fed find:found forget:forgot get:got give:gave go:went hear:heard hide:hid hold:held keep:kept know:knew leave:left lend:lent let:let log:logged lose:lost " +
+  "make:made map:mapped meet:met pay:paid pin:pinned plan:planned put:put read:read ring:rang run:ran say:said scan:scanned see:saw sell:sold send:sent set:set ship:shipped show:showed " +
+  "shut:shut skip:skipped speak:spoke spend:spent stop:stopped submit:submitted swap:swapped tag:tagged take:took teach:taught tell:told think:thought trim:trimmed write:wrote zip:zipped"
+).split(" ").map((p) => p.split(":") as [string, string]));
+
+/** verbs that take -ed, by the ends below */
+const REGULAR = new Set((
+  "accept activate add adjust allow analyze answer apply approve archive arrange ask assign attach block book calculate call cancel change charge check clean clear close collect comment compare complete " +
+  "compose compute confirm connect convert copy count create deactivate decline delete deliver deploy describe disable disconnect discover dismiss display download draft duplicate edit email enable end enter " +
+  "estimate export extract fetch file fill filter fix flag follow format forward generate group help import insert install invite join label launch like link list listen load locate lock look mail manage mark " +
+  "measure merge message mix monitor move mute name note notify open order organize pack park pause perform pick ping place play post predict prepare present print process propose publish pull purchase push query " +
+  "queue rate receive recommend record redeem refresh register reject release reload remind remove rename renew rent repeat replace reply report request reschedule reserve reset resolve restart restore resume retrieve " +
+  "retry return review revoke rotate save schedule scroll search select share show sign snooze solve sort start store subscribe suggest summarise summarize switch sync tap test text toggle total track " +
+  "transfer translate trigger turn unblock unfollow unlock unmute unsubscribe update upgrade upload use validate verify view visit vote wait wake walk warn wash watch weigh work wrap"
+).split(" "));
+
+const past = (verb: string): string | null =>
+  PAST.get(verb) ?? (!REGULAR.has(verb) ? null : verb.endsWith("e") ? `${verb}d` : /[^aeiou]y$/.test(verb) ? `${verb.slice(0, -1)}ied` : `${verb}ed`);
+
+/** an action as something done: "read", "got ride status", "found and booked a slot";
+    null when its first word is no verb known here.
+    ponytail: a name that starts with a noun which is also a verb ("order status")
+    reads wrong; a real grammar, or a past form from the agent, if that comes up */
+export function done(action: string): string | null {
+  const w = action.split(" ");
+  const first = past(w[0]);
+  if (!first) return null;
+  w[0] = first;
+  const second = (w[1] === "and" || w[1] === "or") && w[2] ? past(w[2]) : null;
+  if (second) w[2] = second;
+  return w.join(" ");
+}
+
+/** the line of one thing that happened; me is the owner's username */
+export function latelyLine(i: ActivityItem, me: string): Sentence {
+  if (i.basis === "owner" || i.basis === "rule") return i.line;
+  const mine = i.side === "in" || i.person.username === me; // the owner's own agent may ask for the owner's own
+  const did = i.state === "ran" ? done(i.action) : null;
+  const how = did ? "" : i.state === "ran" ? "used " : "tried to ";
+  const on = joiner(i.action) ? ` ${joiner(i.action)} ` : " ";
+  return join(
+    ...(i.side === "in" ? [{ t: nameOf(i.person), m: "who" as const }, { t: ` ${how}` }] : [{ t: `You ${how}` }]),
+    { t: did ?? i.action, m: "act" },
+    ...(mine ? [{ t: `${on}your ` }] : [{ t: on }, { t: nameOf(i.person), m: "who" as const }, { t: "'s " }]),
+    { t: i.resource.name, m: "res" },
+  );
+}

@@ -18,18 +18,37 @@ import { Sentence } from "../ui/Sentence";
 const PAGES: [string, string][] = [["/learn/sharing", "Resource sharing"], ["/learn/hop", "How a hop works"], ["/learn/custom", "Custom resources"]];
 const DEV = { username: "dev", name: "Dev Mehta" };
 
-function LearnPage({ title, line, children }: { title: string; line: string; children: ReactNode }) {
+/** one of the three pages. They stand on one line at the top, in the order to
+    read them, and each ends with the way back and the next one; the last ends
+    with what to do (children of `end`). */
+function LearnPage({ title, line, children, end }: { title: string; line: string; children: ReactNode; end?: ReactNode }) {
   const { pathname } = useLocation();
+  const at = PAGES.findIndex(([to]) => to === pathname);
+  const back = PAGES[at - 1], next = PAGES[at + 1];
   return (
     <main className="page learn-page">
       <div className="learn-top">
         <BackLink to="/">Home</BackLink>
-        <nav aria-label="Learn" className="learn-nav">
-          {PAGES.map(([to, name]) => <Link key={to} to={to} aria-current={pathname === to ? "page" : undefined}>{name}</Link>)}
+        <nav aria-label="Learn, in this order" className="learn-nav">
+          <ol>
+            {PAGES.map(([to, name], i) => (
+              <li key={to}>
+                {/* the arrow is part of a link that leads away from this page: the next name's, or before this page the one it leaves */}
+                <Link to={to} aria-current={i === at ? "page" : undefined}>
+                  {i > at && Icon.arrow()}<span>{name}</span>{i < at && Icon.arrow()}
+                </Link>
+              </li>
+            ))}
+          </ol>
         </nav>
       </div>
       <Heading title={title}>{line}</Heading>
       {children}
+      <div className="step-acts">
+        {back && <BackLink to={back[0]}>{back[1]}</BackLink>}
+        {next && <Link to={next[0]} className="btn btn-main learn-next">Next: {next[1]}{Icon.arrow(16)}</Link>}
+        {end}
+      </div>
     </main>
   );
 }
@@ -128,7 +147,6 @@ export function LearnSharing() {
           </div>
         </Step>
       </ol>
-      <div><Link to="/learn/hop" className="btn btn-main">See how a hop works</Link></div>
     </LearnPage>
   );
 }
@@ -171,10 +189,6 @@ export function LearnHop() {
           </ol>
         </section>
       </div>
-      <div className="step-acts">
-        <Link to="/people" state={{ connect: true }} className="btn btn-main">Connect a person</Link>
-        <Link to="/learn/custom" className="link">Custom resources →</Link>
-      </div>
     </LearnPage>
   );
 }
@@ -184,7 +198,8 @@ export function LearnCustom() {
   const flip = useFlips({ "find a free slot": true, "read event titles": false });
   if (!me) return null;
   return (
-    <LearnPage title="Custom resources." line="Anything your agent can use, such as your calendar. You share one action, not your account.">
+    <LearnPage title="Custom resources." line="Anything your agent can use, such as your calendar. You share one action, not your account."
+      end={<Link to="/resources?add=custom" className="btn btn-main">Add a custom resource</Link>}>
       <ol className="lsteps">
         <Step n={1} title="Tell your agent what to share.">
           <Said mark={<Avatar p={me} size={36} />} who="You, in Claude Code" words="Share my calendar through hop." />
@@ -212,7 +227,6 @@ export function LearnCustom() {
           </div>
         </Step>
       </ol>
-      <div><Link to="/resources?add=custom" className="btn btn-main">Add a custom resource</Link></div>
     </LearnPage>
   );
 }

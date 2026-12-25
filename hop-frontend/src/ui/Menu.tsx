@@ -2,7 +2,7 @@
 // rooms in fixed order, the amber count on Home when something waits, the
 // status pill with the devices online now, and the owner's mark with the
 // account menu. The learn pages and an agent's request count as Home.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { errorText } from "../api/http";
@@ -12,6 +12,7 @@ import { useDevices, useMe, useSignOut, useWaiting } from "../lib/queries";
 import { hasDoor, useMode } from "../lib/mode";
 import { firstOf, nameOf } from "../lib/words";
 import { initial, tint } from "../lib/tint";
+import { usePopover } from "../lib/usePopover";
 import { Dot } from "./marks";
 import { MainButton } from "./parts";
 
@@ -60,24 +61,7 @@ export function Menu() {
     closes on Escape, on a click outside it, and after a choice. */
 function Owner() {
   const me = useMe().data;
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setOpen(false);
-      btn.current?.focus();
-    };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
+  const { open, setOpen, box, btn } = usePopover();
   if (!me) return null;
   const [bg, ink] = tint(me.username);
   return (

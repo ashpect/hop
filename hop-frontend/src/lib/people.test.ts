@@ -1,5 +1,5 @@
-// The People list (hop-design.md 6.4): rows from the sample world, the tabs
-// Has access, No access and All, and the search.
+// The People list (hop-design.md 6.4): rows from the sample world, the filters
+// Has access and No access, and the search.
 import { describe, expect, it } from "vitest";
 import { makeWorld } from "../api/fixtures";
 import { holdText, peopleCounts, peopleInView, peopleRows, peopleSummary, waitText } from "./people";
@@ -17,7 +17,7 @@ describe("the People list", () => {
     const r = await rows();
     // Zara only wishes to connect: she is not a row
     expect(r.map((x) => x.person.username)).toEqual(["dev", "priya", "sana", "ashish", "aditya"]);
-    expect(peopleSummary(r)).toBe("5 connections. 3 can reach something now.");
+    expect(peopleSummary(r)).toBe("5 connections.");
   });
   it("says what each holds, soonest to end first, and what waits from them", async () => {
     const aditya = (await rows()).find((x) => x.person.username === "aditya")!;
@@ -38,7 +38,7 @@ describe("the People list", () => {
     expect(peopleInView(r, "all", "SANA").map((x) => x.person.username)).toEqual(["sana"]);
     expect(peopleInView(r, "all", "calendar").map((x) => x.person.username)).toEqual(["priya", "aditya"]);
     expect(peopleCounts(r, "project-atlas")).toEqual({ has: 0, no: 1, all: 1 });
-    expect(peopleInView(r, "has", "project-atlas")).toEqual([]); // the room then offers "Look in All"
+    expect(peopleInView(r, "has", "project-atlas")).toEqual([]); // the room then says "Nobody like that right now."
     expect(peopleInView(r, "all", "nobody")).toEqual([]);
   });
   it("counts a grant that ran out as no access", async () => {

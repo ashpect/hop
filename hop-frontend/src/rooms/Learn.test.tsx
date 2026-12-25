@@ -41,6 +41,22 @@ describe("the learn pages", () => {
     expect(html).toContain('<span class="m-b m-res">client-notes.md</span>');
     expect(css).toMatch(/\.learn-page \.m-b \{ white-space: nowrap; \}/);
   });
+  it("stand on one line in the order to read them, and each leads back and on", () => {
+    const pages: [ReactElement, string][] = [[<LearnSharing key="1" />, "/learn/sharing"], [<LearnHop key="2" />, "/learn/hop"], [<LearnCustom key="3" />, "/learn/custom"]];
+    const ends = ["Next: How a hop works", "Resource sharing Next: Custom resources", "How a hop works Add a custom resource"];
+    pages.forEach(([el, at], n) => {
+      const { html, words } = page(el, maya, at);
+      expect(words).toMatch(/^Home Resource sharing How a hop works Custom resources /);
+      expect(words.endsWith(ends[n])).toBe(true);
+      const line = html.match(/<ol>(.*?)<\/ol>/)![1].split("</li>").slice(0, 3);
+      line.forEach((li, i) => {
+        // an arrow is in a link that leads away: before the name when it comes next, after it when it came before
+        expect(li.includes('aria-current="page"')).toBe(i === n);
+        expect(/<svg.*<span>/.test(li)).toBe(i > n);
+        expect(/<\/span><svg/.test(li)).toBe(i < n);
+      });
+    });
+  });
   it("custom resources end at the pop-up on Resources", () => {
     const { html, words } = page(<LearnCustom />, maya, "/learn/custom");
     expect(words).toContain("You allow it, and Claude Code answers: Thursday 2 PM, Friday 11 AM. You’re always in control.");

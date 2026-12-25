@@ -1,8 +1,8 @@
 // Home (hop-design.md 6.1): the owner's four questions in one look. Waiting
 // on you, in two tabs: From people (a request card each) and From your agents
 // (an agent's own request each), the first two of each, then Show all. Live
-// grants (every live grant, soonest to end first, decision 21 and 36), Lately,
-// and the devices. ?waiting=agents opens From your agents; the tab picked and
+// grants (every live grant, soonest to end first, decision 21 and 36), Lately
+// (short lines, each opens its exchange in Activity), and the devices. ?waiting=agents opens From your agents; the tab picked and
 // Show all stay in the address. The tab that opens by itself stays open while
 // it has cards. While nothing waits, nothing is live, nothing
 // happened lately, and either nobody is connected or nothing is on, Home is
@@ -15,6 +15,7 @@ import { api } from "../api";
 import type { Device, Grant, Me } from "../api/types";
 import { hasDoor, useMode } from "../lib/mode";
 import { useActivity, useChange, useConnections, useDevices, useGrants, useLocal, useMe, useResources, useRevokeGrant, useWaiting, openTab, soonestFirst } from "../lib/queries";
+import { latelyLine } from "../lib/lately";
 import { isOn } from "../lib/resources";
 import { folderName } from "../lib/server";
 import { greeting, isLive, when } from "../lib/time";
@@ -202,9 +203,9 @@ export function Home() {
               <SectionHead label="Lately" to="/activity" link="All activity" />
               <ul className="lines">
                 {lately.map((i) => (
-                  <li key={i.id}>
-                    <span className="line-text"><Sentence s={i.line} quiet ruleId={i.rule?.id} /></span>
-                    <span className="line-meta">{when(i.decided_at ?? i.created_at, now)}</span>
+                  <li key={i.id} className="opens">
+                    <span className="line-text"><Sentence s={latelyLine(i, me.username)} quiet ruleId={i.rule?.id} /></span>
+                    <Link className="line-meta" to={`/activity?side=${i.side}&open=${i.id}`}>{when(i.decided_at ?? i.created_at, now)}<span className="sr-only">, open in Activity</span></Link>
                   </li>
                 ))}
               </ul>

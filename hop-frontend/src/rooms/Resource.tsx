@@ -12,7 +12,8 @@ import { api } from "../api";
 import type { Grant, Person } from "../api/types";
 import { toast } from "../components/Toast";
 import { hasDoor, useMode } from "../lib/mode";
-import { useActivity, useChange, useDevices, useGrants, useLocal, useResources, useRevokeGrant, soonestFirst } from "../lib/queries";
+import { latelyLine } from "../lib/lately";
+import { useActivity, useChange, useDevices, useGrants, useLocal, useMe, useResources, useRevokeGrant, soonestFirst } from "../lib/queries";
 import { isLinked, placeOf } from "../lib/resources";
 import { folderName } from "../lib/server";
 import { ago, pie, timeLeft } from "../lib/time";
@@ -30,6 +31,7 @@ export function ResourcePage() {
   const list = resources.data?.resources;
   const devices = useDevices().data?.devices;
   const grants = useGrants({ resource: id }).data?.grants ?? [];
+  const me = useMe().data;
   const lately = useActivity({ resource: id, state: "allowed,denied,lapsed,ran,failed", limit: 5 }).data?.items ?? [];
   const flip = useChange((v: { action: string; on: boolean }) => api.switchAction(id, v.action, v.on));
   const { revoke, isGone, withGone } = useRevokeGrant<Grant>();
@@ -174,7 +176,7 @@ export function ResourcePage() {
                 <div className="box">
                   {lately.map((i) => (
                     <div key={i.id} className="late">
-                      <span><Sentence s={i.line} quiet ruleId={i.rule?.id} /></span>
+                      <span><Sentence s={latelyLine(i, me?.username ?? "")} quiet ruleId={i.rule?.id} /></span>
                       <span>{ago(i.decided_at ?? i.created_at, now)}</span>
                     </div>
                   ))}

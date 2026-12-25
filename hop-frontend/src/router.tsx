@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import { useSession } from "./lib/auth";
 import { useMode } from "./lib/mode";
 import { clearNext, rememberNext, setSignedOut } from "./lib/next";
@@ -54,6 +54,12 @@ function Protected() {
 }
 
 function Pages() {
+  // a page opened by a link starts at its top; Back and Forward keep the place the browser gives them
+  const { pathname } = useLocation();
+  const how = useNavigationType();
+  useLayoutEffect(() => {
+    if (how !== "POP") window.scrollTo(0, 0);
+  }, [pathname, how]);
   return (
     <Routes>
       <Route path="/signin" element={<SignIn />} />

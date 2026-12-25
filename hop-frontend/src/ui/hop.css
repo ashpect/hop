@@ -169,6 +169,13 @@ button:disabled { cursor: default; opacity: 0.55; }
 .lines.devs strong { flex: none; font-weight: 600; }
 .lines.devs span:last-child { min-width: 0; font-size: 13px; color: var(--meta); }
 
+/* a line that opens its exchange: the time is the link, its area the whole line; "Your rule" stays a link of its own on top */
+.lines > li.opens { position: relative; }
+.opens a.line-meta { align-self: flex-start; }
+.opens a.line-meta::after { content: ""; position: absolute; inset: 0; border-radius: 6px; }
+.opens:hover a.line-meta { color: var(--ink); }
+.opens .m-rule { position: relative; z-index: 1; }
+
 /* ---- 5.7 the glance list ---- */
 .tabs-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; border-bottom: 1px solid var(--edge); }
 .tabs { display: flex; gap: 28px; }
@@ -182,6 +189,19 @@ button:disabled { cursor: default; opacity: 0.55; }
 .search { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--control); border-radius: 999px; background: var(--card); }
 .search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .search input { width: 240px; min-height: 40px; padding: 0; border: 0; background: none; font-size: 14px; color: var(--ink); outline: none; }
+/* People: the tools beside the heading, and one Filter button with its panel */
+.room-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 24px; }
+.room-bar .tools { padding-bottom: 0; }
+.filter { position: relative; }
+.btn.filter-btn { padding: 0 18px 0 14px; gap: 8px; }
+.filter-btn.on, .filter-btn[aria-expanded="true"] { border-color: var(--underline); }
+.filter-panel { position: absolute; z-index: 10; top: 52px; right: 0; width: 240px; padding: 6px 0; background: var(--card); border: 1px solid var(--control); border-radius: 14px; overflow: hidden; }
+.filter-panel .acct-item { gap: 10px; }
+.filter-panel .tab-count { font-size: 13.5px; }
+.filter-panel svg { margin-left: auto; }
+.filter-on { display: flex; margin: -8px 0 -14px; }
+.filter-chip { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
+.filter-chip > span { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 11px 0 13px; border: 1px solid var(--underline); border-radius: 999px; background: var(--band); font-size: 13.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .jump { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; font-size: 13.5px; }
 .jump > span { color: var(--meta); }
 .jump a { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; font-weight: 600; color: var(--ink); }
@@ -672,10 +692,15 @@ button.folder:enabled:hover { border-color: var(--control); }
 /* ---- the learn pages (design: ShareLearn, HopLearn, CustomLearn) ---- */
 .page.learn-page { padding-top: 24px; gap: 26px; }
 .learn-page .m-b { white-space: nowrap; }
-.learn-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; }
-.learn-nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
-.learn-nav a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13.5px; color: var(--meta); }
-.learn-nav a[aria-current="page"] { font-weight: 600; color: var(--ink); }
+.learn-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.learn-top > .back { align-self: center; }
+.learn-nav { padding-left: 14px; background: linear-gradient(var(--control), var(--control)) left / 1px 18px no-repeat; }
+.learn-nav ol { display: flex; flex-wrap: wrap; align-items: center; gap: 0 7px; margin: 0; padding: 0; list-style: none; }
+.learn-nav a { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; font-size: 14.5px; font-weight: 500; color: var(--body); white-space: nowrap; }
+.learn-nav a > span { padding: 6px 14px; border-radius: 999px; }
+.learn-nav a[aria-current="page"] > span { background: var(--band); font-weight: 600; color: var(--ink); }
+.learn-next { gap: 10px; }
+.learn-page .step-acts { gap: 8px 18px; }
 .lsteps { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--edge); border-radius: 16px; }
 .lstep { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 32px; padding: 20px 24px; }
 .lstep + .lstep { border-top: 1px solid var(--rule); }

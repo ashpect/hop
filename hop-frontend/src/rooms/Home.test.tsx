@@ -205,6 +205,21 @@ describe("Live grants", () => {
   });
 });
 
+describe("Lately", () => {
+  it("has the short lines, and each opens its exchange in Activity", async () => {
+    const { items } = await world.activity({ side: "all" });
+    const pick = (id: string) => items.find((i) => i.id === id)!;
+    const { html, words } = home({ people: [dev], resources: [notes], lately: ["h-priya-uber", "o-ashish-design", "a-aditya-cal"].map(pick) });
+    expect(words).toContain("Priya Nair got ride status on your Uber");
+    expect(words).toContain("You asked about Ashish Gupta ’s design-notes.md");
+    expect(words).toContain("Your rule allowed Aditya Rao to read event titles on Calendar");
+    expect(words).not.toMatch(/agent asked|Claude Code asked/);
+    expect(html).toContain('href="/activity?side=in&amp;open=h-priya-uber"');
+    expect(html).toContain('href="/activity?side=out&amp;open=o-ashish-design"');
+    expect(html).toContain('href="/rules?rule=7"'); // "Your rule" still opens the rule
+  });
+});
+
 describe("the count on Home in the top menu", () => {
   const menu = (w: WaitingResponse, at = "/") => renderPage(<Menu />, { kind: "fixtures" }, [[["requests"], w]], at);
   it("counts the people's requests and the agents' own, and there is no Requests room", () => {
