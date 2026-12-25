@@ -143,7 +143,7 @@ func work(ctx context.Context, s Settings, door *Door, moved chan struct{}, runA
 			return held.Resources, err
 		}, Extra: custom.Sync, Links: door.links, Unlink: door.dropLink}
 		door.mu.Lock()
-		door.watcher, door.watcherAPI = watcher, api
+		door.watcher, door.watcherAPI, door.work = watcher, api, work
 		door.mu.Unlock()
 		if err := watcher.Once(work); signedOut(err) {
 			stop()
@@ -260,6 +260,14 @@ func (c *claudeAgent) Servers(ctx context.Context, dir, tmp string) ([]agent.Ser
 		return nil, err
 	}
 	return cl.Servers(ctx, dir, tmp)
+}
+
+func (c *claudeAgent) Account(ctx context.Context, tmp string) (string, error) {
+	cl, err := c.claude()
+	if err != nil {
+		return "", err
+	}
+	return cl.Account(ctx, tmp)
 }
 
 // hopExe is the real path of this hop binary: the hook's program, and what

@@ -47,7 +47,7 @@ type Door struct {
 	SignedIn   func()                                          // hop app: POST /local/v1/setup set this Mac up
 	Given      bool                                            // HOP_FOLDER or --folder named the hop folder, so a move would not last
 
-	mu       sync.Mutex         // agents.json, Secret, Config, API, Settings.Folder, the state, picked, endWork, the change of server and the newest release
+	mu       sync.Mutex         // agents.json, Secret, Config, API, Settings.Folder, the state, picked, endWork, work, adds, looked, the change of server and the newest release
 	state    string             // hop app: "busy", "setup", "folder" (signed in, no hop folder yet), or "" once it runs
 	message  string             // hop app in setup: why it signs in again
 	picked   string             // hop app in folder: the folder the owner picked for step 2; a restart forgets it
@@ -66,6 +66,10 @@ type Door struct {
 	watcher     *Watcher           // the watcher of the work, for a look at once and the server's ids; nil before the first
 	watcherAPI  *API               // the server that watcher registers with
 	copies      map[string]bool    // the hidden names in the hop folder of the copies that run now
+	work        context.Context    // the work that runs now; it ends with a sign out, a Change server or a quit
+	adds        map[string]adding  // integrations.go: the last click on an integration, by device id and integration
+	lookMu      sync.Mutex         // one look at Claude Code's connectors at a time
+	looked      connectorLook      // the last one
 }
 
 // folder is the hop folder; hop app's sign in may set it.
@@ -371,6 +375,27 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": done, "name": name})
+	case "GET /local/v1/integrations":
+		list, status, err := d.integrations(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"integrations": list})
+	case "POST /local/v1/integrations/add":
+		var body struct {
+			ID      string `json:"id"`
+			Account string `json:"account"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if status, err := d.addIntegration(body.ID, body.Account); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "adding"})
 	case "POST /local/v1/links/remove":
 		var body struct {
 			ResourceID string `json:"resource_id"`

@@ -385,32 +385,67 @@ func decide(st customStore, name, replaces string) (decision, string) {
 // propose is hop_propose_resource (contract 3.6). answered is false when the
 // call was cancelled: it then sends nothing and gets no reply.
 func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text string, isError, answered bool) {
-	refuse := func(reason string) (string, bool, bool) {
-		if ctx.Err() != nil {
-			return "", false, false
-		}
-		return "hop did not take this draft: " + reason + " Fix it and call hop_propose_resource again.", true, true
-	}
 	d, problem := decodeDraft(args)
+	var t taken
+	var err error = refusedError(problem)
 	if problem == "" {
-		problem = checkDraft(&d)
+		t, err = takeDraft(ctx, m.s, m.agent, d)
 	}
-	if problem != "" {
+	switch {
+	case err != nil && ctx.Err() != nil && (problem != "" || errors.Is(err, ctx.Err())):
+		return "", false, false
+	case err != nil:
+		return "hop did not take this draft: " + err.Error() + " Fix it and call hop_propose_resource again.", true, true
+	case !t.confirmed:
+		return fmt.Sprintf(`hop could not confirm that the hop server got this. If "Claude Code is requesting to %s %s" shows on Home, it is there; if not, it is dropped in a few minutes and you can call hop_propose_resource again.`, t.kind, t.shown), false, true
+	}
+	takes := ""
+	if t.replaced {
+		takes = " It takes the place of the one that was waiting."
+	}
+	first := fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to add %s" on Home, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, every action is on: their connections can request it, and nothing is given until the owner allows it.`, t.shown)
+	if t.kind == "change" {
+		first = fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to change %s" on Home, on every device and on the web. %s keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`, t.shown, t.shown)
+	}
+	return first + takes + "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them on Home.", false, true
+}
+
+// taken is a draft that this device keeps, waiting, and sent to the server.
+type taken struct {
+	id        string // the proposal's
+	kind      string // add | change
+	shown     string // the name the owner sees it under
+	replaced  bool   // it took the place of a waiting draft
+	confirmed bool   // the server said that it has it
+}
+
+// takeDraft checks a draft, tries each action on this Mac, keeps the draft
+// and sends it to the server (contract 3.6), for hop mcp and for an
+// integration. Its error is a refusedError, the reason in a sentence, or
+// ctx's when it was cancelled: nothing is kept then.
+func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft) (taken, error) {
+	refuse := func(reason string) (taken, error) {
+		if ctx.Err() != nil {
+			return taken{}, ctx.Err()
+		}
+		return taken{}, refusedError(reason)
+	}
+	if problem := checkDraft(&d); problem != "" {
 		return refuse(problem)
 	}
-	cfg, err := LoadConfig(m.s.Home)
+	cfg, err := LoadConfig(s.Home)
 	if err != nil {
 		return refuse(notSignedIn)
 	}
-	if m.s.FakeAgent == "" {
-		if readKeyID(m.s.Home) == "" {
+	if s.FakeAgent == "" {
+		if readKeyID(s.Home) == "" {
 			return refuse("Claude Code is not connected to hop on this Mac. Connect it in the hop app, on this Mac's page in Devices, then try again.")
 		}
-		if _, err := agent.FindClaude(m.s.ClaudeBin); err != nil {
+		if _, err := agent.FindClaude(s.ClaudeBin); err != nil {
 			return refuse("Claude Code was not found on this Mac.")
 		}
 	}
-	c := &Customs{Home: m.s.Home, DeviceID: cfg.DeviceID, API: &API{Base: cfg.Server, Token: cfg.Token}}
+	c := &Customs{Home: s.Home, DeviceID: cfg.DeviceID, API: &API{Base: cfg.Server, Token: cfg.Token}}
 	c.Answers(ctx)
 	st, err := c.read()
 	if err != nil {
@@ -432,11 +467,11 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 			return refuse("this Mac could not make a box for the dry run.")
 		}
 		listCtx, cancel := context.WithTimeout(ctx, dryLimit)
-		states, err := m.agent.Servers(listCtx, b.Dir, b.Tmp)
+		states, err := sc.Servers(listCtx, b.Dir, b.Tmp)
 		cancel()
 		b.Remove()
 		if ctx.Err() != nil {
-			return "", false, false
+			return taken{}, ctx.Err()
 		}
 		if err != nil {
 			return refuse(fmt.Sprintf("the dry run of %s did not end: %s.", d.Actions[0].Name, lineOf(listCtx, err)))
@@ -475,13 +510,13 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 			return refuse("this Mac could not make a box for the dry run.")
 		}
 		runCtx, cancel := context.WithTimeout(ctx, dryLimit)
-		rec, err := m.agent.Custom(runCtx, agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "dry", Server: runServer(server), Deny: deny,
+		rec, err := sc.Custom(runCtx, agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "dry", Server: runServer(server), Deny: deny,
 			Tool: full, Arguments: sample, Prompt: a.Prompt, Action: a.Name, Fields: a.Fields,
 			Init: func(rec agent.Record) bool { return initDry(rec, bd, a.Name) == "" }})
 		cancel()
 		b.Remove()
 		if ctx.Err() != nil {
-			return "", false, false
+			return taken{}, ctx.Err()
 		}
 		if err != nil {
 			return refuse(fmt.Sprintf("the dry run of %s did not end: %s.", a.Name, lineOf(runCtx, err)))
@@ -490,7 +525,7 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 		if problem != "" {
 			return refuse(problem)
 		}
-		def.Actions = append(def.Actions, LiveAction{Name: a.Name, Tool: full, OtherTools: others})
+		def.Actions = append(def.Actions, LiveAction{Name: a.Name, Tool: full, OtherTools: others, Answer: a.answer})
 	}
 
 	// From here the call is no longer cancelled: it ends as it would.
@@ -499,6 +534,7 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 	id := newUUID()
 	def.ProposalID = id
 	var dec decision
+	var problem string
 	var before *customEntry
 	err = c.update(func(st *customStore) {
 		if dec, problem = decide(*st, d.Name, replaces); problem != "" {
@@ -535,13 +571,14 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 	postCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	_, err = c.API.Call(postCtx, "POST", "/api/v1/client/proposals", in, nil)
 	cancel()
-	shown := d.Name
+	t := taken{id: id, kind: dec.kind, shown: d.Name, replaced: dec.replaced, confirmed: err == nil}
 	if dec.kind == "change" {
-		shown = dec.oldName
+		t.shown = dec.oldName
 	}
 	var he *HTTPError
 	switch {
 	case err == nil:
+		slog.Info("a custom resource waits for the owner", "name", d.Name, "kind", dec.kind)
 	case errors.As(err, &he) && he.Status >= 400 && he.Status < 500:
 		// The server did not keep it: the store goes back to what it was.
 		if err := c.update(func(st *customStore) {
@@ -562,18 +599,8 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 		return refuse("the hop server said: " + strings.TrimSuffix(he.Text, ".") + ".")
 	default:
 		slog.Warn("the hop server did not confirm a custom resource; it stays waiting", "name", d.Name, "err", err)
-		return fmt.Sprintf(`hop could not confirm that the hop server got this. If "Claude Code is requesting to %s %s" shows on Home, it is there; if not, it is dropped in a few minutes and you can call hop_propose_resource again.`, dec.kind, shown), false, true
 	}
-	takes := ""
-	if dec.replaced {
-		takes = " It takes the place of the one that was waiting."
-	}
-	first := fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to add %s" on Home, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, every action is on: their connections can request it, and nothing is given until the owner allows it.`, shown)
-	if dec.kind == "change" {
-		first = fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to change %s" on Home, on every device and on the web. %s keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`, shown, shown)
-	}
-	slog.Info("a custom resource waits for the owner", "name", d.Name, "kind", dec.kind)
-	return first + takes + "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them on Home.", false, true
+	return t, nil
 }
 
 // lineOf is one line on why a run did not end: the CLI's first line, or that

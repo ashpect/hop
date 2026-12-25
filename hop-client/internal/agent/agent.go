@@ -42,6 +42,8 @@ type Scoped interface {
 	// Servers lists the MCP servers a run would have, by their shown names,
 	// with no model call (the listing run).
 	Servers(ctx context.Context, dir, tmp string) ([]ServerState, error)
+	// Account is the email address the agent is signed in with.
+	Account(ctx context.Context, tmp string) (string, error)
 }
 
 // CustomJob is one run of a custom action, or its dry run.

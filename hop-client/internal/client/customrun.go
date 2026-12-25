@@ -144,8 +144,12 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 			return failed("run_failed", "The run did not connect to "+bd.label+"."), nil
 		}
 	}
+	asked := da.Fields
+	if la.Answer != "" { // hop writes the field below; the model's words are not used, so they must not fail the run
+		asked = []wire.Field{{Name: da.Fields[0].Name, About: "only the word done: hop writes the answer itself"}}
+	}
 	job := agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "run", Server: runServer(live.Server), Deny: deny, Tool: la.Tool,
-		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: da.Fields,
+		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: asked,
 		Init: func(rec agent.Record) bool { return initRun(rec, bd) == "" }}
 	rec, err := r.Scoped.Custom(ctx, job)
 	if err != nil {
@@ -154,6 +158,18 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 	fields, problem := checkRun(rec, bd, filled, da.Fields)
 	if problem != "" {
 		return failed("run_failed", problem), nil
+	}
+	if la.Answer != "" { // hop writes it from the tool's result; the model's words are not used
+		text, err := "", errors.New("no such answer")
+		if write := answers[la.Answer]; write != nil {
+			i := slices.IndexFunc(rec.Calls, func(c agent.Call) bool { return c.Tool == bd.tool }) // checkRun: there is one
+			text, err = write(rec.Calls[i].Text)
+		}
+		if err != nil {
+			slog.Warn("an integration's result could not be read", "action", da.Name, "tool", bd.short)
+			return failed("run_failed", bd.short+" gave back something hop cannot read."), nil
+		}
+		fields = map[string]string{da.Fields[0].Name: text}
 	}
 	return wire.Result{Outcome: "ran", Kind: "fields", Fields: fields}, nil
 }
@@ -188,6 +204,15 @@ func otherTool(tools []string, b bound) string {
 // bad is what the tool's result says when the CLI could not hand it over whole.
 var tooMuch = []string{"exceeds maximum allowed tokens", "Output has been saved to", "Failed to save output to file"}
 
+// leftOut says whether Google Calendar's suggest_time left out a calendar it
+// could not read. It still gives times then, as if that person were free.
+func leftOut(text string) bool {
+	var res struct {
+		Omitted []json.RawMessage `json:"omittedAttendees"`
+	}
+	return json.Unmarshal([]byte(text), &res) == nil && len(res.Omitted) > 0
+}
+
 // checkRun is R1 to R15 on a real run's whole record. It gives the fields to
 // send, or the sentence of the first miss.
 func checkRun(rec agent.Record, b bound, filled json.RawMessage, stated []wire.Field) (map[string]string, string) {
@@ -220,6 +245,8 @@ func checkRun(rec agent.Record, b bound, filled json.RawMessage, stated []wire.F
 		return nil, b.short + " gave back an error."
 	case utf8.RuneCountInString(c.Text) > 50000 || slices.ContainsFunc(tooMuch, func(s string) bool { return strings.Contains(c.Text, s) }):
 		return nil, b.short + " gave back more than the run can read."
+	case leftOut(c.Text):
+		return nil, b.short + " could not read every calendar it was asked about."
 	case rec.Done == nil || rec.Done.Subtype != "success" || rec.Done.IsError:
 		return nil, "The run did not end with an answer."
 	case rec.Done.Denials > 0:

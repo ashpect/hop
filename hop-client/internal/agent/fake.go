@@ -15,7 +15,9 @@ import (
 type Fake struct {
 	Answers    []FakeAnswer  `json:"answers"`
 	Connectors []ServerState `json:"connectors"` // what Servers gives
-	CustomRuns []FakeCustom  `json:"custom"`     // how custom runs end
+	Listing    float64       `json:"listing_seconds"`
+	Email      string        `json:"account"` // what Account gives
+	CustomRuns []FakeCustom  `json:"custom"`  // how custom runs end
 }
 
 // FakeCustom is how a custom run or dry run ends: the first whose "when"
@@ -23,6 +25,7 @@ type Fake struct {
 type FakeCustom struct {
 	When         string            `json:"when"`
 	Fields       map[string]string `json:"fields"`      // a run's answer; default "fake <name>" for each field
+	Result       json.RawMessage   `json:"result"`      // what a run's tool gives back; default {"ok": true}
 	OtherTools   []string          `json:"other_tools"` // a dry run's other tools of the server, by their own names
 	DryArgs      json.RawMessage   `json:"dry_args"`    // what a dry run's call carries; default the job's arguments
 	SleepSeconds float64           `json:"sleep_seconds"`
@@ -156,12 +159,26 @@ func (f *Fake) Custom(ctx context.Context, j CustomJob) (Record, error) {
 		}
 	}
 	structured, _ := json.Marshal(fields)
-	rec.Calls = []Call{{Tool: j.Tool, Input: j.Arguments, Answered: true, Text: `{"ok": true}`, Decision: "accept", Source: "hook"}}
+	result := `{"ok": true}`
+	if len(fc.Result) > 0 {
+		result = string(fc.Result)
+	}
+	rec.Calls = []Call{{Tool: j.Tool, Input: j.Arguments, Answered: true, Text: result, Decision: "accept", Source: "hook"}}
 	rec.Done = &Done{Subtype: "success", Structured: structured}
 	return rec, nil
 }
 
 // Servers gives the script's connectors.
 func (f *Fake) Servers(ctx context.Context, dir, tmp string) ([]ServerState, error) {
+	select {
+	case <-time.After(time.Duration(f.Listing * float64(time.Second))):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	return f.Connectors, nil
+}
+
+// Account gives the script's account.
+func (f *Fake) Account(ctx context.Context, tmp string) (string, error) {
+	return f.Email, nil
 }

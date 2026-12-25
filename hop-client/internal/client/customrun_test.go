@@ -38,6 +38,10 @@ func (s *scopedSpy) Servers(ctx context.Context, dir, tmp string) ([]agent.Serve
 	return s.inner.Servers(ctx, dir, tmp)
 }
 
+func (s *scopedSpy) Account(ctx context.Context, tmp string) (string, error) {
+	return s.inner.Account(ctx, tmp)
+}
+
 func fakeScoped(t *testing.T, script string) *agent.Fake {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "agent.json")
@@ -237,6 +241,9 @@ func TestCheckRun_EachMiss(t *testing.T) {
 		{"R9 saved", func(r *agent.Record) {
 			r.Calls[0].Text = "Error: result (116,963 characters) exceeds maximum allowed tokens. Failed to save output to file"
 		}, "suggest_time gave back more than the run can read."},
+		{"R9 left out", func(r *agent.Record) {
+			r.Calls[0].Text = `{"timeSlots": [{"startTime": "2026-12-21T00:00:00+05:30"}], "omittedAttendees": ["maya@example.com"]}`
+		}, "suggest_time could not read every calendar it was asked about."},
 		{"R10 none", func(r *agent.Record) { r.Done = nil }, "The run did not end with an answer."},
 		{"R10 subtype", func(r *agent.Record) { r.Done.Subtype = "error_max_turns" }, "The run did not end with an answer."},
 		{"R10 error", func(r *agent.Record) { r.Done.IsError = true }, "The run did not end with an answer."},

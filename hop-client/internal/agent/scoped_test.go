@@ -46,9 +46,9 @@ func TestScopedCommand_Shapes(t *testing.T) {
 		}
 		return profile, a[1+len(want):]
 	}
-	envOf := func(t *testing.T, env []string) {
+	envOf := func(t *testing.T, env []string, wait string) {
 		t.Helper()
-		for _, want := range []string{"MCP_CONNECTION_NONBLOCKING=0", "MCP_CONNECT_TIMEOUT_MS=30000", "TMPDIR=" + tmp, "HOME=/Users/maya"} {
+		for _, want := range []string{"MCP_CONNECTION_NONBLOCKING=0", "MCP_CONNECT_TIMEOUT_MS=" + wait, "TMPDIR=" + tmp, "HOME=/Users/maya"} {
 			if !slices.Contains(env, want) {
 				t.Errorf("the environment lacks %s: %v", want, env)
 			}
@@ -86,7 +86,7 @@ func TestScopedCommand_Shapes(t *testing.T) {
 		if in := stdinOf(cmd.Stdin.(io.Reader)); in != "Reply with the single word ok. Do not call any tool." {
 			t.Errorf("stdin %q", in)
 		}
-		envOf(t, cmd.Env)
+		envOf(t, cmd.Env, "20000") // one that hangs must not hold up the rest for long
 	})
 
 	for _, c2 := range []struct {
@@ -197,7 +197,7 @@ func TestScopedCommand_Shapes(t *testing.T) {
 					t.Errorf("binding %s", binding)
 				}
 			}
-			envOf(t, cmd.Env)
+			envOf(t, cmd.Env, "30000")
 		})
 	}
 
@@ -234,3 +234,17 @@ func TestScopedCommand_Shapes(t *testing.T) {
 }
 
 func profileText() string { return profile }
+
+// The account is read from the CLI's own answer, in a run's environment.
+func TestClaudeAccount(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1 $2\" = \"auth status\" ] && [ -z \"$OTHER\" ] && echo '{\"loggedIn\": true, \"email\": \"maya@example.com\"}'\n"), 0o755)
+	c := &Claude{Bin: bin, Environ: []string{"HOME=" + t.TempDir(), "USER=maya", "OTHER=x"}}
+	if got, err := c.Account(context.Background(), t.TempDir()); got != "maya@example.com" || err != nil {
+		t.Fatalf("%q, %v", got, err)
+	}
+	os.WriteFile(bin, []byte("#!/bin/sh\necho 'Not logged in'\nexit 1\n"), 0o755)
+	if got, err := c.Account(context.Background(), t.TempDir()); got != "" || err == nil {
+		t.Fatalf("signed out: %q, %v", got, err)
+	}
+}

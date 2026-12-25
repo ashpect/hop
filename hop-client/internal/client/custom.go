@@ -55,6 +55,8 @@ type DraftAction struct {
 	Params    []DraftParam    `json:"params"`
 	Arguments json.RawMessage `json:"arguments"`
 	Fields    []wire.Field    `json:"fields"`
+
+	answer string // hop's own integrations: which of answers writes the answer; no agent can set it
 }
 
 // DraftParam is one typed param, with its limits (decision D-7). Days are
@@ -751,6 +753,7 @@ type LiveAction struct {
 	Name       string   `json:"name"`
 	Tool       string   `json:"tool"`
 	OtherTools []string `json:"other_tools"`
+	Answer     string   `json:"answer,omitempty"` // which of hop's answers writes the one field, in place of the model
 }
 
 // Waiting is a draft that waits for the owner.
@@ -846,6 +849,14 @@ func (c *Customs) read() (customStore, error) {
 	}
 	if err == nil {
 		err = json.Unmarshal(data, &st)
+	}
+	for _, e := range st.Resources {
+		if e.Live != nil {
+			e.Live.mark()
+		}
+		if e.Waiting != nil {
+			e.Waiting.Def.mark()
+		}
 	}
 	return st, err
 }

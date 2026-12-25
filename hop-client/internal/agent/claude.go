@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -247,6 +248,22 @@ func (c *Claude) Servers(ctx context.Context, dir, tmp string) ([]ServerState, e
 	}
 	rec, err := c.scoped(ctx, cmd, func(Record) bool { return false })
 	return rec.Servers, err
+}
+
+// Account is the address of the claude.ai account Claude Code is signed in with.
+func (c *Claude) Account(ctx context.Context, tmp string) (string, error) {
+	cmd := exec.CommandContext(ctx, c.Bin, "auth", "status")
+	cmd.Env = c.env(Job{Tmp: tmp})
+	cmd.WaitDelay = 3 * time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	var st struct {
+		Email string `json:"email"`
+	}
+	err = json.Unmarshal(out, &st)
+	return st.Email, err
 }
 
 // scoped starts cmd and reads its stream into a record, line by line.

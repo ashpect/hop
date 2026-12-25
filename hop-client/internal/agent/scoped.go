@@ -85,7 +85,11 @@ func (c *Claude) ScopedCommand(ctx context.Context, j CustomJob) (*exec.Cmd, err
 	default:
 		return nil, fmt.Errorf("agent.Claude.ScopedCommand: no mode %q", j.Mode)
 	}
-	env := append(c.env(Job{Tmp: j.Tmp}), "MCP_CONNECTION_NONBLOCKING=0", "MCP_CONNECT_TIMEOUT_MS=30000")
+	wait := "30000"
+	if j.Mode == "list" { // every connector connects: one that hangs must not hold up the rest for long
+		wait = "20000"
+	}
+	env := append(c.env(Job{Tmp: j.Tmp}), "MCP_CONNECTION_NONBLOCKING=0", "MCP_CONNECT_TIMEOUT_MS="+wait)
 	name := bin
 	if c.Sandbox {
 		sb := sandboxArgs(lookup(env, "HOME"), filepath.Dir(bin), j.Dir, j.Tmp, env)
