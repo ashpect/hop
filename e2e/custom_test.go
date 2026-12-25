@@ -461,3 +461,62 @@ func (s *customScenario) filesStayed(t *testing.T) {
 	s.filesStay(t)
 	s.m.stop()
 }
+
+// integration is hop's own Google Calendar, set up on the second MacBook by
+// one click in its app: drafted by hop, tried, sent, approved by the click
+// and registered with every action on, with nothing left waiting on Home. The
+// MacBook has one already, which Claude Code set up. Dev's request runs there.
+func (w *world) integration(t *testing.T) {
+	type item struct {
+		ID, State, Problem string
+		Account            *string
+		Actions            []struct{ Name, Prompt string }
+	}
+	calendar := func(c *hopClient) item {
+		t.Helper()
+		r := c.door("GET", "/local/v1/integrations", nil)
+		var out struct{ Integrations []item }
+		if err := json.Unmarshal([]byte(r.text), &out); r.status != 200 || err != nil || len(out.Integrations) != 2 {
+			t.Fatalf("integrations: %d %s", r.status, r.text)
+		}
+		equal(t, "Google Drive, which this Claude Code does not have", out.Integrations[1].State, "not_connected")
+		return out.Integrations[0]
+	}
+	equal(t, "on the MacBook", calendar(w.mac).State, "added")
+	offer := calendar(w.mac2)
+	if offer.ID != "google-calendar" || offer.State != "offer" || offer.Account == nil || len(offer.Actions) != 2 {
+		t.Fatalf("the offer: %+v", offer)
+	}
+	add := func(account string) reply {
+		return w.mac2.door("POST", "/local/v1/integrations/add", map[string]string{"id": offer.ID, "account": account})
+	}
+	if r := add(""); r.status != 400 || strings.TrimSpace(r.text) != "Type the address of the Google account this calendar is in." {
+		t.Fatalf("with no account known: %d %s", r.status, r.text)
+	}
+	if r := add("maya@example.com"); r.status != 200 {
+		t.Fatalf("add: %d %s", r.status, r.text)
+	}
+	eventually(t, 30*time.Second, "it is added", func() bool { return calendar(w.mac2).State == "added" })
+	if a := calendar(w.mac2).Account; a == nil || *a != "maya@example.com" {
+		t.Fatalf("the account it is set up for: %v", a)
+	}
+	equal(t, "nothing waits on Home", len(w.proposals("maya")), 0)
+	r := w.resource("maya", "Google Calendar")
+	if r == nil || r.Setup == nil || r.Device.ID != w.mac2.deviceID || len(r.Actions) != 2 || !r.Actions[0].On || !r.Actions[1].On {
+		t.Fatalf("the resource: %+v", r)
+	}
+	for i, a := range r.Setup.Actions {
+		equal(t, "the prompt Maya saw before the click", a.Prompt, offer.Actions[i].Prompt)
+	}
+
+	params := map[string]string{"day": time.Now().AddDate(0, 0, 1).Format(time.DateOnly), "length": "30"}
+	o := w.request("dev", "maya", "Google Calendar", "find a free slot", map[string]any{"params": params, "period": "1h"})
+	told(t, o, "waiting", "Access request not approved yet.")
+	w.decide("maya", o.ID, "allow")
+	eventually(t, 30*time.Second, "the second MacBook runs it", func() bool { return w.item(o.ID).State == "ran" })
+	got := w.request("dev", "maya", "Google Calendar", "find a free slot", map[string]any{"params": params})
+	if got.State != "ran" || got.Res == nil || got.Res.Fields["slots"] != "18:30 to 24:00\nTimes are in UTC+05:30." {
+		t.Fatalf("fields: %+v", got)
+	}
+	equal(t, "runs on the second MacBook", w.mac2.runs(o.ID), 1)
+}

@@ -1595,5 +1595,9 @@ func fakeAgentScript() map[string]any {
 			map[string]any{"when": "version two", "fields": map[string]string{"slots": "v2 10:00 to 10:30"}, "other_tools": []string{"create_event"}},
 			map[string]any{"when": "find the free times", "fields": map[string]string{"slots": "10:00 to 10:30"}, "other_tools": []string{"create_event", "list_events"}},
 			map[string]any{"when": "a broken call", "dry_args": map[string]any{"wrong": true}},
+			// hop's own Google Calendar: hop writes the answer from the tool's result, not from the fields
+			map[string]any{"when": "give back the free times of the day", "fields": map[string]string{"slots": "the model's own words"},
+				"result": map[string]any{"timeSlots": []any{map[string]any{"start": map[string]string{"dateTime": "2027-01-04T18:30:00+05:30"},
+					"end": map[string]string{"dateTime": "2027-01-05T00:00:00+05:30"}}}}},
 		}}
 }

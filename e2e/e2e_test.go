@@ -1188,6 +1188,8 @@ func TestE2E(t *testing.T) {
 	step("CustomResource_ChangeDenied_NothingChanges", cr.changeDenied)
 	step("CustomResource_FilesStayRegisteredThroughout", cr.filesStayed)
 
+	step("Integration_OneClick_SetsUpGoogleCalendar", w.integration)
+
 	step("LocalDoor_ServesTheApp_ActsAsTheOwner_RefusesStrangers_impl20_8", func(t *testing.T) {
 		c := w.mac
 		index := readFile(t, filepath.Join(w.app, "index.html"))
