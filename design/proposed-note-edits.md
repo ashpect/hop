@@ -75,15 +75,20 @@ The build followed the proposed answer of most open points. Where it did not, or
 | ACR16 | Whether an action changes something is the drafting agent's word | no |
 | AU1 | Hop for Mac offers Update Hop when a newer release is out, and updates itself on a click | yes |
 | AFS1 | Step 2 offers hop-shared as it is, and another folder from the Mac's folder panel; no hop-shared-2 | yes |
+| AIN1 | Hop drafts Google Calendar and Google Drive itself, and one click in the app is the owner's approval | yes |
+| AIN2 | Their four actions, none of which changes anything | yes |
+| AIN3 | The calendar's Google account is the one Claude Code is signed in with, unless the owner types another | yes |
 | G1 to G5, G-S1, G-S3 to G-S5, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
 | GR1 to GR14 | Gaps from the reviews, not fixed | see each |
 | GT1 to GT6 | Gaps from the ping-back build | see each |
 | GCR1 to GCR7 | Gaps from the custom resources build | see each |
+| GIN1 to GIN4 | Gaps from the integrations build | see each |
 | P1 to P9, P-S1 to P-S5, PC1, PC2, PA1 to PA11, PJ1, PF1, PF2 | Proposed lines from the builders | see each |
 | PR1 to PR3 | Proposed lines from the reviews | see each |
 | PT1 to PT12 | Proposed lines from the ping-back build | see each |
 | PCR1 to PCR12 | Proposed lines from the custom resources build | see each |
 | PHR1 to PHR5 | Proposed lines from the build that put Requests into Home | see each |
+| PIN1, PIN2 | Proposed lines from the integrations build | see each |
 
 ## 1. Assumptions
 
@@ -574,6 +579,30 @@ Line numbers as of 2026-12-23.
 - Open with it: write. Today a write saves a new version beside the original, each a resource of its own. What write should mean, also for a linked project, is thought through in your private notes (the position of 2026-12-23: a write as a proposed change you accept); nothing of it is built.
 - Why: your words above; a working project should not have to move or go stale as a copy.
 
+### From the integrations build
+
+Line numbers as of 2026-12-25. Your words: "when we connect our agent, we should be able to import our connections ... if an integration has been found ... we could just suggest it, and if someone clicks OK, it will set it up ... one click, right?" The client side is built (`docs/client.md`, "Integrations: a connector with one click"). The card in onboarding is not: you design it in another session.
+
+**AIN1. Hop drafts Google Calendar and Google Drive itself, and one click in the app is the owner's approval.** Changes the code.
+- Note: `02-resources.md` lines 220 to 222 and 227 (the proposal's steps, "Nothing is imported in bulk. A resource starts from the owner's wish.", and "**The owner approves every prompt.** The agent is describing its own limits, so this review is where trust is set.").
+- The build: hop has a draft of its own for the two. When Claude Code on this Mac has the connector, the app can offer it. The click runs the same checks and dry runs as a draft from Claude Code, and then approves that one proposal, with no second question on Home. The route gives the app every prompt and every call before the click, so the card can show them. Only a draft from hop's own list is approved this way: one that Claude Code writes still waits on Home. Each integration is its own click, so nothing is imported in bulk.
+- Proposed: PIN1 and PIN2.
+- Why: these prompts are hop's, the same for everybody, and not an agent describing its own limits. A second Approve would be the same question twice.
+
+**AIN2. Their four actions, none of which changes anything.** Changes the code.
+- Note: `02-resources.md` lines 208 and 209 (the Calendar examples), and line 276, open point 12.
+- The build: Google Calendar has "find a free slot" (day, length) and "read event titles" (day), the two of the note. Google Drive has "list recent files" (nothing) and "find files of one kind" (kind, changed since): names, kinds and days only, only of files the owner owns, never a link. Every action starts on, as every action does, so a connection can ask for it, and nothing is given until you allow it.
+- Not built: "book a slot". The connector can do it, and hop can hold it to one exact call, but an action that changes something can be granted forever today (GCR7), so it waits for your answer there.
+- Proposed: none.
+- hop's code writes these answers from what Google gave back, and the model's words are not used: a prompt alone is no wall when an invite's text can speak to the model. So an answer holds what its line says and nothing else. This holds for hop's own two only; a resource Claude Code drafts still sends the fields the model wrote.
+- Why: small and useful on the first day.
+
+**AIN3. The calendar's Google account is the one Claude Code is signed in with, unless the owner types another.** Changes the code.
+- Note: none.
+- The build: the free times need the owner's Google address and the connector does not name it. hop offers the address Claude Code is signed in with, the app shows it, and the owner can type another, before the click or later. The address goes to the server inside the call, as in any draft, for the owner to read. When Google cannot read the calendar the run fails; it never says "free all day". If the address is another calendar the connector can read, the times are that calendar's: only the owner can see that, so the card shows the address as something to check.
+- Proposed: none.
+- Why: right for most people with no question asked.
+
 ## 2. Gaps: where the build does less than a note says
 
 ### From the contract (`docs/internals.md`)
@@ -919,6 +948,32 @@ Line numbers as of 2026-12-20.
 - The build: such an action can be granted for any period, forever included, and an allow rule can answer for it; every request then makes the call once (ACR6). "Only once at a time" and "stop before the last step" are not built.
 - Proposed: yours: keep it as built, or allow such an action only once at a time.
 - Why: the call is held by hop's check, but a forever grant makes the change on every request (`TODO.md`, Needs Ashish).
+
+### From the integrations build
+
+**GIN1. Nobody can search a Drive for words, or read a document of it.** Needs Ashish.
+- Note: `02-resources.md` line 199 ("**Parameters are typed and limited:** a date, a number, or one of a short list. No free text, so a value cannot carry instructions.").
+- The build: as the note says, so a connection can list files by kind and day and nothing else. What people will want most of a Drive is a document's text.
+- Proposed: yours. Mine: the owner picks a document and it becomes a resource of its own with "read" and "ask", as a file in the hop folder is. It fits "people share things, not tools", needs no free text, and one grant is one document. The other way is a free text param that passes the screen an ask's question passes; that opens the whole Drive to anybody who holds the action.
+- Why: today only Claude Code can set such a document up, by hand: "Set up a custom resource in hop: read this document".
+
+**GIN2. Only claude.ai connectors, and only these two.**
+- Note: `05-onboarding.md`, step 4.
+- The build: Gmail, Notion, Slack and the rest need a draft of their own in the list, about 20 lines each. A Google server the owner added to Claude Code's own settings is not found (GCR6).
+- Proposed: none.
+- Why: you asked for the two.
+
+**GIN3. Google Drive is all the owner's files, not one folder.** Needs Ashish. Changes the code.
+- Note: `02-resources.md`, "The idea" ("People share things, not tools").
+- The build: the two Drive actions give the names of any file the owner owns. That is one click, with nothing to choose. The screens drawn in the design session ask for one folder instead.
+- Proposed: yours. Mine: one folder. A list of every file name says a lot about a person, and a folder is a thing, as the hop folder is. It costs the owner one step (paste the folder's link), and the call then names that folder (`'<id>' in ancestors`), so nothing outside it can come back. The route would take the folder beside `account`.
+- Why: it was built before the screens were drawn.
+
+**GIN4. An integration cannot be taken off hop again.**
+- Note: none.
+- The build: as every custom resource: the owner switches its actions off, and the resource stays in the list. There is no Remove.
+- Proposed: a Remove on a custom resource's page, which ends its grants, as unlinking a folder does.
+- Why: what one click adds, one click should take away.
 
 ## 3. Proposed changes to a line of a note
 
@@ -1321,3 +1376,16 @@ Your words: "we could collapse the home and requests page", "Answered today, is 
 - As it is: "A request that waits for the owner shows on every device of the owner, in Requests and as a notification with Allow and Deny." and "- **A grant:** Revoke, on Home, on the person's page, on the resource's page, in "Answered today", or on an exchange in Activity."
 - Proposed: "A request that waits for the owner shows on every device of the owner, on Home and as a notification with Allow and Deny." and "- **A grant:** Revoke, on Home, on the person's page, on the resource's page, or on an exchange in Activity."
 - Why: the room and the list are gone. What decision 24 says does not change. (G1 also quotes line 95, for the notification.)
+
+### From the integrations build (2026-12-25)
+
+**PIN1. Onboarding: what your agent has already.**
+- Note: `05-onboarding.md`, after line 42 (step 4, "After the click"), beside PCR10.
+- Proposed: a new line: "- When Claude Code already has Google Calendar or Google Drive, Hop offers to set it up as a resource: the card says what others could ask of it and lets the owner read each prompt, and one click does the rest. Nobody gets anything by it: a connection can then ask, and the owner answers."
+- Why: AIN1.
+
+**PIN2. A draft of Hop's own needs one yes.**
+- Note: `02-resources.md` line 227.
+- As it is: "- **The owner approves every prompt.** The agent is describing its own limits, so this review is where trust is set. It stays a human step even when an agent drafts."
+- Proposed: add: "For a connector Hop knows, the draft is Hop's own, and the click that sets it up is that approval: the prompts are shown before it."
+- Why: AIN1.

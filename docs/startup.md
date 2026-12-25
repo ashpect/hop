@@ -346,15 +346,16 @@ HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeRealModel -v ./internal/age
 
 The first runs the CLI in a box against a fake model on `127.0.0.1:3943` (`HOP_FAKE_MODEL_ADDR` moves it), and costs nothing. The second asks the real model one question as your own Claude Code, which must be signed in.
 
-Two more hold a custom run (`docs/client.md`, "The scoped run"), with the real CLI under the real sandbox and the hop binary, built into the test's temp folder, as the hook's program:
+Three more hold a custom run (`docs/client.md`, "The scoped run"), with the real CLI under the real sandbox and the hop binary, built into the test's temp folder, as the hook's program:
 
 ```bash
 cd hop-client
 go test -tags claude -run TestClaudeCustomWithAFakeModel -v ./internal/agent
 HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeCustomRealModel -v ./internal/agent
+HOP_REAL_MODEL=1 HOP_ROUNDS=5 go test -tags claude -run TestIntegrationRuns -v ./internal/client
 ```
 
-The first points the CLI at a scripted model on `127.0.0.1` and a stand-in MCP server on `127.0.0.1` written in the test, with `--no-session-persistence` and a fake `HOME`: it starts the CLI five times (the right call, a call with other arguments, a second call, a call of another tool, a dry run) and checks from the stand-in's log and the record that only the approved call went through, once. It costs nothing and touches no connector of yours. Run it after each Claude Code update: it is the check that the hook still holds. The second runs one action with the real model on the stand-in, as your own Claude Code, and is paid.
+The first points the CLI at a scripted model on `127.0.0.1` and a stand-in MCP server on `127.0.0.1` written in the test, with `--no-session-persistence` and a fake `HOME`: it starts the CLI five times (the right call, a call with other arguments, a second call, a call of another tool, a dry run) and checks from the stand-in's log and the record that only the approved call went through, once. It costs nothing and touches no connector of yours. Run it after each Claude Code update: it is the check that the hook still holds. The second runs one action with the real model on the stand-in, as your own Claude Code, and is paid. The third runs the four actions hop drafted itself for Google Calendar and Google Drive: the real model against a stand-in that answers in Google's shapes, about a cent a round. Run it when a prompt or a call in `integrations.go` changes.
 
 ### The app
 
