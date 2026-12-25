@@ -254,7 +254,7 @@ The draft:
 - replaces: leave it out for a new resource. To change one, give its name (see hop_device_resources) and send the whole new draft. The old one keeps working until the owner approves; then the new one takes its place.
 - server: where the tools are. {"kind": "connector"} for a claude.ai connector of this Claude Code (its tools are named mcp__claude_ai_<connector>__<tool>), or {"kind": "url", "url": "https://..."} for an MCP server at an https address that needs no sign in. Servers from your own Claude Code settings are not taken yet.
 - actions: 1 to 8. Each action is exactly one call of one tool of that server, and nothing else:
-  - name: lower case words, such as "find a free slot".
+  - name: lower case words that start with a verb, such as "find a free slot".
   - prompt: what the model that runs the action is told, in the owner's words: what to give back, and what never to give back. The owner reads it before approving.
   - changes: true if the call changes anything (creates, sends, deletes, books), else false. The owner sees it.
   - tool: for a connector, the tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time; for a url server, the tool's own name.

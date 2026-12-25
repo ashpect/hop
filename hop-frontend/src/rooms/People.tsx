@@ -114,7 +114,7 @@ export function People() {
   const pop = usePopover();
   const [q, setQ] = useState("");
   const [all, setAll] = useState(false);
-  // "Connect a person" on the first Home and on a learn page opens the search at once
+  // "Connect a person" on the first Home opens the search at once
   const arrived = useLocation().state as { connect?: boolean } | null;
   const [adding, setAdding] = useState(!!arrived?.connect);
   const accept = useChange((u: string) => api.acceptConnection(u), (p) => toast(`${nameOf(p)} is now a connection.`, "ok"));
@@ -125,7 +125,7 @@ export function People() {
   const rows = peopleRows(connsQ.data.connections, grantsQ.data.grants, waitingQ.data.requests, now);
   const counts = peopleCounts(rows, q);
   const list = peopleInView(rows, view, q);
-  const on = FILTERS.find(([v]) => v === view);
+  const on = rows.length ? FILTERS.find(([v]) => v === view) : undefined;
   const shown = all ? list : list.slice(0, PEOPLE_CAP);
   const wishes = waitingQ.data.connections;
   const sent = connsQ.data.connections.filter((c) => c.state === "sent");
@@ -234,7 +234,7 @@ export function People() {
           {!list.length && (
             <div className="nothing in-list">
               <span>{counts.all ? "Nobody like that right now." : "Nobody here by that name."}</span>
-              {counts.all > 0 && <LinkButton className="small" onClick={() => { setView("all"); setQ(""); }}>Show everyone</LinkButton>}
+              {on && <LinkButton className="small" onClick={() => { setView("all"); setQ(""); pop.btn.current?.focus(); }}>Show everyone</LinkButton>}
             </div>
           )}
         </section>

@@ -342,7 +342,8 @@ list is unboxed. On Home a line opens its exchange in Activity.
 It says who did what and nothing else: no agent, no device, no "asked to". "Priya Nair got ride
 status on your Uber." "You asked about Ashish Gupta’s design-notes.md." What the owner or a rule
 answered reads "You allowed ..." or "Your rule denied ...". Only a request that ran reads as done;
-one that did not go through reads "Dev Mehta tried to read your project-atlas". The past of the
+one that did not go through reads "Dev Mehta tried to read your project-atlas", and so does a file
+that ran but was never picked up. The past of the
 action is made by the app; an action whose name starts with no verb it knows reads "used weather
 lookup on your Home". Reason, his words: the log lines were "too cluttered and I will not just
 read them"; whoever wants the agent and the device clicks and sees Activity.

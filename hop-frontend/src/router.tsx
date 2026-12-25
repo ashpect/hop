@@ -54,12 +54,14 @@ function Protected() {
 }
 
 function Pages() {
-  // a page opened by a link starts at its top; Back and Forward keep the place the browser gives them
+  // a page opened by a link starts at its top; Back and Forward keep the place the browser gives them.
+  // Only another page: an address that changes on the same one (Show all, a tab) must not scroll
   const { pathname } = useLocation();
   const how = useNavigationType();
   useLayoutEffect(() => {
     if (how !== "POP") window.scrollTo(0, 0);
-  }, [pathname, how]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
   return (
     <Routes>
       <Route path="/signin" element={<SignIn />} />

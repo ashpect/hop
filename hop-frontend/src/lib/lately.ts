@@ -8,21 +8,21 @@ import { join, joiner, nameOf } from "./words";
 
 /** verbs whose past is not just -ed */
 const PAST = new Map((
-  "ban:banned begin:began bring:brought build:built buy:bought catch:caught chat:chatted choose:chose cut:cut do:did draw:drew drive:drove drop:dropped " +
-  "eat:ate feed:fed find:found forget:forgot get:got give:gave go:went hear:heard hide:hid hold:held keep:kept know:knew leave:left lend:lent let:let log:logged lose:lost " +
-  "make:made map:mapped meet:met pay:paid pin:pinned plan:planned put:put read:read ring:rang run:ran say:said scan:scanned see:saw sell:sold send:sent set:set ship:shipped show:showed " +
-  "shut:shut skip:skipped speak:spoke spend:spent stop:stopped submit:submitted swap:swapped tag:tagged take:took teach:taught tell:told think:thought trim:trimmed write:wrote zip:zipped"
+  "ban:banned begin:began bring:brought broadcast:broadcast build:built buy:bought catch:caught chat:chatted choose:chose crop:cropped cut:cut dim:dimmed do:did draw:drew drive:drove drop:dropped " +
+  "eat:ate feed:fed find:found flag:flagged forget:forgot format:formatted get:got give:gave go:went hear:heard hide:hid hold:held keep:kept know:knew leave:left lend:lent let:let log:logged lose:lost " +
+  "make:made map:mapped meet:met pay:paid pin:pinned plan:planned put:put read:read redo:redid resend:resent reset:reset rewrite:rewrote ring:rang run:ran say:said scan:scanned see:saw sell:sold send:sent set:set ship:shipped show:showed " +
+  "shut:shut skip:skipped speak:spoke spend:spent stop:stopped submit:submitted swap:swapped tag:tagged take:took tap:tapped teach:taught tell:told think:thought transfer:transferred trim:trimmed undo:undid wake:woke withdraw:withdrew wrap:wrapped write:wrote zip:zipped"
 ).split(" ").map((p) => p.split(":") as [string, string]));
 
 /** verbs that take -ed, by the ends below */
 const REGULAR = new Set((
-  "accept activate add adjust allow analyze answer apply approve archive arrange ask assign attach block book calculate call cancel change charge check clean clear close collect comment compare complete " +
-  "compose compute confirm connect convert copy count create deactivate decline delete deliver deploy describe disable disconnect discover dismiss display download draft duplicate edit email enable end enter " +
-  "estimate export extract fetch file fill filter fix flag follow format forward generate group help import insert install invite join label launch like link list listen load locate lock look mail manage mark " +
-  "measure merge message mix monitor move mute name note notify open order organize pack park pause perform pick ping place play post predict prepare present print process propose publish pull purchase push query " +
-  "queue rate receive recommend record redeem refresh register reject release reload remind remove rename renew rent repeat replace reply report request reschedule reserve reset resolve restart restore resume retrieve " +
-  "retry return review revoke rotate save schedule scroll search select share show sign snooze solve sort start store subscribe suggest summarise summarize switch sync tap test text toggle total track " +
-  "transfer translate trigger turn unblock unfollow unlock unmute unsubscribe update upgrade upload use validate verify view visit vote wait wake walk warn wash watch weigh work wrap"
+  "accept activate add adjust allow analyze answer append apply approve archive arrange ask assign attach block book browse calculate call cancel categorize change charge check classify clean clear close collect comment compare complete " +
+  "compose compute confirm connect convert copy count create deactivate decline delete deliver deploy describe detect disable disconnect discover dismiss display download draft duplicate edit email enable end enter " +
+  "estimate explain export extract fetch file fill filter fix follow forward generate group help identify import increase inspect insert install invite join label launch like link list listen load locate lock look lower mail manage mark " +
+  "measure merge message mix monitor move mute name note notify open order organize pack park paste pause perform pick ping place play post predict prepare present print process propose publish pull purchase push query " +
+  "queue raise rate react rebook receive recommend record redeem refresh register reject release reload remind remove rename renew rent reorder repeat replace reply report request reschedule reserve resize resolve restart restore resume retrieve " +
+  "retry return review revoke rotate save schedule scroll search select share show sign snooze solve sort start store subscribe suggest summarise summarize switch sync test text toggle total track transcribe " +
+  "translate trigger turn unblock unfollow unlock unmute unsubscribe update upgrade upload use validate verify view visit vote wait walk warn wash watch weigh work"
 ).split(" "));
 
 const past = (verb: string): string | null =>
@@ -31,7 +31,7 @@ const past = (verb: string): string | null =>
 /** an action as something done: "read", "got ride status", "found and booked a slot";
     null when its first word is no verb known here.
     ponytail: a name that starts with a noun which is also a verb ("order status")
-    reads wrong; a real grammar, or a past form from the agent, if that comes up */
+    reads as done to it; hop-device asks the agent for a verb first (mcp.go) */
 export function done(action: string): string | null {
   const w = action.split(" ");
   const first = past(w[0]);
@@ -46,8 +46,10 @@ export function done(action: string): string | null {
 export function latelyLine(i: ActivityItem, me: string): Sentence {
   if (i.basis === "owner" || i.basis === "rule") return i.line;
   const mine = i.side === "in" || i.person.username === me; // the owner's own agent may ask for the owner's own
-  const did = i.state === "ran" ? done(i.action) : null;
-  const how = did ? "" : i.state === "ran" ? "used " : "tried to ";
+  // a file nobody was handed was not read: taken back, not picked up, or not fetched yet
+  const ran = i.state === "ran" && (i.action !== "read" || (i.result !== null && !i.reason));
+  const did = ran ? done(i.action) : null;
+  const how = did ? "" : ran ? "used " : "tried to ";
   const on = joiner(i.action) ? ` ${joiner(i.action)} ` : " ";
   return join(
     ...(i.side === "in" ? [{ t: nameOf(i.person), m: "who" as const }, { t: ` ${how}` }] : [{ t: `You ${how}` }]),

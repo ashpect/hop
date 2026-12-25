@@ -7,9 +7,10 @@ import { lineFor } from "./words";
 
 const priya = { username: "priya", name: "Priya Nair" }, maya = { username: "maya", name: "Maya Iyer" };
 /** a line about WhatsApp or a file, from "side state basis action resource" */
-function line(side: "in" | "out", state: ActivityItem["state"], basis: ActivityItem["basis"], action: string, resource: string, person = priya): string {
+function line(side: "in" | "out", state: ActivityItem["state"], basis: ActivityItem["basis"], action: string, resource: string, person = priya, more: Partial<ActivityItem> = {}): string {
   const x = { side, state, basis, agent: "Claude Code on MacBook", person, action, period: "once" as const, period_seconds: null };
-  return latelyLine({ ...x, resource: { id: null, name: resource }, line: lineFor({ ...x, resource }) } as ActivityItem, "maya").text;
+  const result = state === "ran" ? { kind: "file", name: resource } : null;
+  return latelyLine({ ...x, resource: { id: null, name: resource }, line: lineFor({ ...x, resource }), result, reason: null, ...more } as ActivityItem, "maya").text;
 }
 
 describe("a line of Lately", () => {
@@ -28,6 +29,11 @@ describe("a line of Lately", () => {
     }
     expect(line("in", "failed", "grant", "get ride status", "Uber")).toBe("Priya Nair tried to get ride status on your Uber");
   });
+  it("says a file was read only once it was handed over", () => {
+    for (const reason of ["taken_back", "not_delivered"]) expect(line("in", "ran", "grant", "read", "client-notes.md", priya, { reason })).toBe("Priya Nair tried to read your client-notes.md");
+    expect(line("out", "ran", null, "read", "launch-plan.md", priya, { result: null })).toBe("You tried to read Priya Nair's launch-plan.md");
+    expect(line("in", "ran", "grant", "write", "project-atlas", priya, { reason: "taken_back" })).toBe("Priya Nair wrote to your project-atlas"); // the version was saved
+  });
   it("keeps the sentence of what the owner or a rule answered", () => {
     expect(line("in", "ran", "owner", "message dev", "WhatsApp")).toBe("You allowed Priya Nair to message dev on WhatsApp");
     expect(line("in", "denied", "rule", "read", "design-drafts")).toBe("Your rule denied Priya Nair read on design-drafts");
@@ -44,6 +50,7 @@ it("the past of an action's name", () => {
   for (const [action, was] of Object.entries({
     "get ride status": "got ride status", "book a slot": "booked a slot", "save a note": "saved a note", "reply to a thread": "replied to a thread", "play music": "played music",
     "stop the timer": "stopped the timer", "edit a page": "edited a page", "find and book a slot": "found and booked a slot", "list names and text": "listed names and text", "read event titles": "read event titles",
+    "flag an email": "flagged an email", "transfer a file": "transferred a file", "dim the lights": "dimmed the lights", "append a row": "appended a row",
   })) expect(done(action)).toBe(was);
   expect(done("calendar lookup")).toBeNull();
   expect(done("constructor")).toBeNull();
