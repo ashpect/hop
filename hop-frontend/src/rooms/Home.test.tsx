@@ -48,39 +48,59 @@ const world = makeWorld().api;
 const notes = (await world.resources()).resources.find((r) => r.id === "res-notes")!; // ask is on
 const offNotes: Resource = { ...notes, actions: notes.actions.map((a) => ({ ...a, on: false })) };
 const dev: ConnectionRow = { username: "dev", name: "Dev Mehta", state: "connected", created_at: "2026-12-01T10:00:00Z", accepted_at: "2026-12-01T10:00:00Z", last_asked_at: null };
+const details = await Promise.all((await world.waiting()).proposals!.map((p) => world.proposal(p.id)));
 const LATELY = { side: "all", state: "allowed,denied,lapsed,ran,failed", limit: 4 };
 
 function home(o: { mode?: Mode; local?: LocalStatus; waiting?: WaitingRequest[]; proposals?: ProposalCard[]; grants?: Grant[]; lately?: ActivityItem[];
-  people?: ConnectionRow[]; resources?: Resource[]; devices?: Device[]; at?: string } = {}) {
+  people?: ConnectionRow[]; resources?: Resource[]; devices?: Device[]; at?: Parameters<typeof renderPage>[3] } = {}) {
   const mode = o.mode ?? { kind: "client", status: o.local ?? local };
   return renderPage(<Home />, mode, [
     [["me"], me], ...(mode.kind === "standalone" ? [] : [[["local"], o.local ?? local] as [unknown[], unknown]]), [["requests"], { requests: o.waiting ?? [], connections: [], proposals: o.proposals }],
     [["grants", {}], { grants: o.grants ?? [] }], [["activity", LATELY], { items: o.lately ?? [] }],
     [["connections"], { connections: o.people ?? [] }], [["resources"], { resources: o.resources ?? [] }],
     [["devices"], { devices: o.devices ?? [mac([{ name: "Claude Code", state: "connected" }])] }],
+    ...details.map((p): [unknown[], unknown] => [["proposal", p.id], p]),
   ], o.at);
 }
 
 const ROWS = "Concept of resource sharing you share, others request, you decide See how a hop works request an action, get an answer back Learn about custom resources such as your calendar";
 
+const FIRST = "The people you connect to can request access to an action on a resource. Access requests are shown here.";
+const IMPORT = "Import from the apps your agent controls, such as your calendar or projects. Add resources";
+
 describe("the first Home", () => {
-  it("shows the folder by its name, a person to connect, the info rows, and the device with its agent", () => {
-    const { words } = home();
-    expect(words).toContain("Nothing is shared yet, and nothing waits on you. Share something. Put a file or a folder in hop-shared. The people you connect to can request it, and nothing is given until you allow it. Open hop-shared " +
-      "Connect a person. By their username. They see what is on in Resources and can request it. Connect a person " + ROWS);
+  it("has the way to add resources, a person to connect, the info rows, and the device with its agent", () => {
+    const { words, html } = home({ resources: [notes] });
+    expect(words).toContain(`Maya. ${FIRST} Add more resources. ${IMPORT} Open hop-shared ` +
+      "Connect a person. Your connections see only available resources and actions, and can request access. Connect a person " + ROWS);
     expect(words).toContain("Your devices Devices MacBook online · Claude Code");
+    expect(html).toContain('<a class="btn btn-main" href="/resources/add" data-discover="true">Add resources</a>');
   });
   it("says when no agent is connected", () => {
     expect(home({ devices: [mac([])] }).words).toContain("MacBook online · no agent connected");
   });
   it("has no folder button with no door", () => {
     const { words } = home({ mode: { kind: "standalone" } });
-    expect(words).toContain("Put a file or a folder in the hop folder on your Mac. The people you connect to can request it, and nothing is given until you allow it. Connect a person.");
+    expect(words).toContain(`${IMPORT} Connect a person.`);
     expect(words).not.toContain("Open hop");
   });
-  it("stays while nobody is connected, or nothing is on, and says when something is on", () => {
-    expect(home({ resources: [notes] }).words).toContain("Nothing waits on you. Share something.");
-    expect(home({ people: [dev], resources: [offNotes] }).words).toContain("Nothing is shared yet, and nothing waits on you. Share something.");
+  it("stays while nobody is connected, or nothing is on, and asks to share something while nothing is", () => {
+    expect(home().words).toContain(`${FIRST} Share something. ${IMPORT}`);
+    expect(home({ people: [dev], resources: [offNotes] }).words).toContain(`${FIRST} Share something. ${IMPORT}`);
+  });
+  it("once, after setting up, hop in six lines stands over it, a real dialog with one button", () => {
+    const { html } = home({ at: { pathname: "/", state: { six: true } } });
+    const six = html.match(/<dialog.*?<\/dialog>/s)![0];
+    expect(six).toMatch(/^<dialog class="pop six" aria-labelledby="six-h"><h2 id="six-h">hop in six lines\.<\/h2><ol>/);
+    expect(six.match(/<li>/g)).toHaveLength(6);
+    expect(six.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()).toBe("hop in six lines. A resource is a thing you share: a file, a folder, your calendar. Each one has actions , such as read , ask or write . " +
+      "Anything in hop-shared is a resource already. The people you connect to can request an action. Nothing is given until you allow it, or set a rule that does. " +
+      "Whatever your agent can do can be a resource, action pair. Let your imagination run free. OK");
+    expect(six.match(/<button/g)).toHaveLength(1);
+    expect(home().html).not.toContain("<dialog"); // OK takes the state out of the address
+  });
+  it("who had hop before has no first Home, so never sees the six lines", () => {
+    expect(home({ people: [dev], resources: [notes], at: { pathname: "/", state: { six: true } } }).html).not.toContain("<dialog");
   });
   it("leaves once someone is connected and something is on, something waits, is live, or happened", async () => {
     const w = makeWorld().api;
@@ -89,7 +109,7 @@ describe("the first Home", () => {
     const [item] = (await w.activity({ side: "all", state: "ran" })).items;
     for (const o of [{ people: [dev], resources: [notes] }, { waiting: [req] }, { grants: [grant] }, { lately: [item] }]) {
       const { words } = home(o);
-      expect(words, JSON.stringify(Object.keys(o))).not.toContain("Share something.");
+      expect(words, JSON.stringify(Object.keys(o))).not.toMatch(/Share something\.|Add more resources\./);
       expect(words).toContain("Waiting on you");
       expect(words).toContain(ROWS); // Home ends its main column with the same rows
     }
@@ -130,7 +150,7 @@ describe("Waiting on you", () => {
     expect(words).toContain("Live grants · 0 People No live grants.");
   });
   it("only agents': From your agents is open at the start, and it is not the first Home", () => {
-    const { words, html } = home({ proposals: agents });
+    const { words, html } = home({ proposals: agents, resources: [notes] });
     expect(words).toContain("Maya. 2 requests wait on you. No live grants.");
     expect(waitingPart(words)).toBe(`Waiting on you · 2 From people 0 From your agents 2 ${CLAUDE} ${HERMES}`);
     expect(html).toContain(tab("agents", "From your agents", 2, true));

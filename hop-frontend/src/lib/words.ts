@@ -197,18 +197,36 @@ export const setRuleText = (p: Person, act_phrase: string, resource: string): st
 export const proposalSentence = (agent: string, kind: "add" | "change", name: string): Sentence =>
   join(mark("who", agent), plain(" is requesting to "), mark("act", kind), plain(" "), mark("res", name));
 
-/** the toast after the owner answers an agent's request (custom resources contract 7.3, 7.4) */
-export function proposalAnswered(p: { kind: "add" | "change"; name: string; device: { name: string } }, answer: "approve" | "deny"): string {
-  if (answer === "deny") return "Denied. Nothing changes.";
+/** the toast after Approve on Home: how many of its actions start on */
+export function proposalApproved(p: { kind: "add" | "change"; name: string; device: { name: string } }, on: number, of: number): string {
+  const how = `with ${on === of ? "every action" : `${on} of ${of} actions`} on.`;
   return p.kind === "add"
-    ? `Approved. ${p.name} shows in Resources once ${p.device.name} has it, with every action on.`
-    : `Approved. The new ${p.name} takes the place of the old one once ${p.device.name} has it.`;
+    ? `Approved. ${p.name} shows in Resources once ${p.device.name} has it, ${how}`
+    : `Approved. The new ${p.name} takes the place of the old one once ${p.device.name} has it, ${how}`;
 }
 
-/** what "Add a custom resource" says to tell Claude Code: the owner's words,
-    trimmed, with no full stop of their own, or the first idea's */
-export const setUpSentence = (what: string, idea: string): string =>
-  `Set up a custom resource in hop: ${(what.trim() || idea).replace(/[.\s]+$/, "")}.`;
+/* ---- what the text box hands to Claude Code (hop-design.md 5.14): the owner's words in a fixed frame ---- */
+
+/** the examples in Custom's text box, before the first card and after it */
+export const WISHES = ["My launch list in Notion, so my client sees what is done", "One Slack channel, so my client can follow the launch"];
+
+const noStop = (words: string): string => words.trim().replace(/[.\s]+$/, "");
+const SEND = "Ask me if something is not clear. Then send it to hop.";
+
+/** Custom */
+export const customText = (words: string): string =>
+  `Set up a custom resource in hop: ${noStop(words)}.\n\nSuggest two to four narrow actions, and say which ones change something. ${SEND}`;
+
+/** Change and Add an action on a card. known: Claude Code has it in hop
+    already (a proposal); an app of Import it sets up anew, from the actions picked */
+export function changeText(name: string, known: boolean, picked: string[], words: string): string {
+  const lead = known ? `Change my hop resource “${name}”: ` : `Set up a custom resource in hop called “${name}”: ${picked.length ? `${picked.join(", ")}. And: ` : ""}`;
+  return `${lead}${noStop(words)}.\n\n${known ? "Keep the other actions as they are. " : ""}${SEND}`;
+}
+
+/** one line for the run that writes the owner's words out clearly */
+export const changeAbout = (name: string, add: boolean, actions: string[]): string =>
+  `${add ? "An action to add to" : "A change of"} ${name}, which has: ${actions.join(", ")}`;
 
 /** "read event titles" as a label: "Read event titles" */
 export const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);

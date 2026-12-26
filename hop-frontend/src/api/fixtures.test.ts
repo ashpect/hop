@@ -1,7 +1,8 @@
 // The fixtures world changes on Allow, Deny, Revoke and a switch the way the
 // server does (docs/internals.md parts 2 and 3), so every room can be
 // looked at and tried with no server.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { changeText, customText } from "../lib/words";
 import { makeWorld, told } from "./fixtures";
 
 const NOW = Date.parse("2026-12-10T11:43:00Z");
@@ -88,6 +89,14 @@ describe("the agents' own requests (custom resources contract 7.10)", () => {
     expect(notion.actions.map((a) => [a.name, a.on])).toEqual([["read my project page", true]]);
     await expect(api.decideProposal("p-claude-notion", "deny")).rejects.toMatchObject({ status: 409, message: "this proposal is no longer waiting" });
   });
+  it("approving with picks switches on what is picked and nothing else, a kept action too", async () => {
+    const api = world();
+    await expect(api.decideProposal("p-hermes-uber", "deny", ["book a cab"])).rejects.toMatchObject({ status: 400, message: "on goes with approve" });
+    await expect(api.decideProposal("p-hermes-uber", "approve", [])).rejects.toMatchObject({ status: 400, message: "pick at least one action" });
+    await expect(api.decideProposal("p-hermes-uber", "approve", ["fly"])).rejects.toMatchObject({ status: 400, message: "on names an action this proposal does not have" });
+    await api.decideProposal("p-hermes-uber", "approve", ["book a cab"]);
+    expect((await api.resources()).resources.find((r) => r.id === "res-uber")!.actions.map((a) => [a.name, a.on])).toEqual([["get ride status", false], ["book a cab", true]]);
+  });
   it("approving a change swaps the setup and keeps the switches; denying changes nothing", async () => {
     const api = world();
     const before = (await api.resources()).resources.find((r) => r.id === "res-uber")!;
@@ -107,6 +116,87 @@ describe("the agents' own requests (custom resources contract 7.10)", () => {
     await api.removeDevice("dev-macbook");
     expect((await api.waiting()).proposals).toEqual([]);
     expect((await api.proposal("p-claude-notion")).state).toBe("gone");
+  });
+});
+
+describe("Maya's first day, and what her Claude Code adds (hop-design.md 9)", () => {
+  const first = async (pace?: number) => {
+    const api = makeWorld({ now: () => NOW, pace }).api;
+    await api.welcomeDone();
+    return api;
+  };
+  const item = async (api: Awaited<ReturnType<typeof first>>, id: string) => (await api.integrations()).integrations.find((i) => i.id === id)!;
+
+  it("starts at the end of setting up: one device, nobody connected, two files of the hop folder", async () => {
+    const api = await first();
+    expect((await api.devices()).devices.map((d) => [d.name, d.agents.map((a) => a.name)])).toEqual([["MacBook", ["Claude Code"]]]);
+    expect(await api.connections()).toEqual({ connections: [] });
+    expect(await api.waiting()).toEqual({ requests: [], connections: [], proposals: [] });
+    expect((await api.resources()).resources.map((r) => r.name)).toEqual(["client-notes.md", "design-drafts"]);
+    expect((await api.integrations()).integrations.map((i) => [i.name, i.state, i.by, i.field?.value])).toEqual([
+      ["Google Calendar", "offer", "hop", "maya@example.com"], ["Google Drive", "offer", "hop", ""], ["Notion", "unknown", undefined, undefined], ["Slack", "unknown", undefined, undefined]]);
+  });
+  it("on any other day an app stands as its resources and proposals do", async () => {
+    const { integrations } = await world().integrations();
+    expect(integrations.map((i) => [i.name, i.state, i.resource_id])).toEqual([
+      ["Google Calendar", "added", "res-calendar"], ["Google Drive", "offer", undefined], ["Notion", "waiting", undefined], ["Slack", "unknown", undefined]]);
+  });
+  it("adds an app with the picks on and the rest off, leaving out what nobody gave a value for", async () => {
+    const api = await first();
+    await api.addIntegration("google-calendar", ["read event titles"], "maya@example.com");
+    const cal = (await api.resources()).resources.find((r) => r.name === "Google Calendar")!;
+    expect(cal.actions.map((a) => [a.name, a.on])).toEqual([["find a free slot", false], ["read event titles", true], ["add an event", false]]);
+    expect(cal.setup!.actions[0].arguments).toMatchObject({ attendeeEmails: ["maya@example.com"] });
+    expect(await item(api, "google-calendar")).toEqual({ id: "google-calendar", name: "Google Calendar", state: "added", resource_id: cal.id });
+    await api.addIntegration("google-drive", ["list recent files"], "");
+    expect((await api.resources()).resources.find((r) => r.name === "Google Drive")!.actions.map((a) => a.name)).toEqual(["list recent files"]);
+  });
+  it("refuses as the door does", async () => {
+    const api = await first();
+    const no = (go: Promise<unknown>, status: number, message: string) => expect(go).rejects.toMatchObject({ status, message });
+    await no(api.addIntegration("trello", ["x"], ""), 400, "unknown integration");
+    await no(api.addIntegration("google-drive", [], ""), 400, "Pick an action first.");
+    await no(api.addIntegration("google-drive", ["fly"], ""), 400, "on names an action this app does not have");
+    await no(api.addIntegration("google-drive", ["ask about a file"], ""), 400, "Paste the link of the file first.");
+    await no(api.addIntegration("google-drive", ["ask about a file"], "my file"), 400, "That is not the link of a file in Google Drive.");
+    await no(api.openClaude("x".repeat(501)), 400, "Too long to open with it. Copy it.");
+    await api.disconnectAgent("claude-code");
+    await no(api.integrations(), 409, "Claude Code is not connected on this device.");
+  });
+  it("suggests, adds and proposes in the canvas's time, and Stop stops", async () => {
+    vi.useFakeTimers();
+    const api = await first(1);
+    await api.suggestActions("notion");
+    await api.suggestActions("slack");
+    await api.stopSuggesting("slack");
+    expect([(await item(api, "notion")).state, (await item(api, "slack")).state]).toEqual(["looking", "unknown"]);
+    await vi.advanceTimersByTimeAsync(1800);
+    expect(await item(api, "notion")).toMatchObject({ state: "offer", by: "claude", field: { label: "Link of the Notion list to share" } });
+    expect((await item(api, "notion")).actions!.map((a) => [a.name, a.picked, !!a.asks])).toEqual([["list what is in it", true, true], ["see what is due", true, true], ["add an item", false, true]]);
+    expect((await item(api, "slack")).state).toBe("unknown");
+    await api.addIntegration("google-drive", ["list recent files"], "");
+    expect((await item(api, "google-drive")).state).toBe("adding");
+    await vi.advanceTimersByTimeAsync(1800);
+    expect((await item(api, "google-drive")).state).toBe("added");
+    vi.useRealTimers();
+  });
+  it("proposes what a text asks for: an idea, the same one changed, an app with one action more", async () => {
+    const api = await first();
+    const open = async (text: string) => {
+      await api.openClaude(text);
+      return (await api.waiting()).proposals!;
+    };
+    const [list] = await open(customText("my launch list"));
+    expect(list).toMatchObject({ name: "Launch list", server_words: "Notion", kind: "add", agent: "Claude Code" });
+    const [changed, ...rest] = await open(changeText("Launch list", true, [], "no days"));
+    expect(rest).toEqual([]); // it took the older one's place
+    expect(changed).toMatchObject({ name: "Launch list", key: list.key });
+    expect(changed.id).not.toBe(list.id);
+    expect((await api.proposal(list.id)).state).toBe("replaced");
+    const cal = (await open(changeText("Google Calendar", false, ["find a free slot"], "a busy week"))).find((p) => p.name === "Google Calendar")!;
+    expect((await api.proposal(cal.id)).actions.map((a) => a.name)).toEqual(["find a free slot", "read event titles", "add an event", "see a busy week"]);
+    await api.decideProposal(cal.id, "approve", ["see a busy week"]);
+    expect((await api.resources()).resources.find((r) => r.name === "Google Calendar")!.actions.filter((a) => a.on).map((a) => a.name)).toEqual(["see a busy week"]);
   });
 });
 

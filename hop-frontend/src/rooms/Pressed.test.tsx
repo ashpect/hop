@@ -1,70 +1,73 @@
-// The buttons of an agent's request and of "Add a custom resource", pressed
-// (custom resources contract 7.3, 7.4, 7.7): which answer each one sends,
-// where the page goes after it, and what Copy copies. A page rendered to
-// markup has no clicks, so each button keeps its onClick by its words, and the
-// test calls it.
+// Approve on an agent's request on Home, pressed: it sends the actions its card
+// has picked at first, so one that changes something starts switched off, and
+// with nothing picked there is only Review. A page rendered to markup has no
+// clicks, so each button keeps its onClick by its words, and the test calls it.
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
 import { makeWorld } from "../api/fixtures";
+import type { ProposalCard } from "../api/types";
+import { proposalBox } from "../lib/claudeBox";
 import { renderPage } from "../lib/testPage";
 import { AgentCard } from "../ui/AgentCard";
-import { ProposalPage } from "./Proposal";
-import { Resources } from "./Resources";
 
-const pressed = vi.hoisted(() => ({ sent: [] as unknown[], on: new Map<string, () => unknown>() }));
-vi.mock("../lib/queries", async (orig) => ({
-  ...(await orig<typeof import("../lib/queries")>()),
-  useDecideProposal: (after?: () => void) => ({ mutate: (v: unknown) => (pressed.sent.push(v), after?.()), isPending: false }),
-}));
-vi.mock("react-router-dom", async (orig) => ({
-  ...(await orig<typeof import("react-router-dom")>()),
-  useNavigate: () => (to: string) => pressed.sent.push({ went: to }),
-}));
+const pressed = vi.hoisted(() => ({ said: [] as string[], on: new Map<string, () => unknown>() }));
+vi.mock("../components/Toast", () => ({ toast: (msg: string) => pressed.said.push(msg) }));
 vi.mock("../ui/parts", async (orig) => {
   const parts = await orig<typeof import("../ui/parts")>();
   const keep = <P extends { children?: ReactNode; onClick?: (e: never) => unknown }>(Button: (p: P) => ReactElement) => (p: P) => {
     pressed.on.set(String(p.children), () => p.onClick?.(undefined as never));
     return Button(p);
   };
-  return { ...parts, MainButton: keep(parts.MainButton), StopButton: keep(parts.StopButton) };
+  return { ...parts, MainButton: keep(parts.MainButton) };
 });
 
 afterEach(() => {
-  pressed.sent.length = 0;
+  pressed.said.length = 0;
   pressed.on.clear();
-  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const world = makeWorld().api;
+const [notion, uber] = (await world.waiting()).proposals!;
+const { resources } = await world.resources();
+const full = { [notion.id]: await world.proposal(notion.id), [uber.id]: await world.proposal(uber.id) };
+const card = (p: ProposalCard, detail = full[p.id], more: [unknown[], unknown][] = [[["resources"], { resources }]]) =>
+  renderPage(<AgentCard p={p} now={Date.parse(p.created_at)} />, { kind: "fixtures" }, [[["proposal", p.id], detail], ...more]);
 
-describe("an agent's request, answered", () => {
-  it("Approve and Deny on its page send their own answers, then go to Home", async () => {
-    const p = await world.proposal("p-claude-notion");
-    renderPage(<ProposalPage />, { kind: "fixtures" }, [[["proposal", p.id], p]], `/proposals/${p.id}`, "/proposals/:id");
+describe("Approve on an agent's request on Home", () => {
+  it("sends what is picked at first, and says how many are on", async () => {
+    const decide = vi.spyOn(api, "decideProposal").mockResolvedValue({ proposal: full[uber.id] });
+    card(uber);
     pressed.on.get("Approve")!();
-    pressed.on.get("Deny")!();
-    expect(pressed.sent).toEqual([{ id: p.id, answer: "approve" }, { went: "/" }, { id: p.id, answer: "deny" }, { went: "/" }]);
-  });
-  it("while another agent's request waits, an answer goes back to From your agents", async () => {
-    const p = await world.proposal("p-claude-notion");
-    renderPage(<ProposalPage />, { kind: "fixtures" }, [[["proposal", p.id], p], [["requests"], await world.waiting()]], `/proposals/${p.id}`, "/proposals/:id");
-    pressed.on.get("Deny")!();
-    expect(pressed.sent).toEqual([{ id: p.id, answer: "deny" }, { went: "/?waiting=agents" }]);
-  });
-  it("Approve on its card on Home approves it", async () => {
-    const card = (await world.waiting()).proposals![1];
-    renderPage(<AgentCard p={card} now={Date.parse(card.created_at)} />, { kind: "fixtures" });
+    await vi.waitFor(() => expect(pressed.said).toEqual(["Approved. The new Uber takes the place of the old one once MacBook has it, with 1 of 2 actions on."]));
+    expect(decide).toHaveBeenCalledWith("p-hermes-uber", "approve", ["get ride status"]);
+    decide.mockResolvedValue({ proposal: full[notion.id] });
+    card(notion);
     pressed.on.get("Approve")!();
-    expect(pressed.sent).toEqual([{ id: card.id, answer: "approve" }]);
+    await vi.waitFor(() => expect(pressed.said[1]).toBe("Approved. Notion shows in Resources once MacBook has it, with every action on."));
+    expect(decide).toHaveBeenLastCalledWith("p-claude-notion", "approve", ["read my project page"]);
   });
-});
-
-describe("Copy in Add a custom resource", () => {
-  it("copies the sentence without its quotes", async () => {
-    const writeText = vi.fn(async (_: string) => {});
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
-    renderPage(<Resources />, { kind: "fixtures" }, [[["resources"], await world.resources()], [["devices"], { devices: [] }]], "/resources?add=custom");
-    await pressed.on.get("Copy")!();
-    expect(writeText).toHaveBeenCalledWith("Set up a custom resource in hop: My calendar, so people can find a free slot.");
+  it("leaves out what the owner crossed out on its card, or on the one Change was pressed on", async () => {
+    const decide = vi.spyOn(api, "decideProposal").mockResolvedValue({ proposal: full[uber.id] });
+    const two = { ...full[uber.id], kind: "add" as const, actions: [{ ...full[uber.id].actions[0], name: "rate the driver" }, ...full[uber.id].actions] };
+    const own = { "rate the driver": false, "book a cab": true };
+    for (const o of [{ of: uber.id, changed: "" }, { of: "p-before", changed: uber.id }]) {
+      card(uber, two, [[["box", proposalBox(uber)], { own, ...o }]]);
+      pressed.on.get("Approve")!();
+      await vi.waitFor(() => expect(decide).toHaveBeenCalledOnce());
+      expect(decide).toHaveBeenCalledWith("p-hermes-uber", "approve", ["get ride status"]);
+      decide.mockClear();
+    }
+  });
+  it("is not there when every action changes something: the owner picks in Review", () => {
+    const all = { ...full[notion.id], actions: full[notion.id].actions.map((a) => ({ ...a, changes: true })) };
+    expect(card(notion, all).words).toMatch(/2h ago|just now/);
+    expect(card(notion, all).html).not.toContain("Approve");
+    expect(card(notion, all).words).toMatch(/Review$/);
+  });
+  it("waits for a change's switches before it can be pressed", () => {
+    expect(card(uber, full[uber.id], []).html).toMatch(/<button[^>]*disabled=""[^>]*>Approve<\/button>/);
+    expect(card(uber).html).not.toContain("disabled");
   });
 });

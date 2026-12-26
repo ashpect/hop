@@ -1,16 +1,17 @@
-// The pop-up on Resources (design: CustomAdd): /resources?add=custom opens a
-// real dialog, a pointer (custom resources contract 7.7): it says what to tell
-// Claude Code, and starts no run and sends nothing. And what Resources says
-// when the owner has nothing in it yet. And, in the Hop app, Add resource's two
-// ways, copy or link, and a linked folder's row (linked folders contract 4).
+// The two buttons of Resources, Add resources and Add a file or folder. And what
+// Resources says when the owner has nothing in it yet. And, in the Hop app, the
+// two ways of Add a file or folder, copy or link, and a linked folder's row
+// (linked folders contract 4).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeWorld } from "../api/fixtures";
 import type { LocalStatus, Resource } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { addFolder } from "../lib/queries";
 import { renderPage } from "../lib/testPage";
-import { setUpSentence } from "../lib/words";
 import { AddWays, Resources } from "./Resources";
+
+// A page rendered to markup does not follow a redirect: write it out instead.
+vi.mock("react-router-dom", async (orig) => ({ ...(await orig<typeof import("react-router-dom")>()), Navigate: ({ to }: { to: string }) => `to ${to}` }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -19,38 +20,15 @@ const local = await makeWorld().api.localStatus();
 const page = (at: string, mode: Mode = { kind: "fixtures" }, list: Resource[] = resources, l?: LocalStatus) =>
   renderPage(<Resources />, mode, [[["resources"], { resources: list }], [["devices"], { devices: [] }], ...(l ? [[["local"], l] as [unknown[], unknown]] : [])], at);
 
-describe("Add a custom resource", () => {
-  it("is a second button next to Add resource", () => {
-    expect(page("/resources").words).toContain("Add resource Add a custom resource");
-    expect(page("/resources").html).not.toContain("<dialog");
+describe("the two ways to add", () => {
+  it("Add resources is the main one, a screen of its own, then Add a file or folder", () => {
+    const { words, html } = page("/resources");
+    expect(words).toContain("Add resources Add a file or folder");
+    expect(html).toContain('<a class="btn btn-main plus-btn" href="/resources/add"');
+    expect(html).not.toContain("<dialog");
   });
-  const dialog = (html: string) => html.match(/<dialog[\s\S]*?<\/dialog>/)![0];
-  it("opens from its address, with its words, the sentence to say, Copy, and nothing to send", () => {
-    const pop = dialog(page("/resources?add=custom", { kind: "fixtures" }, resources, local).html);
-    expect(pop).toContain('class="pop" aria-labelledby="pop-h"');
-    expect(pop.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()).toBe(
-      "Add a custom resource. A resource can be anything, go wild. Claude Code sets it up, and you approve it. " +
-      "What do you want to share? Calendar Reminders Cab status " +
-      "Say this in Claude Code “Set up a custom resource in hop: My calendar, so people can find a free slot.” " +
-      "When it is ready, it waits on Home for you to approve. Copy Close How it works");
-    expect(pop).toMatch(/<button type="button" class="btn btn-main [^"]*">Copy<\/button>/);
-    expect(pop).not.toMatch(/Coming later|Not in this version|disabled/);
-    expect(pop).toContain('<textarea id="pop-what" class="input" rows="2" placeholder="My calendar, so people can find a free slot"></textarea>');
-    expect(pop).not.toMatch(/<form|name=/);
-    expect(pop).toContain('href="/learn/custom"');
-  });
-  it("copies the owner's words, trimmed, with one full stop, or the first idea's", () => {
-    const idea = "My calendar, so people can find a free slot";
-    expect(setUpSentence("", idea)).toBe("Set up a custom resource in hop: My calendar, so people can find a free slot.");
-    expect(setUpSentence("  My calendar, so people can find a free slot.  ", idea)).toBe("Set up a custom resource in hop: My calendar, so people can find a free slot.");
-    expect(setUpSentence("my notes", idea)).toBe("Set up a custom resource in hop: my notes.");
-  });
-  it("says when Claude Code is not connected on this Mac, and only then", () => {
-    const off = { ...local, agents: local.agents.map((a) => ({ ...a, connected: false })) };
-    const line = "Claude Code is not connected to hop on this Mac. Connect it first, on this Mac’s page in Devices.";
-    expect(dialog(page("/resources?add=custom", { kind: "fixtures" }, resources, off).html)).toContain(line);
-    expect(dialog(page("/resources?add=custom", { kind: "fixtures" }, resources, local).html)).not.toContain(line);
-    expect(dialog(page("/resources?add=custom", { kind: "standalone" }).html)).not.toContain(line);
+  it("the address of the old pop-up leads to Add resources", () => {
+    expect(page("/resources?add=custom").words).toBe("to /resources/add");
   });
 });
 
@@ -76,19 +54,18 @@ const shell = (path: string | null) => {
   vi.stubGlobal("webkit", { messageHandlers: { hopAsk: { postMessage } } });
   return postMessage;
 };
-const addButton = (html: string) => html.match(/<button type="button" class="btn btn-main [^>]*>/)![0];
+const addButton = (html: string) => html.match(/<button type="button" class="btn btn-second [^>]*>/)![0];
 
-describe("Add resource in the Hop app", () => {
+describe("Add a file or folder in the Hop app", () => {
   it("opens a card over the page, closed at first", () => {
     shell(null);
-    const { html, words } = page("/resources", { kind: "fixtures" }, resources, local);
+    const { html } = page("/resources", { kind: "fixtures" }, resources, local);
     expect(addButton(html)).toContain('aria-haspopup="dialog"');
-    expect(words).toContain("Add resource Add a custom resource");
     expect(html).not.toMatch(/ways-pop|Copy it into|Link a folder/); // nothing of it on the page until the button is pressed
   });
   it("is unchanged outside the Hop app: it opens the hop folder", () => {
     const { html } = page("/resources", { kind: "fixtures" }, resources, local);
-    expect(addButton(html)).toBe('<button type="button" class="btn btn-main " style="padding:0 20px 0 16px;gap:8px">');
+    expect(addButton(html)).toBe('<button type="button" class="btn btn-second ">');
   });
   const ways = (o: { err?: string; busy?: boolean } = {}) =>
     renderPage(<AddWays hop="hop-shared" busy={!!o.busy} err={o.err ?? ""} choose={() => {}} onClose={() => {}} />, { kind: "client", status: local });

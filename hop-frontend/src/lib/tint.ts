@@ -1,10 +1,12 @@
 // A mark's colours (hop-design.md 4.4 and 9).
-// The sample world's people keep their tints (hop-design.md 9); anyone else
-// gets one of the same five, fixed by their username.
+// The sample world's people and the canvas's apps keep their tints
+// (hop-design.md 9); anyone and anything else gets one of the same five, fixed
+// by the name.
 const TINTS: [string, string][] = [
   ["#E4D3B8", "#6B5636"], ["#D9E2D2", "#47603F"], ["#DCD9E4", "#55506B"], ["#E9E0CE", "#6B5636"], ["#E7D6D2", "#7A4B40"],
 ];
-const KNOWN: Record<string, number> = { aditya: 0, maya: 0, ashish: 1, dev: 2, priya: 3, sana: 4 };
+const KNOWN: Record<string, number> = { aditya: 0, maya: 0, ashish: 1, dev: 2, priya: 3, sana: 4,
+  "google calendar": 4, "google drive": 1, notion: 3, slack: 2 };
 
 export function tint(key: string): [string, string] {
   if (key in KNOWN) return TINTS[KNOWN[key]];

@@ -7,7 +7,7 @@ import { makeWorld } from "./fixtures";
 import type {
   ActivityResponse, ConnectionsResponse,
   ConversationResponse, DecideResponse, Device, DeviceDecideResponse, DeviceInfoResponse, DevicesResponse,
-  GoogleOn, GoogleSwapRequest, GoogleSwapResponse, GrantsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, Proposal, ProposalResponse,
+  GoogleOn, GoogleSwapRequest, GoogleSwapResponse, GrantsResponse, IntegrationsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, Proposal, ProposalResponse,
   RegisterRequest, RegisterResponse,
   Resource, ResourcesResponse, RevokeEverythingResponse, RevokeRuleResponse, Rule, RulesResponse, ServerChange, SetupRequest, SetupStatus,
   WaitingResponse,
@@ -28,7 +28,7 @@ export function query(q: object): string {
 }
 
 const get = <T>(path: string) => call<T>("GET", path);
-const post = <T>(path: string, body?: unknown) => call<T>("POST", path, body);
+const post = <T>(path: string, body?: unknown, keepalive?: boolean) => call<T>("POST", path, body, keepalive);
 const V1 = "/api/v1";
 
 const real = {
@@ -41,8 +41,10 @@ const real = {
 
   /* the agents' requests: custom resources (contract 5.5) */
   proposal: (id: string) => get<Proposal>(`${V1}/proposals/detail?id=${encodeURIComponent(id)}`),
-  decideProposal: (proposal_id: string, answer: "approve" | "deny") =>
-    post<ProposalResponse>(`${V1}/proposals/decide`, { proposal_id, answer }),
+  /** on: with approve, the actions the owner picked; the others are added
+      switched off. A deny is also sent as the page is left (lib/reject.ts) */
+  decideProposal: (proposal_id: string, answer: "approve" | "deny", on?: string[]) =>
+    post<ProposalResponse>(`${V1}/proposals/decide`, { proposal_id, answer, on }, true),
 
   /* grants (3.6) */
   grants: (q: GrantsQuery = {}) => get<GrantsResponse>(`${V1}/grants${query(q)}`),
@@ -92,6 +94,16 @@ const real = {
   unlinkFolder: (resource_id: string) => post<{ status: "unlinked" }>("/local/v1/links/remove", { resource_id }),
   /** a folder copied, whole, into the hop folder, where it has read, ask and write */
   copyFolder: (folder: string) => post<{ status: "copied"; name: string }>("/local/v1/copy", { folder }),
+  /** the apps Claude Code uses. Each look starts a program on this Mac: ask
+      on opening and focus, on an interval only while one is adding or looking */
+  integrations: () => get<IntegrationsResponse>("/local/v1/integrations"),
+  /** on: the actions picked; value: what only the owner knows, "" when the card has none */
+  addIntegration: (id: string, on: string[], value: string) => post<{ status: "adding" }>("/local/v1/integrations/add", { id, on, value }),
+  suggestActions: (id: string) => post<{ status: "looking" }>("/local/v1/integrations/suggest", { id }),
+  stopSuggesting: (id: string) => post<{ status: "stopped" }>("/local/v1/integrations/suggest/stop", { id }),
+  /** the owner's words written out clearly by their Claude Code, or as they are when that fails */
+  clearWords: (words: string, about: string) => post<{ words: string }>("/local/v1/claude/clear", { words, about }),
+  openClaude: (text: string) => post<{ status: "opened" }>("/local/v1/claude/open", { text }),
   changeServer: (server: string) => post<ServerChange>("/local/v1/server/change", { server }),
   serverChange: () => get<ServerChange>("/local/v1/server/change"),
   stopServerChange: () => post<ServerChange>("/local/v1/server/stop"),
@@ -135,4 +147,4 @@ export type Api = typeof real;
 
 export const FIXTURES = import.meta.env.VITE_FIXTURES === "1";
 
-export const api: Api = FIXTURES ? makeWorld().api : real;
+export const api: Api = FIXTURES ? makeWorld({ pace: 1 }).api : real;

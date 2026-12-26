@@ -36,8 +36,11 @@ server passes `/api` on to `VITE_API_BASE`. The fixtures world answers the
 same calls with the same shapes, and Allow, Deny, switches and Revoke change
 it, so every room can be looked at and tried with no server. A reload starts
 the sample world again. Its door is the Hop app's, already set up: steps 1 and 2
-and the first Home have no state there (the tests render them); `/welcome`
-opens by its address.
+have no state there (the tests render them); `/welcome` opens by its address, and
+"Open hop" at its end starts Maya's first day: "hop in six lines", the first
+Home, and Add resources with nothing added yet. Her Claude Code suggests, adds
+and proposes there in a few seconds; it hears only of a text it was opened with,
+not of one that was copied.
 
 ## Settings
 
@@ -70,6 +73,9 @@ npm run lint       # oxlint
 | `src/lib/words.ts` | The sentence builders of contract part 7, in TypeScript |
 | `src/lib/time.ts` | Moments in sentences, time left and its pie, "asked 2m ago" |
 | `src/lib/resources.ts` | The Resources list: tabs, search, groups by device, four files then Show all |
+| `src/lib/card.ts` | The resource card: what an app of Claude Code and a proposal make of it, what is picked at first, the field, the amber line |
+| `src/lib/claudeBox.ts` | The text box for Claude Code: its steps, which waiting a new proposal ends, and the chips the owner flipped, which a card that Change brings keeps |
+| `src/lib/answered.ts` | A proposal's Add and its x: the picks sent, Undo, and the deny that goes when its time ends or the page is left |
 | `src/lib/people.ts` | The People list: rows, the filters Has access and No access, search |
 | `src/lib/lately.ts` | The short lines of "Lately": who did what, and the past of an action's name |
 | `src/lib/activity.ts` | Activity: what an exchange came to, its words, days, search, the summary |
@@ -79,6 +85,7 @@ npm run lint       # oxlint
 | `src/lib/google.ts` | Google sign in: the start address, the address the server comes back to, the Hop app's browser way |
 | `src/lib/server.ts` | Change server: the caution for a plain http address beyond a home network; paths as `~/...` |
 | `src/lib/testPage.tsx` | For the tests: a page rendered to markup in a mode, with its reads answered |
+| `src/ui/ResourceCard.tsx`, `src/ui/ClaudeBox.tsx` | The one resource card and the one text box, for Import, Custom and Review |
 | `src/ui/` | The design system of `hop-design.md` sections 4 and 5, and `hop.css` |
 | `src/rooms/` | Home, Resources, People, Rules, Activity, Devices, their pages, an agent's request, Settings and the learn pages |
 | `src/pages/` | The landing page, sign in (and steps 1 and 2 of the Hop app), the steps after Google, `/welcome` (steps 3 and 4), and `/device` (approving `hop init`) |
@@ -89,8 +96,9 @@ npm run lint       # oxlint
 |---|---|
 | `/` | Home: what waits on you, in two tabs (From people, From your agents; `?waiting=agents` opens the second), and the live grants; the first Home while nothing waits, no grant is live, nothing happened lately, and nobody is connected or nothing is on. On its own and signed out, the landing page: what hop is, and the newest `Hop.dmg` with how to install it |
 | `/welcome` | Setting up the Hop app, steps 3 and 4: connect your agent, then "You're set." Only with a door, and with no rooms menu |
-| `/proposals/:id` | An agent's request to add or change a custom resource, with Approve and Deny |
-| `/resources`, `/resources/:id` | Resources, and a resource's page. `?add=custom` opens "Add a custom resource" (not in this version yet) |
+| `/proposals/:id` | An agent's request to add or change a custom resource (Review on Home): its card, where the owner picks actions and adds it, or rejects it |
+| `/resources`, `/resources/:id` | Resources, and a resource's page. The old `?add=custom` leads to `/resources/add` |
+| `/resources/add` | Add resources: Import (a card for each app Claude Code uses, only with a door) and Custom (the text box for Claude Code, and what the agents proposed) |
 | `/people`, `/people/:username` | People, and a person's page |
 | `/rules` | Rules: the conversation, active and ended rules. `?rule=<id>` points at one rule |
 | `/activity`, `/activity/:id` | Activity (`?side=out`, `?open=<id>`, `?q=<words>`), and one exchange |

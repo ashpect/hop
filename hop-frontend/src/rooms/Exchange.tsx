@@ -16,8 +16,6 @@ import { ExchangeList, ExchangeTalk } from "../ui/Exchange";
 import { BackLink, Empty, Failed, StopButton } from "../ui/parts";
 import { Sentence } from "../ui/Sentence";
 
-const NOUN: Record<string, string> = { ask: "question", write: "instruction" };
-
 /** "Ashish Gupta can no longer ask about client-notes.md" */
 const noLonger = (s: S): S => ({ text: s.text.replace(" can ", " can no longer "), parts: s.parts.map((p) => (p.t === " can " ? { t: " can no longer " } : p)) });
 
@@ -49,7 +47,8 @@ function Exchange({ id }: { id: string }) {
       </main>
     );
 
-  const noun = NOUN[i.action] ?? "request";
+  // by what came with it: a custom resource has asks of its own names
+  const noun = i.inputs.question ? "question" : i.inputs.instruction ? "instruction" : "request";
   const title = i.side === "in" ? `${nameOf(i.person)}’s ${noun}.` : `Your ${noun} to ${nameOf(i.person)}.`;
   const earlier = (earlierQ.data?.items ?? []).filter((x) => x.id !== i.id && x.created_at < i.created_at);
   const g = i.grant;

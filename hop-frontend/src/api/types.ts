@@ -53,10 +53,16 @@ export interface WaitingResponse {
 // The agents' requests: custom resources (custom resources contract 7.1).
 export interface Limit { days_back?: number; days_ahead?: number; least?: number; most?: number }
 export interface ProposalServer { kind: "connector" | "url"; name?: string; url?: string }
-export interface ProposalAction {
-  name: string; prompt: string; changes: boolean; tool: string;
+/** an action as its draft has it, before the server's words for it */
+export interface ActionDraft {
+  name: string; prompt: string;
+  does?: string;   // one line in plain technical words; absent from an older client
+  effect?: string; // only with changes: completes "people you allow can ..."
+  changes: boolean; tool: string;
   arguments: Record<string, unknown>;
   needs: Needs; limits?: Record<string, Limit>; gives: Gives;
+}
+export interface ProposalAction extends ActionDraft {
   param_words: { name: string; words: string }[];
   needs_words: string; gives_words: string; tool_words: string;
   changes_words: string; // "" when it changes nothing
@@ -64,6 +70,8 @@ export interface ProposalAction {
 export type ProposalState = "waiting" | "approved" | "denied" | "replaced" | "gone";
 export interface ProposalCard {
   id: string; agent: string; kind: "add" | "change"; name: string;
+  key?: string;          // the resource's key on its device: a newer proposal of the same one has it too
+  server_words?: string; // "Google Calendar". Both absent from an older server
   device: { id: string; name: string };
   sentence: Sentence;
   created_at: string;
@@ -242,6 +250,27 @@ export interface LoginItem { on: boolean; can: boolean; version: string }
 export interface FolderPick { path: string | null }
 // Update Hop: started, and Hop quits by itself; or why it could not start, in one sentence.
 export interface UpdateStart { started: boolean; message?: string }
+
+// GET /local/v1/integrations: the apps Claude Code has connected on this Mac,
+// hop's own two first, and how each stands here.
+export type IntegrationState =
+  | "not_connected" // hop's own only: Claude Code does not have it
+  | "unknown"       // nothing is ready for it: "Suggest actions"
+  | "looking" | "offer" | "adding" | "failed" | "waiting" | "added";
+export interface IntegrationAction extends ActionDraft {
+  asks?: boolean;  // its call needs the value of field
+  picked: boolean; // picked at first; in failed, as in that click
+}
+export interface IntegrationField { label: string; hint: string; missing: string; value: string }
+export interface Integration {
+  id: string; name: string; state: IntegrationState;
+  by?: "hop" | "claude"; // who wrote the actions
+  problem?: string;      // one sentence for the owner
+  field?: IntegrationField;
+  actions?: IntegrationAction[]; // in offer, failed and not_connected
+  resource_id?: string;  // added: the server's id of the resource, once known
+}
+export interface IntegrationsResponse { integrations: Integration[] }
 
 /* ---- Kept routes (contract part 3.1, shapes from docs/contract.md) ---- */
 

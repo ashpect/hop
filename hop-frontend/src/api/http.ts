@@ -29,7 +29,8 @@ export function doorHeaders(): Record<string, string> {
   }
 }
 
-export async function call<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<T> {
+/** keepalive: the request goes on when the page is left right after it */
+export async function call<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown, keepalive?: boolean): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...doorHeaders() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   // A session exists only when the app runs on its own. Through the door
@@ -39,7 +40,7 @@ export async function call<T>(method: "GET" | "POST" | "PUT", path: string, body
 
   let res: Response;
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), keepalive });
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }

@@ -14,3 +14,6 @@ export const queryClient = new QueryClient({
     },
   },
 });
+// what the owner wrote and picked on a card outlives a long look elsewhere: a
+// proposal may come, and its box be filled, while no page shows it (lib/claudeBox.ts)
+queryClient.setQueryDefaults(["box"], { gcTime: Infinity });

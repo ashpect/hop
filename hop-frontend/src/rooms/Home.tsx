@@ -6,7 +6,8 @@
 // Show all stay in the address. The tab that opens by itself stays open while
 // it has cards. While nothing waits, nothing is live, nothing
 // happened lately, and either nobody is connected or nothing is on, Home is
-// the first Home (design: OnbHome). Both end with the three ways into the
+// the first Home (design: OnbHome), and the first time after setting up, "hop in
+// six lines" over it (ui/SixLines.tsx). Both end with the three ways into the
 // learn pages. While setting up the Hop app is not done (the door's status
 // says welcome), Home is /welcome.
 import { useState } from "react";
@@ -24,9 +25,10 @@ import { deviceState, firstOf, reachable } from "../lib/words";
 import { Avatar, Dot, Icon } from "../ui/marks";
 import { OpenLine } from "../ui/OpenLine";
 import { AgentCard } from "../ui/AgentCard";
-import { Empty, Failed, Heading, LinkButton, MainButton, SectionHead } from "../ui/parts";
+import { Empty, Failed, Heading, LinkButton, SectionHead } from "../ui/parts";
 import { RequestCard } from "../ui/RequestCard";
 import { Sentence } from "../ui/Sentence";
+import { SixLines } from "../ui/SixLines";
 
 /** cards shown in a tab; the rest wait behind "n more" and Show all */
 const SHOW = 2;
@@ -81,18 +83,21 @@ function FirstHome({ me, now, somethingOn, devices }: { me: Me; now: number; som
   return (
     <main className="page">
       <Heading title={`${greeting(now)}, ${firstOf(me)}.`}>
-        {somethingOn ? "Nothing waits on you." : "Nothing is shared yet, and nothing waits on you."}
+        The people you connect to can request access to an action on a resource. Access requests are shown here.
       </Heading>
       <div className="cols">
         <div className="cards">
-          <section aria-label="Share something" className="card">
-            <h2>Share something.</h2>
-            <p>Put a file or a folder in {folder || "the hop folder on your Mac"}. The people you connect to can request it, and nothing is given until you allow it.</p>
-            {folder && <div><MainButton disabled={open.isPending} onClick={() => open.mutate()}>Open {folder}</MainButton></div>}
+          <section aria-labelledby="first-add" className="card">
+            <h2 id="first-add">{somethingOn ? "Add more resources." : "Share something."}</h2>
+            <p>Import from the apps your agent controls, such as your calendar or projects.</p>
+            <div className="card-acts">
+              <Link to="/resources/add" className="btn btn-main">Add resources</Link>
+              {folder && <LinkButton disabled={open.isPending} onClick={() => open.mutate()}>Open {folder}</LinkButton>}
+            </div>
           </section>
           <section aria-label="Connect a person" className="card">
             <h2>Connect a person.</h2>
-            <p>By their username. They see what is on in Resources and can request it.</p>
+            <p>Your connections see only available resources and actions, and can request access.</p>
             <div><Link to="/people" state={{ connect: true }} className="btn btn-main">Connect a person</Link></div>
           </section>
           <LearnRows />
@@ -101,6 +106,7 @@ function FirstHome({ me, now, somethingOn, devices }: { me: Me; now: number; som
           <YourDevices devices={devices} now={now} agents />
         </aside>
       </div>
+      <SixLines folder={folder || "hop-shared"} />
     </main>
   );
 }

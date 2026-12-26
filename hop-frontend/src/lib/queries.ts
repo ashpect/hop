@@ -2,16 +2,16 @@
 // each change reads everything again when it is done, so every count on the
 // page (the badge, a section label, a heading line) agrees after an answer.
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import type { ActivityQuery, GrantsQuery } from "../api";
 import { errorText } from "../api/http";
-import type { FolderPick, LoginItem } from "../api/types";
+import type { FolderPick, IntegrationsResponse, LoginItem } from "../api/types";
 import { toast } from "../components/Toast";
 import { signOut } from "./auth";
 import { askShell, hasDoor, hasShell, useMode } from "./mode";
-import { proposalAnswered } from "./words";
+import { proposalApproved } from "./words";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, refetchInterval: false, staleTime: Infinity });
 export const useWaiting = (enabled = true) => useQuery({ queryKey: ["requests"], queryFn: api.waiting, enabled });
@@ -26,6 +26,16 @@ export const useConversation = () => useQuery({ queryKey: ["conversation"], quer
 /** the client's local door; only asked when there is one */
 export const useLocal = (enabled: boolean) =>
   useQuery({ queryKey: ["local"], queryFn: api.localStatus, enabled, refetchInterval: false });
+/** the apps this Mac's Claude Code uses. Each look starts a program there, so
+    it is asked on opening and focus, and every 2 seconds only while one is being
+    added or looked at: never on an interval while quiet */
+export const useApps = (enabled: boolean) =>
+  useQuery({ queryKey: ["apps"], queryFn: api.integrations, enabled, refetchInterval: (q) => appsEvery(q.state.data) });
+export const appsEvery = (d?: IntegrationsResponse): number | false =>
+  d?.integrations.some((i) => i.state === "adding" || i.state === "looking") ? 2000 : false;
+/** what the app itself keeps from page to page. In the same cache as the
+    server's answers, so that it goes with them when the session ends (lib/auth.ts) */
+export const useKept = <T,>(queryKey: QueryKey, none: T): T => useQuery<T>({ queryKey, queryFn: skipToken, gcTime: Infinity }).data ?? none;
 /** Open Hop when you log in, through the Hop app's shell; only asked inside it */
 export const useLoginItem = () =>
   useQuery({ queryKey: ["login"], queryFn: () => askShell<LoginItem>({ ask: "login" })!, enabled: hasShell(), refetchInterval: false });
@@ -98,18 +108,14 @@ export function soonestFirst(a: { ends_at: string | null }, b: { ends_at: string
 /** one agent's request, any state (custom resources contract 5.5) */
 export const useProposal = (id: string) => useQuery({ queryKey: ["proposal", id], queryFn: () => api.proposal(id) });
 
-/** Approve or Deny an agent's request on any device of the owner or the web.
-    Like useDecide it reads everything again (["requests"], ["resources"] and
-    ["proposal", id] among them); after runs once it is done. */
-export function useDecideProposal(after?: () => void) {
-  return useChange(
-    (v: { id: string; answer: "approve" | "deny" }) => api.decideProposal(v.id, v.answer),
-    ({ proposal: p }, v) => {
-      toast(proposalAnswered(p, v.answer), v.answer === "approve" ? "ok" : "");
-      after?.();
-    },
+/** Approve on an agent's card on Home, on any device of the owner or the web:
+    with the actions its card in Add resources has picked at first. Like
+    useDecide it reads everything again */
+export const useApprove = () =>
+  useChange(
+    (v: { id: string; on: string[] }) => api.decideProposal(v.id, "approve", v.on),
+    ({ proposal: p }, v) => toast(proposalApproved(p, v.on.length, p.actions.length), "ok"),
   );
-}
 
 /** Allow or Deny on any device of the owner (contract 3.5) */
 export function useDecide() {

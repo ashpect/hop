@@ -2,7 +2,8 @@
 // OnbReady), on one page with no rooms menu. The client already runs and the
 // hop folder is made, so there is no way back to step 2. Version 1 connects
 // Claude Code through the client; the other agents come later. "Open hop"
-// tells the client setting up is done, which it keeps, then goes home.
+// tells the client setting up is done, which it keeps, then goes home, where
+// "hop in six lines" shows this once (ui/SixLines.tsx).
 import { useState, type ReactNode } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -88,7 +89,7 @@ export function ReadyStep({ local }: { local: LocalStatus }) {
   const navigate = useNavigate();
   const done = useChange((_: void) => api.welcomeDone(), (s) => {
     qc.setQueryData(["local"], s);
-    navigate("/");
+    navigate("/", { state: { six: true } });
   });
   const agent = local.agents.find((a) => a.id === "claude-code" && a.connected);
   return (

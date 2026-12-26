@@ -199,7 +199,7 @@ export function LearnCustom() {
   if (!me) return null;
   return (
     <LearnPage title="Custom resources." line="Anything your agent can use, such as your calendar. You share one action, not your account."
-      end={<Link to="/resources?add=custom" className="btn btn-main">Add a custom resource</Link>}>
+      end={<Link to="/resources/add" className="btn btn-main">Add a custom resource</Link>}>
       <ol className="lsteps">
         <Step n={1} title="Tell your agent what to share.">
           <Said mark={<Avatar p={me} size={36} />} who="You, in Claude Code" words="Share my calendar through hop." />

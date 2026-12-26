@@ -57,9 +57,9 @@ describe("the learn pages", () => {
       });
     });
   });
-  it("custom resources end at the pop-up on Resources", () => {
+  it("custom resources end at Add resources", () => {
     const { html, words } = page(<LearnCustom />, maya, "/learn/custom");
     expect(words).toContain("You allow it, and Claude Code answers: Thursday 2 PM, Friday 11 AM. You’re always in control.");
-    expect(html).toContain('href="/resources?add=custom"');
+    expect(html).toContain('href="/resources/add"');
   });
 });

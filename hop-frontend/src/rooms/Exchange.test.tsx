@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ActivityItem, Grant, GrantRef } from "../api/types";
+import { renderPage } from "../lib/testPage";
 import { ExchangePage } from "./Exchange";
 
 const dev = { username: "dev", name: "Dev Mehta" };
@@ -61,5 +62,15 @@ describe("the exchange page's access line", () => {
   it("says can no longer only when the person holds no live grant for that action", () => {
     expect(accessLine(read(ref(1, false, 30)), [grant(3, "ask", 50)])).toBe("Dev Mehta can no longer read your project-atlas Ended Set a rule");
     expect(accessLine(read(ref(1, false, 30)), [])).toBe("Dev Mehta can no longer read your project-atlas Ended Set a rule");
+  });
+});
+
+describe("the exchange page's heading", () => {
+  const heading = (i: ActivityItem) =>
+    renderPage(<ExchangePage />, { kind: "standalone" }, [[["activity", { side: "all", id: i.id }], { items: [i] }]], `/activity/${i.id}`, "/activity/:id").html.match(/<h1[^>]*>(.*?)<\/h1>/)![1];
+  it("calls it by what came with it, so an ask of a custom resource is a question", () => {
+    expect(heading({ ...read(null), action: "ask about a file", inputs: { question: "When is it due?" } })).toBe("Dev Mehta’s question.");
+    expect(heading({ ...read(null), action: "write", inputs: { instruction: "Add March." } })).toBe("Dev Mehta’s instruction.");
+    expect(heading(read(null))).toBe("Dev Mehta’s request.");
   });
 });

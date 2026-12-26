@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearSession, setSession } from "../lib/auth";
 import { api, query } from "./index";
 
-type Call = { url: string; method: string; body: unknown; auth: string | null; door: string | null };
+type Call = { url: string; method: string; body: unknown; auth: string | null; door: string | null; keepalive?: boolean };
 let calls: Call[] = [];
 
 function answer(status = 200, body = "{}") {
@@ -12,7 +12,7 @@ function answer(status = 200, body = "{}") {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const headers = init.headers as Record<string, string>;
     calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(init.body as string) : undefined,
-      auth: headers.Authorization ?? null, door: headers["X-Hop-Door"] ?? null });
+      auth: headers.Authorization ?? null, door: headers["X-Hop-Door"] ?? null, keepalive: init.keepalive });
     return new Response(body, { status });
   });
 }
@@ -32,8 +32,13 @@ describe("the paths of contract part 3", () => {
     answer(200, '{"proposal":{}}');
     await api.proposal("c2a7 f1");
     expect(last()).toMatchObject({ url: "/api/v1/proposals/detail?id=c2a7%20f1", method: "GET" });
-    await api.decideProposal("c2a7", "approve");
-    expect(last()).toMatchObject({ url: "/api/v1/proposals/decide", method: "POST", body: { proposal_id: "c2a7", answer: "approve" } });
+    await api.decideProposal("c2a7", "approve", ["find a free slot"]);
+    expect(last()).toMatchObject({ url: "/api/v1/proposals/decide", method: "POST", body: { proposal_id: "c2a7", answer: "approve", on: ["find a free slot"] } });
+    await api.decideProposal("c2a7", "deny");
+    expect(last().body).toEqual({ proposal_id: "c2a7", answer: "deny" }); // on goes with approve only
+    expect(last().keepalive).toBe(true); // sent also as the page is left
+    await api.proposal("c2a7");
+    expect(last().keepalive).toBeUndefined();
   });
   it("lists and revokes grants (3.6)", async () => {
     answer();
@@ -158,6 +163,21 @@ describe("the paths of contract part 3", () => {
     expect(last()).toMatchObject({ url: "/local/v1/copy", method: "POST", body: { folder: "/Users/maya/code/project-atlas" } });
     answer(400, "That folder is linked already.");
     await expect(api.linkFolder("/Users/maya/code/project-atlas")).rejects.toMatchObject({ message: "That folder is linked already.", status: 400 });
+  });
+  it("reads, adds and suggests the apps of Claude Code, and hands it a text, at the door", async () => {
+    answer(200, '{"integrations":[]}');
+    await api.integrations();
+    expect(last()).toMatchObject({ url: "/local/v1/integrations", method: "GET" });
+    await api.addIntegration("google-calendar", ["find a free slot"], "maya@example.com");
+    expect(last()).toMatchObject({ url: "/local/v1/integrations/add", method: "POST", body: { id: "google-calendar", on: ["find a free slot"], value: "maya@example.com" } });
+    await api.suggestActions("notion");
+    expect(last()).toMatchObject({ url: "/local/v1/integrations/suggest", method: "POST", body: { id: "notion" } });
+    await api.stopSuggesting("notion");
+    expect(last()).toMatchObject({ url: "/local/v1/integrations/suggest/stop", method: "POST", body: { id: "notion" } });
+    await api.clearWords("my list", "A change of Notion, which has: read");
+    expect(last()).toMatchObject({ url: "/local/v1/claude/clear", method: "POST", body: { words: "my list", about: "A change of Notion, which has: read" } });
+    await api.openClaude("Set up a custom resource in hop: my list.");
+    expect(last()).toMatchObject({ url: "/local/v1/claude/open", method: "POST", body: { text: "Set up a custom resource in hop: my list." } });
   });
   it("sets the Hop app up, signs this Mac out, and moves the hop folder at the door", async () => {
     answer();

@@ -1,14 +1,13 @@
 // Resources (hop-design.md 6.3, 02-resources.md): what the owner shares, and
 // what could be shared, at a glance. Tabs On, Off and All, one search, "Add
-// resource", and "Add a custom resource", a pop-up (design: CustomAdd) that
-// /resources?add=custom opens: it says what to tell Claude Code, which sets the
-// resource up. Grouped by device, the current device first; custom
+// resources", which is a screen of its own (AddResources.tsx), and "Add a file
+// or folder". Grouped by device, the current device first; custom
 // resources first, then one "Files" row per device that opens and closes,
 // four files at a time. No switches in the list: a row opens the resource.
-// In the Hop app "Add resource" offers two ways (linked folders contract 4):
-// copy a folder into the hop folder, or link one where it is.
+// In the Hop app "Add a file or folder" offers two ways (linked folders
+// contract 4): copy a folder into the hop folder, or link one where it is.
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { errorText } from "../api/http";
@@ -19,10 +18,10 @@ import { filesRow, groupByDevice, hasMore, isLinked, isOn, placeOf, shownFiles, 
 import { folderName, homeWords } from "../lib/server";
 import { ago } from "../lib/time";
 import { useNow } from "../lib/useTick";
-import { deviceState, reachable, setUpSentence, upperFirst } from "../lib/words";
+import { deviceState, reachable, upperFirst } from "../lib/words";
 import { toast } from "../components/Toast";
 import { Dot, Icon, Thing } from "../ui/marks";
-import { Empty, Failed, Heading, LinkButton, MainButton, SecondButton } from "../ui/parts";
+import { Empty, Failed, Heading, LinkButton, SecondButton } from "../ui/parts";
 
 const TABS: [View, string][] = [["on", "On"], ["off", "Off"], ["all", "All"]];
 
@@ -77,68 +76,10 @@ function Row({ r, view, now, inner, place }: { r: Resource; view: View; now: num
   );
 }
 
-const IDEAS: [string, string][] = [
-  ["Calendar", "My calendar, so people can find a free slot"],
-  ["Reminders", "My reminders, so people can see what is due today"],
-  ["Cab status", "My cab app, so people can see where my ride is"],
-];
-
-/** Add a custom resource: a real dialog, and a pointer (decision D-11 of the
-    custom resources build). It starts no run and sends nothing: it says the
-    sentence to tell Claude Code, which sets the resource up and sends it to
-    Home. The ideas fill the field. Escape and Close close it, and focus
-    goes back. What Copy did is said inside the dialog: a toast would sit under
-    its backdrop, where a screen reader does not reach while it is open.
-    claudeOff: this Mac's door says Claude Code is not connected. */
-function CustomAdd({ onClose, claudeOff }: { onClose: () => void; claudeOff: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [what, setWhat] = useState("");
-  const [copied, setCopied] = useState("");
-  const put = (text: string) => {
-    setWhat(text);
-    setCopied(""); // what was copied is no longer the sentence shown
-  };
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-  }, []);
-  const say = setUpSentence(what, IDEAS[0][1]);
-  const byHand = () => setCopied("Copy it by hand: select the sentence above.");
-  const copy = () => navigator.clipboard?.writeText(say).then(() => setCopied("Copied. Paste it in Claude Code."), byHand) ?? byHand();
-  return (
-    <dialog ref={ref} className="pop" aria-labelledby="pop-h" onClose={onClose}>
-      <div className="step-top">
-        <h2 id="pop-h">Add a custom resource.</h2>
-        <p className="lede">A resource can be anything, go wild.<br />Claude Code sets it up, and you approve it.</p>
-      </div>
-      <div className="pop-field">
-        <label className="field-label" htmlFor="pop-what">What do you want to share?</label>
-        <textarea id="pop-what" className="input" rows={2} placeholder={IDEAS[0][1]} value={what} onChange={(e) => put(e.target.value)} />
-        <div className="chips">
-          {IDEAS.map(([idea, text]) => <SecondButton key={idea} className="small-btn" onClick={() => put(text)}>{idea}</SecondButton>)}
-        </div>
-      </div>
-      <div className="pop-field">
-        <span className="field-label">Say this in Claude Code</span>
-        <p className="say-quote">“{say}”</p>
-        <p className="lede">When it is ready, it waits on Home for you to approve.</p>
-      </div>
-      {claudeOff && <p className="say-amber">Claude Code is not connected to hop on this Mac. Connect it first, on this Mac’s page in Devices.</p>}
-      <div className="step-acts">
-        <MainButton onClick={copy}>Copy</MainButton>
-        <button type="button" className="btn-quiet big" onClick={() => ref.current?.close()}>Close</button>
-        <span role="status" className="small-meta">{copied}</span>
-        <Link to="/learn/custom" className="link small end">{Icon.info(17)}How it works</Link>
-      </div>
-    </dialog>
-  );
-}
-
-/** Add resource in the Hop app (design: linked folders, board 1): a card over
-    the page, as Add a custom resource is, with the two ways as two real
-    buttons, each opening the Mac's folder panel, and the door's sentence
-    under them when it refuses. Escape and Close close it. hop is the hop
-    folder's name. */
+/** Add a file or folder in the Hop app (design: linked folders, board 1): a card
+    over the page, with the two ways as two real buttons, each opening the
+    Mac's folder panel, and the door's sentence under them when it refuses.
+    Escape and Close close it. hop is the hop folder's name. */
 export function AddWays({ hop, busy, err, choose, onClose }: { hop: string; busy: boolean; err: string; choose: (how: "copy" | "link") => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -179,14 +120,14 @@ export function Resources() {
   const [q, setQ] = useState("");
   const [more, setMore] = useState<Record<string, boolean>>({});
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const [params, setParams] = useSearchParams();
-  // "Add resource" opens the hop folder and says where it is (02 open point 5).
+  const [params] = useSearchParams();
+  // "Add a file or folder" opens the hop folder and says where it is (02 open point 5).
   const add = useChange(
     async () => (hasDoor(mode) ? api.openFolder() : null),
     () => toast(`Drop a file or a folder into ${local ? homeWords(local.hop_folder) : "the hop folder on your Mac"}. It shows here with every action on.`, "ok"),
   );
   const open = useChange((_: void) => api.openFolder());
-  // In the Hop app, Add resource opens the two ways instead; closed by default.
+  // In the Hop app it opens the two ways instead; closed by default.
   const qc = useQueryClient();
   const shellHere = hasShell();
   const addBtn = useRef<HTMLButtonElement>(null);
@@ -217,6 +158,7 @@ export function Resources() {
     }
     setBusy(false);
   };
+  if (params.get("add") === "custom") return <Navigate to="/resources/add" replace />; // the address of the old pop-up
   if (resources.error) return <Failed error={resources.error} />;
   if (!list) return null;
 
@@ -248,12 +190,11 @@ export function Resources() {
               {Icon.search()}
               <input type="search" aria-label="Find a resource or a file" placeholder="Find a resource or a file" value={q} onChange={(e) => setQ(e.target.value)} />
             </label>
-            <MainButton ref={addBtn} style={{ padding: "0 20px 0 16px", gap: 8 }} disabled={add.isPending}
-              aria-haspopup={shellHere ? "dialog" : undefined}
+            <Link to="/resources/add" className="btn btn-main plus-btn">{Icon.plus()}Add resources</Link>
+            <SecondButton ref={addBtn} disabled={add.isPending} aria-haspopup={shellHere ? "dialog" : undefined}
               onClick={() => (shellHere ? openWays() : add.mutate(undefined))}>
-              {Icon.plus()}Add resource
-            </MainButton>
-            <SecondButton onClick={() => setParams({ add: "custom" })}>Add a custom resource</SecondButton>
+              Add a file or folder
+            </SecondButton>
           </div>
         </div>
         {groups.length > 0 && (
@@ -341,10 +282,6 @@ export function Resources() {
         ))}
 
       {adding && <AddWays hop={hop} busy={busy} err={addErr} choose={(how) => void choose(how, hop)} onClose={close} />}
-      {params.get("add") === "custom" && (
-        <CustomAdd onClose={() => setParams({}, { replace: true })} claudeOff={!!local && !local.agents.some((a) => a.id === "claude-code" && a.connected)} />
-      )}
-
       <p className="legend">
         <span><span aria-hidden="true" className="dot s7" />Actively shared</span>
         <span><span aria-hidden="true" className="dot s7 can" />Can be requested</span>

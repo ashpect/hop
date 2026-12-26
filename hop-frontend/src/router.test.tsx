@@ -80,3 +80,11 @@ describe("the page of an agent's request", () => {
     expect(words).toContain("Claude Code is requesting to add Notion");
   });
 });
+
+describe("Add resources", () => {
+  it("is /resources/add, inside the rooms, and not a resource's page", () => {
+    const { words, html } = renderPage(<AppRoutes />, { kind: "fixtures" }, [], "/resources/add");
+    expect(html).toContain('<a class="room" aria-current="page" href="/resources"');
+    expect(words).toContain("Add resources. A resource is something you share");
+  });
+});

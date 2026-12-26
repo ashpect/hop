@@ -1,8 +1,8 @@
 // A resource's page (hop-design.md 6.3, 02-resources.md "A resource's page"):
 // what others may do, each action with its switch; who holds what, with the
 // time left and Revoke; and the last things that happened on it. A custom
-// resource that an approved proposal defines shows each action as it was
-// approved: its prompt, read only, and the exact call, folded (custom
+// resource that an approved proposal defines has one line for each action, and
+// behind a closed "Prompt" all of it as it was approved, read only (custom
 // resources contract 7.5); a change that waits says so, with Review. One with
 // no setup shows what the server has: what each action needs and gives back.
 // A linked folder (linked folders contract 4) has read and ask, a Write row
@@ -106,7 +106,7 @@ export function ResourcePage() {
                   </div>
                   <div className="act-body">
                     {r.kind === "custom" ? (
-                      <CustomAction a={a} s={setup?.actions.find((x) => x.name === a.name)} server={setup?.server_words} callOpen={false} />
+                      <CustomAction a={a} s={setup?.actions.find((x) => x.name === a.name)} server={setup?.server_words} />
                     ) : <p>{(linked ? LINKED_ACTION_WORDS : FILE_ACTION_WORDS)[a.name] ?? a.gives_words}</p>}
                   </div>
                 </div>
