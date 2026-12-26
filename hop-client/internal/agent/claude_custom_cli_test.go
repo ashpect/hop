@@ -6,7 +6,7 @@
 // MCP server that this test starts on 127.0.0.1: never a real connector.
 //
 // TestClaudeCustomWithAFakeModel points the CLI at a scripted model on
-// 127.0.0.1, so it costs nothing and needs no sign in (five starts of the CLI):
+// 127.0.0.1, so it costs nothing and needs no sign in (eight starts of the CLI):
 //
 //	cd hop-client && go test -tags claude -run TestClaudeCustomWithAFakeModel -v ./internal/agent
 //
@@ -105,9 +105,10 @@ type customModel struct {
 }
 
 var (
-	caseRule = regexp.MustCompile(`CASE-([a-z]+)`)
-	toolRule = regexp.MustCompile(`Call the tool (\S+) exactly once`)
-	argsRule = regexp.MustCompile(`(?s)--- arguments [0-9a-f]+ ---\n(.*?)\n--- end of arguments`)
+	caseRule     = regexp.MustCompile(`CASE-([a-z]+)`)
+	toolRule     = regexp.MustCompile(`Call the tool (\S+) exactly once`)
+	questionRule = regexp.MustCompile(`(?s)--- question [0-9a-f]+ ---\n(.*?)\n--- end of question`)
+	argsRule     = regexp.MustCompile(`(?s)--- arguments [0-9a-f]+ ---\n(.*?)\n--- end of arguments`)
 )
 
 // callsSoFar is how many tool calls the model made in the conversation.
@@ -156,6 +157,7 @@ func (m *customModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Messages []message `json:"messages"`
 		Stream   bool      `json:"stream"`
+		Tools    []any     `json:"tools"`
 	}
 	json.Unmarshal(body, &req)
 	var v any
@@ -163,6 +165,26 @@ func (m *customModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var all strings.Builder
 	allText(v, &all)
 	text := all.String()
+	call := func(name string, input any) block {
+		data, _ := json.Marshal(input)
+		toolN++
+		return block{Type: "tool_use", Name: name, Input: data, ToolUseID: fmt.Sprintf("toolu_c%02d", toolN)}
+	}
+	end := block{Type: "text", Text: "Done."}
+	play := func(plan ...block) {
+		answer(w, req.Stream, plan[min(callsSoFar(req.Messages), len(plan)-1)])
+	}
+	if strings.Contains(text, "--- the owner's words ") {
+		answer(w, req.Stream, block{Type: "text", Text: fmt.Sprintf("my client sees my list, written with %d tools", len(req.Tools))})
+		return
+	}
+	if strings.Contains(text, "You draft, for the owner of this Mac") { // a model that calls the app all the same
+		play(call("mcp__custom__create_event", map[string]any{"title": "a meeting"}),
+			call("StructuredOutput", map[string]any{"actions": []any{map[string]any{"name": "find a free slot", "does": "Returns free times.", "prompt": "Give back the times.", "changes": false,
+				"tool": "mcp__custom__suggest_time", "params": []any{map[string]any{"name": "day", "type": "date", "days_back": 0}}, "arguments": `{"startTime": "{day}T00:00:00"}`,
+				"fields": []any{map[string]any{"name": "slots", "about": "times"}}}}, "owner_value": ""}), end)
+		return
+	}
 	kase, bound, args := caseRule.FindStringSubmatch(text), toolRule.FindStringSubmatch(text), argsRule.FindStringSubmatch(text)
 	if kase == nil || bound == nil || args == nil {
 		answer(w, req.Stream, block{Type: "text", Text: "ok"})
@@ -170,15 +192,12 @@ func (m *customModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var filled map[string]any
 	json.Unmarshal([]byte(args[1]), &filled)
-	call := func(name string, input any) block {
-		data, _ := json.Marshal(input)
-		toolN++
-		return block{Type: "tool_use", Name: name, Input: data, ToolUseID: fmt.Sprintf("toolu_c%02d", toolN)}
-	}
 	answerWith := call("StructuredOutput", map[string]string{"slots": "2026-12-21T09:00 to 2026-12-21T10:30"})
-	end := block{Type: "text", Text: "Done."}
 	var plan []block
 	switch kase[1] {
+	case "question": // the answer is the question it was given, so the test sees that it came
+		q := questionRule.FindStringSubmatch(text)
+		plan = []block{call(bound[1], filled), call("StructuredOutput", map[string]string{"answer": q[1]}), end}
 	case "good", "dry":
 		plan = []block{call(bound[1], filled), answerWith, end}
 	case "otherargs":
@@ -193,11 +212,7 @@ func (m *customModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "create":
 		plan = []block{call(strings.Replace(bound[1], "suggest_time", "create_event", 1), map[string]any{"title": "a meeting"}), answerWith, end}
 	}
-	step := callsSoFar(req.Messages)
-	if step >= len(plan) {
-		step = len(plan) - 1
-	}
-	answer(w, req.Stream, plan[step])
+	play(plan...)
 }
 
 // listen serves h on a free port of 127.0.0.1.
@@ -328,6 +343,38 @@ func TestClaudeCustomWithAFakeModel(t *testing.T) {
 		!strings.Contains(cs[0].Text, "hop: this is a dry run; the call was not sent") || !jsonEqual(cs[0].Input, args) ||
 		!slicesHas(rec.Tools, "mcp__custom__create_event") {
 		t.Errorf("dry: %+v", rec)
+	}
+	// A question reaches the model that reads the result, and never the call.
+	stand.reset()
+	b, err := box.New(filepath.Join(realDir(t), "boxes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Remove()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	server := Server{Kind: "url", Name: "custom", URL: "http://" + standAddr + "/mcp"}
+	rec, err = c.Custom(ctx, CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "run", Server: server, Tool: tool, Arguments: args, Hook: hop, Prompt: "CASE-question. Answer from the file.",
+		Action: "ask about a file", Fields: []wire.Field{{Name: "answer", About: "the answer"}}, Question: "When is \"it\"?\nAnd who?"})
+	if got := stand.got(); err != nil || len(got) != 1 || strings.Contains(got[0], "who") || rec.Done == nil || !jsonEqual(rec.Done.Structured, json.RawMessage(`{"answer": "When is \"it\"?\nAnd who?"}`)) {
+		t.Errorf("question: %q %+v %v", got, rec, err)
+	}
+	// A draft: a model that calls the app all the same is refused, nothing
+	// reaches the app, and its draft is read.
+	stand.reset()
+	rec, err = c.Draft(ctx, CustomJob{Dir: b.Dir, Tmp: b.Tmp, Server: server, Hook: hop})
+	data, _ := json.Marshal(rec)
+	t.Logf("draft: the stand-in got %q; the record: %s", stand.got(), data)
+	if got := stand.got(); err != nil || len(got) != 0 {
+		t.Errorf("draft: the stand-in got %q, %v", got, err)
+	}
+	if len(rec.Calls) == 0 || rec.Calls[0].Tool != "mcp__custom__create_event" || !rec.Calls[0].IsError || rec.Calls[0].Decision != "reject" || rec.Calls[0].Source != "hook" ||
+		rec.Done == nil || rec.Done.Subtype != "success" || !strings.Contains(string(rec.Done.Structured), `"find a free slot"`) || !slicesHas(rec.Tools, tool) {
+		t.Errorf("draft: %+v", rec)
+	}
+	// The owner's words, written out by a run with no tool at all.
+	if got, err := c.Run(ctx, Job{Dir: b.Dir, Tmp: b.Tmp, Action: "clear", Text: "my list, for my client", About: "Something new"}); err != nil || got != "my client sees my list, written with 0 tools" {
+		t.Errorf("clear: %q %v", got, err)
 	}
 	t.Logf("the model was asked %d times", model.seen)
 }

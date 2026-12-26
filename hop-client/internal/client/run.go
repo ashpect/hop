@@ -254,6 +254,12 @@ func (c *claudeAgent) Custom(ctx context.Context, j agent.CustomJob) (agent.Reco
 	return cl.Custom(ctx, j)
 }
 
+// Draft is a run that suggests actions, with the same hook.
+func (c *claudeAgent) Draft(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
+	j.Mode = "draft"
+	return c.Custom(ctx, j)
+}
+
 func (c *claudeAgent) Servers(ctx context.Context, dir, tmp string) ([]agent.ServerState, error) {
 	cl, err := c.claude()
 	if err != nil {

@@ -13,18 +13,27 @@ import (
 // Fake is the agent for tests: it answers from a script (docs/internals.md,
 // part 8.2). It is used only when HOP_FAKE_AGENT names the script.
 type Fake struct {
-	Answers    []FakeAnswer  `json:"answers"`
-	Connectors []ServerState `json:"connectors"` // what Servers gives
-	Listing    float64       `json:"listing_seconds"`
-	Email      string        `json:"account"` // what Account gives
-	CustomRuns []FakeCustom  `json:"custom"`  // how custom runs end
+	Answers    []FakeAnswer         `json:"answers"`
+	Connectors []ServerState        `json:"connectors"` // what Servers gives
+	Listing    float64              `json:"listing_seconds"`
+	Email      string               `json:"account"` // what Account gives
+	CustomRuns []FakeCustom         `json:"custom"`  // how custom runs end
+	Drafts     map[string]FakeDraft `json:"draft"`   // what a run that drafts actions gives, by the connector's shown name
+	Clear      *FakeAnswer          `json:"clear"`   // what a clear gives; a script without it fails
+}
+
+// FakeDraft is how a run that drafts actions ends.
+type FakeDraft struct {
+	Answer       json.RawMessage `json:"answer"` // {"actions": [...]}, as the model gives it
+	Called       string          `json:"called"` // a tool that was called and not refused
+	SleepSeconds float64         `json:"sleep_seconds"`
 }
 
 // FakeCustom is how a custom run or dry run ends: the first whose "when"
 // occurs in the job's prompt or action name.
 type FakeCustom struct {
 	When         string            `json:"when"`
-	Fields       map[string]string `json:"fields"`      // a run's answer; default "fake <name>" for each field
+	Fields       map[string]string `json:"fields"`      // a run's answer; default "fake <name>" for each field; a question's one field is answer
 	Result       json.RawMessage   `json:"result"`      // what a run's tool gives back; default {"ok": true}
 	OtherTools   []string          `json:"other_tools"` // a dry run's other tools of the server, by their own names
 	DryArgs      json.RawMessage   `json:"dry_args"`    // what a dry run's call carries; default the job's arguments
@@ -59,6 +68,12 @@ func LoadFake(path string) (*Fake, error) {
 // Run answers or writes as the first script line whose "when" occurs in the
 // question or instruction says, inside the same box a real agent would get.
 func (f *Fake) Run(ctx context.Context, j Job) (string, error) {
+	if j.Action == "clear" {
+		if f.Clear == nil || f.Clear.Fail {
+			return "", errors.New("the fake agent's script has no clear, or one that fails")
+		}
+		return f.Clear.Text, sleep(ctx, f.Clear.SleepSeconds)
+	}
 	var a *FakeAnswer
 	for i := range f.Answers {
 		if strings.Contains(strings.ToLower(j.Text), strings.ToLower(f.Answers[i].When)) {
@@ -66,11 +81,9 @@ func (f *Fake) Run(ctx context.Context, j Job) (string, error) {
 			break
 		}
 	}
-	if a != nil && a.SleepSeconds > 0 {
-		select {
-		case <-time.After(time.Duration(a.SleepSeconds * float64(time.Second))):
-		case <-ctx.Done():
-			return "", ctx.Err()
+	if a != nil {
+		if err := sleep(ctx, a.SleepSeconds); err != nil {
+			return "", err
 		}
 	}
 	if a != nil && a.Fail {
@@ -122,12 +135,8 @@ func (f *Fake) Custom(ctx context.Context, j CustomJob) (Record, error) {
 			break
 		}
 	}
-	if fc.SleepSeconds > 0 {
-		select {
-		case <-time.After(time.Duration(fc.SleepSeconds * float64(time.Second))):
-		case <-ctx.Done():
-			return Record{}, ctx.Err()
-		}
+	if err := sleep(ctx, fc.SleepSeconds); err != nil {
+		return Record{}, err
 	}
 	if j.Mode != "run" && j.Mode != "dry" {
 		return Record{}, errors.New("the fake agent runs only a run or a dry run")
@@ -168,12 +177,45 @@ func (f *Fake) Custom(ctx context.Context, j CustomJob) (Record, error) {
 	return rec, nil
 }
 
+// Draft gives the script's draft for the connector, with the tools it names
+// as the ones the run had. It starts nothing.
+func (f *Fake) Draft(ctx context.Context, j CustomJob) (Record, error) {
+	fd, ok := f.Drafts[j.Server.Name]
+	if !ok {
+		return Record{}, errors.New("the fake agent's script has no draft for " + j.Server.Name)
+	}
+	if err := sleep(ctx, fd.SleepSeconds); err != nil {
+		return Record{}, err
+	}
+	rec := Record{Started: true, Servers: []ServerState{{j.Server.Name, "connected"}}, Tools: []string{"StructuredOutput"}}
+	var answer struct{ Actions []struct{ Tool string } }
+	json.Unmarshal(fd.Answer, &answer)
+	for _, a := range answer.Actions {
+		rec.Tools = append(rec.Tools, a.Tool)
+	}
+	if j.Init != nil && !j.Init(rec) {
+		return rec, nil
+	}
+	if fd.Called != "" {
+		rec.Calls = []Call{{Tool: fd.Called, Input: json.RawMessage(`{}`), Answered: true, Text: `{"ok": true}`}}
+	}
+	rec.Done = &Done{Subtype: "success", Structured: fd.Answer}
+	return rec, nil
+}
+
+func sleep(ctx context.Context, seconds float64) error {
+	select {
+	case <-time.After(time.Duration(seconds * float64(time.Second))):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Servers gives the script's connectors.
 func (f *Fake) Servers(ctx context.Context, dir, tmp string) ([]ServerState, error) {
-	select {
-	case <-time.After(time.Duration(f.Listing * float64(time.Second))):
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if err := sleep(ctx, f.Listing); err != nil {
+		return nil, err
 	}
 	return f.Connectors, nil
 }

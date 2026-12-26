@@ -237,7 +237,7 @@ func TestClaudeCLIWithAFakeModel(t *testing.T) {
 	if action == "" {
 		action = "ask"
 	}
-	b, err := box.New(realDir(t))
+	b, err := box.New(filepath.Join(realDir(t), "boxes"))
 	if err != nil {
 		t.Fatal(err)
 	}

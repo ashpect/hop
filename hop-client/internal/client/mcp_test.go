@@ -177,12 +177,12 @@ func refusal(reason string) string {
 }
 
 const (
-	addedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to add Calendar" on Home, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, every action is on: their connections can request it, and nothing is given until the owner allows it.
+	addedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to add Calendar" on Home and in Add resources, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, the actions they pick are on: their connections can request them, and nothing is given until the owner allows it.
 The dry run tried each action on this Mac with sample values, and stopped each call before it was sent.
-Tell the owner it waits for them on Home.`
-	changedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to change Calendar" on Home, on every device and on the web. Calendar keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.
+Tell the owner it waits for them on Home and in Add resources.`
+	changedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to change Calendar" on Home and in Add resources, on every device and on the web. Calendar keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.
 The dry run tried each action on this Mac with sample values, and stopped each call before it was sent.
-Tell the owner it waits for them on Home.`
+Tell the owner it waits for them on Home and in Add resources.`
 	takesThePlace = " It takes the place of the one that was waiting."
 )
 
@@ -245,26 +245,29 @@ func TestMCP_ToolsList(t *testing.T) {
 	if propose["name"] != "hop_propose_resource" || list["name"] != "hop_device_resources" {
 		t.Fatalf("names: %v %v", propose["name"], list["name"])
 	}
-	const proposeWords = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner on Home; nothing is shared until they approve it there. Once approved, its actions are on: the owner's connections can request them, and nothing is given until the owner allows it.
+	const proposeWords = `Sets up a custom resource on hop for the owner of this Mac: something live, such as their calendar, that other people's agents may then request one narrow action of, only as far as the owner allows. hop shows your draft to the owner on Home and in Add resources; nothing is shared until they approve it there. Once approved, the actions the owner picks are on: the owner's connections can request them, and nothing is given until the owner allows it.
 
 Before you call this, talk with the owner: what to share, which actions, and for each what the asker sends and what comes back. Prefer narrow actions ("find a free slot", not "read my calendar"). Then call this tool once with the whole draft.
 
 The draft:
 - name: what the owner calls the resource, such as "Calendar".
 - replaces: leave it out for a new resource. To change one, give its name (see hop_device_resources) and send the whole new draft. The old one keeps working until the owner approves; then the new one takes its place.
-- server: where the tools are. {"kind": "connector"} for a claude.ai connector of this Claude Code (its tools are named mcp__claude_ai_<connector>__<tool>), or {"kind": "url", "url": "https://..."} for an MCP server at an https address that needs no sign in. Servers from your own Claude Code settings are not taken yet.
+- server: where the tools are. {"kind": "connector"} for a claude.ai connector of this Claude Code (its tools are named mcp__claude_ai_<connector>__<tool>), or {"kind": "url", "url": "https://..."} for an MCP server at an https address that needs no sign in. When the connector's tools are named with an id, as in the Claude desktop app (mcp__<id>__<tool>), give its name as the owner knows it too, {"kind": "connector", "name": "Google Calendar"}, and hop finds it by that. Servers from your own Claude Code settings are not taken yet.
 - actions: 1 to 8. Each action is exactly one call of one tool of that server, and nothing else:
   - name: lower case words that start with a verb, such as "find a free slot".
-  - prompt: what the model that runs the action is told, in the owner's words: what to give back, and what never to give back. The owner reads it before approving.
-  - changes: true if the call changes anything (creates, sends, deletes, books), else false. The owner sees it.
+  - does: what it does, in one line of plain technical words of at most 160 characters, such as "Returns available time slots for a given date and duration." The owner reads it on the card.
+  - prompt: what the model that runs the action is told, in the owner's words: what to give back, and what never to give back. The owner can open it before approving.
+  - changes: true if the call changes anything (creates, sends, deletes, books), else false. The owner sees it, and such an action is not picked at first.
+  - effect: only with changes true: what people the owner allows can do, in at most 100 characters that complete "people you allow can ...", such as "put events in your calendar".
+  - question: true for an action that answers a question in the asker's own words, such as "ask about a file". The call is the same each time, the question goes only to the model that reads what comes back, and one text is given back: params is [] and fields is left out. Leave it out for any other action.
   - tool: for a connector, the tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time; for a url server, the tool's own name.
-  - params: what the asker sends, [] for nothing. Each is {"name", "type"}: type date, number, or one_of with "choices" (1 to 20). No free text: a value could carry instructions. A date may have days_back and days_ahead (from today; default 0 and 60). A number may have least and most (default 0 and 1000000).
+  - params: what the asker sends, [] for nothing. Each is {"name", "type"}: type date, number, or one_of with "choices" (1 to 20). No free text: a value could carry instructions, so words of the asker are only taken as a question. A date may have days_back and days_ahead (from today; default 0 and 60). A number may have least and most (default 0 and 1000000).
   - arguments: the tool's arguments as one JSON object, exactly as the call must carry them. Write fixed values as they are. Put a param's value inside a string with {name}; a date shifted by whole days with {name+1} or {name-1}; a number as a JSON number with a string that is only "{name:number}" (for a number param, or a one_of whose choices are all numbers). {{ and }} write a brace. Every param must be used. hop fills the arguments itself for each request: the model never chooses them.
   - fields: what comes back, 1 to 12, each {"name", "about"}, such as {"name": "slots", "about": "a list of start and end times"}. Each comes back as text.
 
-Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times"}]}]}
+Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "does": "Returns available time slots for a given date and duration.", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times"}]}]}
 
-hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home on every device and on the web.`
+hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home and in Add resources, on every device and on the web.`
 	const listWords = `Lists the custom resources this Mac has on hop: each with its state (live, waiting for the owner, or live with a change waiting) and its whole draft as hop_propose_resource takes it. Call it before you change one: send the whole new draft with replaces set to its name.`
 	if propose["description"] != proposeWords {
 		t.Errorf("hop_propose_resource's description differs")
@@ -276,7 +279,7 @@ hop checks the draft, then tries each action on this Mac with sample values: the
 	props := schema["properties"].(map[string]any)
 	action := props["actions"].(map[string]any)["items"].(map[string]any)
 	if schema["additionalProperties"] != false || fmt.Sprint(schema["required"]) != "[name server actions]" ||
-		fmt.Sprint(action["required"]) != "[name prompt changes tool params arguments fields]" ||
+		fmt.Sprint(action["required"]) != "[name does prompt changes tool params arguments]" ||
 		action["properties"].(map[string]any)["name"].(map[string]any)["pattern"] != `^[a-z][a-z0-9 '-]{0,63}$` {
 		t.Errorf("the schema: %v", schema)
 	}
@@ -373,7 +376,7 @@ func TestMCP_ProposeRefusedAndAccepted(t *testing.T) {
 	// The server keeps it and answers 502: not confirmed, kept, and its approval makes it live.
 	m.f.set(func() { m.f.proposalStatus = 502 })
 	text, isErr := m.propose(replacing(calendarDraft, "Calendar", "Find the free times, version five."))
-	if isErr || text != `hop could not confirm that the hop server got this. If "Claude Code is requesting to change Calendar" shows on Home, it is there; if not, it is dropped in a few minutes and you can call hop_propose_resource again.` {
+	if isErr || text != `hop could not confirm that the hop server got this. If "Claude Code is requesting to change Calendar" shows on Home and in Add resources, it is there; if not, it is dropped in a few minutes and you can call hop_propose_resource again.` {
 		t.Fatalf("502: %v %s", isErr, text)
 	}
 	fifth := m.lastProposal()

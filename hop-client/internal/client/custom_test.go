@@ -76,11 +76,28 @@ func TestDraft_EachRefusal(t *testing.T) {
 		return "this version of hop takes two kinds of MCP server: a claude.ai connector, named by its tools (mcp__claude_ai_<connector>__<tool>), " +
 			"or a server at an https address that needs no sign in. " + given + " is neither. Servers from your own Claude Code settings come later."
 	}
+	const byName = ` If it is a claude.ai connector, give its name as the owner knows it in server.name, such as "Google Calendar".`
 	cases := []struct {
 		name   string
 		change func(d *Draft)
 		want   string
 	}{
+		{"does too long", func(d *Draft) { d.Actions[0].Does = strings.Repeat("é", 161) }, "does of find a free slot must be one line of at most 160 characters."},
+		{"does of two lines", func(d *Draft) { d.Actions[0].Does = "a\nb" }, "does of find a free slot must be one line of at most 160 characters."},
+		{"effect too long", func(d *Draft) { d.Actions[0].Changes, d.Actions[0].Effect = true, strings.Repeat("é", 101) }, "effect of find a free slot must be one line of at most 100 characters."},
+		{"effect of two lines", func(d *Draft) { d.Actions[0].Changes, d.Actions[0].Effect = true, "a\nb" }, "effect of find a free slot must be one line of at most 100 characters."},
+		{"effect without changes", func(d *Draft) { d.Actions[0].Effect = "put events in your calendar" },
+			"find a free slot changes nothing, so it has no effect. Leave effect out, or set changes to true."},
+		{"a question with params", func(d *Draft) { d.Actions[0].Question, d.Actions[0].Fields = true, nil },
+			"find a free slot takes a question and gives text back, so its params are [] and it has no fields."},
+		{"a question with fields", func(d *Draft) { d.Actions[0].Question, d.Actions[0].Params = true, []DraftParam{} },
+			"find a free slot takes a question and gives text back, so its params are [] and it has no fields."},
+		{"a server name for a url", func(d *Draft) {
+			d.Server = DraftServer{Kind: "url", URL: "https://mcp.example.com/mcp", Name: "Calendar"}
+		}, "give a server name for kind connector only."},
+		{"the owner's value, which only hop's own drafts have", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"a": "{owner}", "b": "{day}{length}"}`)
+		}, "in the arguments of find a free slot, {owner} names no param. Its params are day and length."},
 		{"F1 empty", func(d *Draft) { d.Name = "" }, `the name must be 1 to 60 characters, with no "/".`},
 		{"F1 slash", func(d *Draft) { d.Name = "a/b" }, `the name must be 1 to 60 characters, with no "/".`},
 		{"F1 long", func(d *Draft) { d.Name = strings.Repeat("é", 61) }, `the name must be 1 to 60 characters, with no "/".`},
@@ -102,8 +119,8 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F7", func(d *Draft) { d.Actions = append(d.Actions, d.Actions[0]) }, `the action name "find a free slot" is used twice.`},
 		{"F8", func(d *Draft) { d.Actions[0].Prompt = "" }, "the prompt of find a free slot must be 1 to 2000 characters."},
 		{"F8 control", func(d *Draft) { d.Actions[0].Prompt = "a\x00b" }, "the prompt of find a free slot must be 1 to 2000 characters."},
-		{"F9", func(d *Draft) { d.Actions[0].Tool = "suggest_time" }, "the tool of find a free slot must be a tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time."},
-		{"N1 tool", func(d *Draft) { d.Actions[0].Tool = "mcp__github__create_issue" }, n1("mcp__github__create_issue")},
+		{"F9", func(d *Draft) { d.Actions[0].Tool = "suggest_time" }, "the tool of find a free slot must be a tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time." + byName},
+		{"N1 tool", func(d *Draft) { d.Actions[0].Tool = "mcp__github__create_issue" }, n1("mcp__github__create_issue") + byName},
 		{"F11", func(d *Draft) {
 			d.Server = DraftServer{Kind: "url", URL: "https://mcp.example.com/mcp"}
 			d.Actions[0].Tool = "suggest time"
@@ -188,6 +205,52 @@ func TestDraft_EachRefusal(t *testing.T) {
 	}
 	if _, problem := decodeDraft(json.RawMessage(`{"name": "x", "colour": "red"}`)); problem != `the draft is not the JSON this tool takes: json: unknown field "colour".` {
 		t.Errorf("an unknown key: %s", problem)
+	}
+}
+
+// The Claude desktop app names a connector's tools with an id: with the
+// connector's name in the draft, hop finds it all the same.
+func TestDraft_ToolsNamedWithAnID(t *testing.T) {
+	for given, want := range map[string]string{
+		"mcp__9d723843-d409-446e-99fa-89a437d36eed__suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
+		"suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
+		"mcp__claude_ai_Google_Calendar__suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
+	} {
+		for _, name := range []string{"Google Calendar", " claude.ai Google Calendar "} {
+			raw := strings.Replace(calendarDraft, `{"kind": "connector"}`, `{"kind": "connector", "name": "`+name+`"}`, 1)
+			d := draftOf(t, strings.Replace(raw, "mcp__claude_ai_Google_Calendar__suggest_time", given, 1))
+			if problem := checkDraft(&d); d.Actions[0].Tool != want || problem != "" {
+				t.Errorf("%s of %q: %s %s", given, name, d.Actions[0].Tool, problem)
+			}
+		}
+	}
+	// as Claude Code writes a name with two signs in a row, or one at an end
+	for name, want := range map[string]string{"Notion (2)": "Notion_2", "claude.ai Ads / Reports": "Ads_Reports", "Notes_(work)": "Notes_work", "a-b": "a-b"} {
+		if got := connectorTool(name, "mcp__9d723843__fetch"); got != "mcp__claude_ai_"+want+"__fetch" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+// A question in the wire's shape; and a store that an older hop mcp wrote,
+// which leaves out what it does not know, still holds it.
+func TestDraft_Question(t *testing.T) {
+	d := draftOf(t, driveDraft)
+	if problem := checkDraft(&d); problem != "" {
+		t.Fatal(problem)
+	}
+	a := proposalActions(d)[0]
+	if data, _ := json.Marshal(a); !strings.Contains(string(data), `"does":"Answers questions about the launch plan."`) || !strings.Contains(string(data), `"needs":{"kind":"question"},"gives":{"kind":"text"}`) ||
+		strings.Contains(string(data), "effect") || strings.Contains(string(data), "limits") {
+		t.Fatalf("%s", data)
+	}
+	c, live := storeFor(t, nil), liveOf(t, driveDraft, "p-1")
+	live.Draft.Actions[0].Question = false
+	c.update(func(st *customStore) {
+		st.Resources = []customEntry{{Key: ".custom-1", Name: "Launch plan", Live: &live}}
+	})
+	if got, ok := c.Live(".custom-1"); !ok || !got.Draft.Actions[0].Question || checkForm(&got.Draft) != "" {
+		t.Fatalf("%+v", got)
 	}
 }
 

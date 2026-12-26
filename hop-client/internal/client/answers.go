@@ -18,8 +18,8 @@ import (
 var answers = map[string]func(result string) (string, error){
 	"google free times":   freeTimes,
 	"google events":       eventTitles,
-	"google recent files": func(result string) (string, error) { return fileNames(result, false) },
-	"google files":        func(result string) (string, error) { return fileNames(result, true) },
+	"google added event":  addedEvent,
+	"google recent files": fileNames,
 }
 
 const andMore = "and more"
@@ -201,6 +201,24 @@ func eventTitles(result string) (string, error) {
 	return written(lines, r.Next != "", "no events that day", foot), nil
 }
 
+// addedEvent writes the answer of create_event, from the event that came
+// back: its day and its times, never its link or id. The event is made by
+// then: a result hop cannot read must not say it failed, or it is made twice.
+func addedEvent(result string) (string, error) {
+	var e struct{ Start, End googleTime }
+	json.Unmarshal([]byte(result), &e)
+	from, err := e.Start.at()
+	if err != nil {
+		return "Added.", nil
+	}
+	zone := fixed(from)
+	when, err := span(e.Start, e.End, zone)
+	if err != nil {
+		return "Added.", nil
+	}
+	return "Added: " + from.Format("2 Jan") + ", " + when + ".\n" + zoneWords(zone), nil
+}
+
 // kinds are the words for a file's type.
 var kinds = []struct{ prefix, words string }{
 	{"application/vnd.google-apps.document", "document"}, {"application/vnd.google-apps.spreadsheet", "spreadsheet"},
@@ -221,10 +239,9 @@ func kindWords(mime string) string {
 }
 
 // fileNames writes the answer of search_files: a name, a kind and a day.
-// more says that the asker was promised all of them, so a page is not the whole.
-func fileNames(result string, more bool) (string, error) {
+// Nobody is promised all of them, so a next page is not said.
+func fileNames(result string) (string, error) {
 	var r struct {
-		Next  string `json:"nextPageToken"`
 		Files []struct {
 			Title    string `json:"title"`
 			MimeType string `json:"mimeType"`
@@ -248,5 +265,5 @@ func fileNames(result string, more bool) (string, error) {
 		}
 		lines = append(lines, one(f.Title)+", "+kindWords(f.MimeType)+", "+t.UTC().Format(time.DateOnly))
 	}
-	return written(lines, more && r.Next != "", "no files", ""), nil
+	return written(lines, false, "no files", ""), nil
 }

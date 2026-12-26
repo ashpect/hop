@@ -110,11 +110,14 @@ func sandboxArgs(home, cli, dir, tmp string, env []string) []string {
 		"-D", "HOME=" + home, "-D", "CLI=" + cli, "-D", "BOX=" + dir, "-D", "TMP=" + tmp}
 }
 
-// tools are the only tools a run has: file tools, and for an ask only the
-// ones that read. No shell, no web, no MCP server.
+// tools are the only tools a run has: file tools, for an ask only the ones
+// that read, and none for a clear. No shell, no web, no MCP server.
 func tools(action string) string {
-	if action == "write" {
+	switch action {
+	case "write":
 		return "Read,Glob,Grep,Edit,Write"
+	case "clear":
+		return ""
 	}
 	return "Read,Glob,Grep"
 }
@@ -130,17 +133,22 @@ func (c *Claude) Command(ctx context.Context, j Job) (*exec.Cmd, error) {
 	if model == "" {
 		model = "haiku"
 	}
-	t := tools(j.Action)
-	args := []string{"-p",
-		"--model", model,
-		"--tools", t, "--allowedTools", t,
+	t, words := tools(j.Action), note
+	if j.Action == "clear" {
+		words = clearNote
+	}
+	args := []string{"-p", "--model", model,
+		"--tools", t}
+	if t != "" {
+		args = append(args, "--allowedTools", t)
+	}
+	args = append(args,
 		"--permission-mode", "dontAsk", "--permission-prompts", "none",
 		"--strict-mcp-config", "--safe-mode", "--restricted",
 		"--no-session-persistence", "--disable-slash-commands",
 		"--max-turns", "16", "--max-budget-usd", "0.50",
 		"--output-format", "text",
-		"--append-system-prompt", note,
-	}
+		"--append-system-prompt", words)
 	env := c.env(j)
 	name := bin
 	if c.Sandbox {
@@ -237,6 +245,12 @@ func (c *Claude) Custom(ctx context.Context, j CustomJob) (Record, error) {
 		return Record{}, err
 	}
 	return c.scoped(ctx, cmd, j.Init)
+}
+
+// Draft is a run that suggests actions for j.Server, and gives its record.
+func (c *Claude) Draft(ctx context.Context, j CustomJob) (Record, error) {
+	j.Mode = "draft"
+	return c.Custom(ctx, j)
 }
 
 // Servers is the listing run: the MCP servers of a run, by their shown

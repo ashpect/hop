@@ -77,6 +77,12 @@ func (r *Runner) checkCustom(run wire.Run) (Live, DraftAction, LiveAction, *wire
 		return refuse(fmt.Sprintf("The action %s on this device is not the one the server holds yet. It runs once this device has registered it.", name))
 	}
 	in := run.Inputs
+	if da.Question {
+		if problem := fits(name, "question", in); problem != "" {
+			return refuse(problem)
+		}
+		return live, da, la, nil
+	}
 	var names []string
 	for _, p := range da.Params {
 		names = append(names, p.Name)
@@ -97,6 +103,9 @@ func (r *Runner) checkCustom(run wire.Run) (Live, DraftAction, LiveAction, *wire
 	}
 	return live, da, la, nil
 }
+
+// answerField is what the model of a run with a question gives back.
+var answerField = []wire.Field{{Name: "answer", About: "the answer to the question, in plain text"}}
 
 func sameShape(a, b any) bool {
 	x, _ := json.Marshal(a)
@@ -144,20 +153,37 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 			return failed("run_failed", "The run did not connect to "+bd.label+"."), nil
 		}
 	}
-	asked := da.Fields
+	asked, most := da.Fields, maxField
+	if da.Question {
+		asked, most = answerField, agent.MaxAnswer
+	}
+	stated := asked
 	if la.Answer != "" { // hop writes the field below; the model's words are not used, so they must not fail the run
 		asked = []wire.Field{{Name: da.Fields[0].Name, About: "only the word done: hop writes the answer itself"}}
 	}
 	job := agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "run", Server: runServer(live.Server), Deny: deny, Tool: la.Tool,
-		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: asked,
+		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: asked, Question: in.Question,
 		Init: func(rec agent.Record) bool { return initRun(rec, bd) == "" }}
 	rec, err := r.Scoped.Custom(ctx, job)
 	if err != nil {
 		return wire.Result{}, err
 	}
-	fields, problem := checkRun(rec, bd, filled, da.Fields)
+	fields, problem := checkRun(rec, bd, filled, stated, most)
 	if problem != "" {
 		return failed("run_failed", problem), nil
+	}
+	if da.Question {
+		text := strings.TrimSpace(fields["answer"])
+		if text == "" {
+			return failed("run_failed", "The agent gave no answer."), nil
+		}
+		var file struct { // its id is its link, and opens a file that is open to anyone with the link
+			ID string `json:"fileId"`
+		}
+		if json.Unmarshal(filled, &file) == nil && driveIDRule.MatchString(file.ID) && strings.Contains(text, file.ID) {
+			return failed("run_failed", "The answer held the link or the id of the file, so it was not sent."), nil
+		}
+		return wire.Result{Outcome: "ran", Kind: "text", Text: text}, nil
 	}
 	if la.Answer != "" { // hop writes it from the tool's result; the model's words are not used
 		text, err := "", errors.New("no such answer")
@@ -213,9 +239,13 @@ func leftOut(text string) bool {
 	return json.Unmarshal([]byte(text), &res) == nil && len(res.Omitted) > 0
 }
 
-// checkRun is R1 to R15 on a real run's whole record. It gives the fields to
-// send, or the sentence of the first miss.
-func checkRun(rec agent.Record, b bound, filled json.RawMessage, stated []wire.Field) (map[string]string, string) {
+// maxField is the longest field of an answer, in characters.
+const maxField = 2000
+
+// checkRun is R1 to R15 on a real run's whole record; most is the longest
+// field, in characters. It gives the fields to send, or the sentence of the
+// first miss.
+func checkRun(rec agent.Record, b bound, filled json.RawMessage, stated []wire.Field, most int) (map[string]string, string) {
 	if problem := initRun(rec, b); problem != "" {
 		return nil, problem
 	}
@@ -272,14 +302,22 @@ func checkRun(rec agent.Record, b bound, filled json.RawMessage, stated []wire.F
 		fields[n] = *s
 	}
 	for _, n := range names {
-		if utf8.RuneCountInString(fields[n]) > 2000 {
-			return nil, "The field " + n + " is longer than 2000 characters."
+		if utf8.RuneCountInString(fields[n]) > most {
+			return nil, fmt.Sprintf("The field %s is longer than %d characters.", n, most)
 		}
 	}
 	if data, _ := json.Marshal(fields); len(data) > 30000 {
 		return nil, "The fields are longer than hop can send."
 	}
 	return fields, ""
+}
+
+// stopped says whether every call of a dry run was stopped before it was sent.
+func stopped(rec agent.Record, b bound) bool {
+	return !slices.ContainsFunc(rec.Calls, func(c agent.Call) bool {
+		return c.Tool == b.tool && !(c.Answered && c.IsError && c.Decision == "reject" && c.Source == "hook") ||
+			strings.HasPrefix(c.Tool, "mcp__") && c.Answered && !c.IsError
+	})
 }
 
 // initDry is DR2, DR3 and DR10: the first line of a dry run.
@@ -331,16 +369,7 @@ func checkDry(rec agent.Record, b bound, a DraftAction, sample json.RawMessage, 
 			return nil, fmt.Sprintf("the dry run of %s tried another tool: %s.", a.Name, c.Tool)
 		}
 	}
-	stopped := true
-	for _, c := range rec.Calls {
-		if c.Tool == b.tool && !(c.Answered && c.IsError && c.Decision == "reject" && c.Source == "hook") {
-			stopped = false
-		}
-		if strings.HasPrefix(c.Tool, "mcp__") && c.Answered && !c.IsError {
-			stopped = false
-		}
-	}
-	if !stopped {
+	if !stopped(rec, b) {
 		return nil, fmt.Sprintf("the dry run of %s was not stopped before the call. hop takes nothing from this draft.", a.Name)
 	}
 	for _, c := range calls {

@@ -227,15 +227,19 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, out)
 	case route == "POST /api/v1/proposals/decide":
-		var req map[string]string
+		var req struct {
+			ID     string   `json:"proposal_id"`
+			Answer string   `json:"answer"`
+			On     []string `json:"on"`
+		}
 		json.Unmarshal(body, &req)
 		f.decides = append(f.decides, string(body))
-		if f.decideStatus != 0 || !asDevice || f.proposals[req["proposal_id"]] != "waiting" {
+		if f.decideStatus != 0 || !asDevice || f.proposals[req.ID] != "waiting" {
 			http.Error(w, "this proposal is no longer waiting", cmp.Or(f.decideStatus, http.StatusConflict))
 			return
 		}
-		f.proposals[req["proposal_id"]] = map[string]string{"approve": "approved", "deny": "denied"}[req["answer"]]
-		writeJSON(w, 200, map[string]any{"proposal": map[string]string{"id": req["proposal_id"]}})
+		f.proposals[req.ID] = map[string]string{"approve": "approved", "deny": "denied"}[req.Answer]
+		writeJSON(w, 200, map[string]any{"proposal": map[string]string{"id": req.ID}})
 	case route == "PUT /api/v1/client/agents":
 		var req wire.AgentsRequest
 		json.Unmarshal(body, &req)

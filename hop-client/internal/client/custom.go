@@ -42,19 +42,23 @@ type Draft struct {
 
 // DraftServer is where the tools are: a claude.ai connector, or a url.
 type DraftServer struct {
-	Kind string `json:"kind"` // connector | url
+	Kind string `json:"kind"`           // connector | url
+	Name string `json:"name,omitempty"` // connector: as the owner knows it, for tools the Claude desktop app names with an id
 	URL  string `json:"url,omitempty"`
 }
 
 // DraftAction is one action: one call of one tool.
 type DraftAction struct {
 	Name      string          `json:"name"`
+	Does      string          `json:"does,omitempty"` // "" in a store from before it
 	Prompt    string          `json:"prompt"`
 	Changes   bool            `json:"changes"`
+	Effect    string          `json:"effect,omitempty"`   // with changes: "put events in your calendar"
+	Question  bool            `json:"question,omitempty"` // an ask: it needs a question and gives text
 	Tool      string          `json:"tool"`
 	Params    []DraftParam    `json:"params"`
 	Arguments json.RawMessage `json:"arguments"`
-	Fields    []wire.Field    `json:"fields"`
+	Fields    []wire.Field    `json:"fields,omitempty"` // none for a question
 
 	answer string // hop's own integrations: which of answers writes the answer; no agent can set it
 }
@@ -100,7 +104,26 @@ func decodeDraft(raw json.RawMessage) (Draft, string) {
 	}
 	// The server trims names; so does hop, so the store and the server agree.
 	d.Name, d.Replaces = strings.TrimSpace(d.Name), strings.TrimSpace(d.Replaces)
+	if d.Server.Name = strings.TrimSpace(d.Server.Name); d.Server.Name != "" {
+		for i := range d.Actions {
+			d.Actions[i].Tool = connectorTool(d.Server.Name, d.Actions[i].Tool)
+		}
+	}
 	return d, ""
+}
+
+const claudeTool = "mcp__claude_ai_"
+
+// connectorTool is a tool's full name in a run. The Claude desktop app names
+// a connector's tools with an id: only its shown name says which one it is.
+func connectorTool(connector, tool string) string {
+	if strings.HasPrefix(tool, claudeTool) {
+		return tool
+	}
+	if i := strings.LastIndex(tool, "__"); i >= 0 {
+		tool = tool[i+2:]
+	}
+	return "mcp__" + shownPart("claude.ai "+strings.TrimPrefix(connector, "claude.ai ")) + "__" + tool
 }
 
 // checkDraft is every check of the draft's form, F1 to F28 and N1, in the
@@ -116,6 +139,9 @@ func checkDraft(d *Draft) string {
 	}
 	return ""
 }
+
+// nameIt ends the refusal of a tool that names no connector hop can find.
+const nameIt = ` If it is a claude.ai connector, give its name as the owner knows it in server.name, such as "Google Calendar".`
 
 // neither is N1: a kind of MCP server this version does not take.
 func neither(given string) string {
@@ -141,6 +167,9 @@ func checkForm(d *Draft) string {
 	if (d.Server.Kind == "connector") == (d.Server.URL != "") {
 		return "give a url for kind url only."
 	}
+	if d.Server.Kind == "url" && d.Server.Name != "" {
+		return "give a server name for kind connector only."
+	}
 	if len(d.Actions) < 1 || len(d.Actions) > 8 {
 		return "a resource has 1 to 8 actions."
 	}
@@ -159,13 +188,22 @@ func checkForm(d *Draft) string {
 		}) {
 			return fmt.Sprintf("the prompt of %s must be 1 to 2000 characters.", a.Name)
 		}
+		if utf8.RuneCountInString(a.Does) > 160 || strings.ContainsFunc(a.Does, unicode.IsControl) {
+			return fmt.Sprintf("does of %s must be one line of at most 160 characters.", a.Name)
+		}
+		if utf8.RuneCountInString(a.Effect) > 100 || strings.ContainsFunc(a.Effect, unicode.IsControl) {
+			return fmt.Sprintf("effect of %s must be one line of at most 100 characters.", a.Name)
+		}
+		if a.Effect != "" && !a.Changes {
+			return fmt.Sprintf("%s changes nothing, so it has no effect. Leave effect out, or set changes to true.", a.Name)
+		}
 		if d.Server.Kind == "connector" {
 			part, _, ok := splitTool(a.Tool)
 			if !ok || len(a.Tool) > 200 {
-				return fmt.Sprintf("the tool of %s must be a tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time.", a.Name)
+				return fmt.Sprintf("the tool of %s must be a tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time.", a.Name) + nameIt
 			}
 			if !strings.HasPrefix(part, "claude_ai_") {
-				return neither(a.Tool)
+				return neither(a.Tool) + nameIt
 			}
 			if firstPart == "" {
 				firstAction, firstPart = a.Name, part
@@ -174,6 +212,9 @@ func checkForm(d *Draft) string {
 			}
 		} else if !ownToolRule.MatchString(a.Tool) {
 			return fmt.Sprintf("the tool of %s must be the tool's own name as its server lists it, such as suggest_time.", a.Name)
+		}
+		if a.Question && (len(a.Params) > 0 || len(a.Fields) > 0) {
+			return fmt.Sprintf("%s takes a question and gives text back, so its params are [] and it has no fields.", a.Name)
 		}
 		if len(a.Params) > 8 {
 			return fmt.Sprintf("%s has at most 8 params.", a.Name)
@@ -184,7 +225,7 @@ func checkForm(d *Draft) string {
 				return problem
 			}
 		}
-		if len(a.Fields) < 1 || len(a.Fields) > 12 || slices.ContainsFunc(a.Fields, badField(a.Fields)) {
+		if !a.Question && (len(a.Fields) < 1 || len(a.Fields) > 12 || slices.ContainsFunc(a.Fields, badField(a.Fields))) {
 			return fmt.Sprintf("%s needs 1 to 12 fields, each with a name of 1 to 40 characters of a-z, 0-9 and _, used once, and an about of 1 to 100 characters.", a.Name)
 		}
 	}
@@ -684,16 +725,23 @@ func labelOf(s wire.ProposalServer) string {
 // shownPart is a connector's shown name as it is in its tools' names:
 // claude.ai Google Calendar is claude_ai_Google_Calendar.
 func shownPart(name string) string {
-	return strings.Map(func(r rune) rune {
+	part := strings.Map(func(r rune) rune {
 		if r < 128 && (r == '_' || r == '-' || unicode.IsLetter(r) || unicode.IsDigit(r)) {
 			return r
 		}
 		return '_'
 	}, name)
+	if strings.HasPrefix(name, "claude.ai ") { // Claude Code writes these with no _ twice in a row, or at an end
+		part = strings.Join(strings.FieldsFunc(part, func(r rune) bool { return r == '_' }), "_")
+	}
+	return part
 }
 
 // needsOf and givesOf are what an action needs and gives, as the server holds it.
 func needsOf(a DraftAction) wire.Needs {
+	if a.Question {
+		return wire.Needs{Kind: "question"}
+	}
 	if len(a.Params) == 0 {
 		return wire.Needs{Kind: "nothing"}
 	}
@@ -704,7 +752,12 @@ func needsOf(a DraftAction) wire.Needs {
 	return n
 }
 
-func givesOf(a DraftAction) wire.Gives { return wire.Gives{Kind: "fields", Fields: a.Fields} }
+func givesOf(a DraftAction) wire.Gives {
+	if a.Question {
+		return wire.Gives{Kind: "text"}
+	}
+	return wire.Gives{Kind: "fields", Fields: a.Fields}
+}
 
 // proposalActions are the draft's actions as the server keeps them (5.2).
 func proposalActions(d Draft) []wire.ProposalAction {
@@ -714,7 +767,7 @@ func proposalActions(d Draft) []wire.ProposalAction {
 		if d.Server.Kind == "connector" {
 			_, tool, _ = splitTool(a.Tool)
 		}
-		pa := wire.ProposalAction{Name: a.Name, Prompt: a.Prompt, Changes: a.Changes, Tool: tool, Arguments: a.Arguments,
+		pa := wire.ProposalAction{Name: a.Name, Prompt: a.Prompt, Does: a.Does, Effect: a.Effect, Changes: a.Changes, Tool: tool, Arguments: a.Arguments,
 			Needs: needsOf(a), Gives: givesOf(a)}
 		for _, p := range a.Params {
 			var l wire.Limit

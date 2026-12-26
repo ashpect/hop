@@ -48,13 +48,18 @@ func TestAnswers(t *testing.T) {
 		{"no events", "google events", `{"summary": "maya@example.com", "timeZone": "Asia/Kolkata", "accessRole": "owner"}`, "no events that day"},
 		{"another shape", "google events", `{"ok": true}`, "!"},
 
-		{"files", "google files", `{"nextPageToken": "abc", "files": [` + file("Atlas plan", "application/vnd.google-apps.document", "2027-01-03T23:12:44.000Z") + "," + file("Budget.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "2027-01-02T00:00:00Z") + "," + file("x.zip", "application/zip", "2027-01-01T00:00:00Z") + `]}`,
-			"Atlas plan, document, 2027-01-03\nBudget.xlsx, Excel spreadsheet, 2027-01-02\nx.zip, file, 2027-01-01\nand more"},
-		{"recent files are never all", "google recent files", `{"nextPageToken": "abc", "files": [` + file("Atlas plan", "image/png", "2027-01-03T23:12:44.000Z") + `]}`, "Atlas plan, image, 2027-01-03"},
-		{"no files", "google files", `{"files": []}`, "no files"},
-		{"no files, the list left out", "google files", `{}`, "no files"},
-		{"another shape", "google files", `{"items": []}`, "!"},
-		{"a file with no day", "google files", `{"files": [{"title": "x", "mimeType": "text/plain"}]}`, "!"},
+		{"an event that was added", "google added event", event("Added through hop", `, "id": "e1", "htmlLink": "https://www.google.com/calendar/event?eid=zzz"`, at("2027-01-04T10:00:00+05:30"), at("2027-01-04T10:30:00+05:30")),
+			"Added: 4 Jan, 10:00 to 10:30.\nTimes are in UTC+05:30."},
+		{"an event at the day's end", "google added event", event("x", "", at("2027-12-31T23:30:00"), at("2028-01-01T00:00:00")), "Added: 31 Dec, 23:30 to 24:00.\nTimes are in UTC+05:30."},
+		{"an event with no time", "google added event", `{"id": "e1", "htmlLink": "https://www.google.com/calendar/event?eid=zzz"}`, "Added."},
+		{"not an event", "google added event", `Created.`, "Added."},
+
+		{"files, of more", "google recent files", `{"nextPageToken": "abc", "files": [` + file("Atlas plan", "application/vnd.google-apps.document", "2027-01-03T23:12:44.000Z") + "," + file("Budget.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "2027-01-02T00:00:00Z") + "," + file("x.zip", "application/zip", "2027-01-01T00:00:00Z") + `]}`,
+			"Atlas plan, document, 2027-01-03\nBudget.xlsx, Excel spreadsheet, 2027-01-02\nx.zip, file, 2027-01-01"},
+		{"no files", "google recent files", `{"files": []}`, "no files"},
+		{"no files, the list left out", "google recent files", `{}`, "no files"},
+		{"another shape", "google recent files", `{"items": []}`, "!"},
+		{"a file with no day", "google recent files", `{"files": [{"title": "x", "mimeType": "text/plain"}]}`, "!"},
 	}
 	for _, c := range cases {
 		got, err := answers[c.answer](c.result)
@@ -65,7 +70,7 @@ func TestAnswers(t *testing.T) {
 			t.Errorf("%s: %v\n%s\nwant\n%s", c.name, err, got, c.want)
 		}
 	}
-	got, err := answers["google files"](`{"files": [` + many + `]}`)
+	got, err := answers["google recent files"](`{"files": [` + many + `]}`)
 	if err != nil || len(got) > 2000 || !strings.HasSuffix(got, "..., PDF, 2027-01-03\nand more") {
 		t.Errorf("40 long names: %d characters, %v\n%s", len(got), err, got)
 	}
