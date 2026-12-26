@@ -355,7 +355,7 @@ HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeCustomRealModel -v ./intern
 HOP_REAL_MODEL=1 HOP_ROUNDS=5 go test -tags claude -run TestIntegrationRuns -v ./internal/client
 ```
 
-The first points the CLI at a scripted model on `127.0.0.1` and a stand-in MCP server on `127.0.0.1` written in the test, with `--no-session-persistence` and a fake `HOME`: it starts the CLI five times (the right call, a call with other arguments, a second call, a call of another tool, a dry run) and checks from the stand-in's log and the record that only the approved call went through, once. It costs nothing and touches no connector of yours. Run it after each Claude Code update: it is the check that the hook still holds. The second runs one action with the real model on the stand-in, as your own Claude Code, and is paid. The third runs the four actions hop drafted itself for Google Calendar and Google Drive: the real model against a stand-in that answers in Google's shapes, about a cent a round. Run it when a prompt or a call in `integrations.go` changes.
+The first points the CLI at a scripted model on `127.0.0.1` and a stand-in MCP server on `127.0.0.1` written in the test, with `--no-session-persistence` and a fake `HOME`: it starts the CLI eight times (the right call, a call with other arguments, a second call, a call of another tool, a dry run, a question, a drafting run whose model calls the app all the same, the owner's words) and checks from the stand-in's log and the record that only the approved call went through, once. It costs nothing and touches no connector of yours. Run it after each Claude Code update: it is the check that the hook still holds. The second runs one action with the real model on the stand-in, as your own Claude Code, and is paid. The third runs the five actions hop drafted itself for Google Calendar and Google Drive: the real model against a stand-in that answers in Google's shapes, about a cent a round. Run it when a prompt or a call in `integrations.go` changes.
 
 ### The app
 
@@ -363,7 +363,7 @@ The first points the CLI at a scripted model on `127.0.0.1` and a stand-in MCP s
 cd hop-frontend && npm run build && npx vitest run && npm run lint
 ```
 
-`npm run build` is the type check and the build. `npm run lint` shows two warnings and no error.
+`npm run build` is the type check and the build. `npm run lint` shows three warnings and no error.
 
 ### End to end
 

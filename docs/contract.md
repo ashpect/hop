@@ -771,11 +771,11 @@ curl -s "$HOP/api/v1/proposals/detail?id=nope" -H "Authorization: Bearer $MAYA"
 # proposal not found      (404)
 ```
 
-The whole shape, the notes of a change and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. It answers the proposal as detail does; it touches no resource.
+The whole shape, the notes of a change and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. With approve, `on` names the actions the owner picked: those start on and the others off; without it every action starts on. It answers the proposal as detail does; it touches no resource.
 
 ```bash
 curl -s -X POST $HOP/api/v1/proposals/decide -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
-  -d '{"proposal_id": "c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55", "answer": "approve"}' | jq -c '.proposal | {state, decided_at}'
+  -d '{"proposal_id": "c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55", "answer": "approve", "on": ["find a free slot"]}' | jq -c '.proposal | {state, decided_at}'
 # {"state":"approved","decided_at":"..."}
 curl -s -X POST $HOP/api/v1/proposals/decide -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
   -d '{"proposal_id": "c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55", "answer": "approve"}'
@@ -784,7 +784,7 @@ curl -s "$HOP/api/v1/client/proposals?ids=c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55" 
 # {"proposals":[{"id":"c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55","state":"approved"}]}
 ```
 
-Errors of decide: 400 `Invalid JSON payload`, 400 `proposal_id is required`, 400 `answer must be approve or deny`, 404 `proposal not found`, 409 `this proposal is no longer waiting`. The device learns the answer on its next look, makes its draft live and registers it with `proposal`, every action on; the resource's `setup` then shows what it runs:
+Errors of decide: 400 `Invalid JSON payload`, 400 `proposal_id is required`, 400 `answer must be approve or deny`, 400 `on goes with approve`, 400 `pick at least one action`, 400 `on names an action this proposal does not have`, 400 `on names an action twice`, 404 `proposal not found`, 409 `this proposal is no longer waiting`. The device learns the answer on its next look, makes its draft live and registers it with `proposal`, the picked actions on; the resource's `setup` then shows what it runs:
 
 ```bash
 curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -H "Content-Type: application/json" -d '{"resources": [

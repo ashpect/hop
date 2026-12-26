@@ -769,7 +769,7 @@ Decisions and reasons:
 - Drawn and dropped: an "Import resources" screen of its own, with "Something else?" at the end for
   the custom resource.
 
-States the build needs and the canvas does not show: looking for the apps, Claude Code not connected
+States the canvas does not show, built from the earlier drawings: looking for the apps, Claude Code not connected
 to hop, Claude Code did not answer, an app that is not connected, a card that could not be set up,
 a card that waits on Home, no address known for the calendar, and the website, which cannot see the
 apps of a Mac.
@@ -917,24 +917,15 @@ These are known. Do not copy them as if they were decisions.
 8. **Wording drafted during prototyping, not reviewed:** "once · just now", "You approved Hermes
    to change Uber", the empty lines of the two tabs on Home, and "found on this Mac" on the added
    agent rows.
-9. **What "Add resources" needs and hop does not have yet** (27 December 2026). The client sets up
-   Google Calendar and Google Drive with one click today (`docs/client.md`, "Integrations: a
-   connector with one click"); the rest is new:
-   - The list of every app Claude Code has connected. The client gives only Google Calendar and Google
-     Drive.
-   - Adding only the picked actions, the others switched off.
-   - "Undo" after a rejected proposal. A Deny is final today.
-   - Drafts by the owner's own Claude Code in the background, for "Suggest actions" and for writing
-     out the owner's words. Nobody has tried how good these are.
-   - "Open Claude Code": the link `claude-cli://open?q=` opens it in a terminal with the text typed
-     in. The Hop app does not hand such a link to the Mac today.
-   - A field on a card for a value only the owner knows. Only the calendar's address has one.
-   - "Ask about a file" on Google Drive, and "Add an event" on Google Calendar. An action that changes
-     something can be granted forever today; whether it should be allowed only once at a time is open
-     (`proposed-note-edits.md`, GCR7).
-   - Custom takes an app connected at claude.ai, or an MCP server at an https address that needs no
-     sign in. A tool from the owner's own Claude Code settings, such as the Mac's reminders, is
-     refused today.
+9. **"Add resources": built on 27 December 2026, and what is still open.**
+    - Custom takes an app connected at claude.ai, or an MCP server at an https address that needs no
+      sign in. A tool from the owner's own Claude Code settings, such as the Mac's reminders, is
+      refused, and hop says so to their Claude Code. The sixth line and Custom's line promise more.
+    - An added resource can be switched off, not removed (`proposed-note-edits.md`, GIN4).
+    - "Suggest actions" is as good as the small model that writes it: usable for Notion and Slack, poor
+      for Gmail when it was tried. hop checks the form, not whether an idea is a good one.
+    - "Open Claude Code" opens a terminal. In the Claude desktop app the owner pastes the text.
+    - Where a prompt is natural to read is for version 2.
 10. **Where "Add resources" and the notes disagreed.** Settled by him on 27 December 2026.
     - The owner approves every action, not every prompt; the prompt opens inside the action
       (`02-resources.md`, changed).
@@ -943,9 +934,10 @@ These are known. Do not copy them as if they were decisions.
       exists, then its ask, and asks are fine".
     - An action that changes something may be allowed for any time, and by a rule: "if a person gives
       direct access as a rule, it is intentional".
-11. **An agent's request on Home.** Its "Review" should open the same resource card, and "Approve"
-    should keep an action that changes something switched off. Not drawn. Also not drawn: the title of
-    the card "Add more resources." while nothing is shared yet.
+11. **An agent's request on Home.** Built, not drawn: "Review" opens the same resource card, and
+    "Approve" sends what the card picks at first, so an action that changes something is added
+    switched off. When nothing is picked at first, only "Review" is there. The first Home's card
+    reads "Share something." while nothing is shared yet.
 
 ---
 

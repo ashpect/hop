@@ -100,7 +100,7 @@ A database made before keys were compared exactly has the default collation on `
 | `name` | `VARCHAR(64)` | Unique in its resource. A file or folder has `read`, `ask`, `write` |
 | `needs` | `TEXT` | JSON: `{"kind": "nothing"}`, `question`, `instruction`, or `{"kind": "params", "params": [...]}` |
 | `gives` | `TEXT` | JSON: `file`, `text`, `version`, or `{"kind": "fields", "fields": [...]}` |
-| `is_on` | `TINYINT(1)`, default 0 | The switch. Every action starts on (decision 37): the server writes 1 when it adds one, whatever the column's default |
+| `is_on` | `TINYINT(1)`, default 0 | The switch. Every action starts on, but for those the owner did not pick when approving a proposal (decision 37): the server writes it when it adds one, whatever the column's default |
 | `position` | `INT` | Its order in the list the client sent |
 
 ### `proposals`

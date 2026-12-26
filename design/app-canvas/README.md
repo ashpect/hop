@@ -17,7 +17,7 @@ A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifa
 | AddSuggested.dc.html | An app hop does not know, with actions Claude Code suggested |
 | AddText.dc.html, AddWaiting.dc.html, AddProposed.dc.html | Custom: the text for Claude Code, waiting for it, and the card it proposed |
 | AddChange.dc.html | A card opened, and "Change" |
-| CustomAdd.dc.html | Not on the Main page any more: the pop-up to add a custom resource, as the app has it until Add resources is built |
+| CustomAdd.dc.html | Not on the Main page any more: the pop-up to add a custom resource, as the app had it until Add resources was built |
 | File.dc.html | A file opened |
 | Action.dc.html, ResourceCalendar.dc.html | A custom resource opened |
 | People.dc.html, Person.dc.html | People, and a person opened |
