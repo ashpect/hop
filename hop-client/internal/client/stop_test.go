@@ -167,6 +167,7 @@ func TestStoppedReadPostsNothing(t *testing.T) {
 	waitFor(t, "a poll naming r1", func() bool { return s.namedBy("r1") })
 	s.f.set(func() { s.f.stopIDs["r1"] = true })
 	waitFor(t, "the stop", func() bool { return s.answeredAt("r1", stopOf) >= 0 })
+	s.polledAfter(t, 1) // the device polls again once it has acted on the stop: until then the read could end first
 	s.r.Runs.Unlock()
 	waitFor(t, "the log line", func() bool { return strings.Contains(logs.String(), `msg="the server stopped a run" request=r1`) })
 	s.polledAfter(t, 2)
