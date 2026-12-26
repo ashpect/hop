@@ -35,14 +35,13 @@ type ActionOut struct {
 // Out is one proposal as the owner reads it.
 type Out struct {
 	requests.ProposalCard
-	State       string              `json:"state"`
-	DecidedAt   *string             `json:"decided_at"`
-	Resource    *requests.IDName    `json:"resource"`
-	Server      wire.ProposalServer `json:"server"`
-	ServerWords string              `json:"server_words"`
-	Actions     []ActionOut         `json:"actions"`
-	Notes       []string            `json:"notes"`
-	TriedWords  string              `json:"tried_words"`
+	State      string              `json:"state"`
+	DecidedAt  *string             `json:"decided_at"`
+	Resource   *requests.IDName    `json:"resource"`
+	Server     wire.ProposalServer `json:"server"`
+	Actions    []ActionOut         `json:"actions"`
+	Notes      []string            `json:"notes"`
+	TriedWords string              `json:"tried_words"`
 }
 
 // Setup is the proposal a custom resource runs, on the resource's page.
@@ -56,10 +55,12 @@ type Setup struct {
 	Waiting     *string             `json:"waiting"`
 }
 
-// body is what the proposals table keeps of a draft.
+// body is what the proposals table keeps of a draft, and the owner's picks
+// once it is approved with some: ResourceRepository.Sync reads them.
 type body struct {
 	Server  wire.ProposalServer   `json:"server"`
 	Actions []wire.ProposalAction `json:"actions"`
+	On      []string              `json:"on,omitempty"`
 }
 
 func bodyOf(p *repository.Proposal) body {
@@ -75,12 +76,10 @@ func ActionsOut(server wire.ProposalServer, actions []wire.ProposalAction) []Act
 	for _, a := range actions {
 		o := ActionOut{ProposalAction: a, ParamWords: []ParamWords{}, NeedsWords: words.NeedsWithLimits(a.Needs, a.Limits),
 			GivesWords: words.GivesWords(a.Gives)}
-		var names []string
 		for _, p := range a.Needs.Params {
 			o.ParamWords = append(o.ParamWords, ParamWords{p.Name, words.ParamWords(p, a.Limits[p.Name])})
-			names = append(names, p.Name)
 		}
-		o.ToolWords = words.ToolWords(sw, a.Tool, names)
+		o.ToolWords = words.ToolWords(sw, a.Tool, a.Needs)
 		if a.Changes {
 			o.ChangesWords = words.ChangesWords(sw)
 		}
@@ -100,11 +99,10 @@ func Defines(p *repository.Proposal, x *repository.Resource) bool {
 // notes of a change are said while it waits on a live resource.
 func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository.Proposal) Out {
 	b := bodyOf(p)
-	sw := words.ServerWords(b.Server)
 	shown := *p
 	shown.Name = requests.ShownName(p)
 	out := Out{ProposalCard: requests.CardOf(&shown), State: p.State, DecidedAt: requests.StampOf(p.DecidedAt),
-		Server: b.Server, ServerWords: sw, Actions: ActionsOut(b.Server, b.Actions), Notes: []string{},
+		Server: b.Server, Actions: ActionsOut(b.Server, b.Actions), Notes: []string{},
 		TriedWords: words.TriedWords(p.DeviceName)}
 	x := requests.LiveOf(p, live)
 	if p.Kind != "change" || x == nil {
@@ -125,7 +123,7 @@ func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository
 	out.Notes = append(out.Notes, words.PeopleKeep)
 	for _, a := range b.Actions {
 		if i := slices.IndexFunc(before, func(o wire.ProposalAction) bool { return o.Name == a.Name }); i >= 0 && !before[i].Changes && a.Changes {
-			out.Notes = append(out.Notes, words.KeptNowChanges(a.Name, sw))
+			out.Notes = append(out.Notes, words.KeptNowChanges(a.Name, out.ServerWords))
 		}
 	}
 	var gone []string
@@ -286,13 +284,15 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 }
 
 // Decide handles POST /api/v1/proposals/decide with {"proposal_id",
-// "answer"}: approve or deny. Approving touches no resource: the device
-// registers its own draft once it learns of it.
+// "answer", "on"}: approve or deny. Approving touches no resource: the device
+// registers its own draft once it learns of it, and the actions not named in
+// on, when it is sent, start switched off.
 func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 	me := caller(r).UserID
 	var req struct {
-		ProposalID string `json:"proposal_id"`
-		Answer     string `json:"answer"`
+		ProposalID string   `json:"proposal_id"`
+		Answer     string   `json:"answer"`
+		On         []string `json:"on"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
@@ -306,8 +306,23 @@ func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "answer must be approve or deny", http.StatusBadRequest)
 		return
 	}
-	err := h.proposals.Decide(me, req.ProposalID, req.Answer == "approve")
+	var picked []byte // the body with the picks, or nil
+	var problem string
+	var err error
+	if req.On != nil {
+		if req.Answer != "approve" {
+			http.Error(w, "on goes with approve", http.StatusBadRequest)
+			return
+		}
+		picked, problem, err = h.pick(me, req.ProposalID, req.On)
+	}
+	if err == nil && problem == "" {
+		err = h.proposals.Decide(me, req.ProposalID, req.Answer == "approve", picked)
+	}
 	switch {
+	case problem != "":
+		http.Error(w, problem, http.StatusBadRequest)
+		return
 	case errors.Is(err, repository.ErrNotFound):
 		http.Error(w, "proposal not found", http.StatusNotFound)
 		return
@@ -329,6 +344,31 @@ func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	requests.WriteJSON(w, map[string]any{"proposal": out})
+}
+
+// pick is the proposal's body with the owner's picks in it, or what is wrong
+// with them. A waiting proposal's body never changes, so it is read first
+// and written by the one UPDATE that approves.
+func (h *Handler) pick(me, id string, on []string) (picked []byte, problem string, err error) {
+	if len(on) == 0 {
+		return nil, "pick at least one action", nil
+	}
+	p, err := h.proposals.Get(me, id)
+	if err != nil {
+		return nil, "", err
+	}
+	b := bodyOf(p)
+	for i, name := range on {
+		if !slices.ContainsFunc(b.Actions, func(a wire.ProposalAction) bool { return a.Name == name }) {
+			return nil, "on names an action this proposal does not have", nil
+		}
+		if slices.Contains(on[:i], name) {
+			return nil, "on names an action twice", nil
+		}
+	}
+	b.On = on
+	picked, err = json.Marshal(b)
+	return picked, "", err
 }
 
 // out reads what OutOf needs: the owner's resources and, for a change, the

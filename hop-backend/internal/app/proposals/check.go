@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/conscience-ai/netlayer/internal/app/client"
@@ -55,11 +56,20 @@ func Check(in *wire.ProposalIn) string {
 
 // checkAction checks what the server keeps of an action beyond client.Check.
 func checkAction(a wire.ProposalAction) string {
-	if a.Gives.Kind != "fields" {
+	if a.Gives.Kind != "fields" && a.Needs.Kind != "question" { // a question gives text: client.Check
 		return "gives must be fields"
 	}
 	if !between(a.Prompt, 1, 2000) {
 		return "the prompt must be 1-2000 characters"
+	}
+	if !line(a.Does, 160) {
+		return "does must be one line of at most 160 characters"
+	}
+	if !line(a.Effect, 100) {
+		return "effect must be one line of at most 100 characters"
+	}
+	if a.Effect != "" && !a.Changes {
+		return "effect goes with changes"
 	}
 	if !between(a.Tool, 1, 200) {
 		return "the tool must be 1-200 characters"
@@ -101,6 +111,11 @@ func checkAction(a wire.ProposalAction) string {
 func between(s string, lo, hi int) bool {
 	n := utf8.RuneCountInString(s)
 	return n >= lo && n <= hi
+}
+
+// line reports whether s has at most hi characters and no control character.
+func line(s string, hi int) bool {
+	return between(s, 0, hi) && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
 func days(n *int) bool { return n != nil && *n >= 0 && *n <= 3650 }

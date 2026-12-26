@@ -97,8 +97,8 @@ func named(name string) func(wire.Action) bool {
 	return func(a wire.Action) bool { return a.Name == name }
 }
 
-// checkAction checks one custom action: its name, what it needs (never free
-// text: 02, "Parameters are typed and limited") and what it gives.
+// checkAction checks one custom action: its name, what it needs (a free text
+// only as the question of an ask, never as a param) and what it gives.
 func checkAction(a wire.Action) string {
 	if !actionName.MatchString(a.Name) || strings.Contains(a.Name, "  ") || strings.HasSuffix(a.Name, " ") {
 		return "the name must be 1-64 characters of a-z, 0-9, spaces, ' and -, starting with a letter"
@@ -136,8 +136,15 @@ func checkAction(a wire.Action) string {
 				return fmt.Sprintf("param %q: type must be date, number or one_of", p.Name)
 			}
 		}
+	case "question":
+		if a.Needs.Params != nil {
+			return "an action that takes a question has no params"
+		}
+		if a.Gives.Kind != "text" {
+			return "an action that takes a question gives text"
+		}
 	default:
-		return "needs must be nothing or params"
+		return "needs must be nothing, params or a question"
 	}
 	switch a.Gives.Kind {
 	case "text", "file":

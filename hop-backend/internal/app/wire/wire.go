@@ -129,6 +129,8 @@ type ProposalServer struct {
 type ProposalAction struct {
 	Name      string           `json:"name"`
 	Prompt    string           `json:"prompt"`
+	Does      string           `json:"does,omitempty"`   // what it does in one plain line, at most 160 characters; "" from an older client
+	Effect    string           `json:"effect,omitempty"` // with changes only: what people the owner allows can do, "put events in your calendar"
 	Changes   bool             `json:"changes"`
 	Tool      string           `json:"tool"`      // the tool's own name, as its server lists it: "suggest_time"
 	Arguments json.RawMessage  `json:"arguments"` // the template (contract 2.4)

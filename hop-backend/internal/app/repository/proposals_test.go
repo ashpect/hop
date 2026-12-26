@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -71,20 +72,25 @@ func TestProposalRepository_AddReplaceDecide(t *testing.T) {
 		t.Errorf("waiting: %v %v", list, err)
 	}
 
-	if err := repo.Decide(other, second.ID, true); !errors.Is(err, ErrNotFound) {
+	if err := repo.Decide(other, second.ID, true, []byte(`{"on":["stolen"]}`)); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another owner's decide: %v", err)
 	}
-	if err := repo.Decide(owner, second.ID, true); err != nil {
+	if got, _ := repo.Get(owner, second.ID); string(got.Body) != string(second.Body) {
+		t.Errorf("another owner changed the body: %s", got.Body)
+	}
+	const picked = `{"server":{"kind":"connector","name":"claude.ai Google Calendar"},"actions":[],"on":["find a free slot"]}`
+	if err := repo.Decide(owner, second.ID, true, []byte(picked)); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Decide(owner, second.ID, false); !errors.Is(err, ErrAnswered) {
+	if err := repo.Decide(owner, second.ID, false, []byte(`{"on":["later"]}`)); !errors.Is(err, ErrAnswered) {
 		t.Errorf("a second decide: %v", err)
 	}
-	if err := repo.Decide(owner, first.ID, true); !errors.Is(err, ErrAnswered) {
+	if err := repo.Decide(owner, first.ID, true, nil); !errors.Is(err, ErrAnswered) {
 		t.Errorf("deciding a replaced one: %v", err)
 	}
 	approved, err := repo.Approved(owner, []string{first.ID, second.ID})
-	if err != nil || len(approved) != 1 || approved[second.ID] == nil || approved[second.ID].DecidedAt == nil {
+	if err != nil || len(approved) != 1 || approved[second.ID] == nil || approved[second.ID].DecidedAt == nil ||
+		string(approved[second.ID].Body) != picked {
 		t.Fatalf("approved: %v %v", approved, err)
 	}
 	if none, err := repo.Approved(other, []string{second.ID}); err != nil || len(none) != 0 {
@@ -191,5 +197,141 @@ func TestResourceSync_KeepsTheProposal(t *testing.T) {
 		if got, _ := resources.Named(owner, "Calendar"); got.ProposalID != c.want {
 			t.Errorf("named, sent %q: %q", c.sent, got.ProposalID)
 		}
+	}
+}
+
+// The owner's picks set every switch of a resource when it takes the
+// approved proposal they came with: when it is new, and when it changes to
+// it. An action that goes off keeps its grants, and its requests that wait
+// are denied, as with the switch. It happens once.
+func TestResourceSync_ThePicksSetTheSwitches(t *testing.T) {
+	database := testDB(t)
+	conn := database.Conn()
+	owner, asker := addUser(t, conn), addUser(t, conn)
+	device, other := addDevice(t, database, owner, "MacBook"), addDevice(t, database, owner, "Home server")
+	resources, proposals := NewResourceRepository(database), NewProposalRepository(database)
+
+	// approved is an approved proposal of the key, with the picks given, an
+	// hour after the last one.
+	approved := func(device, key, on string) string {
+		t.Helper()
+		if _, err := conn.Exec(`UPDATE proposals SET decided_at = decided_at - INTERVAL 1 HOUR WHERE owner_id = ?;`, owner); err != nil {
+			t.Fatal(err)
+		}
+		p := proposal(owner, device, key)
+		if _, err := proposals.Add(p); err != nil {
+			t.Fatal(err)
+		}
+		var picked []byte
+		if on != "" {
+			picked = []byte(`{"actions":[],"on":` + on + `}`)
+		}
+		if err := proposals.Decide(owner, p.ID, true, picked); err != nil {
+			t.Fatal(err)
+		}
+		return p.ID
+	}
+	const key = ".custom-a"
+	// sync registers the resource and gives its switches as "a+ b-".
+	sync := func(proposal string, actions ...string) (id, switches string) {
+		t.Helper()
+		c := wire.ClientResource{Key: key, Name: "Calendar", Kind: "custom", Proposal: proposal}
+		for _, a := range actions {
+			c.Actions = append(c.Actions, wire.Action{Name: a, Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}})
+		}
+		got, err := resources.Sync(owner, device, "MacBook", []wire.ClientResource{c})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, a := range got[0].Actions {
+			out = append(out, a.Name+map[bool]string{true: "+", false: "-"}[a.On])
+		}
+		return got[0].ID, strings.Join(out, " ")
+	}
+	want := func(what, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: %s, want %s", what, got, want)
+		}
+	}
+
+	first := approved(device, key, `["a"]`)
+	id, got := sync(first, "a", "b")
+	want("new", got, "a+ b-")
+	if err := resources.Switch(owner, id, "b", true); err != nil {
+		t.Fatal(err)
+	}
+	_, got = sync(first, "a", "b", "c")
+	want("the same proposal again keeps the switches, and a new action starts on", got, "a+ b+ c+")
+
+	grant := addGrant(t, database, owner, asker, id, "a", 0)
+	waits := &Request{ID: uuid.NewString(), AskerID: asker, OwnerID: owner, ResourceID: id, ResourceName: "Calendar", Action: "a",
+		SameKey: strings.Repeat("0", 64), Period: "once", State: "waiting"}
+	if err := NewRequestRepository(database).Tx(func(tx *RequestTx) error { return tx.Save(waits) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := resources.Switch(owner, id, "b", false); err != nil {
+		t.Fatal(err)
+	}
+	change := approved(device, key, `["b", "d"]`)
+	_, got = sync(change, "a", "b", "d", "e")
+	want("a change", got, "a- b+ d+ e-")
+	if !isLive(t, conn, grant) {
+		t.Error("the grant on an action the owner unpicked is gone")
+	}
+	q, err := NewRequestRepository(database).Get(waits.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want("the request that waited", q.State+" "+q.Reason, "denied action_off")
+
+	// A switch turned after the approval, while the device is away, is the
+	// owner's last word. Only the picks of a change on its way take it.
+	turn := func(action string, on bool) {
+		t.Helper()
+		if err := resources.Switch(owner, id, action, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	onOf := func(proposal string) string {
+		t.Helper()
+		var body string
+		if err := conn.QueryRow(`SELECT body FROM proposals WHERE id = ?`, proposal).Scan(&body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	others := approved(other, key, `["a"]`)
+	next := approved(device, key, `["a", "b"]`)
+	turn("b", false)
+	turn("d", true)
+	turn("d", true)
+	want("the picks", onOf(next), `{"actions":[],"on":["a","d"]}`)
+	want("another device's", onOf(others), `{"actions":[],"on":["a"]}`)
+	_, got = sync(next, "a", "b", "d", "e")
+	want("switched after the approval", got, "a+ b- d+ e-")
+	turn("a", false)
+	want("a change that is registered", onOf(next), `{"actions":[],"on":["a","d"]}`)
+	want("an older one", onOf(change), `{"actions":[],"on":["b", "d"]}`)
+	next = approved(device, key, `["b"]`)
+	turn("b", false)
+	want("all switched off", onOf(next), `{"actions":[],"on":[]}`)
+	_, got = sync(next, "a", "b", "d", "e")
+	want("all switched off", got, "a- b- d- e-")
+	turn("b", true)
+
+	// Anything else is as before: new on, kept keeps.
+	_, got = sync(approved(device, key, ""), "a", "b", "f")
+	want("approved with no picks", got, "a- b+ f+")
+	waiting := proposal(owner, device, key)
+	waiting.Body = []byte(`{"actions":[],"on":["a"]}`)
+	if _, err := proposals.Add(waiting); err != nil {
+		t.Fatal(err)
+	}
+	for what, id := range map[string]string{"one that waits": waiting.ID, "another key's": approved(device, ".custom-b", `["a"]`),
+		"another device's": approved(other, key, `["a"]`), "none": "", "one that is not there": uuid.NewString()} {
+		_, got = sync(id, "a", "b", "f")
+		want(what, got, "a- b+ f+")
 	}
 }

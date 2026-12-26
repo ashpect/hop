@@ -230,10 +230,18 @@ func TestWords_ParamWords(t *testing.T) {
 }
 
 func TestWords_ToolWords(t *testing.T) {
+	params := func(names ...string) wire.Needs {
+		n := wire.Needs{Kind: "params"}
+		for _, name := range names {
+			n.Params = append(n.Params, wire.Param{Name: name, Type: "date"})
+		}
+		return n
+	}
 	for got, want := range map[string]string{
-		ToolWords("Google Calendar", "suggest_time", []string{"day", "length"}):          "Calls suggest_time in Google Calendar once. hop fills in day and length from the request.",
-		ToolWords("the server at printer.example.com", "paper_status", []string{"tray"}): "Calls paper_status in the server at printer.example.com once. hop fills in tray from the request.",
-		ToolWords("Notion", "notion-fetch", nil):                                         "Calls notion-fetch in Notion once, the same way each time.",
+		ToolWords("Google Calendar", "suggest_time", params("day", "length")):          "Calls suggest_time in Google Calendar once. hop fills in day and length from the request.",
+		ToolWords("the server at printer.example.com", "paper_status", params("tray")): "Calls paper_status in the server at printer.example.com once. hop fills in tray from the request.",
+		ToolWords("Notion", "notion-fetch", wire.Needs{Kind: "nothing"}):               "Calls notion-fetch in Notion once, the same way each time.",
+		ToolWords("Google Drive", "read_file_content", wire.Needs{Kind: "question"}):   "Calls read_file_content in Google Drive once, the same way each time. The question goes to the model that reads what comes back.",
 	} {
 		if got != want {
 			t.Errorf("got  %q\nwant %q", got, want)
@@ -266,6 +274,7 @@ func TestWords_TheOtherProposalWords(t *testing.T) {
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "http://127.0.0.1:8123/mcp"}):        "the server at 127.0.0.1",
 		NeedsWithLimits(cal, map[string]wire.Limit{"day": {DaysBack: n(0), DaysAhead: n(60)}}): "day: a date, from today to 60 days ahead. length: one of 15, 30 or 60",
 		NeedsWithLimits(wire.Needs{Kind: "nothing"}, nil):                                      "Nothing",
+		NeedsWithLimits(wire.Needs{Kind: "question"}, nil):                                     "A question",
 		ChangesWords("Google Calendar"):                                                        "This action changes something in Google Calendar.",
 		TriedWords("MacBook"):                                                                  "Tried on MacBook with sample values. Each call was stopped before it was sent.",
 		KeepsWorking("Calendar"):                                                               "Calendar keeps working as it is until you approve.",

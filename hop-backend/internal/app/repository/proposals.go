@@ -20,7 +20,8 @@ var ErrDuplicate = errors.New("repository: the id exists")
 const maxWaiting = 5
 
 // Proposal is a custom resource an agent on a device drafted (the custom
-// resources build, contract 5.1). Body is the JSON of its server and actions.
+// resources build, contract 5.1). Body is the JSON of its server and actions,
+// and of the owner's picks ("on") once it is approved with some.
 type Proposal struct {
 	ID, OwnerID, DeviceID, DeviceName, Agent, Kind, Key, Name, State string
 	Body                                                             []byte
@@ -45,7 +46,8 @@ type ProposalRepository interface {
 	// States is the state of each id among the device's proposals; an id not found is absent.
 	States(deviceID string, ids []string) (map[string]string, error)
 	// Decide sets approved or denied on a waiting one. ErrNotFound, or ErrAnswered when it is not waiting.
-	Decide(ownerID, id string, approve bool) error
+	// picked is its body with the owner's picks, written in the same UPDATE; nil leaves the body as it is.
+	Decide(ownerID, id string, approve bool, picked []byte) error
 	// Approved is the owner's approved proposals among ids, by id.
 	Approved(ownerID string, ids []string) (map[string]*Proposal, error)
 }
@@ -191,13 +193,14 @@ func (r *proposalRepository) States(deviceID string, ids []string) (map[string]s
 	return out, rows.Err()
 }
 
-func (r *proposalRepository) Decide(ownerID, id string, approve bool) error {
+func (r *proposalRepository) Decide(ownerID, id string, approve bool, picked []byte) error {
 	state := "denied"
 	if approve {
 		state = "approved"
 	}
 	res, err := r.conn.ExecContext(context.Background(),
-		`UPDATE proposals SET state = ?, decided_at = NOW() WHERE id = ? AND owner_id = ? AND state = 'waiting';`, state, id, ownerID)
+		`UPDATE proposals SET state = ?, decided_at = NOW(), body = COALESCE(?, body) WHERE id = ? AND owner_id = ? AND state = 'waiting';`,
+		state, nullStr(string(picked)), id, ownerID)
 	if err != nil {
 		return fmt.Errorf("repository.ProposalRepository.Decide: %w", err)
 	}

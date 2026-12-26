@@ -43,19 +43,26 @@ type WaitingItem struct {
 // ProposalCard is one agent's request on Home, "From your agents": a
 // custom resource to add or change (the custom resources build, contract 5.5).
 type ProposalCard struct {
-	ID        string         `json:"id"`
-	Agent     string         `json:"agent"`
-	Kind      string         `json:"kind"`
-	Name      string         `json:"name"`
-	Device    IDName         `json:"device"`
-	Sentence  words.Sentence `json:"sentence"`
-	CreatedAt string         `json:"created_at"`
+	ID          string         `json:"id"`
+	Agent       string         `json:"agent"`
+	Kind        string         `json:"kind"`
+	Key         string         `json:"key"` // the resource's key on its device
+	Name        string         `json:"name"`
+	ServerWords string         `json:"server_words"`
+	Device      IDName         `json:"device"`
+	Sentence    words.Sentence `json:"sentence"`
+	CreatedAt   string         `json:"created_at"`
 }
 
 // CardOf is a proposal's card, named by p.Name: the caller sets it to
 // ShownName, so a change names the live resource as the server holds it.
 func CardOf(p *repository.Proposal) ProposalCard {
-	return ProposalCard{ID: p.ID, Agent: p.Agent, Kind: p.Kind, Name: p.Name, Device: IDName{p.DeviceID, p.DeviceName},
+	var body struct {
+		Server wire.ProposalServer `json:"server"`
+	}
+	_ = json.Unmarshal(p.Body, &body) // written by Propose from a checked draft
+	return ProposalCard{ID: p.ID, Agent: p.Agent, Kind: p.Kind, Key: p.Key, Name: p.Name,
+		ServerWords: words.ServerWords(body.Server), Device: IDName{p.DeviceID, p.DeviceName},
 		Sentence: words.Proposal(p.Agent, p.Kind, p.Name), CreatedAt: Stamp(p.CreatedAt)}
 }
 

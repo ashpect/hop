@@ -58,6 +58,23 @@ func TestProposalCheck_EachRuleRefuses(t *testing.T) {
 		{"an action name in upper case", func(p *wire.ProposalIn) { p.Actions[0].Name = "Find" },
 			`resource "Calendar": action "Find": the name must be 1-64 characters of a-z, 0-9, spaces, ' and -, starting with a letter`},
 		{"gives text", func(p *wire.ProposalIn) { p.Actions[0].Gives = wire.Gives{Kind: "text"} }, `action "find a free slot": gives must be fields`},
+		{"a question that gives fields", func(p *wire.ProposalIn) { p.Actions[0].Needs = wire.Needs{Kind: "question"} },
+			`resource "Calendar": action "find a free slot": an action that takes a question gives text`},
+		{"a question with a limit", func(p *wire.ProposalIn) {
+			p.Actions[0].Needs, p.Actions[0].Gives = wire.Needs{Kind: "question"}, wire.Gives{Kind: "text"}
+		}, `action "find a free slot": limits name a param it does not have`},
+		{"a does of 161 characters", func(p *wire.ProposalIn) { p.Actions[0].Does = strings.Repeat("é", 161) },
+			`action "find a free slot": does must be one line of at most 160 characters`},
+		{"a does of two lines", func(p *wire.ProposalIn) { p.Actions[0].Does = "Returns times.\nAnd titles." },
+			`action "find a free slot": does must be one line of at most 160 characters`},
+		{"an effect of 101 characters", func(p *wire.ProposalIn) {
+			p.Actions[0].Changes, p.Actions[0].Effect = true, strings.Repeat("é", 101)
+		}, `action "find a free slot": effect must be one line of at most 100 characters`},
+		{"an effect with a control character", func(p *wire.ProposalIn) {
+			p.Actions[0].Changes, p.Actions[0].Effect = true, "put events\tin your calendar"
+		}, `action "find a free slot": effect must be one line of at most 100 characters`},
+		{"an effect of an action that changes nothing", func(p *wire.ProposalIn) { p.Actions[0].Effect = "put events in your calendar" },
+			`action "find a free slot": effect goes with changes`},
 		{"no prompt", func(p *wire.ProposalIn) { p.Actions[0].Prompt = "" }, `action "find a free slot": the prompt must be 1-2000 characters`},
 		{"a prompt of 2001 characters", func(p *wire.ProposalIn) { p.Actions[0].Prompt = strings.Repeat("é", 2001) },
 			`action "find a free slot": the prompt must be 1-2000 characters`},
@@ -94,6 +111,15 @@ func TestProposalCheck_EachRuleRefuses(t *testing.T) {
 		if got := Check(&p); got != c.want {
 			t.Errorf("%s:\n got  %q\n want %q", c.name, got, c.want)
 		}
+	}
+
+	// A question that gives text passes, and so do the longest does and effect.
+	ask := calendar()
+	ask.Actions = []wire.ProposalAction{{Name: "ask about a file", Prompt: "Answer from the file.", Tool: "read_file_content",
+		Does: strings.Repeat("é", 160), Effect: strings.Repeat("é", 100), Changes: true,
+		Arguments: json.RawMessage(`{"fileId": "1a2b3c4d5e"}`), Needs: wire.Needs{Kind: "question"}, Gives: wire.Gives{Kind: "text"}}}
+	if got := Check(&ask); got != "" {
+		t.Errorf("a question: %q", got)
 	}
 
 	// A url server, a number with its limits, and an action that needs

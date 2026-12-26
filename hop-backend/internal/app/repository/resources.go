@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +53,9 @@ func (r *Resource) Find(action string) *Action {
 // ResourceRepository persists resources and actions.
 type ResourceRepository interface {
 	// Sync makes the device's live resources what the client sent, in one
-	// transaction (docs/internals.md, 4.4). The list is checked before.
+	// transaction (docs/internals.md, 4.4). The list is checked before. A
+	// resource that takes an approved proposal with the owner's picks gets
+	// its switches from them, once.
 	Sync(ownerID, deviceID, deviceName string, list []wire.ClientResource) ([]wire.SyncedResource, error)
 	// List returns the owner's live resources, by device name and then name.
 	List(ownerID string) ([]*Resource, error)
@@ -62,7 +65,8 @@ type ResourceRepository interface {
 	// database compares names (case and accents ignored), or ErrNotFound.
 	Named(ownerID, name string) (*Resource, error)
 	// Switch turns one action on or off. Off denies its requests that have
-	// not run, with the reason action_off; grants stay (02 open point 3).
+	// not run, with the reason action_off; grants stay (02 open point 3). An
+	// approved change that the device has not registered yet takes it too.
 	// ErrNotFound for the resource, ErrNoAction for the action.
 	Switch(ownerID, resourceID, action string, on bool) error
 }
@@ -116,6 +120,12 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 		}
 		for _, c := range list {
 			h, ok := had[c.Key]
+			var picks []string
+			if p := proposalOf(c); p != "" && p != h.proposal {
+				if picks, err = picksOf(ctx, tx, deviceID, c.Key, p); err != nil {
+					return fmt.Errorf("repository.ResourceRepository.Sync: picks: %w", err)
+				}
+			}
 			if !ok {
 				id := uuid.NewString()
 				if _, err := uniqueName(c.Name, deviceName, func(name string) error {
@@ -149,6 +159,14 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 			}
 			if err := syncActions(ctx, tx, h, c.Actions); err != nil {
 				return fmt.Errorf("repository.ResourceRepository.Sync: actions: %w", err)
+			}
+			if picks == nil {
+				continue
+			}
+			for _, a := range c.Actions {
+				if err := setSwitch(ctx, tx, h.id, a.Name, slices.Contains(picks, a.Name)); err != nil {
+					return fmt.Errorf("repository.ResourceRepository.Sync: picks: %w", err)
+				}
 			}
 		}
 		// What the server now holds for this device, in the client's order.
@@ -190,6 +208,25 @@ func proposalOf(c wire.ClientResource) string {
 		return ""
 	}
 	return c.Proposal
+}
+
+// picksOf is the owner's picks of an approved proposal of this device and
+// key, or nil when it is not one or was approved with none named.
+func picksOf(ctx context.Context, tx *sql.Tx, deviceID, key, id string) ([]string, error) {
+	var body string
+	err := tx.QueryRowContext(ctx,
+		`SELECT body FROM proposals WHERE id = ? AND device_id = ? AND client_key = ? AND state = 'approved';`, id, deviceID, key).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var b struct {
+		On []string `json:"on"`
+	}
+	err = json.Unmarshal([]byte(body), &b)
+	return b.On, err
 }
 
 func byKey(list []wire.ClientResource, key string) *wire.ClientResource {
@@ -410,13 +447,70 @@ func (r *resourceRepository) Switch(ownerID, resourceID, action string, on bool)
 		return ErrNoAction
 	}
 	return inTx(r.conn, "repository.ResourceRepository.Switch", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE actions SET is_on = ? WHERE resource_id = ? AND name = ?;`,
-			on, resourceID, action); err != nil {
+		if err := laterPick(ctx, tx, resourceID, action, on); err != nil {
+			return fmt.Errorf("repository.ResourceRepository.Switch: picks: %w", err)
+		}
+		if err := setSwitch(ctx, tx, resourceID, action, on); err != nil {
 			return fmt.Errorf("repository.ResourceRepository.Switch: %w", err)
 		}
-		if on {
-			return nil
-		}
-		return deny(ctx, tx, "action_off", `r.resource_id = ? AND r.action = ?`, resourceID, action)
+		return nil
 	})
+}
+
+// laterPick writes a switch into the picks of a change that is approved and
+// that the device has not registered yet: Sync takes its switches from them,
+// and this one is the owner's later word. It locks the resource first, as
+// Sync does.
+func laterPick(ctx context.Context, tx *sql.Tx, resourceID, action string, on bool) error {
+	var device, key, runs, id, body string
+	if err := tx.QueryRowContext(ctx, `SELECT device_id, client_key, COALESCE(proposal_id, '') FROM resources WHERE id = ? FOR UPDATE;`, resourceID).
+		Scan(&device, &key, &runs); err != nil {
+		return err
+	}
+	err := tx.QueryRowContext(ctx,
+		`SELECT id, body FROM proposals WHERE device_id = ? AND client_key = ? AND state = 'approved' AND id <> ?
+		 AND (decided_at < (SELECT r.decided_at FROM proposals r WHERE r.id = ?)) IS NOT TRUE
+		 ORDER BY decided_at DESC LIMIT 1;`, device, key, runs, runs).Scan(&id, &body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var b map[string]json.RawMessage // the handler's shape would leave an empty "on" out, which means no picks
+	if err := json.Unmarshal([]byte(body), &b); err != nil {
+		return err
+	}
+	if b["on"] == nil { // approved with no picks: a kept action keeps its switch
+		return nil
+	}
+	picks := []string{}
+	if err := json.Unmarshal(b["on"], &picks); err != nil {
+		return err
+	}
+	picks = slices.DeleteFunc(picks, func(p string) bool { return p == action })
+	if on {
+		picks = append(picks, action)
+	}
+	if b["on"], err = json.Marshal(picks); err != nil {
+		return err
+	}
+	out, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE proposals SET body = ? WHERE id = ?;`, string(out), id)
+	return err
+}
+
+// setSwitch turns one action on or off; off denies its requests that have
+// not run.
+func setSwitch(ctx context.Context, tx *sql.Tx, resourceID, action string, on bool) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE actions SET is_on = ? WHERE resource_id = ? AND name = ?;`, on, resourceID, action); err != nil {
+		return err
+	}
+	if on {
+		return nil
+	}
+	return deny(ctx, tx, "action_off", `r.resource_id = ? AND r.action = ?`, resourceID, action)
 }

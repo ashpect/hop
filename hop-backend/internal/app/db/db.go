@@ -167,8 +167,9 @@ func InitDB(dsn string) (database *DB, err error) {
 	// generated columns that are NULL once the resource is gone. Names are
 	// compared with case and accents ignored, keys exactly, as client.Check
 	// compares them: resume.md and résumé.md are two files. Every action
-	// starts switched on (decision 37): the server writes is_on = 1 when it
-	// adds one, whatever the column's own default.
+	// starts switched on (decision 37), but for those the owner did not pick
+	// when approving a proposal: the server writes is_on when it adds one,
+	// whatever the column's own default.
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS resources (
 			id CHAR(36) PRIMARY KEY,
 			owner_id CHAR(36) NOT NULL,
@@ -211,7 +212,8 @@ func InitDB(dsn string) (database *DB, err error) {
 	// A custom resource an agent on a device drafted, kept for the owner to
 	// read and answer on any device or the web (the custom resources build,
 	// contract 5.1). body is the draft's server and actions as the device sent
-	// them. A row is kept after it is answered and never deleted.
+	// them, and "on", the actions the owner picked when approving. A row is
+	// kept after it is answered and never deleted.
 	// resources.proposal_id is the proposal whose definition the device says
 	// it runs.
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS proposals (

@@ -84,11 +84,19 @@ func NeedsWithLimits(n wire.Needs, limits map[string]wire.Limit) string {
 
 // ToolWords is what hop's code does for an action: "Calls suggest_time in
 // Google Calendar once. hop fills in day and length from the request."
-func ToolWords(server, tool string, params []string) string {
-	if len(params) == 0 {
-		return "Calls " + tool + " in " + server + " once, the same way each time."
+func ToolWords(server, tool string, n wire.Needs) string {
+	calls := "Calls " + tool + " in " + server + " once"
+	switch n.Kind {
+	case "params":
+		var names []string
+		for _, p := range n.Params {
+			names = append(names, p.Name)
+		}
+		return calls + ". hop fills in " + listWith(names, " and ") + " from the request."
+	case "question":
+		return calls + ", the same way each time. The question goes to the model that reads what comes back."
 	}
-	return "Calls " + tool + " in " + server + " once. hop fills in " + listWith(params, " and ") + " from the request."
+	return calls + ", the same way each time."
 }
 
 // ChangesWords is said of an action that changes something.
