@@ -224,7 +224,7 @@ The same four steps hold for a person and for an agent. That is why this is a pr
 
 Rules that hold for every proposal:
 
-- **The owner approves every prompt.** The agent is describing its own limits, so this review is where trust is set. It stays a human step even when an agent drafts.
+- **The owner approves every action.** The card says in one line what each action does, and an owner who wants to can open the prompt under it. It stays a human step even when an agent drafts. In version 2 the client will show prompts where reading them is natural.
 - **Any change needs approval again.** If the agent rewrites a prompt, the action goes off: "Hermes changed this prompt on 6 Dec. It stays off until you approve it." The request reads "Hermes is requesting to change Uber", and the page offers Approve and "See what changed".
 - **Approved is not switched on.** After approval the actions exist, and their switches are still off.
 - **The device only runs what is registered.** A request for an action that is not in the device's own list does nothing (`03-client-execution.md`).

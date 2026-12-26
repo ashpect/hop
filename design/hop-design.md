@@ -9,11 +9,11 @@ Read it before drawing or changing any hop screen.
 
 | | |
 |---|---|
-| Status | Every room is designed and approved. Onboarding, Settings, the icon's menu and the learn pages were approved on 17 December 2026. Home took the Requests room in on 23 December 2026. The Filter button of People, the line of the learn pages and the short lines of "Lately" were approved on 25 December 2026. |
-| Source of truth for pixels | The design canvas "hop · the app", page "Main" (32 screens). This document explains it; where the two disagree, the canvas wins and this document should be corrected. |
+| Status | Every room is designed and approved. The first Home with "hop in six lines", and "Add resources" with its one card, were approved on 27 December 2026 and are not built yet. Onboarding, Settings, the icon's menu and the learn pages were approved on 17 December 2026. Home took the Requests room in on 23 December 2026. The Filter button of People, the line of the learn pages and the short lines of "Lately" were approved on 25 December 2026. |
+| Source of truth for pixels | The design canvas "hop · the app", page "Main" (38 screens). This document explains it; where the two disagree, the canvas wins and this document should be corrected. |
 | Source of truth for behaviour | The product notes `00-overview.md` to `04-design.md`. A design never changes what the product does. Where a screen needs behaviour the notes do not have, record it as a backend need, do not assume it. |
 | Scope | The owner's desktop app and the menu bar notification. Not covered: phone screens, the asker's side, the landing page, groups. |
-| Last updated | 25 December 2026 |
+| Last updated | 27 December 2026 |
 
 ---
 
@@ -165,7 +165,7 @@ client-notes.md". Keep the word the request card used when the same fact reappea
 | action | permission, scope |
 | request; "Waiting on you" (where requests wait, on Home) | approvals, pending hops, a Requests room |
 | live grant, "Live grants" (what is open now, on Home) | "things are open", "Open now" |
-| Allow / Deny (a person's request), Approve / Review (an agent's own request) | Accept, Reject, Yes, No |
+| Allow / Deny (a person's request), Approve / Review (an agent's own request, on Home) | Accept, Reject, Yes, No |
 | Revoke, then "Revoked" with "Undo" | Remove access, Cancel |
 | once | a number such as "1" |
 | forever | "no end" on a label (see section 11, item 1) |
@@ -176,6 +176,10 @@ client-notes.md". Keep the word the request card used when the same fact reappea
 | Nothing is accessible | Nothing is on |
 | Set a rule (from a request), Write a rule | Create policy |
 | "N remaining" for time left | waning, steady, expires in |
+| app (what the owner's Claude Code uses: Google Calendar, Notion) | connection (a connection is a person), integration, connector |
+| On the resource card (5.13): "Add 2 actions", and the x, "Reject", then "Rejected" with "Undo" | Approve, Deny, No thanks |
+| Add resources (the screen), then its two parts Import and Custom | Import resources, Add resource |
+| "Returns ...", "Creates ..." for what an action does, one line | "They send a day, they get ...", the prompt |
 
 Fixed sentences from the product, word for word: "Denied by the owner." "Access request not
 approved yet."
@@ -357,8 +361,7 @@ one link to the thing's page and ends in a small chevron. Columns are facts, not
 Rows never wrap at desktop widths: columns shrink, long text ends in an ellipsis.
 
 Above a list: a filter as text tabs with counts (selected tab ink with an accent underline), one
-search box (a pill input with a magnifier, a short placeholder such as "Find a person"), and at
-most one add action. A pill-shaped segmented filter was tried and dropped in favour of plain tabs.
+search box (a pill input with a magnifier, a short placeholder such as "Find a person"), and at most one add action (Resources has two, 6.3). A pill-shaped segmented filter was tried and dropped in favour of plain tabs.
 
 People has one **Filter** button in place of the tabs (since 2026-12-25), because most people just
 want to see everyone, and more filters may come. It stands between the search and the add action,
@@ -395,6 +398,52 @@ time that the words carry in the app.
 One quiet line in place of the list: "No one is waiting." "Nothing from your agents." "Nothing
 waits on you." "Nothing is shared yet." No illustrations.
 
+### 5.13 The resource card
+One card for anything the owner may add, whoever filled it: hop, the owner's own Claude Code on
+the Mac, or their agent through a proposal. It is one component in the design and must be one in
+the code. A card (radius 16, padding 14px 20px), one under the other with 12px between.
+
+| Part | What it is |
+|---|---|
+| Top row | The square mark, the name, where the card comes from in meta colour ("Ready to add", "Suggested by your Claude Code", "From Notion. Proposed by Claude Code, just now"), and at the right the main button |
+| Main button | Counts what is picked: "Add 2 actions". With nothing picked the words "Pick an action" stand in its place |
+| Actions | One chip for each. Picked: band fill and an accent tick. Not picked: an empty box, meta text. A click flips it |
+| "Add an action" | The last chip, dashed, with a plus. It opens the text box (5.14) inside the card, at its end, after a hairline |
+| A field | Only when a picked action needs something only the owner knows: "Your calendar", "Link of the Notion list to share". "Your calendar" comes filled with the address Claude Code is signed in with, for the owner to check. Add with an empty field puts the cursor in it and says what is missing |
+| Amber line | Only while an action that changes something is picked: "With “Add an event”, people you allow can put events in your calendar." |
+| "What it does" | Opens one line for each action: the name, then what it does in plain technical words: "Returns available time slots for a given date and duration." Each line has a quiet "Prompt" that opens the prompt under it, closed at first |
+| "Change" | Opens the same box in the same place |
+| The x | Only on a proposal, right of the main button. It rejects it |
+
+States, in the top row: "Setting up…" ("About half a minute. You can leave this page."), then
+"Added" in green with "Open". A rejected card shrinks to its name, "Rejected" and "Undo".
+
+- What is picked at first: every action that is ready as it is. Not picked at first: an action that
+  changes something, and one whose field is still empty while another action is ready.
+- An action that is not picked is added switched off. The owner can switch it on later in Resources.
+- A card an agent wrote opens "What it does" by itself.
+- The prompt is not in the way: it opens only inside an action, for an owner who wants it ("right now if owner wants, they can click and see prompt as dropdown inside the action"). Where prompts are natural to read is for version 2. The exact call is on the resource's page (6.3).
+
+### 5.14 The text box for Claude Code
+One box, used by Custom, "Change" and "Add an action". Four steps in the same place:
+
+1. **Say it.** A question ("What do you want to share?", "What should be different?", "What else
+   should people be able to request?"), a text field with an example in it, "Continue". "Change" and
+   "Add an action" have "Cancel" beside it.
+2. **Written out.** "Writing it out for Claude Code… A few seconds."
+3. **Hand it over.** "This is what Claude Code gets. Change it if you like.": the owner's words,
+   written out clearly, on quiet fill and open to edit. "Open Claude Code" (main), "Copy the text"
+   (second), "Back", and the line "It opens with this text in it. Press Return there."
+4. **Wait.** "Waiting for Claude Code. Press Return in Claude Code, and answer what it asks. The
+   card shows here when it is ready." with "Nothing opened?" (back to step 3) and "Stop waiting".
+
+- After "Copy the text" the button reads "Copied", the line "Copied. Paste it in your agent.", and
+  the box goes on to step 4 by itself.
+- The text stays under 500 characters. When it is longer, "Open Claude Code" is not there and the
+  line reads "Too long to open with it. Copy it."
+- Inside a card, step 4 ends "This card changes when it is ready." The card then reads "Changed by
+  Claude Code, just now".
+
 ---
 
 ## 6. The rooms
@@ -403,7 +452,7 @@ For each room: what it is for, what it holds, and the decisions that shaped it.
 
 ### 6.1 Home
 **Job:** answer the owner's four questions in one look, and be the one place where the owner
-says yes or no.
+says yes or no. (A resource an agent proposed can also be answered in Add resources, 6.12.)
 
 - Heading "Good evening, Maya." and one line: "6 requests wait on you. 4 live grants."
 - Main column: "Waiting on you · 6". While something waits it has two tabs, "From people 4" and
@@ -458,7 +507,8 @@ Decisions about the card, which stand:
 
 The list:
 - Heading "Your resources." and one line that says what a resource is.
-- Tabs: On, Off, All, with counts. Search. One "Add resource" action.
+- Tabs: On, Off, All, with counts. Search. Two buttons: "Add resources" (main), which opens its own
+  screen (6.12), and "Add a file or folder" (second), which copies or links a folder.
 - Grouped by device, the current device first, each group under the device name with its status.
   A quiet line under the tabs names the devices with their counts and jumps to each.
 - Columns: Resource, Actions enabled, Shared (a people mark with a count), Last accessed.
@@ -587,7 +637,7 @@ Decisions and reasons:
 - Joining uses the same request pattern as everything else, so the owner learns one way to say
   yes.
 - There is no "add resource" on a device. Resources are added in Resources, or registered by an
-  agent and approved on Home.
+  agent and approved on Home or in Add resources.
 
 ### 6.8 Onboarding
 **Job:** set hop up in four small steps, one thing on each, with nothing shared by any of them.
@@ -601,16 +651,37 @@ One card in the middle of an empty page, with "Step 1 of 4" above its heading. N
 3. "Connect your agent.": one row per known agent, with Connect. "Not now" leaves it for later.
 4. "You’re set.": what is done, the switch "Open Hop when you log in", and "Open hop".
 
-Then the first Home: "Good evening, Maya.", "Nothing is shared yet, and nothing waits on you.",
-two cards ("Share something." and "Connect a person.") and the three learn rows (6.11).
+Then the first Home. The first time, a card stands over it with the page blurred behind: "hop in
+six lines." with one button, "OK". It never comes back.
+
+1. A **resource** is a thing you share: a file, a folder, your calendar.
+2. Each one has **actions**, such as *read*, *ask* or *write*.
+3. Anything in **hop-shared** is a resource already.
+4. The people you connect to can request an action.
+5. Nothing is given until you allow it, or set a rule that does.
+6. Whatever your agent can do can be a resource, action pair. Let your imagination run free.
+
+Under it, the first Home: "Good evening, Maya.", "The people you connect to can request access to an
+action on a resource. Access requests are shown here.", two cards and the three learn rows (6.11).
+
+| Card | Text | Buttons |
+|---|---|---|
+| "Add more resources." | "Import from the apps your agent controls, such as your calendar or projects." | "Add resources" (6.12), and the link "Open hop-shared" |
+| "Connect a person." | "Your connections see only available resources and actions, and can request access." | "Connect a person" |
 
 Decisions and reasons:
 - The hop folder is always a folder of its own, made by hop. Taking a folder the owner already
   has was drawn and rejected: "i liked the older folder where we were able to have a dedicated
   folder".
 - Nothing about macOS asking for the Desktop is said. The line was drawn and removed.
-- A person who connects sees what is switched on, so the first Home says "They see only what you
-  switch on." It once said they see nothing until the owner allows it, which is not true.
+- A person who connects sees what is switched on, so the first Home says "Your connections see only
+  available resources and actions". It once said they see nothing until the owner allows it, which
+  is not true.
+- Importing from apps was first drawn as a step of onboarding, in three ways (canvas page "Setting
+  up, share from apps · experiments"). It moved to the first Home: setting up stays at four short
+  steps, and looking for the apps can take up to a minute.
+- The explanation of hop stood in a card, then above the cards. Both grew too long, so the card "hop
+  in six lines" says it once and Home keeps one line.
 
 ### 6.9 Menu bar notification
 **Job:** answer a request without opening the app.
@@ -658,8 +729,50 @@ Decisions and reasons:
 - The line and "Next" came on 2026-12-25: he read one page, went back to Home and did not open the
   next, and the small links at the right did not say "read this after this". "Connect a person" at
   the end of "How a hop works" went with it, so that page leads on too.
-- "Add a custom resource" opens a pop-up on Resources: "A resource can be anything, go wild." How
-  it reaches the agent is not decided.
+- "Add a custom resource" opens "Add resources" (6.12). It once opened a pop-up on Resources; the
+  Custom part of that screen took its place.
+
+### 6.12 Add resources
+**Job:** let the owner share from the apps their Claude Code already uses, or anything else it can
+do, without writing a setup by hand.
+
+Opened from the first Home and from Resources. A page with a back link, "Add resources." and one
+line: "A resource is something you share, such as your calendar, with the actions people can
+request." Then two parts, both made of the resource card (5.13):
+
+- **Import.** "From the apps your Claude Code uses." One card for each app Claude Code has
+  connected. hop knows some of them (Google Calendar, Google Drive), and their actions are there at
+  once. For any other app the card says "hop has nothing ready for it yet" with "Suggest actions":
+  the owner's own Claude Code looks at what fits ("Looking…", with "Stop") and fills the card.
+- **Custom.** "Your own idea, anything your Claude can do can be a resource, action pair." The text
+  box (5.14). What the agent proposes comes back as a card above it, and the box asks "Anything more
+  to share?".
+
+| Who fills the card | How it reaches hop |
+|---|---|
+| hop, for an app it knows | hop's own ready actions |
+| The owner's Claude Code, on the Mac, after "Suggest actions" | A draft it writes in the background. It calls nothing in the app |
+| The owner's agent, after Custom, "Change" or "Add an action" | A proposal, through the same way agents propose today |
+
+A proposal also waits on Home, as today. Answered in one place, it leaves the other.
+
+Decisions and reasons:
+- One card for all three. In his words: "the card in import and custom should be similar. they
+  should be formed by same codebase".
+- The owner picks actions on the card and does not need the resource's page for it: "I should also
+  be able to cross or select a suggested action on the card".
+- One line for each action, and no prompt in sight: "The texts here are too much, maybe just tell what
+  it does in professional tech language, not the prompt even." An owner who wants it opens it (5.13).
+- The x beside the button took the place of "No thanks". It is small and easy to hit, so the card
+  offers "Undo" for a moment, as Revoke does.
+- "Suggest actions" waits for a click. It uses the owner's own Claude plan, once for each app.
+- Drawn and dropped: an "Import resources" screen of its own, with "Something else?" at the end for
+  the custom resource.
+
+States the build needs and the canvas does not show: looking for the apps, Claude Code not connected
+to hop, Claude Code did not answer, an app that is not connected, a card that could not be set up,
+a card that waits on Home, no address known for the calendar, and the website, which cannot see the
+apps of a Mac.
 
 ---
 
@@ -683,7 +796,9 @@ Decisions and reasons:
 | Device page | A resource row | Its resource page |
 | Any screen | The icon's menu: Settings, How hop works, Sign out | Settings; How a hop works; the sign in |
 | Home | The three "i" rows | The learn pages |
-| Learn pages | A name or an arrow on the line; the links at the end | That page; the page before, the next page, on the last one Resources with the pop-up |
+| Learn pages | A name or an arrow on the line; the links at the end | That page; the page before, the next page, on the last one Add resources |
+| The first Home, Resources | "Add resources" | Add resources |
+| Add resources | "Open" on an added card; "Open Claude Code" | The resource page; Claude Code, outside hop, with the text typed in |
 | Settings | This Mac's row | Its page in Devices |
 | Notification | "Open hop", the agents line | Home |
 
@@ -697,7 +812,8 @@ the counts on another.
 - **Answer in place.** Allow, Deny and Approve remove the card, add the decision sentence to the
   top of "Lately" (an allow also adds a line to "Live grants"), and lower every count that included it (section label, menu badge,
   heading line). When the last card leaves, the quiet empty line shows.
-- **Revoke is reversible for a moment.** The line dims, reads "Revoked", and offers "Undo".
+- **Revoke is reversible for a moment.** The line dims, reads "Revoked", and offers "Undo". So is the
+  x on a proposed resource card: "Rejected", with "Undo".
 - **Accepting a rule** folds the composer back, puts the rule on top with a green strip stating
   what will now happen, and offers "Undo".
 - **Nothing is hovered or opened at rest** unless a frame exists to show that state.
@@ -742,6 +858,10 @@ Use exactly this on every screen. The clock is 5:13 PM, Thursday 10 December.
   (`hop-frontend/src/api/fixtures.ts`) shows its own newest four.
 - **Rules:** 10 active, 15 ended. The next to end is Aditya's on Calendar at 6 PM today.
 - **Activity today:** 4 answered, 2 did not go through. Hop in 8, Hop out 3.
+- **The new owner** (the first Home and Add resources): the same Maya on her first day, one device
+  (MacBook, Claude Code), no connections. Her Claude Code uses Google Calendar (maya@example.com),
+  Google Drive, Notion and Slack. Her own idea is "My launch list in Notion, so my client sees what
+  is done", which comes back as "Launch list".
 
 ---
 
@@ -782,12 +902,12 @@ These are known. Do not copy them as if they were decisions.
    sentence changes only if the notes change.
 2. **Underlined links.** "Your rule" was still underlined in the old Requests frame. The rule
    (5.3) says it should not be.
-3. **Filled buttons from before the rule.** "Add resource" on Resources and "Approve" on the
-   resource page are still solid ink. They should become the main white pill.
-4. **Dead ends in the prototype.** The Home server and iPhone rows, a rule card, "Review", "Add
-   resource", "Connect a person", and most "See details" links open nothing. Every row in People
+3. **Filled buttons from before the rule.** "Approve" on the resource page is still solid ink. It
+   should become the main white pill.
+4. **Dead ends in the prototype.** The Home server and iPhone rows, a rule card, "Review", "Add a
+   file or folder", "Connect a person", and most "See details" links open nothing. Every row in People
    opens the same person.
-5. **Not designed:** a page for one rule; editing a rule; the "Add resource" flow; the "Connect
+5. **Not designed:** a page for one rule; editing a rule; the "Connect
    more agents" card; the view of what an agent changed in a prompt; the page for a device that
    cannot be reached (drawn in explorations, not adopted); arriving in Rules from a request with
    the rule already proposed; undo after a wrong Deny.
@@ -797,6 +917,35 @@ These are known. Do not copy them as if they were decisions.
 8. **Wording drafted during prototyping, not reviewed:** "once · just now", "You approved Hermes
    to change Uber", the empty lines of the two tabs on Home, and "found on this Mac" on the added
    agent rows.
+9. **What "Add resources" needs and hop does not have yet** (27 December 2026). The client sets up
+   Google Calendar and Google Drive with one click today (`docs/client.md`, "Integrations: a
+   connector with one click"); the rest is new:
+   - The list of every app Claude Code has connected. The client gives only Google Calendar and Google
+     Drive.
+   - Adding only the picked actions, the others switched off.
+   - "Undo" after a rejected proposal. A Deny is final today.
+   - Drafts by the owner's own Claude Code in the background, for "Suggest actions" and for writing
+     out the owner's words. Nobody has tried how good these are.
+   - "Open Claude Code": the link `claude-cli://open?q=` opens it in a terminal with the text typed
+     in. The Hop app does not hand such a link to the Mac today.
+   - A field on a card for a value only the owner knows. Only the calendar's address has one.
+   - "Ask about a file" on Google Drive, and "Add an event" on Google Calendar. An action that changes
+     something can be granted forever today; whether it should be allowed only once at a time is open
+     (`proposed-note-edits.md`, GCR7).
+   - Custom takes an app connected at claude.ai, or an MCP server at an https address that needs no
+     sign in. A tool from the owner's own Claude Code settings, such as the Mac's reminders, is
+     refused today.
+10. **Where "Add resources" and the notes disagreed.** Settled by him on 27 December 2026.
+    - The owner approves every action, not every prompt; the prompt opens inside the action
+      (`02-resources.md`, changed).
+    - An action that is not picked is added switched off (decision 37, changed).
+    - "Ask about a file" is an ask, not a param of free text, so `02-resources.md` stays: "if free text
+      exists, then its ask, and asks are fine".
+    - An action that changes something may be allowed for any time, and by a rule: "if a person gives
+      direct access as a rule, it is intentional".
+11. **An agent's request on Home.** Its "Review" should open the same resource card, and "Approve"
+    should keep an action that changes something switched off. Not drawn. Also not drawn: the title of
+    the card "Add more resources." while nothing is shared yet.
 
 ---
 

@@ -29,22 +29,13 @@
    "x": 1360,
    "y": 10667
   },
-  "CustomAdd.dc.html": {
-   "expand": "fill",
-   "h": 800,
-   "is_interactive": true,
-   "title": "Resources, empty · add a custom resource",
-   "w": 1280,
-   "x": 10880,
-   "y": -3300
-  },
   "CustomLearn.dc.html": {
    "expand": "fill",
    "h": 900,
    "is_interactive": true,
    "title": "Learn 3 · custom resources",
    "w": 1280,
-   "x": 9520,
+   "x": 10880,
    "y": -3300
   },
   "Device.dc.html": {
@@ -106,7 +97,7 @@
    "is_interactive": true,
    "title": "Learn 2 · how a hop works, in and out",
    "w": 1280,
-   "x": 8160,
+   "x": 9520,
    "y": -3300
   },
   "IconMenu.dc.html": {
@@ -169,7 +160,7 @@
    "is_interactive": true,
    "title": "The first Home, after onboarding",
    "w": 1280,
-   "x": 5440,
+   "x": 6800,
    "y": -3300
   },
   "OnbHomeHops.dc.html": {
@@ -277,7 +268,7 @@
    "is_interactive": true,
    "title": "Learn 1 · concept of resource sharing",
    "w": 1280,
-   "x": 6800,
+   "x": 8160,
    "y": -3300
   },
   "HomeQuiet.dc.html": {
@@ -288,6 +279,69 @@
    "title": "Home · nothing waiting",
    "expand": "fill",
    "is_interactive": true
+  },
+  "OnbSix.dc.html": {
+   "expand": "fill",
+   "h": 800,
+   "is_interactive": true,
+   "title": "The first Home, once · hop in six lines",
+   "w": 1280,
+   "x": 5440,
+   "y": -3300
+  },
+  "AddResources.dc.html": {
+   "expand": "fill",
+   "h": 1120,
+   "is_interactive": true,
+   "title": "Add resources · cards to pick from",
+   "w": 1280,
+   "x": 5440,
+   "y": 1530
+  },
+  "AddSuggested.dc.html": {
+   "expand": "fill",
+   "h": 1260,
+   "is_interactive": true,
+   "title": "Add resources · an app hop does not know, suggested by Claude Code",
+   "w": 1280,
+   "x": 6800,
+   "y": 1530
+  },
+  "AddText.dc.html": {
+   "expand": "fill",
+   "h": 1200,
+   "is_interactive": true,
+   "title": "Add resources · custom, your words written out for Claude Code",
+   "w": 1280,
+   "x": 8160,
+   "y": 1530
+  },
+  "AddWaiting.dc.html": {
+   "expand": "fill",
+   "h": 1000,
+   "is_interactive": true,
+   "title": "Add resources · custom, waiting for Claude Code",
+   "w": 1280,
+   "x": 9520,
+   "y": 1530
+  },
+  "AddProposed.dc.html": {
+   "expand": "fill",
+   "h": 1140,
+   "is_interactive": true,
+   "title": "Add resources · custom, the card Claude Code proposed",
+   "w": 1280,
+   "x": 10880,
+   "y": 1530
+  },
+  "AddChange.dc.html": {
+   "expand": "fill",
+   "h": 1320,
+   "is_interactive": true,
+   "title": "Add resources · a card opened, and Change",
+   "w": 1280,
+   "x": 12240,
+   "y": 1530
   }
  },
  "createdOnFiles": {
@@ -307,7 +361,8 @@
   "t6",
   "t7",
   "s-onboarding",
-  "s-settings"
+  "s-settings",
+  "t8"
  ],
  "notes": {
   "s-onboarding": {
@@ -381,6 +436,14 @@
    "w": 240,
    "x": 0,
    "y": 12227
+  },
+  "t8": {
+   "kind": "title1",
+   "maxW": 5360,
+   "text": "Add resources",
+   "w": 240,
+   "x": 5440,
+   "y": 1230
   }
  },
  "order": [
@@ -412,10 +475,16 @@
   "SettingsFolder.dc.html",
   "HopLearn.dc.html",
   "CustomLearn.dc.html",
-  "CustomAdd.dc.html",
   "ShareLearn.dc.html",
   "OnbHomeHops.dc.html",
-  "HomeQuiet.dc.html"
+  "HomeQuiet.dc.html",
+  "OnbSix.dc.html",
+  "AddResources.dc.html",
+  "AddSuggested.dc.html",
+  "AddText.dc.html",
+  "AddWaiting.dc.html",
+  "AddProposed.dc.html",
+  "AddChange.dc.html"
  ],
  "pages": [
   {
