@@ -78,6 +78,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | AIN1 | Hop drafts Google Calendar and Google Drive itself, and one click in the app is the owner's approval | yes |
 | AIN2 | Their four actions, none of which changes anything | yes |
 | AIN3 | The calendar's Google account is the one Claude Code is signed in with, unless the owner types another | yes |
+| AAR1 | An ask is asked every time, or once for the time that was allowed | yes (your answer) |
 | G1 to G5, G-S1, G-S3 to G-S5, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
 | GR1 to GR14 | Gaps from the reviews, not fixed | see each |
 | GT1 to GT6 | Gaps from the ping-back build | see each |
@@ -551,6 +552,7 @@ Line numbers as of 2026-12-23.
 
 **ADO1. Every action starts switched on.** Changes the code. Decided by you on 2026-12-23; four note lines are changed, the rest wait for your answer.
 - Your words: "can you actually do about enabling everything as on when someone installs? cause the friction is too much otherwise, same when someone registers a resource like default on everything?", then "cool, also like if i am their friend only if then they can see ok. write being on is also okay, unless grant/rule is given then no worries right".
+- Since 2026-12-27 decision 37 also says that an action the owner did not pick when adding a custom resource starts switched off (your "overwrite").
 - Changed in the notes, with your yes: `00-overview.md` decision 37 ("Every action starts switched on, which only makes it requestable: nothing runs without a grant. Switching one off hides it from other people."); `02-resources.md` line 82 ("Every switch starts on, so connections can see it and ask. Putting a folder in the hop folder still shares nothing: only a grant does.") and line 164 ("All three start on."); `05-onboarding.md` line 22 ("all on").
 - The build: the server writes a new action switched on, for a file, a folder and a custom resource alike, so a custom resource's actions are on from the moment its device registers it, which is right after you approve its proposal. In a change to a custom resource an action that keeps its name keeps its switch, and one that is new starts on. Resources that were registered before keep their switches as they are. Switching off works as before: it hides the action and denies what waits on it.
 - What the owner is told: step 2's line under the folder ends "The people you connect to can see what is in it and request it. Nothing is given until you allow it."; the first Home says "Put a file or a folder in hop-shared. The people you connect to can request it, and nothing is given until you allow it." and "By their username. They see what is on in Resources and can request it."; a proposal's page says "starts on" by a new action; `hop init` and Claude Code's `hop_propose_resource` say the same in their own sentences.
@@ -588,6 +590,7 @@ Line numbers as of 2026-12-25. Your words: "when we connect our agent, we should
 - The build: hop has a draft of its own for the two. When Claude Code on this Mac has the connector, the app can offer it. The click runs the same checks and dry runs as a draft from Claude Code, and then approves that one proposal, with no second question on Home. The route gives the app every prompt and every call before the click, so the card can show them. Only a draft from hop's own list is approved this way: one that Claude Code writes still waits on Home. Each integration is its own click, so nothing is imported in bulk.
 - Proposed: PIN1 and PIN2.
 - Why: these prompts are hop's, the same for everybody, and not an agent describing its own limits. A second Approve would be the same question twice.
+- Answered on 2026-12-27: yes, as one card for hop's drafts and every other (`hop-design.md` 5.13): the click approves the picked actions, and the prompt opens inside each action.
 
 **AIN2. Their four actions, none of which changes anything.** Changes the code.
 - Note: `02-resources.md` lines 208 and 209 (the Calendar examples), and line 276, open point 12.
@@ -596,12 +599,24 @@ Line numbers as of 2026-12-25. Your words: "when we connect our agent, we should
 - Proposed: none.
 - hop's code writes these answers from what Google gave back, and the model's words are not used: a prompt alone is no wall when an invite's text can speak to the model. So an answer holds what its line says and nothing else. This holds for hop's own two only; a resource Claude Code drafts still sends the fields the model wrote.
 - Why: small and useful on the first day.
+- Answered on 2026-12-27: "add an event" joins (GCR7), never picked at first. "find files of one kind" goes: it is not on his card.
 
 **AIN3. The calendar's Google account is the one Claude Code is signed in with, unless the owner types another.** Changes the code.
 - Note: none.
 - The build: the free times need the owner's Google address and the connector does not name it. hop offers the address Claude Code is signed in with, the app shows it, and the owner can type another, before the click or later. The address goes to the server inside the call, as in any draft, for the owner to read. When Google cannot read the calendar the run fails; it never says "free all day". If the address is another calendar the connector can read, the times are that calendar's: only the owner can see that, so the card shows the address as something to check.
 - Proposed: none.
 - Why: right for most people with no question asked.
+
+### From the Add resources build
+
+Line numbers as of 2026-12-27.
+
+**AAR1. An ask is asked every time, or once for the time that was allowed.** Needs Ashish. Changes the code.
+- Note: `00-overview.md` line 111, decision 39: "With a grant on ask, questions are answered without asking the owner each time." and line 51, decision 34: "While it lasts, every request from that person for that action goes through on it".
+- Your words of 2026-12-27: "Only ask types, where point of prompt injection could happen is something where i meant to always ask the person as a notif. (cases where the asker's agent goes directly as a parameter in the request and not as a predefined prompt) if a person gives direct access as a rule, it is intentional, so no worries."
+- The build: as the notes say. Allow on an ask gives a grant for the time the asker named, and the questions in that time are answered without asking you. Each is screened and counts in the weekly budget.
+- Proposed: yours. Read as you wrote it, Allow on an ask would cover that one question, and only a rule could let more through. It would hold for files too, and for a write's instruction, which is free text as well.
+- Why: it changes two numbered decisions and what Allow does on every file, so it is not part of this build.
 
 ## 2. Gaps: where the build does less than a note says
 
@@ -948,6 +963,7 @@ Line numbers as of 2026-12-20.
 - The build: such an action can be granted for any period, forever included, and an allow rule can answer for it; every request then makes the call once (ACR6). "Only once at a time" and "stop before the last step" are not built.
 - Proposed: yours: keep it as built, or allow such an action only once at a time.
 - Why: the call is held by hop's check, but a forever grant makes the change on every request (`TODO.md`, Needs Ashish).
+- Answered on 2026-12-27: keep it as built. "its fine if someone is allowed to use it forever", and by a rule too: "if a person gives direct access as a rule, it is intentional". What he wants asked each time is an ask, where the asker's own words reach a model (see AAR1).
 
 ### From the integrations build
 
@@ -956,18 +972,21 @@ Line numbers as of 2026-12-20.
 - The build: as the note says, so a connection can list files by kind and day and nothing else. What people will want most of a Drive is a document's text.
 - Proposed: yours. Mine: the owner picks a document and it becomes a resource of its own with "read" and "ask", as a file in the hop folder is. It fits "people share things, not tools", needs no free text, and one grant is one document. The other way is a free text param that passes the screen an ask's question passes; that opens the whole Drive to anybody who holds the action.
 - Why: today only Claude Code can set such a document up, by hand: "Set up a custom resource in hop: read this document".
+- Answered on 2026-12-27: "Ask about a file", on one file the owner links. It is an ask, not a param of free text, so line 199 stays: "if free text exists, then its ask, and asks are fine".
 
 **GIN2. Only claude.ai connectors, and only these two.**
 - Note: `05-onboarding.md`, step 4.
 - The build: Gmail, Notion, Slack and the rest need a draft of their own in the list, about 20 lines each. A Google server the owner added to Claude Code's own settings is not found (GCR6).
 - Proposed: none.
 - Why: you asked for the two.
+- Answered on 2026-12-27: every connector Claude Code has gets a card; for one hop does not know, the owner's own Claude Code suggests the actions on a click.
 
 **GIN3. Google Drive is all the owner's files, not one folder.** Needs Ashish. Changes the code.
 - Note: `02-resources.md`, "The idea" ("People share things, not tools").
 - The build: the two Drive actions give the names of any file the owner owns. That is one click, with nothing to choose. The screens drawn in the design session ask for one folder instead.
 - Proposed: yours. Mine: one folder. A list of every file name says a lot about a person, and a folder is a thing, as the hop folder is. It costs the owner one step (paste the folder's link), and the call then names that folder (`'<id>' in ancestors`), so nothing outside it can come back. The route would take the folder beside `account`.
 - Why: it was built before the screens were drawn.
+- Answered on 2026-12-27: as drawn: "List recent files" is every file he owns, "Ask about a file" one file.
 
 **GIN4. An integration cannot be taken off hop again.**
 - Note: none.
@@ -1389,3 +1408,4 @@ Your words: "we could collapse the home and requests page", "Answered today, is 
 - As it is: "- **The owner approves every prompt.** The agent is describing its own limits, so this review is where trust is set. It stays a human step even when an agent drafts."
 - Proposed: add: "For a connector Hop knows, the draft is Hop's own, and the click that sets it up is that approval: the prompts are shown before it."
 - Why: AIN1.
+- Answered on 2026-12-27: overtaken: line 227 was changed with his yes to "**The owner approves every action.** The card says in one line what each action does, and an owner who wants to can open the prompt under it. It stays a human step even when an agent drafts. In version 2 the client will show prompts where reading them is natural."
