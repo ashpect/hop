@@ -78,7 +78,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | AIN1 | Hop drafts Google Calendar and Google Drive itself, and one click in the app is the owner's approval | yes |
 | AIN2 | Their four actions, none of which changes anything | yes |
 | AIN3 | The calendar's Google account is the one Claude Code is signed in with, unless the owner types another | yes |
-| AAR1 | An ask is asked every time, or once for the time that was allowed | yes (your answer) |
+| AAR1 | An ask is asked every time, or once for the time that was allowed | no: kept as it is, a setting in version 2 |
 | G1 to G5, G-S1, G-S3 to G-S5, GC1 to GC4, GA1 to GA5, GF1 | Gaps from the builders | see each |
 | GR1 to GR14 | Gaps from the reviews, not fixed | see each |
 | GT1 to GT6 | Gaps from the ping-back build | see each |
@@ -611,12 +611,13 @@ Line numbers as of 2026-12-25. Your words: "when we connect our agent, we should
 
 Line numbers as of 2026-12-27.
 
-**AAR1. An ask is asked every time, or once for the time that was allowed.** Needs Ashish. Changes the code.
+**AAR1. An ask is asked every time, or once for the time that was allowed.** Answered: keep; a setting in version 2.
 - Note: `00-overview.md` line 111, decision 39: "With a grant on ask, questions are answered without asking the owner each time." and line 51, decision 34: "While it lasts, every request from that person for that action goes through on it".
 - Your words of 2026-12-27: "Only ask types, where point of prompt injection could happen is something where i meant to always ask the person as a notif. (cases where the asker's agent goes directly as a parameter in the request and not as a predefined prompt) if a person gives direct access as a rule, it is intentional, so no worries."
 - The build: as the notes say. Allow on an ask gives a grant for the time the asker named, and the questions in that time are answered without asking you. Each is screened and counts in the weekly budget.
 - Proposed: yours. Read as you wrote it, Allow on an ask would cover that one question, and only a rule could let more through. It would hold for files too, and for a write's instruction, which is free text as well.
 - Why: it changes two numbered decisions and what Allow does on every file, so it is not part of this build.
+- Answered on 2026-12-27: keep it as it is, an ask is granted like any other action. His model: "rule can apply to anything (any action, allow or deny etc)", and "rules are like you answering". For version 2, a setting: "asks should be always asked in notifs", and with it whether a rule may answer an ask. Nothing changes in the notes or the code now.
 
 ## 2. Gaps: where the build does less than a note says
 
