@@ -899,9 +899,12 @@ func (w *world) proposal(who, id string) proposalJ {
 
 // decideProposal is Approve or Deny of a proposal, through via: a person's
 // web session (a username) or a client's local door (a *hopClient).
-func (w *world) decideProposal(via any, id, answer string) proposalJ {
+func (w *world) decideProposal(via any, id, answer string, on ...string) proposalJ {
 	w.t.Helper()
-	body := map[string]string{"proposal_id": id, "answer": answer}
+	body := map[string]any{"proposal_id": id, "answer": answer}
+	if on != nil {
+		body["on"] = on
+	}
 	var r reply
 	switch v := via.(type) {
 	case string:
@@ -1590,11 +1593,17 @@ func fakeAgentScript() map[string]any {
 		// and how a scoped run ends; the first entry whose words are in the
 		// action's prompt or name is taken.
 		"connectors": []any{map[string]any{"name": "claude.ai Google Calendar", "status": "connected"},
-			map[string]any{"name": "claude.ai Gmail", "status": "connected"}},
+			map[string]any{"name": "claude.ai Gmail", "status": "connected"}, map[string]any{"name": "claude.ai Google Drive", "status": "connected"}},
+		"draft": map[string]any{"claude.ai Gmail": map[string]any{"answer": map[string]any{"owner_value": "Name of the label to share", "actions": []any{
+			map[string]any{"name": "count_unread", "does": "Returns the number of unread threads.", "prompt": "Give back only the number.", "changes": false,
+				"tool": "mcp__claude_ai_Gmail__search_threads", "params": []any{}, "arguments": `{"query": "is:unread"}`, "fields": []any{map[string]any{"name": "count", "about": "a number"}}},
+			map[string]any{"name": "count a label", "does": "Returns the number of threads with one label.", "prompt": "Give back only the number.", "changes": false,
+				"tool": "mcp__claude_ai_Gmail__search_threads", "params": []any{}, "arguments": `{"query": "label:{owner}"}`, "fields": []any{map[string]any{"name": "count", "about": "a number"}}}}}}},
 		"custom": []any{
 			map[string]any{"when": "version two", "fields": map[string]string{"slots": "v2 10:00 to 10:30"}, "other_tools": []string{"create_event"}},
 			map[string]any{"when": "find the free times", "fields": map[string]string{"slots": "10:00 to 10:30"}, "other_tools": []string{"create_event", "list_events"}},
 			map[string]any{"when": "a broken call", "dry_args": map[string]any{"wrong": true}},
+			map[string]any{"when": "ask about a file", "fields": map[string]string{"answer": "It launches on 14 March."}},
 			// hop's own Google Calendar: hop writes the answer from the tool's result, not from the fields
 			map[string]any{"when": "give back the free times of the day", "fields": map[string]string{"slots": "the model's own words"},
 				"result": map[string]any{"timeSlots": []any{map[string]any{"start": map[string]string{"dateTime": "2027-01-04T18:30:00+05:30"},

@@ -1188,7 +1188,9 @@ func TestE2E(t *testing.T) {
 	step("CustomResource_ChangeDenied_NothingChanges", cr.changeDenied)
 	step("CustomResource_FilesStayRegisteredThroughout", cr.filesStayed)
 
-	step("Integration_OneClick_SetsUpGoogleCalendar", w.integration)
+	step("AddResources_GoogleCalendar_OnlyThePickedActionIsOn_D37", w.integration)
+	step("AddResources_AskAboutAFile_IsAnAsk", w.askAboutAFile)
+	step("AddResources_ClaudeCodeSuggestsAnApp", w.suggested)
 
 	step("LocalDoor_ServesTheApp_ActsAsTheOwner_RefusesStrangers_impl20_8", func(t *testing.T) {
 		c := w.mac

@@ -37,13 +37,13 @@ var (
 		"accepted_at": "string|null", "last_asked_at": "string|null"}
 	// The agents' requests: custom resources Claude Code set up (types.ts,
 	// ProposalCard, Proposal, ProposalAction and Setup).
-	sProposalCard = shape{"id": "string", "agent": "string", "kind": "string", "name": "string", "device": sIDName,
+	sProposalCard = shape{"id": "string", "agent": "string", "kind": "string", "key": "string", "name": "string", "server_words": "string", "device": sIDName,
 		"sentence": sSentence, "created_at": "string"}
 	sProposalServer = shape{"kind": "string", "name?": "string", "url?": "string"}
-	sProposalAction = shape{"name": "string", "prompt": "string", "changes": "bool", "tool": "string", "arguments": "object",
+	sProposalAction = shape{"name": "string", "prompt": "string", "does?": "string", "effect?": "string", "changes": "bool", "tool": "string", "arguments": "object",
 		"needs": "object", "limits?": "object", "gives": "object", "param_words": list{shape{"name": "string", "words": "string"}},
 		"needs_words": "string", "gives_words": "string", "tool_words": "string", "changes_words": "string"}
-	sProposal = shape{"id": "string", "agent": "string", "kind": "string", "name": "string", "device": sIDName,
+	sProposal = shape{"id": "string", "agent": "string", "kind": "string", "key": "string", "name": "string", "device": sIDName,
 		"sentence": sSentence, "created_at": "string", "state": "string", "decided_at": "string|null",
 		"resource": nullable{sIDName}, "server": sProposalServer, "server_words": "string",
 		"actions": list{sProposalAction}, "notes": list{"string"}, "tried_words": "string"}
