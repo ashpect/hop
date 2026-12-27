@@ -412,7 +412,7 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 	}
 	first := fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to add %s" on Home and in Add resources, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, the actions they pick are on: their connections can request them, and nothing is given until the owner allows it.`, t.shown)
 	if t.kind == "change" {
-		first = fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to change %s" on Home and in Add resources, on every device and on the web. %s keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`, t.shown, t.shown)
+		first = fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to change %s" on Home and in Add resources, on every device and on the web. %s keeps working as it is until they approve; then the new one takes its place, whole. What people hold on an action stays while it makes the same call. An action that calls another server or tool, or with other arguments, params, choices or limits, starts anew: every grant on it ends, and every rule that allows it. An action you left out goes, with every grant and rule on it.`, t.shown, t.shown)
 	}
 	return first + takes + "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them on Home and in Add resources.", false, true
 }

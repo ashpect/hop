@@ -95,7 +95,8 @@ func (r *Runner) checkCustom(run wire.Run) (Live, DraftAction, LiveAction, *wire
 	if !run.Action.On {
 		return refuse(fmt.Sprintf("The action %s is switched off.", name))
 	}
-	if !sameShape(run.Action.Needs, needsOf(da)) || !sameShape(run.Action.Gives, givesOf(da)) {
+	if !sameShape(run.Action.Needs, needsOf(da)) || !sameShape(run.Action.Gives, givesOf(da)) ||
+		run.Resource.Proposal != "" && run.Resource.Proposal != live.ProposalID { // an older server names none
 		return refuse(fmt.Sprintf("The action %s on this device is not the one the server holds yet. It runs once this device has registered it.", name))
 	}
 	in := run.Inputs

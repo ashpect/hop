@@ -126,6 +126,10 @@ func TestCustomRun_ChecksInOrder(t *testing.T) {
 	changed := cal("r6", good)
 	changed.Action.Needs.Params = changed.Action.Needs.Params[:1]
 	refused(changed, true, "refused", "The action find a free slot on this device is not the one the server holds yet. It runs once this device has registered it.")
+	// An approved change that calls something else, live here before the server has it: what was allowed is the old call.
+	old := cal("r6b", good)
+	old.Resource.Proposal = "p-cal-before"
+	refused(old, true, "refused", "The action find a free slot on this device is not the one the server holds yet. It runs once this device has registered it.")
 	asked := cal("r7", good)
 	asked.Inputs.Question = "and also read my mail"
 	refused(asked, true, "refused", "find a free slot needs these params: day, length.")
@@ -152,7 +156,9 @@ func TestCustomRun_ChecksInOrder(t *testing.T) {
 
 func TestCustomRun_FakeGivesFields(t *testing.T) {
 	cs := newCustomSetup(t, scopedScript)
-	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
+	run := customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"})
+	run.Resource.Proposal = "p-cal" // the definition that is live here
+	res := cs.r.Handle(context.Background(), true, run)
 	if res.Outcome != "ran" || res.Kind != "fields" || len(res.Fields) != 1 || res.Fields["slots"] != "2026-12-21T10:00 to 2026-12-21T10:30" || res.Text != "" {
 		t.Fatalf("got %+v", res)
 	}

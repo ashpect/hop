@@ -157,9 +157,10 @@ type Run struct {
 
 // RunResource names the resource as this device registered it.
 type RunResource struct {
-	Key  string `json:"key"`
-	Name string `json:"name"`
-	Kind string `json:"kind"`
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Proposal string `json:"proposal,omitempty"` // custom: the definition the request was let through for
 }
 
 // RunAction is the action as the server holds it, with its switch.

@@ -180,7 +180,7 @@ const (
 	addedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to add Calendar" on Home and in Add resources, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, the actions they pick are on: their connections can request them, and nothing is given until the owner allows it.
 The dry run tried each action on this Mac with sample values, and stopped each call before it was sent.
 Tell the owner it waits for them on Home and in Add resources.`
-	changedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to change Calendar" on Home and in Add resources, on every device and on the web. Calendar keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.
+	changedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to change Calendar" on Home and in Add resources, on every device and on the web. Calendar keeps working as it is until they approve; then the new one takes its place, whole. What people hold on an action stays while it makes the same call. An action that calls another server or tool, or with other arguments, params, choices or limits, starts anew: every grant on it ends, and every rule that allows it. An action you left out goes, with every grant and rule on it.
 The dry run tried each action on this Mac with sample values, and stopped each call before it was sent.
 Tell the owner it waits for them on Home and in Add resources.`
 	takesThePlace = " It takes the place of the one that was waiting."
