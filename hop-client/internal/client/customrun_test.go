@@ -156,7 +156,10 @@ func TestCustomRun_ChecksInOrder(t *testing.T) {
 		t.Errorf("not connected: %+v", res)
 	}
 	refused(cal("r10", good), true, "halted", "Claude Code is not connected on this device.")
-	refused(customRun("r10b", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "2"}), true, "halted", "Claude Code is not connected on this device.")
+	for _, changes := range []bool{false, true} {
+		cs.c.update(func(st *customStore) { st.Resources[1].Live.Draft.Actions[0].Changes = changes })
+		refused(customRun("r10b", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "2"}), true, "halted", "Claude Code is not connected on this device.")
+	}
 }
 
 func TestCustomRun_FakeGivesFields(t *testing.T) {
@@ -254,6 +257,17 @@ func TestCustomRun_Question(t *testing.T) {
 	cs.spy.inner = &agent.Fake{Connectors: []agent.ServerState{{Name: "claude.ai Google Calendar", Status: "connected"}}, CustomRuns: []agent.FakeCustom{{Fields: map[string]string{"answer": strings.Repeat("é", 8000)}}}}
 	if res := ask("q8", wire.Inputs{Question: "When?"}); res.Outcome != "ran" || len([]rune(res.Text)) != 8000 {
 		t.Errorf("a long answer: %s %s", res.Outcome, res.Detail)
+	}
+	// With no answer there is nothing to give back, also when its call changed something.
+	cs.c.update(func(st *customStore) { st.Resources[2].Live.Draft.Actions[0].Changes = true })
+	cs.r.Scoped = scripted{cs.r.Scoped, func(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
+		rec := goodRecord()
+		rec.Tools[0], rec.Calls[0].Tool = j.Tool, j.Tool
+		err := endings["a limit of Claude Code"](ctx, &rec)
+		return rec, err
+	}}
+	if res := ask("q9", wire.Inputs{Question: "When?"}); res.Outcome != "failed" || res.Detail != "Claude Code stopped: You've hit your session limit." {
+		t.Errorf("a question that changed something: %+v", res)
 	}
 }
 
