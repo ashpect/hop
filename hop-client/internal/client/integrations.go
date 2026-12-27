@@ -374,7 +374,7 @@ func (d *Door) scoped() (agent.Scoped, Settings, error) {
 	s := d.Settings
 	d.mu.Unlock()
 	if s.FakeAgent == "" && readKeyID(s.Home) == "" {
-		return nil, s, refusedError("Claude Code is not connected on this device.")
+		return nil, s, noClaude
 	}
 	a, err := agentOf(s)
 	if err != nil {

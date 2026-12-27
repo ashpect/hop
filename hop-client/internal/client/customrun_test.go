@@ -150,8 +150,11 @@ func TestCustomRun_ChecksInOrder(t *testing.T) {
 	}
 	// 10: Claude Code not connected, in the agent itself.
 	cs.r.Scoped = &claudeAgent{s: Settings{Home: t.TempDir(), ClaudeBin: "claude"}}
-	refused(cal("r10", good), true, "refused", "Claude Code is not connected on this device.")
-	refused(customRun("r10b", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "2"}), true, "refused", "Claude Code is not connected on this device.")
+	if res := cs.r.Handle(context.Background(), true, cal("r10", good)); !res.NoCall {
+		t.Errorf("not connected: %+v", res)
+	}
+	refused(cal("r10", good), true, "halted", "Claude Code is not connected on this device.")
+	refused(customRun("r10b", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "2"}), true, "halted", "Claude Code is not connected on this device.")
 }
 
 func TestCustomRun_FakeGivesFields(t *testing.T) {

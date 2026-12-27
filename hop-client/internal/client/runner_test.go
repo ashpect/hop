@@ -160,7 +160,7 @@ func TestClaudeCodeRunsOnlyWhenConnected(t *testing.T) {
 	for _, run := range []wire.Run{runOf("ask", "notes.md", "file", "ask", true, question),
 		runOf("write", "notes.md", "file", "write", true, wire.Inputs{Instruction: "add a line"})} {
 		res := s.r.Handle(context.Background(), true, run)
-		if res.Outcome != "failed" || res.Reason != "refused" || res.Detail != "Claude Code is not connected on this device." {
+		if res.Outcome != "failed" || res.Reason != "halted" || res.Detail != "Claude Code is not connected on this device." {
 			t.Fatalf("%s, not connected: %+v", run.RequestID, res)
 		}
 	}

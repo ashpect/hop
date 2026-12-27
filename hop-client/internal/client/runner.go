@@ -72,11 +72,15 @@ type Runner struct {
 	waiting map[string]string                  // a write's hidden new version waiting for the server's word: request id to its name
 }
 
-// refusedError is a check the agent makes before it starts. The run fails as
-// refused, since nothing ran.
+// refusedError is a check the agent makes before it starts, never after: the
+// run fails as refused, which tells the server that nothing ran.
 type refusedError string
 
 func (r refusedError) Error() string { return string(r) }
+
+// noClaude: the owner disconnected Claude Code, or never connected it. A run
+// that needs it is answered as halted: this device cannot be reached for it now.
+const noClaude = refusedError("Claude Code is not connected on this device.")
 
 func failed(reason, detail string) wire.Result {
 	if r := []rune(detail); len(r) > 500 {
@@ -175,6 +179,8 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 		res = failed("timeout", "The run took more than "+durationWords(limit)+".")
 	case runCtx.Err() != nil:
 		res = failed("run_failed", "The run was stopped: hop run is ending.")
+	case errors.As(err, &no) && no == noClaude:
+		res = failed("halted", string(no))
 	case errors.As(err, &no):
 		res = failed("refused", string(no))
 	case err != nil:

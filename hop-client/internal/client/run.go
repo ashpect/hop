@@ -221,7 +221,7 @@ func (c *claudeAgent) claude() (*agent.Claude, error) {
 	// Only a Claude Code the owner connected through the door may be invoked
 	// (05, step 4 and "Leaving"); connect keeps its key's id in agents.json.
 	if readKeyID(c.s.Home) == "" {
-		return nil, refusedError("Claude Code is not connected on this device.")
+		return nil, noClaude
 	}
 	bin, err := agent.FindClaude(c.s.ClaudeBin)
 	if err != nil {
