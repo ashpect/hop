@@ -173,7 +173,9 @@ HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_FOLDER=/tmp/hop-try/maya-hop \
   HOP_DOOR_ADDR=127.0.0.1:3941 HOP_FAKE_AGENT=/tmp/hop-try/fake-agent.json build/hop run
 ```
 
-It prints `msg="hop is running" device=hop@maya-macbook hop_folder=/tmp/hop-try/maya-hop door=http://127.0.0.1:3941 sandbox=true model=haiku`. Leave out `HOP_FAKE_AGENT` to run ask and write with Claude Code. Then connect Claude Code in the app first, on this device's page in Devices: before that, the client refuses every ask and write.
+It prints `msg="hop is running" device=hop@maya-macbook hop_folder=/tmp/hop-try/maya-hop door=http://127.0.0.1:3941 sandbox=true model=haiku`. To run ask and write with Claude Code, and only when this is the one hop on this Mac, leave out `HOP_FAKE_AGENT`. Then connect Claude Code in the app first, on this device's page in Devices: before that, every ask and write ends with `The owner's device cannot be reached right now.` Disconnect it there before you delete `/tmp/hop-try`, or its entries stay in Claude Code.
+
+Connect changes the Claude Code settings of this Mac: it adds the entries `hop` and `hop-device`. And a client that has Claude Code connected keeps the entry `hop-device` up to date each time it starts: it points the entry at its own binary, home, hop folder and settings. So a second client on the same Mac, such as one for a test, must never run with the real CLI and your real Claude Code settings. One with a home of its own would add a second pair of entries (`hop-2`, `hop-device-2`), and one that runs on the home of the hop you use, or on a copy of it, would point your own `hop-device` at the test. Start it with `HOP_CLAUDE_BIN=/nonexistent`, or with a stand-in for the CLI, as the end to end run does.
 
 ## 10. Open the app
 
@@ -256,11 +258,12 @@ At every start the server logs `msg=settings rules_enabled=<true|false> ask_budg
 | `HOP_FOLDER` | `--folder` | the hop folder: the one `hop init` kept, else `~/Desktop/hop-shared` |
 | `HOP_DOOR_ADDR` | `--door` | `127.0.0.1:3941`: the local door. 127.0.0.1 only |
 | `HOP_APP_DIR` | `--app` | the folder `app` next to the binary |
-| `HOP_CLAUDE_BIN` | | `claude` on the PATH, else `~/.local/bin/claude` |
+| `HOP_CLAUDE_BIN` | | `claude` on the PATH, else `~/.local/bin/claude`. Set it for every client that is only a test (step 9) |
 | `HOP_CLAUDE_MODEL` | | `haiku`: the model of a run |
 | `HOP_SANDBOX` | | on. `off` runs Claude Code without the `sandbox-exec` wrap |
 | `HOP_FAKE_AGENT` | | none. A script that answers ask and write in place of Claude Code. For trying and tests only |
 | `HOP_UPDATE_URL` | | GitHub's newest release. For tests only: an address on this computer that answers as GitHub's `/releases/latest` does; `hop app` only |
+| `HOP_CLAUDE_CONFIG_DIR` | | none. For `hop mcp` only, and never set by hand: the `CLAUDE_CONFIG_DIR` of the client that added `hop-device` to Claude Code |
 
 The server's address comes from `hop init --server` and stays in `config.json`. Change server, in Settings in the app, moves the device to another server (`docs/client.md`).
 
@@ -287,7 +290,8 @@ Constants in the code, not settings.
 | A device is online when it called in the last 60 seconds | server |
 | The asker's call answers within 45 seconds of its start, for an agent with no MCP tasks; an agent that takes MCP tasks gets a task at once, with no wait | server |
 | The device stops a run at 2 minutes, or 30 seconds before the server's deadline when that is sooner | client |
-| The server ends a run 150 seconds after handing it out, or 60 seconds after it last heard from the device (not in the first 90 seconds after the server starts), and tells the device to stop | server |
+| The server ends a run 150 seconds after handing it out, or 60 seconds after it last heard from the device (not in the first 90 seconds after the server starts, and never a custom action's run), and tells the device to stop | server |
+| A result is handed in until those 150 seconds are over, and at least five times; one try takes at most 20 seconds, one with a file 5 minutes | client |
 | A device runs 4 requests at a time; the rest wait on the server | client |
 | A read hands back at most 50 MB; a box copy is at most 500 MB | client |
 | A result waits 24 hours to be fetched, then it ends as not picked up | server |
@@ -355,7 +359,7 @@ HOP_REAL_MODEL=1 go test -tags claude -run TestClaudeCustomRealModel -v ./intern
 HOP_REAL_MODEL=1 HOP_ROUNDS=5 go test -tags claude -run TestIntegrationRuns -v ./internal/client
 ```
 
-The first points the CLI at a scripted model on `127.0.0.1` and a stand-in MCP server on `127.0.0.1` written in the test, with `--no-session-persistence` and a fake `HOME`: it starts the CLI eight times (the right call, a call whose arguments the model got wrong, a second call, a call of another tool, a dry run, a question, a drafting run whose model calls the app all the same, the owner's words) and checks from the stand-in's log and the record that only the approved call went through, once, with hop's own arguments. It costs nothing and touches no connector of yours. Run it after each Claude Code update: it is the check that the hook still holds. The second runs one action with the real model on the stand-in, as your own Claude Code, and is paid. The third runs the five actions hop drafted itself for Google Calendar and Google Drive: the real model against a stand-in that answers in Google's shapes, about a cent a round. Run it when a prompt or a call in `integrations.go` changes.
+The first points the CLI at a scripted model on `127.0.0.1` and a stand-in MCP server on `127.0.0.1` written in the test, with `--no-session-persistence` and a fake `HOME`: it starts the CLI eight times (the right call, a call whose arguments the model got wrong, a second call, a call of another tool, a dry run, a question, a drafting run whose model calls the app all the same, the owner's words) and checks from the stand-in's log and the record that only the approved call went through, once, with hop's own arguments, and that the CLI gives each message an id of its own, by which hop tells an answer that came after the call from one that came before it. It costs nothing and touches no connector of yours. Run it after each Claude Code update: it is the check that the hook still holds. The second runs one action with the real model on the stand-in, as your own Claude Code, and is paid. The third runs the five actions hop drafted itself for Google Calendar and Google Drive: the real model against a stand-in that answers in Google's shapes, about a cent a round. Run it when a prompt or a call in `integrations.go` changes.
 
 ### The app
 

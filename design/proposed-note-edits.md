@@ -6,7 +6,7 @@ For Ashish, to read after the overnight build. The notes `00` to `06` and `hop-d
 2. **Gaps** (G): where the build does less than a note says.
 3. **Proposed line changes** (P): a line of a note, and the line the build proposes in its place.
 
-Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews; `T` the ping-back build of 2026-12-20 (the asker told by itself, the time limits on the server, the take back), whose entries give line numbers as of 2026-12-20; `CR` the custom resources build of 2026-12-20 (Claude Code sets a custom resource up, the owner approves it anywhere, each action one call of one tool), line numbers as of that day too; `U` the update button build of 2026-12-22 (Update Hop in the Mac app), line numbers as of that day; `FS` the folder step build of 2026-12-23 (step 2 of the Hop app's first run), line numbers as of that day.
+Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews; `T` the ping-back build of 2026-12-20 (the asker told by itself, the time limits on the server, the take back), whose entries give line numbers as of 2026-12-20; `CR` the custom resources build of 2026-12-20 (Claude Code sets a custom resource up, the owner approves it anywhere, each action one call of one tool), line numbers as of that day too; `U` the update button build of 2026-12-22 (Update Hop in the Mac app), line numbers as of that day; `FS` the folder step build of 2026-12-23 (step 2 of the Hop app's first run), line numbers as of that day; `CF` the custom resource fixes of 2026-12-27 (what one Allow is worth, a change that calls something else, the limits), line numbers as of that day.
 
 The build followed the proposed answer of most open points. Where it did not, or did less, the assumption says so and names the gap.
 
@@ -24,7 +24,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A02-8 | Unique names; a second carries its device's name | yes (G3, PR1, GR9) |
 | A02-9 | The hop folder is `hop` on the desktop | yes (PR2) |
 | A02-10 | What the server holds for an action | no |
-| A03-1 | A failed run: "The request could not be completed." | yes (G-S1) |
+| A03-1 | A failed run: "The request could not be completed." | no (PT6) |
 | A03-2 | Two minutes for a run | yes (GC2) |
 | A03-3 | Four runs at a time | yes (GR4) |
 | A03-4 | What the server keeps of a result | yes (G5, GC4) |
@@ -52,7 +52,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A05-17 | Hop.app signs in with Google in the browser | yes |
 | AT1 | Tasks, not channels: an agent that takes MCP tasks is told the result by itself | yes |
 | AT2 | The numbers: 24 hours, 10 minutes, 150 seconds and 2 minutes, a fetch limit of 24 hours, a link of 1 hour, 45 seconds | yes |
-| AT3 | A one-time run comes back when nothing reached the asker and nothing changed | yes |
+| AT3 | A one-time run comes back when nothing reached the asker and nothing changed; a custom action's only when no call went out | yes |
 | AT4 | An ask's question counts once the device took the run | yes |
 | AT5 | "Taken back" is the word for the asker's cancel | no |
 | AT6 | Revoke, a deny rule, an action off or a connection removed does not stop a run already taken | yes (your open point) |
@@ -60,19 +60,19 @@ The build followed the proposed answer of most open points. Where it did not, or
 | ACR1 | Custom resources come into Version 1 on hop's own client | yes |
 | ACR2 | The server keeps the prompt, for the owner to read | yes |
 | ACR3 | A proposal is approved on any device or the web | yes |
-| ACR4 | A change waits beside the live one; switches and grants of kept actions stay | yes |
+| ACR4 | A change waits beside the live one; what was given on an action stays while it makes the same call | yes |
 | ACR5 | The asker's values reach the tool's call, not the prompt | no |
 | ACR6 | Actions that change something are allowed, said, and held by hop's check | no (GCR7) |
 | ACR7 | No description line: "Set up by Claude Code" | no |
 | ACR8 | No editing of a prompt in the app | no |
-| ACR9 | Limits of a date and a number live on the device | no |
-| ACR10 | Which MCP servers: a claude.ai connector, or an https server with no sign in | no |
+| ACR9 | Limits of a date and a number: the server checks them before the owner is asked, the device before a run | yes |
+| ACR10 | Which MCP servers: a claude.ai connector, or a server with no sign in, at an https address or on this Mac | no |
 | ACR11 | "From your agents" is filled, and the menu bar's count includes it | yes |
-| ACR12 | A disconnected Claude Code leaves its custom resources registered; their runs are refused | no |
+| ACR12 | A disconnected Claude Code leaves its custom resources registered; nothing of them runs, as on a device that cannot be reached | yes |
 | ACR13 | The agent's name on a proposal is a claim | no |
 | ACR14 | A request card of a custom action shows the typed values | yes |
 | ACR15 | Connect adds a second entry to Claude Code, hop-device | yes |
-| ACR16 | Whether an action changes something is the drafting agent's word | no |
+| ACR16 | Whether an action changes something is the drafting agent's word, corrected only towards the warning | yes |
 | AU1 | Hop for Mac offers Update Hop when a newer release is out, and updates itself on a click | yes |
 | AFS1 | Step 2 offers hop-shared as it is, and another folder from the Mac's folder panel; no hop-shared-2 | yes |
 | AIN1 | Hop drafts Google Calendar and Google Drive itself, and one click in the app is the owner's approval | yes |
@@ -84,12 +84,14 @@ The build followed the proposed answer of most open points. Where it did not, or
 | GT1 to GT6 | Gaps from the ping-back build | see each |
 | GCR1 to GCR7 | Gaps from the custom resources build | see each |
 | GIN1 to GIN4 | Gaps from the integrations build | see each |
+| GCF1 to GCF6 | Held for your answer, from the custom resource fixes | yes, each |
 | P1 to P9, P-S1 to P-S5, PC1, PC2, PA1 to PA11, PJ1, PF1, PF2 | Proposed lines from the builders | see each |
 | PR1 to PR3 | Proposed lines from the reviews | see each |
 | PT1 to PT12 | Proposed lines from the ping-back build | see each |
 | PCR1 to PCR12 | Proposed lines from the custom resources build | see each |
 | PHR1 to PHR5 | Proposed lines from the build that put Requests into Home | see each |
 | PIN1, PIN2 | Proposed lines from the integrations build | see each |
+| PCF1, PCF2 | Proposed lines from the custom resource fixes | no |
 
 ## 1. Assumptions
 
@@ -164,9 +166,8 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A03-1. A run fails or runs out of time.** Changes the code.
 - Note: `03-client-execution.md` line 242, open point 1.
 - As it is: "Proposed: the asker is told "The request could not be completed." The owner sees it in Activity."
-- The build: as proposed, but the owner sees only what the asker was told, not the client's reason (G-S1).
-- Proposed: see G-S1.
-- Why: the stored request has no column for the client's reason.
+- The build: as proposed. The owner also reads the device's own reason (G-S1). A run that ran out of time has its own sentence, and so has a custom action whose call may have been made (PT6).
+- Proposed: see PT6.
 
 **A03-2. Limits for each run.** Changes the code.
 - Note: `03-client-execution.md` line 243, open point 2.
@@ -373,17 +374,19 @@ Line numbers as of 2026-12-20.
 - Proposed: settle the numbers as built, with PT7 for the run.
 - Why: the numbers stay as they were; the fetch limit is new, so a result nobody comes for is not kept for ever. 45 seconds stays under Claude Code's 60 second wait for a first answer.
 
-**AT3. The one-time run comes back when nothing reached the asker and nothing changed in the hop folder.** Changes the code.
+**AT3. The one-time run comes back when nothing reached the asker and nothing changed in the hop folder, and for a custom action only when no call went out.** Changes the code.
 - Note: `04-grants.md` line 89, "How long a grant lasts" (and P-S2).
 - As it is: "Once is also a grant. It is made, it lets one run through, and it is used up. It is recorded like any other grant."
-- The build: the once grant is live again after the run limit, a lost device, a take back, the fetch limit, and a run the device refused or that failed on it. A write whose version was saved counts as used: taken back or not picked up after it ran, its once grant stays used. "Nothing reached the asker" holds because the asker's own Activity shows an answer only once their agent was handed it. Known gap: there is one open grant row for each person, resource and action, so when you allowed a second one-time request of the same kind while the first still ran or waited to be fetched, a run that comes back is lost or used up by that second Allow (`TODO.md`, Known small problems).
-- Proposed, added to P-S2's line: "It also comes back when the run ends with nothing sent to the asker and nothing changed in the hop folder: it ran out of time, the device was lost, the asker took it back, or the result was never picked up. A write whose new version was saved counts as used."
-- Why: a once grant used up by a run that gave the asker nothing would leave the person with nothing. A one-time write that keeps running out of time comes back each time, so it can run without end (`TODO.md`, Needs Ashish).
+- The build, for a file or a folder: the once grant is live again after the run limit, a lost device, a take back, the fetch limit, and a run the device refused or that failed on it. A write whose version was saved counts as used: taken back or not picked up after it ran, its once grant stays used. "Nothing reached the asker" holds because the asker's own Activity shows an answer only once their agent was handed it.
+- The build, for a custom action: from the moment the device takes the run its one call may go out, so the once grant is used, also after the run limit, a take back, the fetch limit or a run that failed. It comes back only when no device took the run, or when the device says that no call went out: it refused the run, it is halted, or the run ended before its call. An action that only reads has the same rule, because "changes nothing" is the drafting agent's word (ACR16).
+- A once grant that comes back serves only the same request, sent again, for a file and an ask too: you allowed that question, or those values. A new Allow for the same person, resource and action ends it, so the new Allow gives what its button says. Known gap: when you allow a second request of the same kind while the first one still runs, a run of the first that comes back is lost, and you are asked again.
+- Proposed: the whole line, with P-S2 in it, is in PCF1.
+- Why: a once grant used up by a run that gave the asker nothing would leave the person with nothing. But a call that was made can have booked or sent something, and hop cannot take it back, so a second one needs a second Allow. A one-time write of a file that keeps running out of time comes back each time, so it can run without end (`TODO.md`, Needs Ashish).
 
 **AT4. An ask's question counts once the device took the run.** Changes the code.
 - Note: `04-grants.md` line 110.
 - As it is: "Each person has a weekly budget of questions. A question past the budget is refused until the week turns."
-- The build: a question counts in the week once the owner's device took the run, even if no answer arrived (it ran out of time, the device was lost, the asker took it back, or the device refused it). A question no device took (unreachable before its turn) does not count.
+- The build: a question counts in the week once the owner's device took the run, even if no answer arrived (it ran out of time, the device was lost, the asker took it back, or the device refused it). A question no device took (unreachable before its turn) does not count, nor one its device answers as halted (Answer requests is off, or Claude Code is not connected there, ACR12).
 - Proposed: add: "A question counts once the owner's device has taken it, answered or not."
 - Why: once the device took it, Claude Code may already have read the file for it.
 
@@ -397,9 +400,10 @@ Line numbers as of 2026-12-20.
 **AT6. A running request is not stopped by Revoke, a deny rule, an action off or a connection removed.** Changes the code if you say stop.
 - Note: `04-grants.md` line 153.
 - As it is: "A rule change does not stop a request that is already running. It finishes. What a new rule does to a request that waits is open point 3."
-- The build: as the note says, for every one of them: a run the device already took finishes, and its result is stored and told. Removing a device and "Answer requests" off do not stop it either. Only the asker's take back, the run limit and a lost device stop a run the device took.
-- Proposed: keep the note, or "... It is stopped, and nothing is sent." Your open point (`TODO.md`, Needs Ashish).
-- Why: the server can now tell a device to stop a run; whether a change of the owner's should use that is yours.
+- The build: as the note says, for every one of them: a run the device already took finishes, and its result is stored and told. Removing a device, "Answer requests" off and an approved change of a custom resource do not stop it either. Only the asker's take back, the run limit and a lost device stop a run the device took; for a custom action a device that is not heard from does not end it before the run limit.
+- The same holds for a result that is ready and not yet fetched: after a Revoke, a deny rule or an action off the asker can still fetch it for 24 hours. Only a removed connection keeps it from them.
+- Proposed: keep the note, or "... It is stopped, and nothing is sent." Your open point (`TODO.md`, Needs Ashish). For a result that is ready: keep it so. You allowed that run, and the result goes only to that person.
+- Why: the server can now tell a device to stop a run; whether a change of the owner's should use that is yours. A custom action's call may have gone out before a stop reaches it.
 
 **AT7. A write's new version appears only after the server took the result.** Changes the code.
 - Note: `02-resources.md` line 268, open point 7.
@@ -422,7 +426,7 @@ Line numbers as of 2026-12-20. "D-<n>" is a decision of the build's own list (`d
 **ACR2. The server keeps the prompt, for the owner to read.** Changes the code.
 - Note: `00-overview.md` line 121; `02-resources.md` lines 21, 136, 138, 184 and 196; `03-client-execution.md` line 12.
 - As it is: "Runs an action. Holds a file path, or the prompt of an action" (00, what the server does not do), "Its prompts are in the device half and never reach the server." (02 line 136) and "The server never holds a path or a prompt, and never runs an action." (03 line 12)
-- The build: the draft goes agent, client, server. The server keeps the whole draft, prompts, tool and exact call included, for the owner to read on any device or the web; a connection never sees any of it. The device runs only its own stored draft (D-2): it never takes the prompt, the tool or the arguments of a run from the server. "Prompts are visible only to you." holds for what hop shows and sends. The run's model holds the prompt and the filled arguments, and a tool's result can talk it into writing them into a field.
+- The build: the draft goes agent, client, server. The server keeps the draft, prompts, tool and exact call included (of a server's address only the scheme, host and port, ACR10), for the owner to read on any device or the web; a connection never sees any of it. The device runs only its own stored draft (D-2): it never takes the prompt, the tool or the arguments of a run from the server. "Prompts are visible only to you." holds for what hop shows and sends. The run's model holds the prompt and the filled arguments, and a tool's result can talk it into writing them into a field.
 - Proposed: PCR1 and PCR4.
 - Why: D-1. Your words: "you can approve this on any laptop ... we want to create a unified base" and "The main point is the action prompt, which I can see ... in the UI."
 
@@ -433,12 +437,14 @@ Line numbers as of 2026-12-20. "D-<n>" is a decision of the build's own list (`d
 - Proposed: "13. **Where the owner approves a prompt.** On any device or the web, as for a request. The device that holds the draft learns the answer and makes it live itself."
 - Why: your words of 2026-12-20: "You can approve this on any laptop."
 
-**ACR4. A change waits beside the live one; the switches and grants of every action that keeps its name stay.** Changes the code.
-- Note: `02-resources.md` lines 91 and 228; `03-client-execution.md` lines 90 and 168; `hop-design.md` lines 361 and 446.
-- As it is: "| Off until you approve it | For custom actions: an agent changed the action's prompt. It stays off until the owner approves the new prompt |" (02 line 91); "- **Any change needs approval again.** If the agent rewrites a prompt, the action goes off: "Hermes changed this prompt on 6 Dec. It stays off until you approve it." The request reads "Hermes is requesting to change Uber", and the page offers Approve and "See what changed"." (02 line 228); "- **The owner approved the prompt.** A changed prompt is off until approved again." (03 line 168); "An action whose prompt changed stays off in red until the owner approves it." (hop-design line 361)
-- The build: a change is a new proposal for the same resource, "Claude Code is requesting to change Calendar". The live one keeps running as it is, with its switches, until the owner approves; then the new definition takes its place, whole (D-8). Every action that keeps its name keeps its switch and grants; an action the change removes goes, with its grants; a new action starts off. Deny drops the draft and nothing changes. No "See what changed". The proposal of a change says it in fixed notes: the live one keeps working until you approve, the new name when it renames the resource, that people keep what they hold, an action that keeps its name and now changes something, and the actions it takes away.
+**ACR4. A change waits beside the live one; what was given on an action stays while it makes the same call.** Changes the code.
+- Note: `02-resources.md` lines 91 and 228; `03-client-execution.md` lines 90 and 168; `hop-design.md` lines 382 and 524 (these two as of 2026-12-27).
+- As it is: "| Off until you approve it | For custom actions: an agent changed the action's prompt. It stays off until the owner approves the new prompt |" (02 line 91); "- **Any change needs approval again.** If the agent rewrites a prompt, the action goes off: "Hermes changed this prompt on 6 Dec. It stays off until you approve it." The request reads "Hermes is requesting to change Uber", and the page offers Approve and "See what changed"." (02 line 228); "- **The owner approved the prompt.** A changed prompt is off until approved again." (03 line 168); "An action whose prompt changed stays off in red until the owner approves it." (hop-design line 382)
+- The build: a change is a new proposal for the same resource, "Claude Code is requesting to change Calendar". The live one keeps running as it is, with its switches, until the owner approves; then the new definition takes its place, whole (D-8), and each switch is as the owner had it picked on the card. Deny drops the draft and nothing changes.
+- What was given on an action holds while its call is the same: the same server, tool, arguments, params, choices and limits. When one of these differs, the action starts anew: every grant on it ends, every rule that names it and allows it is revoked, and its requests that have not run are denied ("This action has changed since you asked. Look at hop_offers again, then send a new request."). A rule that blocks it stays, and so does a rule that names no action. An action the change removes goes, with its grants and with its rules of both kinds. Another prompt, other words or other fields that come back end nothing.
+- The card says it before Approve, on Home and in Add resources. In notes: "Calendar keeps working as it is until you approve.", the new name when it renames the resource, "Every grant and rule on find a free slot stays.", "book a slot does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays.", "This change takes away read event titles, and every grant and rule on it.", and an action that makes the same call and now says that it changes something. And under each action what is different: the tool, the server, each argument, what people send, what comes back, and the sentences gone from the prompt and new in it. So "See what changed" is no link: it stands on the card.
 - Proposed: PCR6, PCR7 and PCR11.
-- Why: your words: "a new edition and a new approval, which overrides it ... there would be an approval once you click it, then only it will swap", and of 2026-12-11: "just review and approve or approve directly".
+- Why: your words: "a new edition and a new approval, which overrides it ... there would be an approval once you click it, then only it will swap", and of 2026-12-11: "just review and approve or approve directly". A grant for one call must not become a grant for another. hop's code cannot tell a setting from a target, so a larger page size in the call starts the action anew too.
 
 **ACR5. The asker's values reach the tool's call, not the prompt.**
 - Note: `02-resources.md` lines 196, 200 and 275 (open point 11), and `03-client-execution.md` line 161.
@@ -468,17 +474,18 @@ Line numbers as of 2026-12-20. "D-<n>" is a decision of the build's own list (`d
 - Proposed: nothing: it is the note's own proposal.
 - Why: your words of 2026-12-20: "Right now, disable editing [of the prompt in the app]".
 
-**ACR9. Limits of a date and a number live on the device.**
+**ACR9. Limits of a date and a number: the server checks them before the owner is asked, the device before a run.** Changes the code.
 - Note: `02-resources.md` line 199, and `00-overview.md` line 95, decision 24.
 - As it is: "- **Parameters are typed and limited:** a date, a number, or one of a short list. No free text, so a value cannot carry instructions." and "Before a run the client checks only that the request fits what this device registered and switched on."
-- The build: the draft may limit a date (days back and ahead from today; by default today to 60 days ahead) and a number (a least and a most; by default 0 to 1000000). The device checks them before a run. A value outside fails as refused, and the asker is told "The request could not be completed." The asker's agent does not see the limits (GCR1). This is a check beyond decision 24's "only that the request fits".
+- The build: the draft may limit a date (days back and ahead from today; by default today to 60 days ahead) and a number (a least and a most; by default 0 to 1000000). The server reads the limits from the proposal the owner approved. A value outside them is a bad call: the asker's agent is told, such as "hop error: people must be a number from 1 to 3", nothing is stored, and the owner is not asked. A number has at most 15 digits and at most 4 after the point. The asker's agent is told the limits beforehand (GCR1). The device checks them again before a run. This is a check beyond decision 24's "only that the request fits". The server does not know the device's date, so it takes a day at the very edge, and the device has the last word on it: then the asker is told "The request could not be completed."
 - Proposed: decision 24: "... Before a run the client checks only that the request fits what this device registered and switched on, and, for a custom action, the limits it was set up with."
-- Why: D-7.
+- Why: D-7. The owner should not be asked for something that can only fail.
 
 **ACR10. Which MCP servers.**
 - Note: `03-client-execution.md` lines 171 and 176.
 - As it is: "- **Fewer tools, where the agent allows it.** The client can start the run with only the tools that one action needs. The design conversation called this "scoped" and rated it as proven for Claude Code." and "- Not checked: whether a run that the client starts can use the accounts the agent is already signed in to, such as the calendar."
-- The build: two kinds. A claude.ai connector of the owner's Claude Code (checked on 2026-12-20: a run the client starts uses it, with every other connector denied by its name), or an MCP server at an https address that needs no sign in. Not servers from the owner's own Claude Code settings (GCR6). The run has exactly one tool, the bound one.
+- The build: two kinds. A claude.ai connector of the owner's Claude Code (checked on 2026-12-20: a run the client starts uses it, with every other connector denied by its name), or an MCP server that needs no sign in, at an https address or on this Mac (`http://localhost:<port>`). Not servers from the owner's own Claude Code settings (GCR6). The run has exactly one tool, the bound one.
+- The address of a server can hold a key, so hop's server is told only its scheme, host and port, and a mark of 8 characters that changes when the rest of the address does. The whole address stays on the device. A key written into the arguments does reach hop's server, for the owner to read (ACR2).
 - Proposed: PCR8.
 - Why: D-5, and the experiments of 2026-12-20.
 
@@ -490,12 +497,13 @@ Line numbers as of 2026-12-20. "D-<n>" is a decision of the build's own list (`d
 - Why: D-14 left the count to the build; it costs one more number.
 - Since 2026-12-23: the cards are on Home, in the tab "From your agents n", and the count sits on Home in the rooms menu (PHR3). Home's count includes them.
 
-**ACR12. A disconnected Claude Code leaves its custom resources registered; their runs are refused.**
+**ACR12. A disconnected Claude Code leaves its custom resources registered; nothing of them runs, as on a device that cannot be reached.** Changes the code.
 - Note: `05-onboarding.md` line 97, and `02-resources.md` line 265, open point 4.
 - As it is: "| Disconnects an agent | That agent can no longer send requests through Hop, and the client can no longer invoke it |" and "4. **A resource that goes away:** a file taken out of the hop folder, a device removed, an agent disconnected. Proposed: the resource leaves the list, the grants on it end, and the rules about it stay as history and answer nothing."
-- The build: the custom resources stay registered with their switches and grants; every run of them is refused ("Claude Code is not connected on this device." in your log; the asker is told "The request could not be completed."), and nothing new can be proposed. Connected again, they run.
-- Proposed: open point 4: "... an agent disconnected (its custom resources stay, and nothing of them runs until it is connected again) ..."
-- Why: a Disconnect that took every custom resource away with its grants could not be undone; the switches and grants are yours.
+- The build: the custom resources stay registered with their switches and grants, and nothing new can be proposed. People still see them and can send requests, as for a Mac that is switched off. The device answers a run as halted: the asker is told "The owner's device cannot be reached right now.", a once grant is not used up, and the owner reads "Claude Code is not connected on this device." in Activity. The same holds for an ask and a write of a file, and such a question does not count in the week. Connected again, they run.
+- Another claude.ai account: a run of a connector's action is refused, before any call, while Claude Code is signed in to another claude.ai account than when the resource was set up. The asker is told "The request could not be completed.", and the owner reads "Claude Code is signed in to another claude.ai account than when this was set up." in Activity and on the app's card in Add resources. When one of the two accounts is not known, nothing is refused. hop cannot see that a connector of the same claude.ai account was moved to another Google account.
+- Proposed: open point 4: "... an agent disconnected (its custom resources stay, and nothing of them runs until it is connected again) ..." 05 line 97: "... and the client can no longer invoke it. A request that needs it does not run, and the asker is told the device cannot be reached". 03 line 90, added to PCR8's line: "and Claude Code is signed in to the account it was set up with."
+- Why: a Disconnect that took every custom resource away with its grants could not be undone; the switches and grants are yours. "Try again later" is true for a Claude Code that is not connected. And a grant for your calendar must never read another one.
 
 **ACR13. The agent's name on a proposal is a claim.**
 - Note: `02-resources.md` line 186.
@@ -518,11 +526,11 @@ Line numbers as of 2026-12-20. "D-<n>" is a decision of the build's own list (`d
 - Proposed: 03 line 203: "- Connecting adds Hop to Claude Code, so it can send requests to other people, and set up custom resources on this device."
 - Why: D-10. The device must know which agent drafted a resource and that it is on this Mac.
 
-**ACR16. Whether an action changes something is the drafting agent's word.**
+**ACR16. Whether an action changes something is the drafting agent's word, and hop corrects it only towards the warning.** Changes the code.
 - Note: none; `02-resources.md` line 202 is near.
-- The build: the draft's `changes` is what the agent says, as its name is (ACR13). The proposal's page shows the exact call open, with the values marked where they go; that call, not the prompt, decides what is read or changed (D-3).
+- The build: the draft must say it (`changes`, true or false). hop refuses a false when the tool's own name starts with a word that changes something, such as send_message or createPage, or when a server at an address of its own (ACR10) says so of the tool, and it tells the agent to set it to true. In "Suggest actions" hop sets it to true itself. A true is never questioned, and any other false is what the agent says, as its name is (ACR13). hop does not see what a connector says of its own tools. The resource's page shows the exact call, with the values marked where they go; that call, not the prompt, decides what is read or changed (D-3).
 - Proposed: nothing in the notes.
-- Why: hop cannot know what a tool of another server does; it can show the call.
+- Why: hop cannot know what a tool of another server does; it can show the call, and it can refuse a "changes nothing" that the tool's own name contradicts. A warning too many costs the owner one look; a missing one hides a change.
 
 ### From the update button build
 
@@ -661,12 +669,11 @@ Line numbers as of 2026-12-27.
 
 ### From the server, step 1
 
-**G-S1. A run's failure detail does not reach the owner.**
+**G-S1. A run's failure detail did not reach the owner.** Built on 2026-12-27.
 - Note: `03-client-execution.md` line 242, open point 1.
 - As it is: "Proposed: the asker is told 'The request could not be completed.' The owner sees it in Activity."
-- The build: the owner sees the failed request in Activity with what the asker was told. The client's own reason for it (for example "The run took more than 2 minutes.") goes to the server's log only.
-- Proposed: keep the note, and add a column for the detail if you want it on the exchange page.
-- Why: the stored request has no place for the client's detail (`docs/internals.md`, part 2).
+- The build: the server keeps the device's own reason with the request, and the owner reads it in Activity under what the asker was told, as in "Nothing went back. Claude Code is not connected on this device." The asker never sees it.
+- Proposed: no change to this note. The words in Activity are in PCF1.
 
 (G-S2, the rule conversation of before, was closed by the server's step 2.)
 
@@ -917,12 +924,12 @@ Line numbers as of 2026-12-20.
 
 Line numbers as of 2026-12-20.
 
-**GCR1. The asker is not told the limits.**
-- Note: `02-resources.md` line 199.
-- As it is: "- **Parameters are typed and limited:** a date, a number, or one of a short list. No free text, so a value cannot carry instructions."
-- The build: `hop_offers` shows a custom action's params as before ("day: a date"), without its limits (ACR9). A value outside them is refused on the device, and the asker is told only "The request could not be completed."
-- Proposed: none until you say the asker may see them.
-- Why: the limits are the device's, and the server's copy is for the owner.
+**GCR1. The asker was not told the limits.** Built on 2026-12-27; say no if the asker may not see them.
+- Note: `02-resources.md` lines 148 and 199.
+- As it is: "| Calendar (custom) | find a free slot | day: a date. length: one of 15, 30 or 60 minutes | slots: a list of start and end times |" (line 148) and "- **Parameters are typed and limited:** a date, a number, or one of a short list. No free text, so a value cannot carry instructions." (line 199)
+- The build: `hop_offers` shows a custom action's params with its limits, "day: a date, from today to 60 days ahead. length: one of 15, 30 or 60. Dates are in the owner's time zone". A value outside them is refused before the owner is asked (ACR9).
+- Proposed: line 148: "| Calendar (custom) | find a free slot | day: a date, from today to 60 days ahead. length: one of 15, 30 or 60 minutes | slots: a list of start and end times |". Line 199, added: "The asker's agent is told the limits."
+- Why: the limits are no secret, and without them the owner was asked for things that could only fail.
 
 **GCR2. A proposal's answer is not in "Answered today" or in Activity.**
 - Note: `hop-design.md`, Requests' "Answered today", and Activity.
@@ -940,7 +947,7 @@ Line numbers as of 2026-12-20.
 
 **GCR4. Custom resources are not carried over a Change server or a new device.**
 - Note: `05-onboarding.md`, "Leaving".
-- The build: the device keeps its custom resources in a store named by its device id. Change server, a sign in of another account, or a removed device signed in again gives a new id, and so an empty store: Claude Code proposes them again. The old file stays on the Mac.
+- The build: the device keeps its custom resources in a store named by its device id. Change server, or a removed device signed in again, gives a new id, and so an empty store: Claude Code proposes them again. The old file stays on the Mac. A sign in of another account starts with a store of its own and costs the first account nothing: when that one signs in again in the Hop app on the same server, whoever came between, it gets its device back, with its custom resources, its hop folder and its linked folders.
 - Proposed: none.
 - Why: a draft approved on one server means nothing on another.
 
@@ -994,6 +1001,51 @@ Line numbers as of 2026-12-20.
 - The build: as every custom resource: the owner switches its actions off, and the resource stays in the list. There is no Remove.
 - Proposed: a Remove on a custom resource's page, which ends its grants, as unlinking a folder does.
 - Why: what one click adds, one click should take away.
+- Not answered yet: GCF1 asks it for every custom resource.
+
+### From the custom resource fixes, held for your answer
+
+Line numbers as of 2026-12-27. None of these is built. Each has the facts, the choices and my pick.
+
+**GCF1. Remove, for a custom resource.** Needs Ashish. Changes the code.
+- Note: `03-client-execution.md` line 64 ("A way to define resources: add one, change one, remove one."), `hop-design.md` line 926 ("An added resource can be switched off, not removed (`proposed-note-edits.md`, GIN4)."), and GIN4, which has no answer.
+- The facts: you can switch every action off, and the resource stays in the list. A resource set up while Claude Code was signed in to another claude.ai account does not run now (ACR12), and the app has no way out of that: you sign in to the first account again, or have Claude Code propose it again as a change. The server needs nothing new: when a resource leaves its device's list, its grants end, its requests that wait are denied, and its rules stay and answer nothing.
+- The choices: (a) Remove on the resource's page, on the Mac that holds it, which asks once, "Remove Calendar?"; (b) the same with no question, as Unlink has none; (c) switching off only, as now.
+- My pick: (a). Setting it up again takes a talk with Claude Code, so one question is worth it. Claude Code cannot remove a resource; it only says where you can. The client's half is written and tried, and kept outside the repo.
+
+**GCF2. More to read before Allow.** Needs Ashish. Changes the code.
+- Note: `hop-design.md` line 331 ("- No time picker, no level control, no explanation text."), line 391 ("on the second "action · resource · time""), line 497 ("Other actions show only who and what."); `00-overview.md` line 46, decision 32; ACR14.
+- The facts: (1) a grant is for the action, not for the values. The card shows the values of one request beside "Allow 7 days", and nothing says that this Allow covers any values for 7 days and lets the person's other waiting cards for that action through. (2) The menu bar's row shows the question of an ask and the instruction of a write, but not the values of a custom action: "send a message · WhatsApp · once", and not to whom. (3) Home's card shows the question and the values, but not the instruction of a write.
+- The choices: yes or no to each of the three. (1) is one quiet line under the values or the question, only when the Allow is for a time: "Allow covers any values for 7 days, not only these, and this person's other cards for this action." (2) is ACR14's line in the row, "to My landlord". (3) is the instruction where the question of an ask stands.
+- My pick: yes to all three. Allow runs with what the owner did not see.
+- Proposed, if yes: line 331: "- No time picker, no level control. One quiet line when an Allow for a time covers more than the card shows." Line 391: "on the second "action · resource · time", and under it the question, the instruction or the values". Line 497, in place of ACR14's: "- An Ask card shows the question itself, a write's card its instruction, a custom action's card the values it was sent. Other actions show only who and what."
+
+**GCF3. The asker's agent is told that an action changes something.** Needs Ashish. Changes the code.
+- Note: `02-resources.md` lines 143 to 157, "What other people see".
+- The facts: `hop_offers` says of "book a slot" what it needs and that it gives back "booked: yes or no". Nothing says that each run changes something of yours. The server knows it, from the proposal you approved. It is the drafting agent's word (ACR16).
+- The choices: (a) say it in what the action gives back: "Each run changes something of the owner's"; (b) leave it unsaid.
+- My pick: (a). An agent that knows it asks its own person first, and is careful with a second try after "It may have gone through".
+- Proposed, if yes, under the table of line 145: "- For an action that changes something it is told that too."
+
+**GCF4. A line "Approved, waiting for your Mac" in Resources.** Needs Ashish. Changes the code.
+- Note: `hop-design.md` 6.3, "The list", lines 508 to 516.
+- The facts: a resource you approve shows in Resources once its Mac has taken it, which is seconds when that Mac is on and can be days when it is not. Approve says so once, in a toast. After that the request has left Home, its page says only "Approved.", and Resources says nothing, so it looks lost. The server can tell which ones wait.
+- The choices: (a) one quiet line above the devices, "Approved. Calendar shows in Resources once MacBook has it.", and for a change the same on the resource's page; (b) nothing, as now.
+- My pick: (a), quiet and not amber, because it does not need you. When a Mac never takes the draft the line stays until its device is removed.
+
+**GCF5. What a rule's card says of a custom action.** Needs Ashish. Changes the code.
+- Note: `01-policy-addition.md` line 114 (the card for an action of a custom resource), line 151 ("Hop blocks every action of the resource") and line 186 (an allow and a deny on one card); P-S5 and G-S3.
+- The facts: (1) the card of "Let Aditya book a cab" reads "Aditya Rao (aditya) can book a cab on your Uber, with no end." The rule covers every pickup and drop, and the card does not say so. (2) "Sara may only find a free slot, nothing else" is a block of every action and an allow over it. One card does not take the two: the rule conversation is told to make the block first, and that you ask for the allow once it is saved. (3) "Never let Sara see my calendar": "see" is read (P-S5), and a calendar has no read, so hop asks which action you mean.
+- The choices: yes or no to each. (1) one line under an allow: "This rule covers every value they send. pickup: one of Home, Office or Airport. drop: one of Home, Office or Airport." (2) both on one card, the block first, and its sentence leaves out the action that is allowed. (3) a deny with "see" on a resource that has no read blocks every action, with no question; the card says what it blocks. An allow still asks.
+- My pick: yes to all three. For (3), a block that is too wide is the safe mistake.
+- A patch with (1) and the card of (2) is written and held outside the repo. The words of (2) and (3) in the prompt of the rule conversation are not, and nothing of it was tried with the real model. A new prompt closes the rule conversations that are open at that moment, once, so all three should go out together.
+
+**GCF6. A month as a value.** Needs Ashish. Changes the code.
+- Note: `02-resources.md` line 199 ("a date, a number, or one of a short list").
+- The facts: a param is a date, a number or one of a list, and a call can shift a date by whole days only. So no action can ask a calendar for "March". The nearest today is a date with 31 days on each side of it, and a prompt that keeps to that date's month.
+- The choices: (a) a month is sent as any date in the month, and the call can name the first day of its month and of the next one, which is a small change on the device only; (b) a month as a type of its own, which changes the server, the app and the rules too; (c) leave it.
+- My pick: (a), "any date in the month".
+- Proposed, if (a), added to line 199: "A month is sent as any date in it."
 
 ## 3. Proposed changes to a line of a note
 
@@ -1056,14 +1108,14 @@ Line numbers as of 2026-12-20.
 **P-S1. Allow on a question past the budget.**
 - Note: `04-grants.md` line 110, "Grants on ask".
 - As it is: "Each person has a weekly budget of questions. A question past the budget is refused until the week turns."
-- Proposed: "... A question past the budget is refused until the week turns, also when the owner clicks Allow on it: the grant is made, and the question is refused."
-- Why: a question can wait while the person's other questions go through on a grant and spend the budget. When the owner then clicks Allow, the build makes the grant the owner gave, and refuses only that question with "No questions left this week."
+- Proposed: "... A question past the budget is refused until the week turns, also when the owner clicks Allow on it: the grant is made, and the question is refused. A grant for once then serves that question only, sent again."
+- Why: a question can wait while the person's other questions go through on a grant and spend the budget. When the owner then clicks Allow, the build makes the grant the owner gave, and refuses only that question with "No questions left this week." The owner allowed that one question, so a once grant that was not used lets no other one through (AT3).
 
 **P-S2. A once grant whose run never started is not used up.**
 - Note: `04-grants.md` line 89, "How long a grant lasts".
 - As it is: "Once is also a grant. It is made, it lets one run through, and it is used up."
-- Proposed, added: "When the device cannot be reached, or is halted, and nothing ran, the once grant is not used up, and the next request goes through on it."
-- Why: decision 38 keeps a grant when the device cannot be reached. A once grant used up by a run that never happened would leave the person with nothing. A deny rule ends such a grant all the same (PF2).
+- Proposed, added: "When the device cannot be reached, or is halted, and nothing ran, the once grant is not used up, and the same request, sent again, goes through on it." PCF1 has the whole line.
+- Why: decision 38 keeps a grant when the device cannot be reached. A once grant used up by a run that never happened would leave the person with nothing. It serves only the same request, because the owner allowed that question or those values and no others. A deny rule ends such a grant all the same (PF2).
 
 ### From the server, step 2
 
@@ -1221,8 +1273,8 @@ Line numbers as of 2026-12-20. Each is from this build.
 **PT2. Decision 38: a run ends when its device is lost.**
 - Note: `00-overview.md` line 110, decision 38.
 - As it is: "38. A resource lives on one device, and its requests run there. Any device of the owner can answer a request. When the device that holds the resource cannot be reached, nothing runs, and the asker is told so. The asker's agent sends the request again later."
-- Proposed: "38. A resource lives on one device, and its requests run there. Any device of the owner can answer a request. When the device that holds the resource cannot be reached, nothing runs, and the asker is told so. A run it took ends when the server has not heard from it for 60 seconds. The asker's agent sends the request again later."
-- Why: a device that went away in the middle of a run would otherwise hold the request until the run limit, and the asker would be told it ran out of time.
+- Proposed: "38. A resource lives on one device, and its requests run there. Any device of the owner can answer a request. When the device that holds the resource cannot be reached, nothing runs, and the asker is told so. A run it took ends when the server has not heard from it for 60 seconds, a custom action's when its time is up. The asker's agent sends the request again later."
+- Why: a device that went away in the middle of a run would otherwise hold the request until the run limit, and the asker would be told it ran out of time. A custom action's call may have been made by then, so its device may still hand the result in until the run limit (AT3).
 
 **PT3. The server's word to stop comes back in the poll.**
 - Note: `03-client-execution.md` line 98.
@@ -1242,11 +1294,11 @@ Line numbers as of 2026-12-20. Each is from this build.
 - Proposed: "For each ask or write the client makes a fresh box: a throwaway sandbox that holds a copy of the resource and nothing else. It has no network. It is destroyed after the run, when the server says stop, or at the next start if the client died. Each request gets its own box, so many can run at the same time."
 - Why: a stop deletes the box at once, and the client removes what it left behind when it starts (GT3).
 
-**PT6. Open point 1: a run that ran out of time has its own sentence.**
+**PT6. Open point 1: a run that ran out of time has its own sentence, and so has a call that may have been made.**
 - Note: `03-client-execution.md` line 242, open point 1.
 - As it is: "1. **A run fails or runs out of time.** Proposed: the asker is told "The request could not be completed." The owner sees it in Activity."
-- Proposed: "1. **A run fails or runs out of time.** Proposed: the asker is told "The request could not be completed." for a run that failed; a run that ran out of time: "The request ran out of time on the owner's device. Nothing was sent." The owner sees it in Activity."
-- Why: the asker can tell a run that failed from one that ran out of time, and knows nothing was sent (A03-1).
+- Proposed: "1. **A run fails or runs out of time.** Proposed: the asker is told "The request could not be completed." for a run that failed; a run that ran out of time: "The request ran out of time on the owner's device. Nothing was sent." When a custom action's call may have been made, neither says that nothing was sent; both end with "It may have gone through, so check before you send it again." The owner sees it in Activity, with the device's own reason."
+- Why: the asker can tell a run that failed from one that ran out of time, and knows nothing was sent (A03-1). Where hop cannot know that, it does not say it: an agent told that nothing happened would book the cab twice.
 
 **PT7. Open point 2: the run limit is the server's.**
 - Note: `03-client-execution.md` line 243, open point 2.
@@ -1260,11 +1312,13 @@ Line numbers as of 2026-12-20. Each is from this build.
 - Proposed: lines 74 and 75 stay; lines 76 and 77 become: "- An agent that takes MCP tasks gets a task, and is told the result by itself. The task's status line ("Access request not approved yet." while the owner has not answered) shows in Claude Code's /tasks, and the agent reads it out when the person asks how the request is going. Other agents get the result the next time they send the request."
 - Why: AT1.
 
-**PT9. Four more rows of what the person asking sees.**
+**PT9. More rows of what the person asking sees.**
 - Note: `04-grants.md` lines 135 to 142, "What the person asking sees".
 - As it is: the table "| Situation | Their agent is told |", with the rows "| Allowed | The result |", "| Waiting for the owner | "Access request not approved yet." |", "| A deny rule answered | "Denied by the owner." No rule text |", "| The owner clicked Deny | "Denied by the owner." |", "| They are not the owner's connection | "You are not connected to this person." |" and "| The device that holds the resource cannot be reached | That the owner's device cannot be reached. The agent sends the request again later |".
 - Proposed, rows added: "| They took it back | "Taken back by the asker." |", "| It ran out of time | "The request ran out of time on the owner's device. Nothing was sent." |", "| The owner did not answer in 24 hours | "The owner did not answer in time. Nothing was shared." |", "| The result waited 24 hours | "The result was not picked up within 24 hours." |".
-- Why: AT2 and AT5. An agent that follows a task is told every ending by itself, so each needs its sentence. "The result was not picked up within 24 hours." is the build's own draft.
+- Proposed, rows added for a custom action whose call may have been made: "| The run failed | "The request could not be completed. It may have gone through, so check before you send it again." |", "| It ran out of time | "The request ran out of time on the owner's device. It may have gone through, so check before you send it again." |", "| They took it back during the run, or after it and before the result | "Taken back by the asker. It may have gone through, so check before you send it again." |".
+- Proposed, two rows more: "| The action was changed before the request ran, and calls something else now | "This action has changed since you asked. Look at hop_offers again, then send a new request." |" and "| The same request again, more than a minute after it ran | The result of that run, after "This ran on 24 Dec 2026, 18:02 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again." |".
+- Why: AT2, AT3, ACR4 and AT5. An agent that follows a task is told every ending by itself, so each needs its sentence. "The result was not picked up within 24 hours." and the sentences of the last two groups are the build's own drafts.
 
 **PT10. Example Ex16 with tasks.**
 - Note: `04-grants.md` line 197, example Ex16.
@@ -1321,7 +1375,7 @@ Line numbers as of 2026-12-20. Each is from this build; "As it is" is copied fro
 **PCR6. The proposal's steps and rules.**
 - Note: `02-resources.md` lines 220 to 230.
 - As it is: "2. **Draft.** The agent drafts the resource: its name, its actions, and for each action the prompt, the parameters and the response. It hands the draft to the client on its device." (line 221); "3. **Confirm.** The owner reviews it in the app. The draft waits in Requests under "From your agents": "Claude Code is requesting to add Notion", with Approve and Review. Review opens the resource's page, where each action shows its prompt, its parameters and its response." (line 222); "4. **Register.** The device keeps the device half and sends the server half to the server." (line 223); "- **Any change needs approval again.** If the agent rewrites a prompt, the action goes off: "Hermes changed this prompt on 6 Dec. It stays off until you approve it." The request reads "Hermes is requesting to change Uber", and the page offers Approve and "See what changed"." (line 228)
-- Proposed: line 221: "2. **Draft.** The agent drafts the resource with the owner: its name, its one MCP server, its actions, and for each action the prompt, the tool and its exact call, the parameters and the response. It hands the draft to the client on its device, which checks it and tries each action with the call stopped before it is sent." Line 222: "3. **Confirm.** The owner reviews it in the app, on any device or the web. The draft waits in Requests under "From your agents": "Claude Code is requesting to add Notion", with Approve and Review. Review opens the proposal's page, where each action shows its prompt, its parameters, its response and the exact call." Line 223: "4. **Register.** The device keeps the draft and runs only that; the server keeps a copy for the owner to read. Once it is approved, the device registers it." Line 228: "- **Any change needs approval again.** A change is a new proposal for the same resource: "Claude Code is requesting to change Calendar". The live one keeps working as it is until the owner approves; then the new one takes its place, whole. An action that keeps its name keeps its switch and grants; Deny changes nothing."
+- Proposed: line 221: "2. **Draft.** The agent drafts the resource with the owner: its name, its one MCP server, its actions, and for each action the prompt, the tool and its exact call, the parameters and the response. It hands the draft to the client on its device, which checks it and tries each action with the call stopped before it is sent." Line 222: "3. **Confirm.** The owner reviews it in the app, on any device or the web. The draft waits in Requests under "From your agents": "Claude Code is requesting to add Notion", with Approve and Review. Review opens the proposal's page, where each action shows its prompt, its parameters, its response and the exact call." Line 223: "4. **Register.** The device keeps the draft and runs only that; the server keeps a copy for the owner to read. Once it is approved, the device registers it." Line 228: "- **Any change needs approval again.** A change is a new proposal for the same resource: "Claude Code is requesting to change Calendar". The live one keeps working as it is until the owner approves; then the new one takes its place, whole. What people hold on an action stays while it makes the same call. An action that calls something else starts anew: every grant on it ends, and every rule that allows it. The card says what changed. Deny changes nothing."
 - Why: ACR3 and ACR4.
 - Since 2026-12-23: in the proposed line 222, read "The draft waits on Home under "From your agents"" (PHR4, which is this line with that one change).
 
@@ -1410,3 +1464,23 @@ Your words: "we could collapse the home and requests page", "Answered today, is 
 - Proposed: add: "For a connector Hop knows, the draft is Hop's own, and the click that sets it up is that approval: the prompts are shown before it."
 - Why: AIN1.
 - Answered on 2026-12-27: overtaken: line 227 was changed with his yes to "**The owner approves every action.** The card says in one line what each action does, and an owner who wants to can open the prompt under it. It stays a human step even when an agent drafts. In version 2 the client will show prompts where reading them is natural."
+
+### From the custom resource fixes
+
+Line numbers as of 2026-12-27.
+
+**PCF1. What "once" means, and what the owner reads when it is not known whether a call was made.**
+- Note: `04-grants.md` line 130, "What the owner sees", and line 89, "How long a grant lasts".
+- As it is, line 130: "- A request that did not go through shows in Activity with what the asker was told, and "Nothing ran and nothing went back.""
+- Proposed, line 130: "- A request that did not go through shows in Activity with what the asker was told, and "Nothing ran and nothing went back." When its device gave a reason, it reads "Nothing went back." and the reason. When a custom action's call may have been made and no answer came, it reads "hop cannot tell whether it ran. Nothing went back.", with the reason if there is one."
+- As it is, line 89: "- **Once is also a grant.** It is made, it lets one run through, and it is used up. It is recorded like any other grant."
+- Proposed, line 89, with P-S2 and AT3 in it: "- **Once is also a grant.** It is made, it lets one run through, and it is used up. It is recorded like any other grant. For a custom action it is used from the moment the device takes the run, unless no call went out. For a file or a folder it comes back when nothing was sent to the asker and no new version was saved. When the device cannot be reached, or is halted, and nothing ran, it is not used up. A once grant that comes back serves only the same request, sent again."
+- The build: as proposed. The exchange's answer is headed "No answer came back" in place of "Did not go through", and a person's Hops say "no answer". Activity's line for the day still counts such a run under "did not go through". The canvas's Activity screen has the old sentence for all of them.
+- Why: "Nothing ran" is false when the call was made and only its answer was lost. The owner is the one who can look in the app whether the cab was booked.
+
+**PCF2. Lines of `hop-design.md` that say less than the cards do now.**
+- Note: `hop-design.md` lines 328 and 329 (5.4 "An agent's own request uses the square mark and the buttons Approve and Review."). The build: on Home that card also has one line for each action, "Off until you switch it on." behind one that is not picked, the amber line, and what a change changes and ends (ACR4), as the card in Add resources has. Proposed, added: "It says what each action does, which ones start off, and for a change what is different and what ends."
+- Note: line 414 (5.13, "What it does"). Proposed, added to its cell: "In a change, what is different stands under the action's line." And a new row after line 416: "| Notes | While it waits: for a change what stays and what ends, and for an add the name it gets when you have that name already |".
+- Note: lines 923 and 924 (section 11, "Custom takes an app connected at claude.ai, or an MCP server at an https address that needs no sign in."). Proposed: "Custom takes an app connected at claude.ai, or an MCP server that needs no sign in, at an https address or on this Mac."
+- Note: line 850 (section 9, "**Waiting, 6:**") and lines 457 to 459 (6.1, "6 requests wait on you." and "From your agents 2"). The app's sample world has 7: Claude Code also asks to add a second Calendar, from the Home server. Proposed: 7 and 3, with that request in the list.
+- Why: the owner approves on Home too, so the card there has to say what Approve does (`02-resources.md` line 227).
