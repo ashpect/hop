@@ -188,7 +188,7 @@ func (in integration) valueOf(typed string) (string, error) {
 	}, typed))
 	link := linkOf(value)
 	// In a name it can belong there (a joined emoji, Persian): without it that is another name.
-	if value != strings.TrimSpace(typed) && !strings.Contains(link.Hostname(), ".") {
+	if value != strings.TrimSpace(typed) && !(strings.Contains(link.Hostname(), ".") && strings.ContainsAny(value, "/@")) {
 		return "", errors.New("That has a character nobody can see, which hop cannot take. Type it without that character, or paste a link.")
 	}
 	parts := strings.Split(link.Path, "/")
@@ -904,8 +904,10 @@ func changesByName(tool string) bool {
 	words := toolWords(tool, func(s string) []string { return wordsOf(humpRule.ReplaceAllString(s, "$1 $2")) })
 	for i, w := range words {
 		switch {
-		case slices.Contains(reading, w), slices.Contains([]string{"retrieve", "check", "download"}, w): // but not find_and_replace, get_or_create_page
-			return i+2 < len(words) && (words[i+1] == "and" || words[i+1] == "or") && slices.Contains(changing, words[i+2])
+		case slices.Contains(reading, w), slices.Contains([]string{"retrieve", "check", "download"}, w): // but not find_and_replace, check_availability_and_book
+			rest := words[i+1:]
+			joins := slices.IndexFunc(rest, func(w string) bool { return w == "and" || w == "or" || w == "then" })
+			return joins >= 0 && slices.ContainsFunc(rest[joins:], func(w string) bool { return slices.Contains(changing, w) })
 		case slices.Contains([]string{"run", "execute", "order", "resolve"}, w): // run_query, order_status
 		case w == "convert" && !connector: // convert_time; Notion's convert-page-to-skill makes something
 		case slices.Contains(changing, w):
