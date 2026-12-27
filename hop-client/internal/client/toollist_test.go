@@ -7,12 +7,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
 // standServer is a url server with two pages of tools, answering as plain JSON or as a stream.
+// Each session it opens has to be ended by the end of the test.
 func standServer(t *testing.T, stream bool) *httptest.Server {
+	var open atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "DELETE" && r.Header.Get("Mcp-Session-Id") == "s1" && r.Header.Get("MCP-Protocol-Version") == "2025-06-18" {
+			open.Add(-1)
+			return
+		}
 		var m struct {
 			ID     int
 			Method string
@@ -20,7 +27,9 @@ func standServer(t *testing.T, stream bool) *httptest.Server {
 		}
 		b, _ := io.ReadAll(r.Body)
 		json.Unmarshal(b, &m)
-		if m.Method != "initialize" && (r.Header.Get("Mcp-Session-Id") != "s1" || r.Header.Get("MCP-Protocol-Version") != "2025-06-18") {
+		if m.Method == "initialize" {
+			open.Add(1)
+		} else if r.Header.Get("Mcp-Session-Id") != "s1" || r.Header.Get("MCP-Protocol-Version") != "2025-06-18" {
 			w.WriteHeader(400)
 			return
 		}
@@ -44,7 +53,12 @@ func standServer(t *testing.T, stream bool) *httptest.Server {
 		}
 		io.WriteString(w, line)
 	}))
-	t.Cleanup(s.Close)
+	t.Cleanup(func() {
+		s.Close()
+		if n := open.Load(); n != 0 {
+			t.Errorf("%d sessions were left open", n)
+		}
+	})
 	return s
 }
 
@@ -65,6 +79,13 @@ func TestListTools(t *testing.T) {
 		a.Changes = true
 		if got := listed(tools, a); got != "" {
 			t.Error(got)
+		}
+	}
+	for hints, changes := range map[string]bool{`{"readOnlyHint": true, "destructiveHint": true}`: false, `{"destructiveHint": true}`: true, `{"destructiveHint": false}`: false, `{}`: false} {
+		var tool ownTool
+		json.Unmarshal([]byte(`{"name": "paper_status", "annotations": `+hints+`}`), &tool)
+		if got := listed([]ownTool{tool}, draftOf(t, printerDraft).Actions[0]); (got != "") != changes {
+			t.Errorf("%s: %q", hints, got)
 		}
 	}
 	if _, err := listTools(t.Context(), "http://127.0.0.1:1/mcp"); err == nil {
