@@ -166,6 +166,7 @@ export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest
                     onClick={() => setPrompts(prompts.includes(a.name) ? prompts.filter((x) => x !== a.name) : [...prompts, a.name])}>
                     Prompt
                   </button>
+                  {a.changed?.map((t) => <span key={t} className="note">{t}</span>)}
                   {prompts.includes(a.name) && <span className="prompt">{a.prompt}</span>}
                 </div>
               ))}

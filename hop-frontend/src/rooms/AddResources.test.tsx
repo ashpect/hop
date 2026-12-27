@@ -206,8 +206,10 @@ describe("a proposal", () => {
     const { words, html } = page({ proposals: [launch, uber], resources });
     expect(words.slice(words.indexOf("Custom"))).toBe(`${OWN} ` +
       "U Uber From Uber. Change proposed by Hermes, 4 days ago Add 1 action " +
-      "Uber keeps working as it is until you approve. People who already hold an action keep it. Get ride status Book a cab Add an action What it does Change " +
+      "Uber keeps working as it is until you approve. Every grant and rule on get ride status stays. " +
+      "book a cab does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays. Get ride status Book a cab Add an action What it does Change " +
       "Get ride status Returns the status of the current ride, and how far it is. Prompt Book a cab Books a ride between two of the owner’s places. Prompt " +
+      "In the call, stop_at is &quot;confirmation&quot;. Before: not there. Gone from the prompt: “Report the fare and driver.” New in the prompt: “Stop at the confirmation screen and report the fare and driver.” " +
       "L Launch list From Notion. Proposed by Claude Code, just now Add 1 action Read my project page Add an action What it does Change " +
       "Read my project page Returns a short summary of the project page. Prompt Anything more to share? Continue");
     expect(html).toContain('title="Reject" aria-label="Reject Launch list"');

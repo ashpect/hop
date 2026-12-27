@@ -46,10 +46,19 @@ describe("the page of an agent's request", () => {
   it("a change: its notes on the card, once, and each kept action starts as its switch is", () => {
     const { words, html } = page(uber);
     expect(words).toContain("Hermes is requesting to change Uber MacBook · online " +
-      "U Uber From Uber. Change proposed by Hermes, 4 days ago Add 1 action Uber keeps working as it is until you approve. People who already hold an action keep it. Get ride status");
+      "U Uber From Uber. Change proposed by Hermes, 4 days ago Add 1 action Uber keeps working as it is until you approve. Every grant and rule on get ride status stays. " +
+      "book a cab does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays. Get ride status");
     expect(words.match(/keeps working as it is/g)).toHaveLength(1);
     expect(html).toMatch(/aria-checked="true" class="act-chip"><svg.*?<\/svg>Get ride status</);
     expect(html).toMatch(/aria-checked="false" class="act-chip"><span[^>]*><\/span>Book a cab</);
+    // what changed in an action stands under what it does
+    expect(words).toContain("Book a cab Books a ride between two of the owner’s places. Prompt " +
+      'In the call, stop_at is "confirmation". Before: not there. Gone from the prompt: “Report the fare and driver.” ' +
+      "New in the prompt: “Stop at the confirmation screen and report the fare and driver.” Tried on MacBook");
+  });
+  it("an add whose name is taken: the name it gets, over its actions", async () => {
+    expect(page(await world.proposal("p-home-calendar")).words).toContain("Claude Code is requesting to add Calendar Home server · last seen 8h ago · requests halted " +
+      "C Calendar From Google Calendar. Proposed by Claude Code, 5 days ago Add 1 action You already have Calendar, so this one will be called Calendar (Home server). Read event titles");
   });
   it("one that no longer waits: its line on the card, and nothing to press but what it does", () => {
     const lines: [Proposal["state"], string][] = [

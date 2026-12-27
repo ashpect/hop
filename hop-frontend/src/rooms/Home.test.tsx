@@ -121,7 +121,7 @@ describe("the first Home", () => {
 
 const W = await world.waiting();
 const reqs = W.requests; // Dev, Sana, Priya, Aditya: newest first
-const agents = W.proposals!; // Claude Code, Hermes: newest first
+const agents = W.proposals!.slice(0, 2); // Claude Code, Hermes: the newest first
 const codex: ProposalCard = { ...agents[1], id: "p-codex-linear", agent: "Codex", kind: "add", name: "Linear", sentence: proposalSentence("Codex", "add", "Linear"),
   created_at: new Date(Date.now() - 5 * 864e5).toISOString() };
 const live = (await world.grants()).grants.find((g) => g.ends_at && Date.parse(g.ends_at) > Date.now())!;
@@ -244,8 +244,8 @@ describe("the count on Home in the top menu", () => {
   const menu = (w: WaitingResponse, at = "/") => renderPage(<Menu />, { kind: "fixtures" }, [[["requests"], w]], at);
   it("counts the people's requests and the agents' own, and there is no Requests room", () => {
     const { words, html } = menu(W);
-    expect(words).toContain("hop . Home 6 waiting Resources People Rules Activity Devices");
-    expect(html).toContain('<a class="room" aria-current="page" href="/" data-discover="true">Home<span class="badge">6<span class="sr-only"> waiting</span></span></a>');
+    expect(words).toContain("hop . Home 7 waiting Resources People Rules Activity Devices");
+    expect(html).toContain('<a class="room" aria-current="page" href="/" data-discover="true">Home<span class="badge">7<span class="sr-only"> waiting</span></span></a>');
     expect(html).not.toContain("/requests");
     expect(menu({ requests: reqs, connections: [] }).words).toContain("Home 4 waiting Resources");
     expect(menu({ requests: [], connections: [] }).words).toContain("hop . Home Resources");

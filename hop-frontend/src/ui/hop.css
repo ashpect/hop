@@ -818,6 +818,7 @@ button.folder:enabled:hover { border-color: var(--control); }
 .acard-does strong + span { flex: 1 1 260px; min-width: 0; color: var(--body); }
 .acard-does .btn-quiet { min-height: 24px; font-size: 13px; }
 .acard-does .btn-quiet[aria-expanded="true"], .acard-does .btn-quiet:hover { color: var(--ink); }
+.acard-does .note { flex: 1 1 100%; overflow-wrap: anywhere; }
 .acard-does .prompt { flex: 1 1 100%; margin: 4px 0 8px; }
 .acard-box { padding: 12px 0 2px; border-top: 1px solid var(--rule); }
 

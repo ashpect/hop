@@ -66,6 +66,9 @@ export interface ProposalAction extends ActionDraft {
   param_words: { name: string; words: string }[];
   needs_words: string; gives_words: string; tool_words: string;
   changes_words: string; // "" when it changes nothing
+  // in a change that waits, both absent from an older server
+  changed?: string[];    // how it differs from the one that runs, a line for each thing
+  anew?: boolean;        // it keeps its name and calls something else: nobody holds it any more
 }
 export type ProposalState = "waiting" | "approved" | "denied" | "replaced" | "gone";
 export interface ProposalCard {
