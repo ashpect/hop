@@ -95,9 +95,12 @@ describe("a proposal", () => {
     const on = { ...r, actions: r.actions.map((a) => ({ ...a, on: true })) };
     expect(uber.actions.map((a) => !!a.anew)).toEqual([false, true]);
     expect(firstPicks(uber, on)).toEqual(["get ride status"]);
-    // one that changes nothing is picked, as any new one, though the old one was switched off
+    expect(firstPicks({ actions: [{ ...uber.actions[0], anew: true }] }, on)).toEqual(["get ride status"]); // it changes nothing
+  });
+  it("never picks an action the owner switched off, also when it starts anew", () => {
+    const r = resources.find((x) => x.id === "res-uber")!;
     const off = { ...r, actions: r.actions.map((a) => ({ ...a, on: false })) };
-    expect(firstPicks({ actions: [{ ...uber.actions[0], anew: true }] }, off)).toEqual(["get ride status"]);
+    expect(firstPicks({ actions: uber.actions.map((a) => ({ ...a, anew: true })) }, off)).toEqual([]);
   });
   it("carries what changed in an action to its card", () => {
     expect(card(uber).actions.map((a) => a.changed)).toEqual([undefined, uber.actions[1].changed]);

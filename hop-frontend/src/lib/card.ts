@@ -64,11 +64,12 @@ export function fromApp(i: Integration, r?: Resource): Card {
 /** what is picked at first on a proposal, which Approve on Home sends: a kept
     action as its switch is now, a new one unless it changes something. A kept
     one that changes something only from now on is as good as new, and so is one
-    that starts anew, as it calls something else */
+    that starts anew, as it calls something else. What the owner switched off
+    stays off, whatever the change makes of it */
 export const firstPicks = (p: Pick<Proposal, "actions">, live?: Resource): string[] =>
   p.actions.filter((a) => {
-    const on = a.anew ? undefined : live?.actions.find((x) => x.name === a.name)?.on;
-    const did = live?.setup?.actions.some((x) => x.name === a.name && x.changes);
+    const on = live?.actions.find((x) => x.name === a.name)?.on;
+    const did = !a.anew && live?.setup?.actions.some((x) => x.name === a.name && x.changes);
     return a.changes ? did && on : on ?? true;
   }).map((a) => a.name);
 
