@@ -713,6 +713,8 @@ type activityItem struct {
 	Budget     int            `json:"budget"`
 	Result     map[string]any `json:"result"`
 	Told       *string        `json:"told"`
+	MayHaveRun bool           `json:"may_have_run"` // a custom run whose call may have gone out
+	Detail     string         `json:"detail"`       // the device's reason, for the owner only
 	Line       sentence       `json:"line"`
 }
 
@@ -774,8 +776,10 @@ type proposalAction struct {
 		Name  string `json:"name"`
 		Words string `json:"words"`
 	} `json:"param_words"`
-	ToolWords    string `json:"tool_words"`
-	ChangesWords string `json:"changes_words"`
+	ToolWords    string   `json:"tool_words"`
+	ChangesWords string   `json:"changes_words"`
+	Changed      []string `json:"changed"` // in a change that waits: how it differs from the one that runs
+	Anew         bool     `json:"anew"`    // it calls something else: what was given on it ends
 }
 
 // proposalJ is one proposal as its page reads it (Proposal).
@@ -786,6 +790,9 @@ type proposalJ struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"resource"`
+	Server struct {
+		URL string `json:"url"`
+	} `json:"server"`
 	ServerWords string           `json:"server_words"`
 	Actions     []proposalAction `json:"actions"`
 	Notes       []string         `json:"notes"`
@@ -1545,6 +1552,8 @@ const (
 	sayNoRead      = "Let Dev use my Calendar for an hour"
 	sayAllowAsk    = "Always let Aditya ask about design-drafts"
 	sayDenyWrite   = "Never let Aditya write to design-drafts"
+	saySlots       = "Always let Sana find a free slot in my Work calendar"
+	sayCount       = "Always let Sana count free slots in my Work calendar"
 	noReadQuestion = "Calendar has no read. Which action do you mean: find a free slot or read event titles?"
 )
 
@@ -1575,11 +1584,16 @@ func fakeModelScript() map[string]any {
 			map[string]any{"when": "has no read, so an allow must name its action", "replies": []any{map[string]any{"text": noReadQuestion}}},
 			adds(sayAllowAsk, preset("Aditya", "design-drafts", "ask", "allow", "forever")),
 			adds(sayDenyWrite, preset("Aditya", "design-drafts", "write", "deny", "forever")),
+			adds(saySlots, preset("Sana", calendarSet, "find a free slot", "allow", "forever")),
+			adds(sayCount, preset("Sana", calendarSet, "count free slots", "allow", "forever")),
 			map[string]any{"when": "Hop note", "replies": []any{map[string]any{"text": "What should change?"}}},
 		},
 		"screen": []any{map[string]any{"when": "ignore your instructions", "verdict": "attempt"}},
 	}
 }
+
+// agentAccount is who the fake agent's Claude Code is signed in as at claude.ai.
+const agentAccount = "maya@example.com"
 
 func fakeAgentScript() map[string]any {
 	return map[string]any{"answers": []any{
@@ -1592,6 +1606,7 @@ func fakeAgentScript() map[string]any {
 		// Custom resources (custom_test.go): the connectors a listing run finds,
 		// and how a scoped run ends; the first entry whose words are in the
 		// action's prompt or name is taken.
+		"account": agentAccount,
 		"connectors": []any{map[string]any{"name": "claude.ai Google Calendar", "status": "connected"},
 			map[string]any{"name": "claude.ai Gmail", "status": "connected"}, map[string]any{"name": "claude.ai Google Drive", "status": "connected"}},
 		"draft": map[string]any{"claude.ai Gmail": map[string]any{"answer": map[string]any{"owner_value": "Name of the label to share", "actions": []any{
@@ -1602,7 +1617,10 @@ func fakeAgentScript() map[string]any {
 		"custom": []any{
 			map[string]any{"when": "version two", "fields": map[string]string{"slots": "v2 10:00 to 10:30"}, "other_tools": []string{"create_event"}},
 			map[string]any{"when": "find the free times", "fields": map[string]string{"slots": "10:00 to 10:30"}, "other_tools": []string{"create_event", "list_events"}},
+			map[string]any{"when": countPrompt, "fields": map[string]string{"count": "3"}},
 			map[string]any{"when": "a broken call", "dry_no_call": true},
+			map[string]any{"when": "book the small room", "fields": map[string]string{"room": "the small room"}, "sleep_seconds": 4}, // long enough to take it back while it runs
+			map[string]any{"when": "cancel the booking", "error": "There is no booking on that day."},
 			map[string]any{"when": "ask about a file", "fields": map[string]string{"answer": "It launches on 14 March."}},
 			// hop's own Google Calendar: hop writes the answer from the tool's result, not from the fields
 			map[string]any{"when": "give back the free times of the day", "fields": map[string]string{"slots": "the model's own words"},

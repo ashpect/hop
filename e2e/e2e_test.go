@@ -1186,6 +1186,11 @@ func TestE2E(t *testing.T) {
 	step("CustomResource_ChangeWaits_TheOldOneAnswers", cr.changeWaits)
 	step("CustomResource_ChangeApproved_Swaps_GrantsKept", cr.changeApproved)
 	step("CustomResource_ChangeDenied_NothingChanges", cr.changeDenied)
+	step("CustomResource_TheServerIsToldOnlyTheHostOfAnAddress", cr.address)
+	step("CustomResource_OnceTakenBack_IsUsed_MayaIsAskedAgain_D34", cr.takenBack)
+	step("CustomResource_FailedAfterItsCall_SaysItMayHaveGoneThrough", cr.failedAfterItsCall)
+	step("CustomResource_RefusedBeforeItsCall_OnlyTheSameRequestComesBack_D34", cr.refusedBeforeItsCall)
+	step("CustomResource_ChangeCallsAnotherTool_GrantAndAllowRuleEnd", cr.changeOfTheCall)
 	step("CustomResource_FilesStayRegisteredThroughout", cr.filesStayed)
 
 	step("AddResources_GoogleCalendar_OnlyThePickedActionIsOn_D37", w.integration)
