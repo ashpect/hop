@@ -7,7 +7,11 @@ package e2e
 // is approved on the second MacBook, registered with every action on, and
 // runs on the MacBook with the fake agent. A change waits while the live one
 // answers, is approved and takes its place with the grants kept; another is
-// denied and changes nothing. The MacBook's files stay registered throughout.
+// denied and changes nothing. Then a resource on a server at an address, whose
+// path never reaches hop's server: one Allow once is one call, whatever became
+// of the run. A run refused before its call comes back for the same request
+// only, and a change that calls another tool ends what was given. The
+// MacBook's files stay registered throughout.
 
 import (
 	"encoding/json"
@@ -27,26 +31,16 @@ const (
 
 Before you call this, talk with the owner: what to share, which actions, and for each what the asker sends and what comes back. Prefer narrow actions ("find a free slot", not "read my calendar"). Then call this tool once with the whole draft.
 
-The draft:
+The draft (each field's own description has its rules):
 - name: what the owner calls the resource, such as "Calendar".
 - replaces: leave it out for a new resource. To change one, give its name (see hop_device_resources) and send the whole new draft. The old one keeps working until the owner approves; then the new one takes its place.
-- server: where the tools are. {"kind": "connector"} for a claude.ai connector of this Claude Code (its tools are named mcp__claude_ai_<connector>__<tool>), or {"kind": "url", "url": "https://..."} for an MCP server at an https address that needs no sign in. When the connector's tools are named with an id, as in the Claude desktop app (mcp__<id>__<tool>), give its name as the owner knows it too, {"kind": "connector", "name": "Google Calendar"}, and hop finds it by that. Servers from your own Claude Code settings are not taken yet.
-- actions: 1 to 8. Each action is exactly one call of one tool of that server, and nothing else:
-  - name: lower case words that start with a verb, such as "find a free slot".
-  - does: what it does, in one line of plain technical words of at most 160 characters, such as "Returns available time slots for a given date and duration." The owner reads it on the card.
-  - prompt: what the model that runs the action is told, in the owner's words: what to give back, and what never to give back. The owner can open it before approving.
-  - changes: true if the call changes anything (creates, sends, deletes, books), else false. The owner sees it, and such an action is not picked at first.
-  - effect: only with changes true: what people the owner allows can do, in at most 100 characters that complete "people you allow can ...", such as "put events in your calendar".
-  - question: true for an action that answers a question in the asker's own words, such as "ask about a file". The call is the same each time, the question goes only to the model that reads what comes back, and one text is given back: params is [] and fields is left out. Leave it out for any other action.
-  - tool: for a connector, the tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time; for a url server, the tool's own name.
-  - params: what the asker sends, [] for nothing. Each is {"name", "type"}: type date, number, or one_of with "choices" (1 to 20). No free text: a value could carry instructions, so words of the asker are only taken as a question. A date may have days_back and days_ahead (from today; default 0 and 60). A number may have least and most (default 0 and 1000000).
-  - arguments: the tool's arguments as one JSON object, exactly as the call must carry them. Write fixed values as they are. Put a param's value inside a string with {name}; a date shifted by whole days with {name+1} or {name-1}; a number as a JSON number with a string that is only "{name:number}" (for a number param, or a one_of whose choices are all numbers). {{ and }} write a brace. Every param must be used. hop fills the arguments itself for each request: the model never chooses them.
-  - fields: what comes back, 1 to 12, each {"name", "about"}, such as {"name": "slots", "about": "a list of start and end times"}. Each comes back as text.
+- server: where the tools are. {"kind": "connector"} for a claude.ai connector of this Claude Code (its tools are named mcp__claude_ai_<connector>__<tool>), or {"kind": "url", "url": "..."} for an MCP server that needs no sign in, at an https address or on this Mac (http://localhost:<port>/mcp). When the connector's tools are named with an id, as in the Claude desktop app (mcp__<id>__<tool>), give its name as the owner knows it too, {"kind": "connector", "name": "Google Calendar"}, and hop finds it by that. Servers from your own Claude Code settings are not taken yet.
+- actions: 1 to 8. Each is exactly one call of one tool of that server, and nothing else. hop fills the call's arguments itself for each request, from the values the asker sent: the model that runs it never chooses them.
 
-Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "does": "Returns available time slots for a given date and duration.", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times"}]}]}
+Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "does": "Returns available time slots for a given date and duration.", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time, in <the owner's time zone>. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times, <the owner's time zone>"}]}]}
 
-hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home and in Add resources, on every device and on the web.`
-	resourcesAbout = `Lists the custom resources this Mac has on hop: each with its state (live, waiting for the owner, or live with a change waiting) and its whole draft as hop_propose_resource takes it. Call it before you change one: send the whole new draft with replaces set to its name.`
+hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what, and whether to fix the draft and call again or to tell the owner. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home and in Add resources, on every device and on the web.`
+	resourcesAbout = `Lists the custom resources this Mac has on hop: each with its state (live, waiting for the owner, or live with a change waiting) and its whole draft as hop_propose_resource takes it, and the drafts the owner denied lately: ask the owner before you propose one of those again. Call it before you change one: send the whole new draft with replaces set to its name.`
 )
 
 // The prompts of the steps: the fake agent answers by their words.
@@ -56,7 +50,9 @@ const (
 	v3Prompt    = "Version three. Give back only the start and the end of each free time."
 	brokenCall  = "This is a broken call: the fake agent tries other arguments."
 	calendarSet = "Work calendar"
+	countPrompt = "Give back how many free times the day has."
 	suggestTool = "mcp__claude_ai_Google_Calendar__suggest_time"
+	listTool    = "mcp__claude_ai_Google_Calendar__list_events"
 	slotsAbout  = "a list of start and end times"
 	theDryRun   = "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them on Home and in Add resources."
 )
@@ -73,7 +69,7 @@ func findAction(prompt string) map[string]any {
 
 // countAction is the action a change adds (contract 8.2, step 7).
 func countAction() map[string]any {
-	return map[string]any{"name": "count free slots", "prompt": "Version two. Give back how many free times the day has.",
+	return map[string]any{"name": "count free slots", "prompt": countPrompt,
 		"changes": false, "tool": suggestTool, "params": []any{map[string]any{"name": "day", "type": "date"}},
 		"arguments": map[string]any{"attendeeEmails": []string{"maya@example.com"}, "startTime": "{day}T00:00:00",
 			"endTime": "{day+1}T00:00:00", "durationMinutes": 30},
@@ -84,6 +80,30 @@ func countAction() map[string]any {
 func change(prompt string) map[string]any {
 	return map[string]any{"name": calendarSet, "replaces": calendarSet, "server": map[string]any{"kind": "connector"},
 		"actions": []any{findAction(prompt), countAction()}}
+}
+
+// deskSecret is the part of the front desk's address that lets a caller in.
+const deskSecret = "k-3f9a1c7d"
+
+// desk is a custom resource on a server at an address, with its two actions.
+// Nothing listens there: the fake agent runs the calls.
+func desk(address string) map[string]any {
+	action := func(name, tool, prompt, effect string) map[string]any {
+		return map[string]any{"name": name, "prompt": prompt, "changes": true, "effect": effect, "tool": tool,
+			"params": []any{map[string]any{"name": "day", "type": "date"}}, "arguments": map[string]any{"room": "small", "date": "{day}"},
+			"fields": []any{map[string]any{"name": "room", "about": "the room and the day"}}}
+	}
+	return map[string]any{"name": "Front desk", "server": map[string]any{"kind": "url", "url": address}, "actions": []any{
+		action("book a room", "book_room", "Book the small room on the day asked.", "book your small room"),
+		action("cancel a booking", "cancel_booking", "Cancel the booking of the day asked.", "cancel a booking of your small room")}}
+}
+
+// inDays is the date n days from today.
+func inDays(n int) string { return time.Now().AddDate(0, 0, n).Format(time.DateOnly) }
+
+// onDay is what an action with only a day is sent, once.
+func onDay(n int) map[string]any {
+	return map[string]any{"params": map[string]string{"day": inDays(n)}}
 }
 
 // deviceDraft is one custom resource as hop_device_resources lists it.
@@ -147,7 +167,7 @@ func (s *customScenario) filesOf() string {
 	return strings.Join(lines, "\n")
 }
 
-// filesStay is step 10, checked after each of steps 3 to 9.
+// filesStay is step 15, checked after each of steps 3 to 14.
 func (s *customScenario) filesStay(t *testing.T) {
 	t.Helper()
 	equal(t, "the MacBook's files and their switches", s.filesOf(), s.files)
@@ -332,7 +352,7 @@ func (s *customScenario) runs(t *testing.T) {
 	s.started(t)
 	w := s.w
 	w.switchAction("maya", calendarSet, "find a free slot", true)
-	s.params = map[string]string{"day": time.Now().AddDate(0, 0, 1).Format(time.DateOnly), "length": "30"}
+	s.params = map[string]string{"day": inDays(1), "length": "30"}
 	o := w.request("dev", "maya", calendarSet, "find a free slot", map[string]any{"params": s.params, "period": "1h"})
 	told(t, o, "waiting", "Access request not approved yet.")
 	card := w.waitingFor("maya", "dev", calendarSet, "find a free slot")
@@ -357,15 +377,24 @@ func (s *customScenario) runs(t *testing.T) {
 	s.filesStay(t)
 }
 
-// Step 6: a day past the limit is refused on the MacBook, though the grant lets it through.
+// Step 6: the asker's agent reads the limits, and a day past them is refused
+// by the server before anyone is asked: Sana's, who holds no grant, and Dev's,
+// who does. Nothing is kept of either.
 func (s *customScenario) outsideLimits(t *testing.T) {
 	s.started(t)
 	w := s.w
-	far := time.Now().AddDate(0, 0, 61).Format(time.DateOnly)
-	o := w.request("dev", "maya", calendarSet, "find a free slot", map[string]any{"params": map[string]string{"day": far, "length": "30"}})
-	told(t, o, "failed", "The request could not be completed.")
-	equal(t, "basis", deref(w.item(o.ID).Basis), "grant")
-	contains(t, "the MacBook's log", readFile(t, w.mac.log), "msg=run request="+o.ID+` resource="Work calendar" action="find a free slot" outcome=failed reason=refused`)
+	_, raw, _ := w.mcp("sana", "hop_offers", map[string]any{"person": "maya"})
+	contains(t, "Sana's offers", string(raw), `"needs_words":"day: a date, from today to 60 days ahead. length: one of 15, 30 or 60. Dates are in the owner's time zone"`)
+	waiting, last := len(w.waiting("maya")), w.activity("maya", "side=in&limit=1")[0].ID
+	far := inDays(63) // the server allows for every time zone, so 61 days may still pass it
+	for _, who := range []string{"sana", "dev"} {
+		o := w.request(who, "maya", calendarSet, "find a free slot", map[string]any{"params": map[string]string{"day": far, "length": "30"}})
+		if want := "hop error: day must be a date, from today to 60 days ahead, in the owner's time zone"; !o.bad || o.text != want {
+			t.Fatalf("a day past the limit, from %s: got %q bad %v, want %q", who, o.text, o.bad, want)
+		}
+	}
+	equal(t, "what waits on Maya", len(w.waiting("maya")), waiting)
+	equal(t, "the newest request in Maya's Activity", w.activity("maya", "side=in&limit=1")[0].ID, last)
 	s.filesStay(t)
 }
 
@@ -383,14 +412,14 @@ func (s *customScenario) changeWaits(t *testing.T) {
 	}
 	text, isError := s.m.tool("hop_propose_resource", change(v2Prompt))
 	equal(t, "isError", isError, false)
-	equal(t, "the answer", text, `Sent to hop. The owner sees "Claude Code is requesting to change Work calendar" on Home and in Add resources, on every device and on the web. Work calendar keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.`+theDryRun)
+	equal(t, "the answer", text, `Sent to hop. The owner sees "Claude Code is requesting to change Work calendar" on Home and in Add resources, on every device and on the web. Work calendar keeps working as it is until they approve; then the new one takes its place, whole. What people hold on an action stays while it makes the same call. An action that calls another server or tool, or with other arguments, params, choices or limits, starts anew: every grant on it ends, and every rule that allows it. An action you left out goes, with every grant and rule on it.`+theDryRun)
 	ps := w.proposals("maya")
 	if len(ps) != 1 || ps[0].Sentence.Text != "Claude Code is requesting to change Work calendar" || ps[0].Kind != "change" {
 		t.Fatalf("the agents' requests: %+v", ps)
 	}
 	s.change = ps[0].ID
 	p := w.proposal("maya", s.change)
-	equal(t, "the notes", strings.Join(p.Notes, " | "), "Work calendar keeps working as it is until you approve. | People who already hold an action keep it.")
+	equal(t, "the notes", strings.Join(p.Notes, " | "), "Work calendar keeps working as it is until you approve. | Every grant and rule on find a free slot stays.")
 	r := s.calendarOf()
 	if p.Resource == nil || p.Resource.ID != r.ID || r.Setup == nil || r.Setup.Waiting == nil || *r.Setup.Waiting != s.change || r.Setup.ProposalID != s.add {
 		t.Fatalf("the change %+v of the resource %+v", p.Resource, r.Setup)
@@ -446,6 +475,8 @@ func (s *customScenario) changeDenied(t *testing.T) {
 		list := s.deviceResources(t)
 		return len(list) == 1 && list[0].State == "live" && list[0].Waiting == nil
 	})
+	text, _ = s.m.tool("hop_device_resources", map[string]any{})
+	contains(t, "Claude Code reads which draft Maya denied", text, `"denied": [`)
 	r := s.calendarOf()
 	if len(r.Actions) != 2 || !r.Actions[0].On || !r.Actions[1].On || r.Setup == nil || r.Setup.ProposalID != s.change ||
 		r.Setup.Actions[0].Prompt != v2Prompt || r.Setup.Waiting != nil {
@@ -457,9 +488,223 @@ func (s *customScenario) changeDenied(t *testing.T) {
 	s.filesStay(t)
 }
 
-// Step 10: the MacBook's files stayed registered, with their switches, through steps 3 to 9.
+// Step 10: a custom resource on a server at an address. hop's server is told
+// the host and the port, never the rest: the owner's API gives all it was
+// told, but for the mark. By that mark a change to another address on the same
+// host is still seen, and said on its page.
+func (s *customScenario) address(t *testing.T) {
+	s.started(t)
+	w := s.w
+	const host = "http://localhost:9"
+	propose := func(draft map[string]any) (proposalJ, string) {
+		t.Helper()
+		if text, isError := s.m.tool("hop_propose_resource", draft); isError {
+			t.Fatalf("hop did not take the front desk: %s", text)
+		}
+		ps := w.proposals("maya")
+		if len(ps) != 1 {
+			t.Fatalf("the agents' requests: %+v", ps)
+		}
+		return w.proposal("maya", ps[0].ID), w.as("maya", "GET", "/api/v1/proposals/detail?id="+ps[0].ID, nil).text
+	}
+	hidden := func(what, text string) {
+		t.Helper()
+		if strings.Contains(text, deskSecret) || strings.Contains(text, host+"/") || strings.Contains(text, host+"#") {
+			t.Fatalf("%s holds more of the address than its host: %s", what, text)
+		}
+	}
+	p, raw := propose(desk(host + "/desk/" + deskSecret + "/mcp?for=maya"))
+	equal(t, "the server on the page", p.Server.URL+", "+p.ServerWords, host+", the server at localhost")
+	hidden("the proposal", raw)
+	w.decideProposal(w.mac2, p.ID, "approve", "book a room", "cancel a booking")
+	eventually(t, 30*time.Second, "the MacBook registers the front desk", func() bool { return w.resource("maya", "Front desk") != nil })
+	hidden("the list of resources", w.as("maya", "GET", "/api/v1/resources", nil).text)
+	contains(t, "the MacBook's own store", readFile(t, filepath.Join(w.mac.home, "custom", w.mac.deviceID+".json")), host+"/desk/"+deskSecret+"/mcp?for=maya")
+
+	moved := desk(host + "/other/" + deskSecret + "/mcp")
+	moved["replaces"] = "Front desk"
+	p, raw = propose(moved)
+	hidden("the change", raw)
+	for _, a := range p.Actions {
+		equal(t, "what changed in "+a.Name, fmt.Sprint(a.Anew, a.Changed), "true [The server is now another address at localhost.]")
+	}
+	w.decideProposal("maya", p.ID, "deny")
+	hidden("the server's log", readFile(t, w.server.log))
+	s.filesStay(t)
+}
+
+// allowOnce is a request who sends as Claude Code does, and Maya allows, once: its id.
+func (s *customScenario) allowOnce(who, resource, action string, more map[string]any) string {
+	s.w.t.Helper()
+	id := s.w.taskID(s.w.taskRequest(who, "maya", resource, action, more))
+	s.w.decide("maya", id, "allow")
+	return id
+}
+
+// asksAgain says that who's request goes to Maya again and runs nowhere: no
+// grant serves it. It gives the request's id.
+func (s *customScenario) asksAgain(t *testing.T, who, resource, action string, more map[string]any) string {
+	t.Helper()
+	id := s.w.taskID(s.w.taskRequest(who, "maya", resource, action, more))
+	equal(t, "the request that waits on Maya", s.w.waitingFor("maya", who, resource, action).ID, id)
+	equal(t, "its runs on the MacBook", s.w.mac.runs(id), 0)
+	return id
+}
+
+// ending is how a request ended, as who's Activity has it: its state and
+// reason, may_have_run, what the asker was told, and the device's own reason.
+// The asker's side never has the two reasons.
+func (s *customScenario) ending(who, id string) string {
+	s.w.t.Helper()
+	it := s.w.itemOf(who, id)
+	return fmt.Sprintf("%s %s, may have run %v, told %q, detail %q", it.State, deref(it.Reason), it.MayHaveRun, deref(it.Told), it.Detail)
+}
+
+const mayHaveGone = " It may have gone through, so check before you send it again."
+
+// Step 11: one Allow once is one call. Dev takes his request back after it
+// ran, his answer unread, and the next one while it runs: each time the once
+// grant is used, and the same request goes to Maya again.
+func (s *customScenario) takenBack(t *testing.T) {
+	s.started(t)
+	w := s.w
+	const action = "book a room"
+	id := s.allowOnce("dev", "Front desk", action, onDay(1))
+	eventually(t, 30*time.Second, "the MacBook books the room", func() bool { return w.item(id).State == "ran" })
+	w.takeBack("dev", id)
+	equal(t, "Dev's Activity", s.ending("dev", id), `failed <null>, may have run true, told "Taken back by the asker.`+mayHaveGone+`", detail ""`)
+	if g := w.grantOf("dev", "Front desk", action); g != nil {
+		t.Fatalf("the once grant came back after the room was booked: %+v", g)
+	}
+
+	again := s.asksAgain(t, "dev", "Front desk", action, onDay(1))
+	w.decide("maya", again, "allow")
+	eventually(t, 30*time.Second, "the MacBook runs it", func() bool {
+		return w.taskGet("dev", again)["statusMessage"] == "Allowed. Running on the owner's device."
+	})
+	w.takeBack("dev", again)
+	equal(t, "the task", fmt.Sprint(w.taskGet("dev", again)["statusMessage"]), "Taken back by the asker."+mayHaveGone)
+	equal(t, "Maya's Activity", s.ending("maya", again), `failed taken_back, may have run true, told "Taken back by the asker.`+mayHaveGone+`", detail ""`)
+	if g := w.grantOf("dev", "Front desk", action); g != nil {
+		t.Fatalf("the once grant came back while the room was being booked: %+v", g)
+	}
+	w.decide("maya", s.asksAgain(t, "dev", "Front desk", action, onDay(1)), "deny")
+	eventually(t, 20*time.Second, "the MacBook stops the run", func() bool { return len(w.mac.boxes()) == 0 })
+	equal(t, "runs of the first", w.mac.runs(id), 1)
+	s.filesStay(t)
+}
+
+// Step 12: the tool gave back an error, so the call went out. The asker is
+// told that it may have gone through, the owner reads the device's reason
+// too, and the once grant is used.
+func (s *customScenario) failedAfterItsCall(t *testing.T) {
+	s.started(t)
+	w := s.w
+	const action, said = "cancel a booking", "The request could not be completed." + mayHaveGone
+	id := s.allowOnce("dev", "Front desk", action, onDay(1))
+	eventually(t, 30*time.Second, "the run fails", func() bool { return w.item(id).State == "failed" })
+	text, out := completed(t, w.taskGet("dev", id))
+	equal(t, "Dev's agent is told", fmt.Sprint(text, " ", out["state"]), said+" failed")
+	equal(t, "Dev's Activity", s.ending("dev", id), `failed <null>, may have run true, told "`+said+`", detail ""`)
+	equal(t, "Maya's Activity", s.ending("maya", id), `failed run, may have run true, told "`+said+`", detail "cancel_booking gave back an error."`)
+	w.decide("maya", s.asksAgain(t, "dev", "Front desk", action, onDay(1)), "deny")
+	s.filesStay(t)
+}
+
+// Step 13: Claude Code on the MacBook is signed in to another account than
+// when the calendar was set up, so a run is refused before its call. The once
+// grant comes back for the same request and no other: another day goes to Maya,
+// and with the account back the same request runs on it, once.
+func (s *customScenario) refusedBeforeItsCall(t *testing.T) {
+	s.started(t)
+	w := s.w
+	const action, said = "count free slots", "The request could not be completed."
+	signedInAs := func(account string) { // the client reads its agent's script as it starts
+		script := fakeAgentScript()
+		script["account"] = account
+		writeJSON(t, w.agentPath, script)
+		w.mac.stop()
+		w.mac.run()
+	}
+	signedInAs("someone.else@example.com")
+	id := s.allowOnce("sana", calendarSet, action, onDay(1))
+	eventually(t, 30*time.Second, "the MacBook refuses the run", func() bool { return w.item(id).State == "failed" })
+	equal(t, "Maya's Activity", s.ending("maya", id), `failed run, may have run false, told "`+said+
+		`", detail "Claude Code is signed in to another claude.ai account than when this was set up."`)
+	text, _ := completed(t, w.taskGet("sana", id))
+	equal(t, "Sana's agent is told", text, said)
+	if g := w.grantOf("sana", calendarSet, action); g == nil || g.Period != "once" {
+		t.Fatalf("the once grant did not come back: %+v", g)
+	}
+	w.decide("maya", s.asksAgain(t, "sana", calendarSet, action, onDay(2)), "deny")
+
+	signedInAs(agentAccount)
+	got := w.request("sana", "maya", calendarSet, action, onDay(1))
+	if got.State != "ran" || got.Res == nil || got.Res.Fields["count"] != "3" {
+		t.Fatalf("the same request again: %+v", got)
+	}
+	equal(t, "basis", deref(w.item(got.ID).Basis), "grant")
+	w.decide("maya", s.asksAgain(t, "sana", calendarSet, action, onDay(1)), "deny")
+	s.filesStay(t)
+}
+
+// Step 14: a change under which find a free slot calls another tool. Its page
+// says so, and what ends. Approved, Dev's grant and Sana's allow rule are over
+// and the request that waited is refused with the reason; count free slots,
+// whose call is the same, loses nothing.
+func (s *customScenario) changeOfTheCall(t *testing.T) {
+	s.started(t)
+	w := s.w
+	const action = "find a free slot"
+	w.switchAction("maya", calendarSet, action, true)
+	if g := w.grantOf("dev", calendarSet, action); g == nil || g.ID != s.grant {
+		t.Fatalf("Dev's grant before the change: %+v", g)
+	}
+	_, allow, _ := w.rule1(saySlots)
+	_, keeps, _ := w.rule1(sayCount)
+	params := map[string]any{"params": s.params}
+	waits := w.request("ashish", "maya", calendarSet, action, params)
+	told(t, waits, "waiting", "Access request not approved yet.")
+
+	draft := change(v2Prompt)
+	draft["actions"].([]any)[0].(map[string]any)["tool"] = listTool
+	if text, isError := s.m.tool("hop_propose_resource", draft); isError {
+		t.Fatalf("hop did not take the change: %s", text)
+	}
+	ps := w.proposals("maya")
+	if len(ps) != 1 {
+		t.Fatalf("the agents' requests: %+v", ps)
+	}
+	p := w.proposal("maya", ps[0].ID)
+	equal(t, "the notes", strings.Join(p.Notes, " | "), "Work calendar keeps working as it is until you approve. | Every grant and rule on count free slots stays. | "+
+		"find a free slot does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays.")
+	equal(t, "what changed in find a free slot", fmt.Sprint(p.Actions[0].Anew, p.Actions[0].Changed), "true [Calls list_events in Google Calendar. Before: suggest_time in Google Calendar.]")
+	equal(t, "what changed in count free slots", fmt.Sprint(p.Actions[1].Anew, p.Actions[1].Changed), "false []")
+	equal(t, "until she approves, the old one answers Dev", s.slots(t), "v2 10:00 to 10:30")
+
+	w.decideProposal("maya", p.ID, "approve")
+	eventually(t, 30*time.Second, "the MacBook registers the change", func() bool {
+		r := s.calendarOf()
+		return r != nil && r.Setup != nil && r.Setup.ProposalID == p.ID
+	})
+	if g := w.grantOf("dev", calendarSet, action); g != nil {
+		t.Fatalf("Dev's grant did not end: %+v", g)
+	}
+	equal(t, "the rule that allows Sana", w.ruleByID(allow.ID).Status, "revoked")
+	equal(t, "her rule on count free slots", w.ruleByID(keeps.ID).Status, "active")
+	it := w.item(waits.ID)
+	equal(t, "the request that waited", it.State+" "+deref(it.Reason), "denied changed")
+	told(t, w.request("ashish", "maya", calendarSet, action, params), "denied",
+		"This action has changed since you asked. Look at hop_offers again, then send a new request.")
+	for _, who := range []string{"dev", "sana"} {
+		w.decide("maya", s.asksAgain(t, who, calendarSet, action, params), "deny")
+	}
+	s.filesStay(t)
+}
+
+// Step 15: the MacBook's files stayed registered, with their switches, through steps 3 to 14.
 func (s *customScenario) filesStayed(t *testing.T) {
-	equal(t, "steps that checked the files", s.checked, 7)
+	equal(t, "steps that checked the files", s.checked, 12)
 	s.filesStay(t)
 	s.m.stop()
 }
@@ -548,7 +793,7 @@ func (w *world) integration(t *testing.T) {
 		}
 	}
 
-	params := map[string]string{"day": time.Now().AddDate(0, 0, 1).Format(time.DateOnly), "length": "30"}
+	params := map[string]string{"day": inDays(1), "length": "30"}
 	o := w.request("dev", "maya", "Google Calendar", "find a free slot", map[string]any{"params": params, "period": "1h"})
 	told(t, o, "waiting", "Access request not approved yet.")
 	w.decide("maya", o.ID, "allow")

@@ -42,7 +42,8 @@ var (
 	sProposalServer = shape{"kind": "string", "name?": "string", "url?": "string"}
 	sProposalAction = shape{"name": "string", "prompt": "string", "does?": "string", "effect?": "string", "changes": "bool", "tool": "string", "arguments": "object",
 		"needs": "object", "limits?": "object", "gives": "object", "param_words": list{shape{"name": "string", "words": "string"}},
-		"needs_words": "string", "gives_words": "string", "tool_words": "string", "changes_words": "string"}
+		"needs_words": "string", "gives_words": "string", "tool_words": "string", "changes_words": "string",
+		"changed?": list{"string"}, "anew?": "bool"}
 	sProposal = shape{"id": "string", "agent": "string", "kind": "string", "key": "string", "name": "string", "device": sIDName,
 		"sentence": sSentence, "created_at": "string", "state": "string", "decided_at": "string|null",
 		"resource": nullable{sIDName}, "server": sProposalServer, "server_words": "string",
@@ -61,7 +62,7 @@ var (
 		"rule":   nullable{shape{"id": "number", "name": "string", "sentence": sSentence, "created_at": "string"}},
 		"grant":  nullable{shape{"id": "number", "period": "string", "made_by": "string", "ends_at": "string|null", "live": "bool"}},
 		"device": nullable{sIDName}, "question_no": "number|null", "budget": "number", "result": "object|null",
-		"told": "string|null", "line": sSentence, "created_at": "string", "decided_at": "string|null", "done_at": "string|null"}
+		"told": "string|null", "may_have_run": "bool", "detail?": "string", "line": sSentence, "created_at": "string", "decided_at": "string|null", "done_at": "string|null"}
 	sActivity = shape{"items": list{sActivityItem}}
 	sGrants   = shape{"grants": list{shape{"id": "number", "person": sPerson, "resource": shape{"id": "string|null", "name": "string"},
 		"action": "string", "act_phrase": "string", "period": "string", "created_at": "string", "ends_at": "string|null",

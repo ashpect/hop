@@ -538,7 +538,8 @@ func (s *appScenario) signOutIn(t *testing.T) {
 	w.p["nina"].key = key
 	// Connect also adds hop-device, hop mcp of this client, for custom resources.
 	calls := c.claudeCalls()
-	addDevice := "mcp add --transport stdio --scope user hop-device -e HOP_CLIENT_HOME=" + c.home + " -e HOP_FOLDER=" + c.hop + " -- "
+	addDevice := "mcp add --transport stdio --scope user hop-device -e HOP_CLIENT_HOME=" + c.home + " -e HOP_FOLDER=" + c.hop +
+		" -e HOP_CLAUDE_BIN=" + filepath.Join(c.dir, "claude") + " -- "
 	if last := calls[len(calls)-1]; !strings.HasPrefix(last, addDevice) || !strings.HasSuffix(last, " mcp") {
 		t.Fatalf("Claude Code's last call at Connect: %q", last)
 	}
