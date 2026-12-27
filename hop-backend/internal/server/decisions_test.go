@@ -892,6 +892,25 @@ func TestD40_RemovingADeviceEndsItsKeys(t *testing.T) {
 	check(t, "runs", home.count(), 2)
 }
 
+// D40: a device's new key ends its older one with the same label, so the one
+// its client lost sight of does not stay good for ever. No other key ends.
+func TestD40_ANewKeyOfADeviceEndsItsOlderOne(t *testing.T) {
+	w := newWorld(t, nil)
+	made := func(by caller, label string) string {
+		return by.post("/api/v1/keys", map[string]string{"label": label}).str("id")
+	}
+	const label = "Claude Code on MacBook"
+	mac, home, web := w.dev(w.mac), w.dev(w.home), w.as("maya")
+	first, other, none, theHomes, webs := made(mac, label), made(mac, "Another agent"), made(mac, ""), made(home, label), made(web, label)
+	second := made(mac, label)
+	made(web, label)
+	made(mac, "")
+	for _, k := range []struct{ what, id, revoked string }{{"the first", first, "1"}, {"the new one", second, "0"}, {"another agent's", other, "0"},
+		{"one with no label", none, "0"}, {"another device's", theHomes, "0"}, {"one from the web", webs, "0"}} {
+		check(t, k.what, w.one(`SELECT revoked_at IS NOT NULL FROM api_keys WHERE id = ?`, k.id), k.revoked)
+	}
+}
+
 // D40: signing in again on a device names it: the owner's device that is
 // not removed gets a new credential and stays as it is, with its resources,
 // switches and grants. Any other id adds a new device, and says nothing of

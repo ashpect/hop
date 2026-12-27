@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/conscience-ai/netlayer/internal/app/db"
 )
@@ -12,6 +13,10 @@ import (
 // SHA-256 hash of each key is persisted (key_hash, UNIQUE); validation looks a
 // presented key up by its hash. See internal/app/apikey + docs/contract.md.
 type ApiKeyRepository interface {
+	// Create stores a key. One with a label, made with a device's credential,
+	// takes the place of the device's key with the same label: its client
+	// connects one agent again, and may have lost sight of the key it made
+	// before.
 	Create(key *db.APIKey) error
 	ListByUser(userID string) ([]*db.APIKey, error)
 	// GetActiveByKeyHash returns the non-revoked key with this hash, or
@@ -35,12 +40,21 @@ func NewApiKeyRepository(database *db.DB) ApiKeyRepository {
 }
 
 func (r *apiKeyRepository) Create(key *db.APIKey) error {
-	_, err := r.conn.ExecContext(
-		context.Background(),
-		`INSERT INTO api_keys (id, user_id, key_hash, prefix, label, device_id) VALUES (?, ?, ?, ?, ?, ?);`,
-		key.ID, key.UserID, key.KeyHash, key.Prefix, key.Label, nullStr(key.DeviceID),
-	)
-	return err
+	return inTx(r.conn, "repository.ApiKeyRepository.Create", func(ctx context.Context, tx *sql.Tx) error {
+		if key.DeviceID != "" && key.Label != "" {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE api_keys SET revoked_at = NOW() WHERE device_id = ? AND label = ? AND revoked_at IS NULL;`,
+				key.DeviceID, key.Label); err != nil {
+				return fmt.Errorf("repository.ApiKeyRepository.Create: older: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO api_keys (id, user_id, key_hash, prefix, label, device_id) VALUES (?, ?, ?, ?, ?, ?);`,
+			key.ID, key.UserID, key.KeyHash, key.Prefix, key.Label, nullStr(key.DeviceID)); err != nil {
+			return fmt.Errorf("repository.ApiKeyRepository.Create: %w", err)
+		}
+		return nil
+	})
 }
 
 func (r *apiKeyRepository) ListByUser(userID string) ([]*db.APIKey, error) {
