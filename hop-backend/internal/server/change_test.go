@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -265,6 +266,44 @@ func TestChange_AnotherAddressOnTheSameHost(t *testing.T) {
 	same.Actions[0].Prompt = "Print it."
 	notes, _ := w.approved(same)
 	check(t, "the same address", notes, []any{"Printer keeps working as it is until you approve.", "Every grant and rule on book dinner stays."})
+}
+
+// W3: the same app of another claude.ai account opens somebody else's data, so
+// what was given ends. Nobody sees the mark that tells the accounts apart.
+func TestChange_AnotherAccountOfTheSameApp(t *testing.T) {
+	w := newWorld(t, nil)
+	in := func(kind, mark string) wire.ProposalIn {
+		d := draft(kind, dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+		d.Server.Name += mark
+		return d
+	}
+	add := in("add", "") // drafted before there were marks
+	w.approved(add)
+	w.register(registered(add))
+	w.allowed("dev", "Dinner", "book dinner", map[string]any{"period": "7d"})
+	for _, c := range []struct {
+		mark    string
+		changed any
+		grants  int
+	}{
+		{"#3f9a1c2b", nil, 1},
+		{"#3f9a1c2b", nil, 1},
+		{"#00000000", []any{"Claude Code is signed in to another account now."}, 0},
+	} {
+		next := in("change", c.mark)
+		w.propose(w.mac, next)
+		page, card := w.as("maya").get("/api/v1/proposals/detail?id="+next.ID), w.as("maya").get("/api/v1/requests")
+		check(t, c.mark+": what changed", page.body["actions"].([]any)[0].(map[string]any)["changed"], c.changed)
+		w.decideProposal(w.as("maya"), next.ID, "approve")
+		w.register(registered(next))
+		check(t, c.mark+": the grants", len(w.grants("maya", "")), c.grants)
+		check(t, "the server", page.body["server"], map[string]any{"kind": "connector", "name": "claude.ai Google Calendar"})
+		for what, text := range map[string]string{"the page": page.text, "Home": card.text, "the resource": w.as("maya").get("/api/v1/resources").text} {
+			if strings.Contains(text, c.mark) || !strings.Contains(text, "Google Calendar") {
+				t.Errorf("%s: %s", what, text)
+			}
+		}
+	}
 }
 
 // E2: other choices for people, of a resource no proposal defines: the

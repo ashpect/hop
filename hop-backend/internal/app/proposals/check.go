@@ -15,6 +15,7 @@ import (
 
 	"github.com/conscience-ai/netlayer/internal/app/client"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
+	"github.com/conscience-ai/netlayer/internal/app/words"
 )
 
 var uuidRule = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -31,7 +32,8 @@ func Check(in *wire.ProposalIn) string {
 		return "kind must be add or change"
 	}
 	s := in.Server
-	connector := s.Kind == "connector" && between(s.Name, 1, 100) && s.URL == ""
+	name, _ := words.CutMark(s.Name)
+	connector := s.Kind == "connector" && between(name, 1, 100) && s.URL == ""
 	byURL := s.Kind == "url" && between(s.URL, 1, 500) && s.Name == "" &&
 		(strings.HasPrefix(s.URL, "https://") || strings.HasPrefix(s.URL, "http://"))
 	if !connector && !byURL {

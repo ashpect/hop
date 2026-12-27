@@ -121,8 +121,8 @@ type ProposalIn struct {
 // ProposalServer is the one MCP server a custom resource uses.
 type ProposalServer struct {
 	Kind string `json:"kind"`           // connector | url
-	Name string `json:"name,omitempty"` // connector: the name Claude Code shows, "claude.ai Google Calendar"
-	URL  string `json:"url,omitempty"`  // url: the server's address
+	Name string `json:"name,omitempty"` // connector: the name Claude Code shows, "claude.ai Google Calendar", and behind it "#" and a mark of its claude.ai account, when that is known
+	URL  string `json:"url,omitempty"`  // url: scheme and host, and "#" and a mark of the whole address
 }
 
 // ProposalAction is one action of a proposal: one call of one tool.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,21 +23,34 @@ func Proposal(agent, kind, name string) Sentence {
 	return join(mark(MarkWho, agent), plain(" is requesting to "), mark(MarkAct, kind), plain(" "), mark(MarkRes, name))
 }
 
-// ShownServer is the server as the owner's API shows it: without the mark of
-// its whole address, the url's fragment, which only tells two addresses on one
-// host apart (repository.OtherCalls).
+// ShownServer is the server as the owner's API shows it: without its mark,
+// which only tells two apart that read the same (repository.OtherCalls): two
+// addresses on one host, by the url's fragment, or a connector of two claude.ai
+// accounts, by CutMark.
 func ShownServer(s wire.ProposalServer) wire.ProposalServer {
 	s.URL, _, _ = strings.Cut(s.URL, "#")
+	s.Name, _ = CutMark(s.Name)
 	return s
+}
+
+var nameMark = regexp.MustCompile(`#[0-9a-f]{8}$`)
+
+// CutMark is a connector's name, and the mark the device puts behind it of the
+// claude.ai account Claude Code was signed in to at the draft: "claude.ai
+// Gmail#3f9a1c2b". The mark is "" when the device could not tell the account.
+func CutMark(name string) (shown, mark string) {
+	mark = nameMark.FindString(name)
+	return strings.TrimSuffix(name, mark), mark
 }
 
 // ServerWords is the server in words: a connector's name without
 // "claude.ai " ("Google Calendar"), or "the server at printer.example.com".
 func ServerWords(s wire.ProposalServer) string {
+	s = ShownServer(s)
 	if s.Kind == "connector" {
 		return strings.TrimPrefix(s.Name, "claude.ai ")
 	}
-	host := ShownServer(s).URL
+	host := s.URL
 	if u, err := url.Parse(s.URL); err == nil && u.Hostname() != "" {
 		host = u.Hostname()
 	}
@@ -179,6 +193,10 @@ func WhatChanged(ran, runs wire.ProposalServer, was, now wire.ProposalAction) []
 	say("Calls ", was.Tool+" in "+old, now.Tool+" in "+server)
 	if ran.URL != runs.URL && old == server { // on the same host: only the rest of the address, or its mark, differs
 		out = append(out, "The server is now another address at "+strings.TrimPrefix(server, "the server at ")+".")
+	}
+	_, m := CutMark(ran.Name)
+	if _, n := CutMark(runs.Name); old == server && m != "" && n != "" && m != n {
+		out = append(out, "Claude Code is signed in to another account now.")
 	}
 	a, b := argumentsOf(was), argumentsOf(now)
 	keys := slices.Collect(maps.Keys(b))

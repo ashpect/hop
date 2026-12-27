@@ -13,6 +13,7 @@ import (
 
 	"github.com/conscience-ai/netlayer/internal/app/db"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
+	"github.com/conscience-ai/netlayer/internal/app/words"
 )
 
 // ErrTooMany is Add's answer when 5 other proposals wait on the device.
@@ -242,10 +243,9 @@ func (r *proposalRepository) Approved(ownerID string, ids []string) (map[string]
 // OtherCalls names the actions of a definition that are not, call for call, an
 // action of the one before: another server, tool or arguments, or other values
 // people can send. Nothing given on the old name is for them. A prompt, a line
-// of words or what comes back is not a call. Of a url server the device sends
-// a mark of the whole address as the url's fragment, so another address on the
-// same host is another server. was is nil when nobody knows it: then it names
-// them all. Sync ends what was given by it, and the owner's page says so by it.
+// of words or what comes back is not a call. was is nil when nobody knows it:
+// then it names them all. Sync ends what was given by it, and the owner's page
+// says so by it.
 func OtherCalls(was, now []byte) []string {
 	type definition struct {
 		Server  wire.ProposalServer   `json:"server"`
@@ -255,7 +255,7 @@ func OtherCalls(was, now []byte) []string {
 	_, _ = json.Unmarshal(was, &a), json.Unmarshal(now, &b) // written by Propose from checked drafts
 	var out []string
 	for _, y := range b.Actions {
-		if a.Server != b.Server || !slices.ContainsFunc(a.Actions, func(x wire.ProposalAction) bool {
+		if !sameServer(a.Server, b.Server) || !slices.ContainsFunc(a.Actions, func(x wire.ProposalAction) bool {
 			return x.Name == y.Name && x.Tool == y.Tool && sameJSON(x.Arguments, y.Arguments) &&
 				reflect.DeepEqual(x.Needs, y.Needs) && reflect.DeepEqual(x.Limits, y.Limits)
 		}) {
@@ -263,6 +263,17 @@ func OtherCalls(was, now []byte) []string {
 		}
 	}
 	return out
+}
+
+// sameServer goes by the marks the device sends too (words.ShownServer): of a
+// url server's whole address, and of the claude.ai account a connector was
+// drafted with. A connector with no account's mark, as every one of before has,
+// is not another for that.
+func sameServer(a, b wire.ProposalServer) bool {
+	var m, n string
+	a.Name, m = words.CutMark(a.Name)
+	b.Name, n = words.CutMark(b.Name)
+	return a == b && (m == n || m == "" || n == "")
 }
 
 // sameJSON is whether two JSON texts hold the same value. Numbers are compared

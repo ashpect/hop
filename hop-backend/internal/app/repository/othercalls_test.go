@@ -58,6 +58,22 @@ func TestOtherCalls(t *testing.T) {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
+	for _, c := range []struct {
+		was, now string
+		other    bool
+	}{
+		{"claude.ai Gmail#3f9a1c2b", "claude.ai Gmail#3f9a1c2b", false},
+		{"claude.ai Gmail#3f9a1c2b", "claude.ai Gmail#00000000", true},
+		{"claude.ai Gmail", "claude.ai Gmail#3f9a1c2b", false}, // drafted before there were marks
+		{"claude.ai Gmail#3f9a1c2b", "claude.ai Gmail", false}, // the account could not be read
+		{"claude.ai Gmail#3f9a1c2b", "claude.ai Google Drive#3f9a1c2b", true},
+		{"claude.ai Gmail", "claude.ai Google Drive#3f9a1c2b", true},
+	} {
+		in := func(name string) []byte { return body(wire.ProposalServer{Kind: "connector", Name: name}, a0) }
+		if got := OtherCalls(in(c.was), in(c.now)); (len(got) == 1) != c.other {
+			t.Errorf("%s to %s: %v", c.was, c.now, got)
+		}
+	}
 	if got := OtherCalls(nil, body(s0, a0)); len(got) != 1 {
 		t.Errorf("nobody knows what ran before: %v", got)
 	}

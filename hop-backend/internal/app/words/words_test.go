@@ -287,6 +287,8 @@ func TestWords_TheOtherProposalWords(t *testing.T) {
 	for got, want := range map[string]string{
 		ServerWords(wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}): "Google Calendar",
 		ServerWords(wire.ProposalServer{Kind: "connector", Name: "Notion"}):                    "Notion",
+		ServerWords(wire.ProposalServer{Kind: "connector", Name: "claude.ai Gmail#3f9a1c2b"}):  "Gmail",
+		ServerWords(wire.ProposalServer{Kind: "connector", Name: "claude.ai Notes #1"}):        "Notes #1",
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "https://printer.example.com/mcp"}):  "the server at printer.example.com",
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "http://127.0.0.1:8123/mcp"}):        "the server at 127.0.0.1",
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "https://mcp.example.com#3f9a1c2b"}): "the server at mcp.example.com",
@@ -322,6 +324,9 @@ func TestWords_WhatChanged(t *testing.T) {
 	n := func(v int) *int { return &v }
 	google, whatsapp := wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}, wire.ProposalServer{Kind: "connector", Name: "claude.ai WhatsApp"}
 	at := func(url string) wire.ProposalServer { return wire.ProposalServer{Kind: "url", URL: url} }
+	in := func(mark string) wire.ProposalServer {
+		return wire.ProposalServer{Kind: "connector", Name: google.Name + mark}
+	}
 	was := wire.ProposalAction{Name: "book dinner", Prompt: "Do it. Never give back private notes.", Changes: true, Tool: "create_event",
 		Arguments: json.RawMessage(`{"to": "mom", "chat": 9007199254740993, "x": {"b": 1, "a": "<{day}>"}}`),
 		Needs:     wire.Needs{Kind: "params", Params: []wire.Param{{Name: "day", Type: "date"}}},
@@ -343,6 +348,12 @@ func TestWords_WhatChanged(t *testing.T) {
 			[]string{"The server is now another address at mcp.example.com."}},
 		{"from the whole address of an older hop", at("https://mcp.example.com/s/SECRET?key=SECRET"), at("https://mcp.example.com#3f9a1c2b"), func(a *wire.ProposalAction) {},
 			[]string{"The server is now another address at mcp.example.com."}},
+		{"another claude.ai account", in("#3f9a1c2b"), in("#00000000"), func(a *wire.ProposalAction) {},
+			[]string{"Claude Code is signed in to another account now."}},
+		{"the same account", in("#3f9a1c2b"), in("#3f9a1c2b"), func(a *wire.ProposalAction) {}, nil},
+		{"an account the device could not tell", in("#3f9a1c2b"), google, func(a *wire.ProposalAction) {}, nil},
+		{"another connector and account", in("#3f9a1c2b"), whatsapp, func(a *wire.ProposalAction) {},
+			[]string{"Calls create_event in WhatsApp. Before: create_event in Google Calendar."}},
 		{"another host", at("https://one.example.com#3f9a1c2b"), at("https://two.example.com#3f9a1c2b"), func(a *wire.ProposalAction) {},
 			[]string{"Calls create_event in the server at two.example.com. Before: create_event in the server at one.example.com."}},
 		{"the arguments", google, google, func(a *wire.ProposalAction) {
