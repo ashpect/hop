@@ -53,6 +53,7 @@ type Door struct {
 	picked   string             // hop app in folder: the folder the owner picked for step 2; a restart forgets it
 	ended    bool               // hop app: a sign out ended the work; the loop reads it
 	latest   string             // hop app: the newest release of Hop for Mac GitHub named, such as "1.0.210"; "" until known
+	inView   chan struct{}      // hop app: the app read the status, which it does each minute while its window is in view
 	setupMu  sync.Mutex         // one sign in, choice of folder or sign out at a time
 	agentMu  sync.Mutex         // one Connect or Disconnect at a time
 	runs     sync.RWMutex       // each run holds it for reading; a move of the hop folder takes it whole
@@ -248,6 +249,10 @@ func (d *Door) static(w http.ResponseWriter, r *http.Request) {
 func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /local/v1/status":
+		select {
+		case d.inView <- struct{}{}:
+		default: // nobody waits for it: watchReleases looked a moment ago
+		}
 		writeJSON(w, http.StatusOK, d.statusNow(r.Context()))
 	case "POST /local/v1/setup":
 		var body setupRequest

@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -398,6 +399,31 @@ func TestAppSaysTheNewestHop(t *testing.T) {
 	}
 	set("v1.0.211")
 	waitFor(t, "a newer Hop", func() bool { return strings.Contains(status(), `"latest":"1.0.211"`) })
+}
+
+// Between two turns, the app reading its status is what finds a newer Hop.
+func TestApp_LooksForANewHopWhenItsStatusIsRead(t *testing.T) {
+	every, again := releaseEvery, releaseAgain
+	t.Cleanup(func() { releaseEvery, releaseAgain = every, again }) // after the app has ended
+	releaseEvery, releaseAgain = time.Hour, 50*time.Millisecond
+	var asked atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, fmt.Sprintf("/ashpect/hop/releases/tag/v1.0.%d", asked.Add(1)), http.StatusFound)
+	}))
+	t.Cleanup(gh.Close)
+	s := appSettings(t)
+	s.Update = gh.URL + "/ashpect/hop/releases/latest"
+	a := startApp(t, s)
+	a.next("state", "setup")
+	waitFor(t, "the first look", func() bool { return asked.Load() == 1 })
+	time.Sleep(4 * releaseAgain)
+	if n := asked.Load(); n != 1 {
+		t.Fatalf("asked %d times with nobody looking", n)
+	}
+	waitFor(t, "a newer Hop", func() bool {
+		_, body := a.call("GET", "/local/v1/status", "")
+		return strings.Contains(body, `"latest":"1.0.2"`)
+	})
 }
 
 func TestAppWaitsForAnOlderHopRun(t *testing.T) {

@@ -22,6 +22,7 @@ const releasesURL = "https://github.com/ashpect/hop/releases/latest"
 var (
 	releaseFirst = 5 * time.Second // after hop app starts: a child the shell starts again and again asks nothing
 	releaseEvery = 6 * time.Hour
+	releaseAgain = 5 * time.Minute // while the window is in view
 	// A release's tag: v and three numbers. The version is the three numbers.
 	releaseTag    = regexp.MustCompile(`^v([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})$`)
 	releaseClient = &http.Client{Timeout: 30 * time.Second,
@@ -77,17 +78,24 @@ func latestRelease(ctx context.Context, address string) string {
 }
 
 // watchReleases keeps the newest release in d.latest: releaseFirst after the
-// start, then every releaseEvery, until ctx ends. A failure says nothing,
-// keeps what it had, and is tried again at the next turn.
+// start, then every releaseEvery, and sooner while the app is in view: when it
+// reads the status and the last look is releaseAgain old. Until ctx ends. A
+// failure says nothing, keeps what it had, and is tried again at the next turn.
 func (d *Door) watchReleases(ctx context.Context, address string) {
-	wait := releaseFirst
+	turn := time.After(releaseFirst)
+	var rested <-chan time.Time
+	var inView <-chan struct{} // nil, so never ready, until the last look is releaseAgain old
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-rested:
+			inView = d.inView
+			continue
+		case <-turn:
+		case <-inView:
 		}
-		wait = releaseEvery
+		turn, rested, inView = time.After(releaseEvery), time.After(releaseAgain), nil
 		if v := latestRelease(ctx, address); v != "" {
 			d.mu.Lock()
 			changed := v != d.latest

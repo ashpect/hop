@@ -56,7 +56,7 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 	moved, signedIn := make(chan struct{}, 1), make(chan struct{}, 1)
 	// No SecretFile: hop open does not find this door; the shell is handed its address.
 	door := &Door{Port: port, Secret: randomHex(32), Key: randomHex(32), Settings: s, API: &API{}, Open: opener(s), Exec: runCLI,
-		Moved: kick(moved), App: true, SignedIn: kick(signedIn), Given: s.Folder != "", state: "busy"}
+		Moved: kick(moved), App: true, SignedIn: kick(signedIn), Given: s.Folder != "", state: "busy", inView: make(chan struct{})}
 	srv := &http.Server{Handler: door.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 	defer srv.Close()

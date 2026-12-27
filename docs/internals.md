@@ -1219,7 +1219,7 @@ The door's states: `busy`; `setup`, nobody signed in (step 1 of setting up); `fo
 { "app": true, "setup": true, "step": "folder", "server": "https://hop.ashpect.me", "username": "maya", "hop_folder": "/Users/maya/Desktop/hop-shared", "found": true, "items": 3, "message": "" }
 ```
 
-Each of them, and the running status, has `"latest": "1.0.210"` once `hop app` knows the newest release (keys in any order): it asks `GET https://github.com/ashpect/hop/releases/latest` (or `HOP_UPDATE_URL`) 5 seconds after it starts and every 6 hours, with the User-Agent `hop`, does not follow the redirect, and takes the `Location`'s `.../releases/tag/v<n>.<n>.<n>` without the `v`. A failure keeps what it had.
+Each of them, and the running status, has `"latest": "1.0.210"` once `hop app` knows the newest release (keys in any order): it asks `GET https://github.com/ashpect/hop/releases/latest` (or `HOP_UPDATE_URL`) 5 seconds after it starts, every 6 hours, and at a read of this status when the last time is 5 minutes ago or more, with the User-Agent `hop`, does not follow the redirect, and takes the `Location`'s `.../releases/tag/v<n>.<n>.<n>` without the `v`. A failure keeps what it had.
 
 In `setup` only, while a sign in in the browser waits or after one failed, the status also has `browser`, the shape of Change server's (4.9) with `user_code`:
 
@@ -3405,6 +3405,7 @@ The end to end run (`e2e/custom_test.go`, after `CustomResource_HopsOwnClientRef
 |---|---|
 | `TestLatestRelease` (`hop-client`) | only a 3xx whose `Location` ends in `/releases/tag/v<n>.<n>.<n>` gives a version; every other tag, a 200, a 404 and a closed server give none; each request is one GET with the User-Agent `hop`, no query, cookie or `Authorization`, and the redirect is never followed |
 | `TestWatchReleasesWaitsEachTurn` (`hop-client`) | `hop app` asks once after the first wait, then once each turn, never more often |
+| `TestWatchReleasesLooksWhileTheAppIsInView`, `TestApp_LooksForANewHopWhenItsStatusIsRead` (`hop-client`) | a read of the status brings the next ask forward, but never before the 5 minutes are over |
 | `TestReleaseAddress` (`hop-client`) | `HOP_UPDATE_URL` is taken only on this computer with a port; `FromEnv` gives GitHub's address when it is not set |
 | `TestAppSaysTheNewestHop` (`hop-client`) | `hop app`'s status has no `latest` while the stand-in GitHub fails, then `"latest":"1.0.210"`, keeps it through a failure, and moves on to `1.0.211` |
 | `TestDoorStatusAndAgents` (`hop-client`) | the running status leaves `latest` out until it is known, then has it |

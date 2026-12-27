@@ -92,6 +92,37 @@ func TestWatchReleasesWaitsEachTurn(t *testing.T) {
 	}
 }
 
+// The app in view brings the next look forward, but not before releaseAgain.
+func TestWatchReleasesLooksWhileTheAppIsInView(t *testing.T) {
+	every, again := releaseEvery, releaseAgain
+	releaseEvery, releaseAgain = time.Hour, 100*time.Millisecond
+	defer func() { releaseEvery, releaseAgain = every, again }()
+	var asked atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Add(1) }))
+	defer gh.Close()
+	d := &Door{inView: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { d.watchReleases(ctx, gh.URL); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	time.Sleep(releaseFirst + 3*releaseAgain)
+	if n := asked.Load(); n != 1 {
+		t.Fatalf("asked %d times with nobody looking", n)
+	}
+	start := time.Now()
+	for time.Since(start) < 4*releaseAgain+releaseAgain/2 { // the status is read all the time
+		select {
+		case d.inView <- struct{}{}:
+		default:
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if n := asked.Load(); n < 3 || n > 6 {
+		t.Fatalf("asked %d times in four turns and a half of the app in view", n)
+	}
+}
+
 func TestReleaseAddress(t *testing.T) {
 	for v, want := range map[string]string{
 		"":                                      releasesURL,
