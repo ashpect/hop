@@ -71,6 +71,7 @@ type streamLine struct {
 	IsError    bool              `json:"is_error"`
 	Denials    []json.RawMessage `json:"permission_denials"`
 	Structured json.RawMessage   `json:"structured_output"`
+	Result     json.RawMessage   `json:"result"`
 }
 
 type contentBlock struct {
@@ -125,6 +126,11 @@ func readLineInto(rec *Record, calls map[string]int, line []byte) (init bool) {
 		d := &Done{Subtype: l.Subtype, IsError: l.IsError, Denials: len(l.Denials)}
 		if s := bytes.TrimSpace(l.Structured); len(s) > 0 && string(s) != "null" {
 			d.Structured = l.Structured
+		}
+		if l.IsError { // Claude Code's own words on why it stopped; else it is the model's answer
+			var said string
+			json.Unmarshal(l.Result, &said)
+			d.Problem = firstLine(said)
 		}
 		rec.Done = d
 	}

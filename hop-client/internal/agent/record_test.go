@@ -52,6 +52,17 @@ func TestReadRecord(t *testing.T) {
 		t.Errorf("done: %+v", rec.Done)
 	}
 
+	// Why Claude Code stopped, in its own words. Else result is the model's answer, which is not kept.
+	for line, want := range map[string]string{
+		`{"type":"result","subtype":"success","is_error":true,"result":"You've hit your session limit\nresets 3pm"}`: "You've hit your session limit",
+		`{"type":"result","subtype":"error_max_turns","is_error":true}`:                                              "",
+		`{"type":"result","subtype":"success","is_error":false,"result":"10:00 to 10:30"}`:                           "",
+	} {
+		if rec, _ := ReadRecord(strings.NewReader(line), nil); rec.Done == nil || rec.Done.Problem != want {
+			t.Errorf("%s: %+v", line, rec.Done)
+		}
+	}
+
 	// An onInit that gives false stops the read at the first line.
 	rec, err = ReadRecord(strings.NewReader(stream), func(Record) bool { return false })
 	if err != nil || !rec.Started || rec.Calls != nil || rec.Done != nil {
