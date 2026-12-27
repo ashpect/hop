@@ -55,8 +55,9 @@ export function fromApp(i: Integration, r?: Resource): Card {
     case "looking": return { ...c, state: "looking", sub: LOOKING };
     case "adding": return { ...c, state: "adding", sub: ADDING };
     case "waiting": return { ...c, state: "waits", sub: "It waits on Home." };
-    // by the name its resource has: another device may have had the app's name first
-    case "added": return { ...c, name: r?.name ?? i.name, state: "added", sub: i.problem ?? onNames(r), open: pageOf(r) };
+    // "Google Calendar (Home server)" when another device had the app's name first. One
+    // Claude Code set up on the app can have any name: then this is still the app's card
+    case "added": return { ...c, name: r?.name.startsWith(`${i.name} (`) ? r.name : i.name, state: "added", sub: i.problem ?? onNames(r), open: pageOf(r) };
     default: return { ...c, state: "pick", sub: i.problem ?? (i.by === "claude" ? "Suggested by your Claude Code" : "Ready to add") };
   }
 }
@@ -91,7 +92,7 @@ export function fromProposal(p: Proposal, o: { now: number; resources?: Resource
   if (o.rejected || p.state === "denied") return { ...c, state: "rejected", sub: "Rejected" };
   if (o.approved) {
     const r = o.resources?.find((x) => x.setup?.proposal_id === p.id);
-    if (r) return { ...c, state: "added", sub: onNames(r), open: pageOf(r) };
+    if (r) return { ...c, name: r.name, state: "added", sub: onNames(r), open: pageOf(r) };
     if (!o.online) return { ...c, state: "added", sub: `It shows in Resources once ${p.device.name} is back.` };
     if (justAdded(p, o.now)) return { ...c, state: "adding", sub: ADDING };
   }

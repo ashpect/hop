@@ -91,7 +91,7 @@ export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest
         <Thing r={{ kind: "custom", name: c.name }} mid />
         <div className="acard-who">
           <strong>{c.name}</strong>
-          {c.problem && !doing ? <span role="alert" className="amber"><Words text={c.sub} />{c.sub.includes("claude.ai") && <> <a href={CONNECTORS} target="_blank" rel="noreferrer">Open claude.ai</a></>}</span>
+          {c.problem && !doing ? <span role="alert" className="amber"><Words text={c.sub} />{c.sub.includes("connected at claude.ai") && <> <a href={CONNECTORS} target="_blank" rel="noreferrer">Open claude.ai</a></>}</span>
             : <span><Words text={sub} /></span>}
         </div>
         {state === "unknown" && <SecondButton data-focus aria-label={`Suggest actions for ${c.name}`} onClick={() => void press("looking", onSuggest)}>Suggest actions</SecondButton>}
