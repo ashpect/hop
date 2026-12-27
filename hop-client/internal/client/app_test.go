@@ -541,6 +541,10 @@ func TestAppGivesAnotherAccountNothingOfTheOneBefore(t *testing.T) {
 	if said, _ := os.ReadFile(calls); string(said) != "mcp remove --scope user hop-2\n" {
 		t.Fatalf("the Claude Code CLI was asked: %q", said)
 	}
+	// maya's device is kept for her, and not the credential the server ended
+	if cfg, _ := LoadConfig(s.Home); len(cfg.Others) != 1 || cfg.Others[0].Username != "maya" || cfg.Others[0].DeviceID == "" || cfg.Others[0].Token != "" {
+		t.Fatalf("kept of others: %+v", cfg.Others)
+	}
 }
 
 // TestAppSaysWhenMacOSKeepsItOut: a refused Desktop is not a folder that

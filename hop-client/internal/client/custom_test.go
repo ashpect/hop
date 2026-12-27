@@ -246,7 +246,7 @@ func TestDraft_EachRefusal(t *testing.T) {
 // dot, and a name in replaces that hop took before.
 func TestDraft_TakenAsMeant(t *testing.T) {
 	raw := strings.NewReplacer("count pages left", " count  pages\\tleft ", "tray asked can still print, ", "tray asked can still print,\\r\\n", "https://printer", "HTTPS://printer",
-		`"paper_status"`, `"paper.status"`, `"type": "number"`, `"type": "number", "choices": []`, `"name": "Office printer"`, `"name": "Office printer", "replaces": "Office\\u200bprinter"`).Replace(printerDraft)
+		`"paper_status"`, `"paper.status"`, `"type": "number"`, `"type": "number", "choices": []`, `"name": "Office printer"`, `"name": "Office printer", "replaces": "Office\u200bprinter"`).Replace(printerDraft)
 	d := draftOf(t, raw)
 	if problem := checkDraft(&d); problem != "" {
 		t.Fatal(problem)

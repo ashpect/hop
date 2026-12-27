@@ -430,6 +430,16 @@ func TestDisconnect_TheCLIFails(t *testing.T) {
 	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 502 || !strings.HasPrefix(body, "Claude Code could not add hop: ") || readAgent(dt.d.Settings.Home) != known {
 		t.Errorf("Connect while it is broken: %d %s, hop knows %+v", code, body, readAgent(dt.d.Settings.Home))
 	}
+	dt.d.Exec = func(ctx context.Context, args ...string) error { // it adds, and cannot remove
+		if args[2] == "remove" {
+			return fmt.Errorf("the CLI broke")
+		}
+		return c.exec(ctx, args...)
+	}
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 502 || body != "Claude Code could not add hop: MCP server hop-2 already exists in user config\n" ||
+		c.holds() != 3 || readAgent(dt.d.Settings.Home) != known {
+		t.Errorf("Connect while it cannot remove: %d %s, Claude Code holds %v %v, hop knows %+v", code, body, c.entries, c.stdio, readAgent(dt.d.Settings.Home))
+	}
 	if code, body, _ := dt.call(t, "POST", "/local/v1/signout", "", nil); code != 200 || readAgent(dt.d.Settings.Home) != known {
 		t.Errorf("sign out: %d %s, hop knows %+v", code, body, readAgent(dt.d.Settings.Home))
 	}

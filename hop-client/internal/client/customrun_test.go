@@ -554,3 +554,18 @@ func TestCustomRun_AnotherAccount(t *testing.T) {
 		}
 	}
 }
+
+// The model of a run and of a dry run is told this Mac's date and time.
+func TestCustomRun_IsToldTheTime(t *testing.T) {
+	cs := newCustomSetup(t, scopedScript)
+	cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
+	tryAction(context.Background(), cs.spy, cs.cal.Server, nil, cs.cal.Draft.Actions[0])
+	if len(cs.spy.jobs) != 2 {
+		t.Fatalf("%d runs", len(cs.spy.jobs))
+	}
+	for _, j := range cs.spy.jobs {
+		if d := time.Since(j.Now); d < 0 || d > time.Minute {
+			t.Errorf("a %s run is told %s", j.Mode, j.Now)
+		}
+	}
+}
