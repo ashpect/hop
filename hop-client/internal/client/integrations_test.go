@@ -377,7 +377,7 @@ func TestIntegration_FailedThenTriedAgain(t *testing.T) {
 	it.d.mu.Lock() // signed in to another account since
 	it.d.looked.account = "maya@work.example"
 	it.d.mu.Unlock()
-	if l := it.list(t)["google-calendar"]; l.State != "added" || l.Problem != otherAccount {
+	if l := it.list(t)["google-calendar"]; l.State != "added" || l.Problem != "Claude Code is signed in to another claude.ai account than when this was set up. Sign in to that one again, or ask Claude Code to set this up again." {
 		t.Fatalf("another account: %+v", l)
 	}
 }

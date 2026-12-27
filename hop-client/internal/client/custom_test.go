@@ -212,6 +212,11 @@ func TestDraft_EachRefusal(t *testing.T) {
 		}, `the draft has a character nobody can see, U+202E, after "x ". Leave it out.`},
 		{"hidden in a prompt", func(d *Draft) { d.Actions[0].Prompt = "Give back the free times.\U000e0049" },
 			`the draft has a character nobody can see, U+E0049, after "back the free times.". Leave it out.`},
+		{"hidden in a prompt, a selector", func(d *Draft) { d.Actions[0].Prompt = "Give back the free times.\U000e0101" },
+			`the draft has a character nobody can see, U+E0101, after "back the free times.". Leave it out.`},
+		{"hidden in an argument, a filler", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"a": "x\u3164y", "b": "{day}{length}"}`)
+		}, `the draft has a character nobody can see, U+3164, after "x". Leave it out.`},
 		{"changes by its name", func(d *Draft) { d.Actions[0].Tool = "mcp__claude_ai_Google_Calendar__create_event" },
 			"find a free slot calls mcp__claude_ai_Google_Calendar__create_event, which by its name changes something. Set changes to true, and say in effect what people the owner allows can do."},
 		{"F28", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day}"}`) },
@@ -245,7 +250,7 @@ func TestDraft_EachRefusal(t *testing.T) {
 // another system, an address in capitals, a server on this Mac, a tool with a
 // dot, and a name in replaces that hop took before.
 func TestDraft_TakenAsMeant(t *testing.T) {
-	raw := strings.NewReplacer("count pages left", " count  pages\\tleft ", "tray asked can still print, ", "tray asked can still print,\\r\\n", "https://printer", "HTTPS://printer",
+	raw := strings.NewReplacer("count pages left", " count  pages\\tleft ", "tray asked can still print, ", "tray \u2764\ufe0f asked can still print,\\r\\n", "https://printer", "HTTPS://printer",
 		`"paper_status"`, `"paper.status"`, `"type": "number"`, `"type": "number", "choices": []`, `"name": "Office printer"`, `"name": "Office printer", "replaces": "Office\u200bprinter"`).Replace(printerDraft)
 	d := draftOf(t, raw)
 	if problem := checkDraft(&d); problem != "" {
@@ -288,6 +293,9 @@ func TestChangesByName(t *testing.T) {
 		"mcp__claude_ai_Slack__slack_send_message": true, "mcp__claude_ai_Gmail__create_draft": true, "mcp__claude_ai_Notion__notion-update-page": true,
 		"mcp__claude_ai_Gmail__label_thread": true, "mcp__claude_ai_Gmail__untrash_message": true, "mcp__claude_ai_Google_Calendar__respond_to_event": true,
 		"mcp__claude_ai_Atlassian__createJiraIssue": true, "send_message": true, "delete.page": true,
+		"mcp__claude_ai_Notion__notion-calendar-create-events": true, "mcp__claude_ai_Notion__notion-calendar-update-events": true, "mcp__claude_ai_Notion__notion-calendar-cancel-events": true,
+		"mcp__claude_ai_Notion__notion-duplicate-page": true, "mcp__claude_ai_Notion__notion-restore-pages": true, "issue_write": true, "chat_postMessage": true, "push_files": true,
+		"mcp__claude_ai_Notion__notion-calendar-list-events": false, "mcp__claude_ai_Slack__slack_get_reactions": false, "list_post_labels": false,
 		"mcp__claude_ai_Google_Calendar__suggest_time": false, "mcp__claude_ai_Google_Drive__search_files": false, "mcp__claude_ai_Notion__notion-query-data-sources": false,
 		"mcp__claude_ai_Atlassian__getJiraIssue": false, "run_query": false, "order_status": false, "paper_status": false, "resolve-library-id": false, "markdown_of": false,
 	} {

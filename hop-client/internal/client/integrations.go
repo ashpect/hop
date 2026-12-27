@@ -496,7 +496,7 @@ func (d *Door) integrations(ctx context.Context) ([]localIntegration, int, error
 			l.Problem = needsConnecting(l.Name) // each request fails until then
 		}
 		if l.State == "added" && l.Problem == "" && in.entry(st).Live.another(seen.account) {
-			l.Problem = otherAccount // the same
+			l.Problem = otherAccount + " Sign in to that one again, or ask Claude Code to set this up again." // the same
 		}
 		list = append(list, l)
 	}
@@ -573,7 +573,7 @@ func (in integration) actions() []localAction {
 // may share several things of one app.
 func (in integration) entry(st customStore) *customEntry {
 	is := func(l Live) bool {
-		return l.Server.Kind == "connector" && l.Server.Name == in.connector && (in.by == "hop" || l.Draft.Name == in.draft.Name)
+		return l.Server.Kind == "connector" && l.Server.Name == in.connector && (in.by == "hop" || strings.EqualFold(l.Draft.Name, in.draft.Name))
 	}
 	var waiting *customEntry
 	for i := range st.Resources {
@@ -642,7 +642,12 @@ func (d *Door) addIntegration(ctx context.Context, id string, on []string, value
 	if err != nil {
 		return status, err
 	}
-	value = strings.TrimSpace(value)
+	value = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unseen(r) { // a link copied from a chat can carry one
+			return -1
+		}
+		return r
+	}, value))
 	draft, on, err := in.drafted(on, value)
 	if err != nil {
 		return http.StatusBadRequest, err
@@ -830,7 +835,7 @@ func quoted(action string) string {
 // says otherwise: get_or_create, {"action": "delete"}, {"confirm": true}.
 func reads(a DraftAction) bool {
 	words := toolWords(a.Tool, wordsOf)
-	if len(words) == 0 || !slices.Contains(strings.Fields("get list read search fetch find query view show count lookup describe"), words[0]) {
+	if len(words) == 0 || !slices.Contains(reading, words[0]) {
 		return false
 	}
 	args, err := decodeTemplate(a.Arguments)
@@ -883,18 +888,31 @@ func toolWords(tool string, split func(string) []string) []string {
 // humpRule finds where the next word starts in createPage.
 var humpRule = regexp.MustCompile(`([a-z])([A-Z])`)
 
-// changesByName says whether a tool's own name starts with a word that changes
-// something: send_message, slack_create_canvas, createPage.
+// changesByName says whether a tool's own name says that it changes something,
+// by the first word of it that says anything: send_message, createPage,
+// notion-calendar-create-events, issue_write, but not calendar_list_changes. A
+// noun can be taken for one (user_post_count): that is a warning too many.
 func changesByName(tool string) bool {
-	words := toolWords(tool, func(s string) []string { return wordsOf(humpRule.ReplaceAllString(s, "$1 $2")) })
-	return len(words) > 0 && slices.Contains(changing, words[0]) && !slices.Contains([]string{"run", "execute", "order", "resolve"}, words[0]) // run_query, order_status
+	for _, w := range toolWords(tool, func(s string) []string { return wordsOf(humpRule.ReplaceAllString(s, "$1 $2")) }) {
+		switch {
+		case slices.Contains(reading, w):
+			return false
+		case slices.Contains([]string{"run", "execute", "order", "resolve"}, w): // run_query, order_status
+		case slices.Contains(changing, w):
+			return true
+		}
+	}
+	return false
 }
 
+// reading are words of a tool's name that only reads.
+var reading = strings.Fields("get list read search fetch find query view show count lookup describe")
+
 // changing are words of a call that may change something.
-var changing = strings.Fields(`accept add append apply approve archive assign book buy call cancel change clear close complete confirm copy create
-	decline delete disable drop edit enable execute forward import insert invite join label leave mark merge move order patch pay post publish purchase put
-	react remove rename replace reply reset resolve respond run save schedule send set share start stop submit subscribe toggle trash trigger unlabel unmark
-	unsubscribe untrash update upload write`)
+var changing = strings.Fields(`accept add append apply approve archive assign book buy call cancel change clear close complete confirm convert copy create
+	decline delete disable drop duplicate edit enable execute forward import insert invite join label leave mark merge move order patch pay post publish
+	purchase push put react remove rename replace reply reset resolve respond restore run save schedule send set share start stop submit subscribe toggle
+	transition trash trigger unlabel unmark unsubscribe untrash update upload write`)
 
 // full is why this Mac takes no resource named name, or no change of the one
 // named replaces, whatever its draft says. The error is for the owner.

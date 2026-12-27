@@ -176,13 +176,19 @@ func checkHidden(d Draft) string {
 	v, _ := decodeTemplate(data)
 	problem := ""
 	look := func(s string) {
-		if i := strings.IndexFunc(s, func(r rune) bool { return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Co) }); i >= 0 && problem == "" {
+		if i := strings.IndexFunc(s, unseen); i >= 0 && problem == "" {
 			r, _ := utf8.DecodeRuneInString(s[i:])
 			problem = fmt.Sprintf("the draft has a character nobody can see, %U, after %q. Leave it out.", r, lastRunes(s[:i], 20))
 		}
 	}
 	walk(v, look, look)
 	return problem
+}
+
+// unseen says whether nobody can see a character. U+FE0F is left out: it
+// belongs to ordinary emoji.
+func unseen(r rune) bool {
+	return r != '\ufe0f' && unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Co, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }
 
 func lastRunes(s string, n int) string {
