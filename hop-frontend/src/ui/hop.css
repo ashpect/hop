@@ -224,10 +224,10 @@ button:disabled { cursor: default; opacity: 0.55; }
 .c3 { flex: 0 0 72px; display: flex; align-items: center; font-size: 13px; color: var(--body); }
 .c4 { flex: 0 0 110px; font-size: 13px; color: var(--body); }
 .c5 { flex: 0 0 20px; }
-.row-name { flex: none; display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.row-name { flex: 0 1 auto; min-width: 0; display: block; line-height: 44px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; color: var(--ink); }
 .row-name.off { font-weight: 500; color: var(--body); }
 button.row-name { padding: 0; border: 0; background: none; cursor: pointer; }
-.row-meta { min-width: 0; font-size: 12.5px; color: var(--meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-meta { flex: 1 1 0; min-width: 0; font-size: 12.5px; color: var(--meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .act-on { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .small-meta { font-size: 12.5px; color: var(--meta); }
 .people { display: inline-flex; align-items: center; gap: 6px; }
@@ -533,7 +533,7 @@ body:has(.update) :is(.page, .auth main) { padding-bottom: 132px; }
 .chip span { color: var(--meta); }
 .x-plain { color: var(--body); }
 .x-note { font-size: 13px; color: var(--meta); }
-.x-back { font-size: 15px; line-height: 1.55; color: var(--ink); }
+.x-back { white-space: pre-line; font-size: 15px; line-height: 1.55; color: var(--ink); }
 .x-bubble.stop .x-back { font-weight: 600; color: var(--red); }
 .x-bubble.wait .x-back { font-weight: 600; color: var(--amber-text); }
 .x-foot { font-size: 13px; color: var(--body); }
@@ -787,7 +787,7 @@ button.folder:enabled:hover { border-color: var(--control); }
 .acard-note span { display: block; font-size: 13.5px; color: var(--meta); }
 .acard-note .btn, .acard .btn { min-height: 40px; font-size: 14px; }
 .acard-note strong, .acard strong { font-weight: 600; }
-.acard .amber { color: var(--amber-text); }
+.acard .amber, .req .amber { color: var(--amber-text); }
 .acard .meta { font-weight: 600; color: var(--meta); }
 .acard .link, .acard .btn-quiet { min-height: 40px; padding: 0; font-size: 13.5px; white-space: nowrap; }
 .acard-top { display: flex; align-items: center; gap: 14px; }
@@ -818,6 +818,7 @@ button.folder:enabled:hover { border-color: var(--control); }
 .acard-does strong + span { flex: 1 1 260px; min-width: 0; color: var(--body); }
 .acard-does .btn-quiet { min-height: 24px; font-size: 13px; }
 .acard-does .btn-quiet[aria-expanded="true"], .acard-does .btn-quiet:hover { color: var(--ink); }
+.acard-does .note { flex: 1 1 100%; overflow-wrap: anywhere; }
 .acard-does .prompt { flex: 1 1 100%; margin: 4px 0 8px; }
 .acard-box { padding: 12px 0 2px; border-top: 1px solid var(--rule); }
 
@@ -850,7 +851,7 @@ html.popover .toast { margin: 8px; }
 .mtext { flex: 1 1 auto; min-width: 0; }
 .mtext.magents { padding-left: 40px; font-size: 14.5px; font-weight: 600; }
 .mname { font-size: 14.5px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mmeta { font-size: 13px; color: var(--meta); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mmeta { font-size: 13px; color: var(--meta); line-height: 1.35; overflow-wrap: anywhere; }
 .mact { font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 1.1em; }
 .mask { display: block; width: 100%; margin: 2px 0 0; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; font-family: var(--serif); font-style: italic; font-size: 14.5px; line-height: 1.4; color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mask.open { white-space: normal; overflow-wrap: anywhere; }

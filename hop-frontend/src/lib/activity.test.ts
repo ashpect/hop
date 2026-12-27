@@ -43,6 +43,21 @@ describe("one exchange", () => {
     expect(foot(await byId("h-ashish-notes"))).toBe("The file itself never left.");
     expect(foot(await byId("a-dev-atlas"))).toBe("Nothing ran and nothing went back.");
   });
+  it("a custom run that may have gone through never says that nothing ran, and gives the owner the device's reason", async () => {
+    const i = await byId("f-sana-cab");
+    expect(preview(i)).toBe("The request could not be completed. It may have gone through, so check before you send it again.");
+    expect(answeredBy(i)).toBe("No answer came back");
+    expect(foot(i)).toBe("hop cannot tell whether it ran. Nothing went back. book_ride gave back an error.");
+    expect(foot({ ...i, detail: undefined })).toBe("hop cannot tell whether it ran. Nothing went back.");
+    expect(hopStatus(i)).toEqual(["no answer", "stop"]);
+    expect(foot({ ...i, side: "out", detail: undefined })).toBe(""); // the asker has the told sentence
+  });
+  it("one that failed before its call gives the reason, and one from an older server reads as before", async () => {
+    const i = { ...(await byId("f-sana-cab")), may_have_run: false };
+    expect(foot(i)).toBe("Nothing went back. book_ride gave back an error.");
+    expect(answeredBy(i)).toBe("Did not go through");
+    expect(foot({ ...i, may_have_run: undefined, detail: undefined })).toBe("Nothing ran and nothing went back.");
+  });
   it("Hop out: the owner's own agent asked someone else", async () => {
     const i = await byId("o-ashish-design");
     expect(askedBy(i)).toBe("Your Claude Code asked");
@@ -57,6 +72,8 @@ describe("one exchange", () => {
     expect(resultWords({ kind: "file", name: "project-atlas.zip" })).toBe("Handed over project-atlas.zip.");
     expect(resultWords({ kind: "fields", fields: { slots: "11:00 to 12:30" } })).toBe("11:00 to 12:30");
     expect(resultWords({ kind: "fields", fields: { status: "On the way", eta: "4" } })).toBe("status: On the way. eta: 4");
+    expect(resultWords({ kind: "fields", fields: { slots: "" } })).toBe("slots: nothing");
+    expect(resultWords({ kind: "fields", fields: { status: "On the way", eta: " " } })).toBe("status: On the way. eta: nothing");
     expect(resultWords(null)).toBe("");
   });
   it("counts the week's questions in order", () => {

@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ActivityItem, Grant, GrantRef } from "../api/types";
 import { renderPage } from "../lib/testPage";
+import css from "../ui/hop.css?raw";
 import { ExchangePage } from "./Exchange";
 
 const dev = { username: "dev", name: "Dev Mehta" };
@@ -63,6 +64,10 @@ describe("the exchange page's access line", () => {
     expect(accessLine(read(ref(1, false, 30)), [grant(3, "ask", 50)])).toBe("Dev Mehta can no longer read your project-atlas Ended Set a rule");
     expect(accessLine(read(ref(1, false, 30)), [])).toBe("Dev Mehta can no longer read your project-atlas Ended Set a rule");
   });
+});
+
+it("an answer of several lines keeps its lines", () => {
+  expect(css).toMatch(/\.x-back \{ white-space: pre-line;/);
 });
 
 describe("the exchange page's heading", () => {

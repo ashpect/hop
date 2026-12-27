@@ -38,7 +38,12 @@ describe("an app of Claude Code", () => {
     const r = resources.find((x) => x.id === "res-uber")!; // get ride status on, book a cab off
     expect(fromApp({ ...cal, state: "added" }, r)).toMatchObject({ state: "added", sub: "Get ride status", open: "/resources/res-uber" });
     expect(fromApp({ ...cal, state: "added" }, { ...r, actions: r.actions.map((a) => ({ ...a, on: false })) }).sub).toBe("Every action is off");
-    expect(fromApp({ ...cal, state: "added" })).toMatchObject({ sub: "", open: undefined });
+    expect(fromApp({ ...cal, state: "added" })).toMatchObject({ name: "Google Calendar", sub: "", open: undefined });
+  });
+  it("added: by the name its resource really has", () => {
+    const r = { ...resources.find((x) => x.id === "res-calendar")!, name: "Google Calendar (Home server)" };
+    expect(fromApp({ ...cal, state: "added" }, r).name).toBe("Google Calendar (Home server)");
+    expect(fromApp(cal, r).name).toBe("Google Calendar");
   });
   it("takes what is picked at first from the door: nothing that changes something, nor one that waits for an empty field", () => {
     expect(cardNow(fromApp(cal), {}, null).on).toEqual(["find a free slot", "read event titles"]);
@@ -81,8 +86,21 @@ describe("a proposal", () => {
     expect(firstPicks(uber)).toEqual(["get ride status"]);
     const r = resources.find((x) => x.id === "res-uber")!;
     const flipped = { ...r, actions: r.actions.map((a) => ({ ...a, on: !a.on })) };
-    expect(firstPicks(uber, flipped)).toEqual(["book a cab"]);
-    expect(firstPicks({ actions: [{ ...uber.actions[0], name: "rate the driver" }, ...uber.actions] }, flipped)).toEqual(["rate the driver", "book a cab"]);
+    const same = uber.actions.map((a) => ({ ...a, anew: undefined }));
+    expect(firstPicks({ actions: same }, flipped)).toEqual(["book a cab"]);
+    expect(firstPicks({ actions: [{ ...uber.actions[0], name: "rate the driver" }, ...same] }, flipped)).toEqual(["rate the driver", "book a cab"]);
+  });
+  it("picks an action that starts anew as a new one: not when it changes something, though it did so before and is on", () => {
+    const r = resources.find((x) => x.id === "res-uber")!; // the change makes book a cab call something else
+    const on = { ...r, actions: r.actions.map((a) => ({ ...a, on: true })) };
+    expect(uber.actions.map((a) => !!a.anew)).toEqual([false, true]);
+    expect(firstPicks(uber, on)).toEqual(["get ride status"]);
+    // one that changes nothing is picked, as any new one, though the old one was switched off
+    const off = { ...r, actions: r.actions.map((a) => ({ ...a, on: false })) };
+    expect(firstPicks({ actions: [{ ...uber.actions[0], anew: true }] }, off)).toEqual(["get ride status"]);
+  });
+  it("carries what changed in an action to its card", () => {
+    expect(card(uber).actions.map((a) => a.changed)).toEqual([undefined, uber.actions[1].changed]);
   });
   it("does not pick a kept action that changes something only from now on, though it is on", () => {
     const r = resources.find((x) => x.id === "res-uber")!; // get ride status: on, and changes nothing yet
@@ -92,7 +110,8 @@ describe("a proposal", () => {
     expect(firstPicks(now, { ...r, setup: { ...r.setup!, actions: now.actions } })).toEqual(["get ride status"]);
   });
   it("has the notes of a change while it waits, and none after", () => {
-    expect(card(uber).notes).toEqual(["Uber keeps working as it is until you approve.", "People who already hold an action keep it."]);
+    expect(card(uber).notes).toEqual(uber.notes);
+    expect(uber.notes).toHaveLength(3);
     expect(card(uber, { rejected: true }).notes).toBeUndefined();
     expect(card({ ...uber, state: "approved" }, { approved: true }).notes).toBeUndefined();
   });

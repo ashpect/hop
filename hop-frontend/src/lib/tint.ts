@@ -15,4 +15,4 @@ export function tint(key: string): [string, string] {
   return TINTS[h % TINTS.length];
 }
 
-export const initial = (s: string): string => (s.trim()[0] ?? "?").toUpperCase();
+export const initial = (s: string): string => ([...s.trim()][0] ?? "?").toUpperCase();

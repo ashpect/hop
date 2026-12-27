@@ -16,6 +16,11 @@ const eyeOff = (
   </svg>
 );
 
+/** the call as it goes out: in the template {{ and }} write one brace. With
+    params it stays the template, so that {day} is a value and nothing else */
+const callOf = (s: ProposalAction): string =>
+  JSON.stringify(s.arguments, (_, v) => (typeof v === "string" && !s.param_words.length ? v.replace(/{{|}}/g, (b) => b[0]) : v), 2);
+
 type Half = Pick<ResourceAction, "needs" | "gives" | "needs_words" | "gives_words">;
 
 export function CustomAction({ a, s, server }: { a: Half; s?: ProposalAction; server?: string }) {
@@ -59,9 +64,9 @@ export function CustomAction({ a, s, server }: { a: Half; s?: ProposalAction; se
             <span className="field-head">The exact call</span>
             <p>
               This is what is sent to {server} each time.
-              {s.param_words.length ? <> hop puts the request’s values where {"{name}"} stands.</> : null}
+              {s.param_words.length ? <> hop puts the request’s values where {"{name}"} stands{/{{|}}/.test(callOf(s)) ? <>, and one brace for {"{{"} or {"}}"}</> : null}.</> : null}
             </p>
-            <pre className="call">{JSON.stringify(s.arguments, null, 2)}</pre>
+            <pre className="call">{callOf(s)}</pre>
           </div>
         </div>
       </details>

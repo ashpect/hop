@@ -15,7 +15,7 @@ export type CardState =
   | "rejected"
   | "answered"; // nothing to do here any more: its name and its actions to read
 
-export interface CardAction { name: string; does: string; prompt: string; picked: boolean; asks: boolean; warn: string }
+export interface CardAction { name: string; does: string; prompt: string; picked: boolean; asks: boolean; warn: string; changed?: string[] }
 export interface Card {
   name: string;
   state: CardState;
@@ -26,7 +26,7 @@ export interface Card {
   byAgent?: boolean;  // an agent wrote it: What it does is open at first
   known?: boolean;    // hop has it as a proposal: Change names it as a resource of hop
   open?: string;      // added: the page of the resource
-  notes?: string[];   // a change that waits: what it takes away, and what people keep
+  notes?: string[];   // while it waits: what a change ends and what stays, or the name an add gets
 }
 
 /** where the owner connects an app to their Claude Code */
@@ -55,17 +55,19 @@ export function fromApp(i: Integration, r?: Resource): Card {
     case "looking": return { ...c, state: "looking", sub: LOOKING };
     case "adding": return { ...c, state: "adding", sub: ADDING };
     case "waiting": return { ...c, state: "waits", sub: "It waits on Home." };
-    case "added": return { ...c, state: "added", sub: i.problem ?? onNames(r), open: pageOf(r) };
+    // by the name its resource has: another device may have had the app's name first
+    case "added": return { ...c, name: r?.name ?? i.name, state: "added", sub: i.problem ?? onNames(r), open: pageOf(r) };
     default: return { ...c, state: "pick", sub: i.problem ?? (i.by === "claude" ? "Suggested by your Claude Code" : "Ready to add") };
   }
 }
 
 /** what is picked at first on a proposal, which Approve on Home sends: a kept
     action as its switch is now, a new one unless it changes something. A kept
-    one that changes something only from now on is as good as new */
+    one that changes something only from now on is as good as new, and so is one
+    that starts anew, as it calls something else */
 export const firstPicks = (p: Pick<Proposal, "actions">, live?: Resource): string[] =>
   p.actions.filter((a) => {
-    const on = live?.actions.find((x) => x.name === a.name)?.on;
+    const on = a.anew ? undefined : live?.actions.find((x) => x.name === a.name)?.on;
     const did = live?.setup?.actions.some((x) => x.name === a.name && x.changes);
     return a.changes ? did && on : on ?? true;
   }).map((a) => a.name);
@@ -84,7 +86,7 @@ export const justAdded = (p: Pick<Proposal, "decided_at"> | undefined, now: numb
     same resource came first, or the device is gone */
 export function fromProposal(p: Proposal, o: { now: number; resources?: Resource[]; online: boolean; changed?: boolean; approved?: boolean; rejected?: boolean }): Card {
   const picks = firstPicks(p, o.resources?.find((r) => r.id === p.resource?.id));
-  const c = { name: p.name, byAgent: true, known: true, actions: p.actions.map((a) => action(a, p.server_words, picks.includes(a.name))) };
+  const c = { name: p.name, byAgent: true, known: true, actions: p.actions.map((a) => ({ ...action(a, p.server_words, picks.includes(a.name)), changed: a.changed })) };
   if (o.rejected || p.state === "denied") return { ...c, state: "rejected", sub: "Rejected" };
   if (o.approved) {
     const r = o.resources?.find((x) => x.setup?.proposal_id === p.id);

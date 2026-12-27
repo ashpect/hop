@@ -128,9 +128,10 @@ describe("a card of Import", () => {
   });
   it("Setting up, then Added with what is on and its page", () => {
     expect(card("Google Drive", { apps: app("google-drive", { state: "adding" }) }).words).toBe("D Google Drive About half a minute. You can leave this page. Setting up…");
-    const added = card("Google Calendar", { apps: app("google-calendar", { state: "added", resource_id: "res-calendar" }), resources });
-    expect(added.words).toBe("C Google Calendar Read event titles, find a free slot Added Open");
-    expect(added.html).toContain('<a class="link" aria-label="Open Google Calendar" href="/resources/res-calendar"');
+    // under the name the resource has
+    const added = card("Calendar", { apps: app("google-calendar", { state: "added", resource_id: "res-calendar" }), resources });
+    expect(added.words).toBe("C Calendar Read event titles, find a free slot Added Open");
+    expect(added.html).toContain('<a class="link" aria-label="Open Calendar" href="/resources/res-calendar"');
   });
   it("one that could not be set up says why, and keeps its picks to try again", () => {
     const problem = "hop could not set up Google Drive. Check that it is connected in Claude Code, then try again.";
@@ -206,8 +207,10 @@ describe("a proposal", () => {
     const { words, html } = page({ proposals: [launch, uber], resources });
     expect(words.slice(words.indexOf("Custom"))).toBe(`${OWN} ` +
       "U Uber From Uber. Change proposed by Hermes, 4 days ago Add 1 action " +
-      "Uber keeps working as it is until you approve. People who already hold an action keep it. Get ride status Book a cab Add an action What it does Change " +
+      "Uber keeps working as it is until you approve. Every grant and rule on get ride status stays. " +
+      "book a cab does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays. Get ride status Book a cab Add an action What it does Change " +
       "Get ride status Returns the status of the current ride, and how far it is. Prompt Book a cab Books a ride between two of the owner’s places. Prompt " +
+      "In the call, stop_at is &quot;confirmation&quot;. Before: not there. Gone from the prompt: “Report the fare and driver.” New in the prompt: “Stop at the confirmation screen and report the fare and driver.” " +
       "L Launch list From Notion. Proposed by Claude Code, just now Add 1 action Read my project page Add an action What it does Change " +
       "Read my project page Returns a short summary of the project page. Prompt Anything more to share? Continue");
     expect(html).toContain('title="Reject" aria-label="Reject Launch list"');

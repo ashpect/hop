@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeWorld } from "../api/fixtures";
 import type { WaitingResponse } from "../api/types";
 import { ModeContext, type Mode } from "../lib/mode";
+import css from "../ui/hop.css?raw";
 import { MenuBar } from "./MenuBar";
 
 const client: Mode = { kind: "fixtures" };
@@ -51,7 +52,7 @@ describe("the menu bar popover", () => {
     const { html, words } = popover({ requests: [], connections: [], proposals: w.proposals!.slice(0, 1) });
     expect(words).toBe("1 waiting Open hop 1 from your agents Review");
     expect(html).toContain('<a class="link small" href="/?waiting=agents">Review</a>'); // Home, its agents' tab
-    expect(popover(w).words).toMatch(/Decline 2 from your agents Review$/);
+    expect(popover(w).words).toMatch(/Decline 3 from your agents Review$/);
     expect(popover({ requests: [], connections: [], proposals: [] }).words).toBe("Nothing waits on you. Open hop");
   });
   it("shows what an ask asks on one line, the whole of it a click away", async () => {
@@ -61,6 +62,10 @@ describe("the menu bar popover", () => {
     const { html } = popover({ requests: [ask!], connections: [] });
     expect(html).toContain('class="mask" aria-expanded="false"');
     expect(html).toContain(`title="${ask!.inputs.question!.replace(/'/g, "&#x27;").replace(/"/g, "&quot;")}"`);
+  });
+  it("never clips the action, the resource and the time", () => {
+    expect(css).toMatch(/\.mmeta \{[^}]*overflow-wrap: anywhere; \}/);
+    expect(css).not.toMatch(/\.mmeta \{[^}]*(nowrap|ellipsis)/);
   });
   it("says one quiet line when nothing waits", () => {
     const { html, words } = popover({ requests: [], connections: [] });

@@ -34,6 +34,7 @@ interface FRequest {
   action: string; inputs: ActivityItem["inputs"]; period: Period; period_seconds: number | null;
   state: RequestState; reason: string | null; basis: Basis | null; rule: number | null; grant: number | null;
   question_no: number | null; result: StoredResult | null; created_at: string; decided_at: string | null; done_at: string | null;
+  may_have_run?: boolean; detail?: string;
 }
 
 const FILE: FAction[] = [
@@ -134,11 +135,14 @@ const CLEAR: Record<string, string> = {
   [WISHES[0]]: "my client can see which items of my launch list in Notion are done, and what is due by a day. They get only names and days",
   [WISHES[1]]: "my client can get a short summary of one day in our Slack channel #launch. They send the day and never get names",
 };
-const TRIED = "Tried on MacBook with sample values. Each call was stopped before it was sent.";
+const tried = (device: string) => `Tried on ${device} with sample values. Each call was stopped before it was sent.`;
 
 // What a told sentence is for each reason (contract part 2, words.Told).
-export function told(reason: string | null): string | null {
+// mayHaveRun: a custom run that its device took and that may have made its call.
+export function told(reason: string | null, mayHaveRun = false): string | null {
   if (!reason) return null;
+  if (mayHaveRun && ["run", "timeout", "taken_back"].includes(reason))
+    return `${told(reason)!.replace(" Nothing was sent.", "")} It may have gone through, so check before you send it again.`;
   if (reason === "screen") return "The question was refused.";
   if (reason === "budget") return "No questions left this week.";
   if (reason === "not_connected" || reason === "connection_removed") return "You are not connected to this person.";
@@ -147,6 +151,7 @@ export function told(reason: string | null): string | null {
   if (reason === "taken_back") return "Taken back by the asker.";
   if (reason === "timeout") return "The request ran out of time on the owner's device. Nothing was sent.";
   if (reason === "not_delivered") return "The result was not picked up within 24 hours.";
+  if (reason === "changed") return "This action has changed since you asked. Look at hop_offers again, then send a new request.";
   return "Denied by the owner.";
 }
 
@@ -201,8 +206,8 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
   const place = (name: string) => oneOf(name, ["Home", "Office", "Airport"]);
   const rideStatus = customAction(UBER, { name: "get ride status", does: "Returns the status of the current ride, and how far it is.", prompt: "Open Uber. Read the status of the current ride. Report it in one line.",
     tool: "ride_status", args: { ride: "current" }, gives: [["status", "one line of text"], ["eta", "minutes"]] });
-  const bookACab = (prompt: string) => customAction(UBER, { name: "book a cab", does: "Books a ride between two of the owner's places.", prompt, changes: true, effect: "book a cab with your account", tool: "book_ride",
-    args: { pickup: "{pickup}", drop: "{drop}" }, params: [place("pickup"), place("drop")], gives: [["fare", "an amount"], ["driver", "a name"], ["eta", "minutes"]] });
+  const bookACab = (prompt: string, more: Record<string, string> = {}) => customAction(UBER, { name: "book a cab", does: "Books a ride between two of the owner's places.", prompt, changes: true, effect: "book a cab with your account", tool: "book_ride",
+    args: { pickup: "{pickup}", drop: "{drop}", ...more }, params: [place("pickup"), place("drop")], gives: [["fare", "an amount"], ["driver", "a name"], ["eta", "minutes"]] });
   const resources: FResource[] = [
     custom("res-calendar", "Calendar", "Claude Code", -7 * D, { kind: "connector", name: "claude.ai Google Calendar" }, CAL, [
       customAction(CAL, { name: "read event titles", does: "Returns event titles and times for a given date.", prompt: "List the events on the calendar for the day asked. Return the titles and the times only.",
@@ -283,6 +288,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
   ];
 
   const grants: FGrant[] = [
+    { id: 36, holder: "sana", resource: "res-uber", action: "book a cab", period: "once", created_at: at(-4 * D - 2 * H), ends_at: null, used: true, ended: false, made_by: "owner", rule: null },
     { id: 38, holder: "aditya", resource: "res-calendar", action: "read event titles", period: "span", created_at: at(-157), ends_at: at(47), used: false, ended: false, made_by: "rule", rule: 7 },
     { id: 41, holder: "priya", resource: "res-uber", action: "get ride status", period: "span", created_at: at(-60), ends_at: at(23 * H), used: false, ended: false, made_by: "owner", rule: null },
     { id: 30, holder: "ashish", resource: "res-notes", action: "ask", period: "span", created_at: at(-D + 30), ends_at: at(6 * D + 30), used: false, ended: false, made_by: "owner", rule: null },
@@ -323,6 +329,9 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       created_at: at(-50 * H), decided_at: at(-50 * H + 4), done_at: at(-50 * H + 4) }),
     req({ id: "t-dev-notes", person: "dev", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "What did we agree on pricing?" }, state: "ran", reason: "taken_back", basis: "owner", question_no: 1,
       created_at: at(-52 * H), decided_at: at(-52 * H + 1), done_at: at(-52 * H + 2), result: { kind: "text", text: "A fixed monthly fee, reviewed in June." } }),
+    // allowed once, and its call went out, but no answer came back: hop cannot tell whether the cab was booked
+    req({ id: "f-sana-cab", person: "sana", resource: "res-uber", resource_name: "Uber", action: "book a cab", inputs: { params: { pickup: "Home", drop: "Airport" } }, state: "failed", reason: "run", basis: "owner", grant: 36,
+      may_have_run: true, detail: "book_ride gave back an error.", created_at: at(-4 * D - 2 * H), decided_at: at(-4 * D - 2 * H + 3), done_at: at(-4 * D - 2 * H + 4) }),
     req({ id: "o-ashish-design", side: "out", person: "ashish", agent: "Claude Code", resource_name: "design-notes.md", action: "ask", inputs: { question: "Which fonts did we pick?" }, state: "ran",
       created_at: at(-90), decided_at: at(-90), done_at: at(-89), result: { kind: "text", text: "Newsreader for headings and Instrument Sans for the rest." } }),
     req({ id: "y-ashish-notes", person: "ashish", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "Who is the contact at client A?" }, state: "ran", basis: "grant", grant: 30, question_no: 3,
@@ -335,21 +344,38 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       state: "waiting", created_at: at(-180) }),
   ];
 
-  // The agents' own requests (hop-design.md 9: "Hermes, change Uber. Claude Code, add Notion.").
+  // The agents' own requests (hop-design.md 9: "Hermes, change Uber. Claude Code, add Notion."), and
+  // an add from the Home server under a name that Maya has on the MacBook already.
   const macbook = { id: "dev-macbook", name: "MacBook" };
+  /** the server's notes: the name an add gets when its own is taken; what a change of live keeps and ends */
+  function notesOf(name: string, device: string, actions: ProposalAction[], live?: FResource): string[] {
+    if (!live) return resources.some((r) => !r.gone && r.name === name) ? [`You already have ${name}, so this one will be called ${name} (${device}).`] : [];
+    const kept = actions.filter((a) => live.actions.some((x) => x.name === a.name)), stays = kept.filter((a) => !a.anew).map((a) => a.name);
+    return [`${name} keeps working as it is until you approve.`,
+      ...(stays.length ? [`Every grant and rule on ${listWith(stays, " and ")} stays.`] : []),
+      ...kept.filter((a) => a.anew).map((a) => `${a.name} does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays.`)];
+  }
   const proposal = (id: string, agent: string, kind: "add" | "change", name: string, created: number, server: ProposalServer, words: string,
-    actions: ProposalAction[], notes: string[] = [], resource: Proposal["resource"] = null, key = `.custom-${id}`): Proposal => ({
-    id, agent, kind, name, key, device: macbook, sentence: proposalSentence(agent, kind, name), created_at: at(created),
-    state: "waiting", decided_at: null, resource, server, server_words: words, actions, notes, tried_words: TRIED,
+    actions: ProposalAction[], { live, key = `.custom-${id}`, device = macbook }: { live?: FResource; key?: string; device?: Proposal["device"] } = {}): Proposal => ({
+    id, agent, kind, name, key, device, sentence: proposalSentence(agent, kind, name), created_at: at(created),
+    state: "waiting", decided_at: null, resource: live ? { id: live.id, name: live.name } : null, server, server_words: words, actions,
+    notes: notesOf(name, device.name, actions, live), tried_words: tried(device.name),
   });
+  // it stops at Uber's confirmation screen now: another call, so it starts anew
+  const askFirst: ProposalAction = {
+    ...bookACab("Open Uber. Book a ride from the pickup asked to the drop asked. Stop at the confirmation screen and report the fare and driver.", { stop_at: "confirmation" }),
+    anew: true, changed: ['In the call, stop_at is "confirmation". Before: not there.', "Gone from the prompt: “Report the fare and driver.”",
+      "New in the prompt: “Stop at the confirmation screen and report the fare and driver.”"],
+  };
   const proposals: Proposal[] = [
     proposal("p-claude-notion", "Claude Code", "add", "Notion", -2 * H, { kind: "connector", name: "claude.ai Notion" }, "Notion", [
       customAction("Notion", { name: "read my project page", does: "Returns a short summary of the project page.", prompt: "Open the project page and give back a summary of at most five lines. Never give back comments or the names of people.",
         tool: "notion-fetch", args: { id: "project-atlas" }, gives: [["summary", "a short summary of the page"]] }),
     ]),
-    proposal("p-hermes-uber", "Hermes", "change", "Uber", -4 * D, { kind: "connector", name: "claude.ai Uber" }, UBER, [
-      rideStatus, bookACab("Open Uber. Book a ride from the pickup asked to the drop asked. Stop at the confirmation screen and report the fare and driver."),
-    ], ["Uber keeps working as it is until you approve.", "People who already hold an action keep it."], { id: "res-uber", name: "Uber" }),
+    proposal("p-hermes-uber", "Hermes", "change", "Uber", -4 * D, { kind: "connector", name: "claude.ai Uber" }, UBER, [rideStatus, askFirst],
+      { live: resources.find((r) => r.id === "res-uber") }),
+    proposal("p-home-calendar", "Claude Code", "add", "Calendar", -5 * D, { kind: "connector", name: "claude.ai Google Calendar" }, CAL, [customAction(CAL, APPS[0].actions[1])],
+      { device: { id: "dev-home", name: "Home server" } }),
   ];
   // How each app of Claude Code stands: what runs now, whether Claude Code has
   // suggested its actions, and the last click.
@@ -419,7 +445,8 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       rule: inSide && rule ? { id: rule.id, name: ruleNameOf(rule), sentence: ruleSentence(rule), created_at: rule.created_at } : null,
       grant: inSide && g ? { id: g.id, period: g.period, made_by: g.made_by, ends_at: g.ends_at, live: live(g) } : null,
       device: inSide && dev ? { id: dev.id, name: dev.name } : null,
-      question_no: inSide ? r.question_no : null, budget: 10, result: r.result, told: told(r.reason),
+      question_no: inSide ? r.question_no : null, budget: 10, result: r.result, told: told(r.reason, r.may_have_run),
+      may_have_run: !!r.may_have_run, ...(inSide && r.detail && { detail: r.detail }),
       line: lineFor({ side: r.side, state: r.state, basis: r.basis, agent: r.agent, person: people[r.person], action: r.action, resource: name, period: r.period, period_seconds: r.period_seconds }),
       created_at: r.created_at, decided_at: r.decided_at, done_at: r.done_at,
     };
@@ -440,9 +467,17 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
   // The device takes what was approved. on: the owner's picks, and every other
   // action is off. Without it a new action comes on (decision 37), and a change
   // keeps the switches of the actions that stay.
+  // An action that starts anew ends what was given on it, as its note says.
   function takeProposal(p: Proposal, on?: string[]) {
-    const setup: Setup = { proposal_id: p.id, agent: p.agent, server: p.server, server_words: p.server_words, actions: p.actions, approved_at: now(), waiting: null };
     const old = p.resource && resOf(p.resource.id);
+    for (const a of p.actions.filter((x) => old && x.anew)) {
+      const its = (x: { resource: string | null; action: string | null }) => x.resource === old!.id && x.action === a.name;
+      endGrants(its);
+      denyWaiting(its, "changed");
+      for (const r of rules) if (its(r) && r.access === "allow") r.revoked_at ??= now();
+    }
+    p.actions = p.actions.map(({ changed: _, anew: __, ...a }) => a); // said only while it waits
+    const setup: Setup = { proposal_id: p.id, agent: p.agent, server: p.server, server_words: p.server_words, actions: p.actions, approved_at: now(), waiting: null };
     const actions = p.actions.map((a) => ({ name: a.name, needs: a.needs, gives: a.gives, on: on ? on.includes(a.name) : old?.actions.find((x) => x.name === a.name)?.on ?? true }));
     if (old) Object.assign(old, { actions, setup });
     else resources.push({ id: `res-${++seq}`, name: p.name, kind: "custom", about: `Set up by ${p.agent}`, device: p.device.id, created_at: now(), gone: false, actions, setup });
@@ -475,9 +510,9 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
 
   /** an agent's proposal arrives; one that waits for the same resource is replaced */
   function propose(name: string, app: string, key: string, actions: ProposalAction[], live?: FResource) {
-    for (const p of proposals) if (p.state === "waiting" && p.key === key) p.state = "replaced";
-    proposals.push({ ...proposal(`p-${++seq}`, "Claude Code", live ? "change" : "add", name, 0, serverOf(app), app, actions,
-      live ? [`${name} keeps working as it is until you approve.`, "People who already hold an action keep it."] : [], live ? { id: live.id, name } : null, key), created_at: now() });
+    const was = proposals.find((p) => p.state === "waiting" && p.key === key);
+    if (was) was.state = "replaced";
+    proposals.push({ ...proposal(`p-${++seq}`, "Claude Code", live ? "change" : "add", name, 0, serverOf(app), app, actions, { live, key, device: was?.device }), created_at: now() });
   }
 
   /** what Claude Code makes of a text it was opened with: a change of what it
@@ -488,7 +523,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
     const was = proposals.find((p) => p.state === "waiting" && p.name === changes);
     const live = resources.find((r) => !r.gone && r.setup && r.name === changes);
     const app = apps.find((a) => a.name === called);
-    if (was) return propose(was.name, was.server_words, was.key!, [...was.actions, ...more(was.server_words)], live);
+    if (was) return propose(was.name, was.server_words, was.key!, [...was.actions, ...more(was.server_words)], resOf(was.resource?.id ?? null));
     if (live) return propose(live.name, live.setup!.server_words, `.custom-${live.id}`, [...live.setup!.actions, ...more(live.setup!.server_words)], live);
     if (app) return propose(app.name, app.name, `.custom-${app.id}`, [...app.actions.map((a) => customAction(app.name, a)), ...more(app.name)]);
     const taken = (name: string) => resources.some((r) => !r.gone && r.name === name) || proposals.some((p) => p.state === "waiting" && p.name === name);
@@ -691,7 +726,8 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       if (on?.some((x) => !p.actions.some((a) => a.name === x))) throw new ApiError("on names an action this proposal does not have", 400);
       if (p.state !== "waiting") throw new ApiError("this proposal is no longer waiting", 409);
       Object.assign(p, { state: answer === "approve" ? "approved" : "denied", decided_at: now() });
-      if (answer === "approve") later(1800, () => takeProposal(p, on));
+      // a device that is away takes it once it is back
+      if (answer === "approve" && devOf(p.device.id)?.online) later(1800, () => takeProposal(p, on));
       return { proposal: structuredClone(p) };
     },
 

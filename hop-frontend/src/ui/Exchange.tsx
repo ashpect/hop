@@ -2,7 +2,8 @@
 // "resource · action" and the start of the answer, that opens in place as a
 // short conversation: what the agent asked on the left, what the resource
 // answered on the right, in green, or in red or amber when it did not go
-// through (04-grants.md: "Nothing ran and nothing went back.").
+// through (04-grants.md: "Nothing ran and nothing went back."; a custom run
+// that may have gone through never says that).
 import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import type { ActivityItem } from "../api/types";
