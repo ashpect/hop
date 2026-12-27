@@ -40,9 +40,10 @@ func newDoorTest(t *testing.T) *doorTest {
 	os.WriteFile(filepath.Join(app, "assets", "app.js"), []byte("console.log('hop')"), 0o644)
 	claude := filepath.Join(t.TempDir(), "claude")
 	os.WriteFile(claude, []byte("#!/bin/sh\n"), 0o755)
+	t.Setenv("CLAUDE_CONFIG_DIR", "") // hop-device gets the one this client was started with
 	dt := &doorTest{f: f}
 	dt.d = &Door{Secret: secret, Key: doorKey, API: &API{Base: f.URL, Token: deviceToken},
-		Settings: Settings{Home: t.TempDir(), Folder: "/Users/maya/Desktop/hop", App: app, ClaudeBin: claude},
+		Settings: Settings{Home: t.TempDir(), Folder: "/Users/maya/Desktop/hop", App: app, ClaudeBin: claude, Sandbox: true},
 		Config:   Config{Server: f.URL, DeviceID: "c4e8a2f6", Ident: "hop@maya-macbook", Name: "MacBook", Username: "maya"},
 		Open:     func(target string) error { dt.opened = append(dt.opened, target); return nil },
 		Exec:     func(_ context.Context, args ...string) error { dt.execs = append(dt.execs, args); return nil }}

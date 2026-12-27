@@ -540,6 +540,8 @@ func TestMCP_RunsWithoutTheSessionsEnvironment(t *testing.T) {
 	writePrivate(filepath.Join(s.Home, "agents.json"), []byte(`{"claude-code":{"key_id":"key-1","name":"hop"}}`))
 	t.Setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:9/session")
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "a-session-token")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/the/sessions/own")
+	t.Setenv("HOP_CLAUDE_CONFIG_DIR", "/what/hop/run/has")
 	m := startMCP(t, f, s)
 	local := strings.Replace(printerDraft, "https://printer.example.com/mcp", "http://127.0.0.1:1/mcp", 1)
 	if text, isErr := m.propose(local); !isErr || text != notTheDraft("the dry run of count pages left did not end: it gave no first line.") {
@@ -550,11 +552,11 @@ func TestMCP_RunsWithoutTheSessionsEnvironment(t *testing.T) {
 		t.Fatal("the dry run did not start:", err)
 	}
 	for _, line := range strings.Split(string(env), "\n") {
-		if strings.HasPrefix(line, "ANTHROPIC_") || strings.HasPrefix(line, "CLAUDE_CODE_OAUTH_TOKEN") {
+		if strings.HasPrefix(line, "ANTHROPIC_") || strings.HasPrefix(line, "CLAUDE_CODE_OAUTH_TOKEN") || strings.HasPrefix(line, "CLAUDE_CONFIG_DIR=/the") {
 			t.Errorf("the dry run got %s", line)
 		}
 	}
-	if !strings.Contains(string(env), "MCP_CONNECTION_NONBLOCKING=0") || !strings.Contains(string(env), "HOME=") {
+	if !strings.Contains(string(env), "CLAUDE_CONFIG_DIR=/what/hop/run/has\n") || !strings.Contains(string(env), "MCP_CONNECTION_NONBLOCKING=0") || !strings.Contains(string(env), "HOME=") {
 		t.Errorf("the dry run's environment: %s", env)
 	}
 }

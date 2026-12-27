@@ -67,7 +67,10 @@ func (c *fakeClaude) exec(_ context.Context, args ...string) error {
 		_, http := c.entries[name]
 		_, stdio := c.stdio[name]
 		if !http && !stdio {
-			return fmt.Errorf("No user-scoped MCP server found with name: %s", name)
+			if len(name)%2 == 0 { // an older Claude Code says it one way, a newer one the other
+				return fmt.Errorf("No user-scoped MCP server found with name: %s", name)
+			}
+			return fmt.Errorf("No MCP server named %q in user scope", name)
 		}
 		delete(c.entries, name)
 		delete(c.stdio, name)
@@ -257,7 +260,7 @@ func TestConnect_AddsHopDevice(t *testing.T) {
 	}
 	exe, _ := hopExe()
 	home, _ := filepath.Abs(dt.d.Settings.Home)
-	want := []string{"HOP_CLIENT_HOME=" + home, "HOP_FOLDER=" + dt.d.Settings.Folder, exe, "mcp"}
+	want := []string{"HOP_CLIENT_HOME=" + home, "HOP_FOLDER=" + dt.d.Settings.Folder, "HOP_CLAUDE_BIN=" + dt.d.Settings.ClaudeBin, exe, "mcp"}
 	if got := c.stdio["hop-device"]; !slices.Equal(got, want) || len(c.entries) != 1 {
 		t.Fatalf("Claude Code holds %v and %v, want hop-device %v", c.entries, c.stdio, want)
 	}
@@ -304,6 +307,7 @@ func TestDisconnect_RemovesHopDevice(t *testing.T) {
 // connected, finds hop-device pointing at another hop binary (Hop.app moved)
 // and makes it again, through the real command line of the claude stand-in.
 func TestStart_FixesAMovedHopDevice(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	f := newFakeServer(t)
 	root := t.TempDir()
 	log := filepath.Join(root, "claude.log")
@@ -327,7 +331,7 @@ func TestStart_FixesAMovedHopDevice(t *testing.T) {
 	data, _ := os.ReadFile(log)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{"mcp remove --scope user hop-device",
-		"mcp add --transport stdio --scope user hop-device -e HOP_CLIENT_HOME=" + s.Home + " -e HOP_FOLDER=" + s.Folder + " -- " + exe + " mcp"}
+		"mcp add --transport stdio --scope user hop-device -e HOP_CLIENT_HOME=" + s.Home + " -e HOP_FOLDER=" + s.Folder + " -e HOP_CLAUDE_BIN=" + claude + " -e HOP_SANDBOX=off -- " + exe + " mcp"}
 	if !slices.Equal(lines, want) {
 		t.Fatalf("Claude Code was told:\n%s\nwant:\n%s", data, strings.Join(want, "\n"))
 	}
@@ -373,5 +377,107 @@ func TestConnect_HopDeviceTakenByTheOwner(t *testing.T) {
 	dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil)
 	if c.stdio["hop-device"] == nil || c.stdio["hop-device-2"] != nil {
 		t.Fatalf("Disconnect: Claude Code holds %v", c.stdio)
+	}
+}
+
+func (c *fakeClaude) holds() int { return len(c.entries) + len(c.stdio) }
+
+// The page goes away in the middle of a Disconnect: the CLI is not killed, and
+// it ends as it would. Before, both names were cleared and both entries stayed.
+func TestDisconnect_PageGoesAway(t *testing.T) {
+	c := &fakeClaude{entries: map[string]string{}}
+	dt, _ := rvDoor(t, c)
+	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	started := make(chan struct{}, 8)
+	dt.d.Exec = func(ctx context.Context, args ...string) error {
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return ctx.Err() // killed
+		case <-time.After(150 * time.Millisecond):
+			return c.exec(ctx, args...)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-started; cancel() }()
+	req, _ := http.NewRequestWithContext(ctx, "POST", dt.srv.URL+"/local/v1/agents/disconnect", strings.NewReader(`{"id":"claude-code"}`))
+	req.Header.Set("X-Hop-Door", doorKey)
+	req.Header.Set("Origin", dt.origin)
+	if _, err := http.DefaultClient.Do(req); err == nil {
+		t.Fatal("the page did not go")
+	}
+	waitFor(t, "both entries to go", func() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.holds() == 0 })
+	waitFor(t, "both names to go", func() bool { return readAgent(dt.d.Settings.Home) == (agentEntry{}) })
+}
+
+// The CLI fails: its line is said, the key is stopped, and hop still knows its
+// entries, so a sign out changes nothing about that and the next Connect has
+// one of each, never a hop-2 beside hop's own.
+func TestDisconnect_TheCLIFails(t *testing.T) {
+	c := &fakeClaude{entries: map[string]string{"hop": "the owner's own"}}
+	dt, k := rvDoor(t, c)
+	dt.d.App = true
+	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	dt.d.Exec = func(ctx context.Context, args ...string) error { return fmt.Errorf("the CLI broke") }
+	code, body, _ := dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil)
+	if code != 502 || body != "Claude Code could not remove hop-2: the CLI broke\n" || k.live["hop_secret_1"] {
+		t.Errorf("%d %s, its key works: %v", code, body, k.live["hop_secret_1"])
+	}
+	known := agentEntry{Name: "hop-2", DeviceName: "hop-device"}
+	if e := readAgent(dt.d.Settings.Home); e != known {
+		t.Errorf("after Disconnect hop knows %+v", e)
+	}
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 502 || !strings.HasPrefix(body, "Claude Code could not add hop: ") || readAgent(dt.d.Settings.Home) != known {
+		t.Errorf("Connect while it is broken: %d %s, hop knows %+v", code, body, readAgent(dt.d.Settings.Home))
+	}
+	if code, body, _ := dt.call(t, "POST", "/local/v1/signout", "", nil); code != 200 || readAgent(dt.d.Settings.Home) != known {
+		t.Errorf("sign out: %d %s, hop knows %+v", code, body, readAgent(dt.d.Settings.Home))
+	}
+	dt.d.Exec, dt.d.state = c.exec, ""
+	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	if len(c.entries) != 2 || !k.live[c.entries["hop-2"]] || len(c.stdio) != 1 || c.stdio["hop-device"] == nil {
+		t.Errorf("Claude Code holds %v %v", c.entries, c.stdio)
+	}
+}
+
+// The owner removed an entry in Claude Code by hand: that is no failure, and in
+// words hop does not know it still ends with one of each.
+func TestDisconnect_EntryRemovedByHand(t *testing.T) {
+	c := &fakeClaude{entries: map[string]string{}}
+	dt, _ := rvDoor(t, c)
+	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	c.entries, c.stdio = map[string]string{}, nil
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil); code != 200 || readAgent(dt.d.Settings.Home) != (agentEntry{}) {
+		t.Fatalf("%d %s %+v", code, body, readAgent(dt.d.Settings.Home))
+	}
+	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	c.entries, c.stdio = map[string]string{}, nil
+	dt.d.Exec = func(ctx context.Context, args ...string) error {
+		if err := c.exec(ctx, args...); err == nil || args[2] != "remove" {
+			return err
+		}
+		return fmt.Errorf("nothing of that name")
+	}
+	code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	if e := readAgent(dt.d.Settings.Home); code != 200 || e.Name != "hop" || e.DeviceName != "hop-device" || len(c.entries) != 1 || len(c.stdio) != 1 {
+		t.Fatalf("%d %s %+v %v %v", code, body, e, c.entries, c.stdio)
+	}
+}
+
+// hop mcp tries a draft with the settings this client runs with; with the usual
+// ones the entry is as it always was.
+func TestOwnSettings(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	d := &Door{Settings: FromEnv(func(string) string { return "" })}
+	if own := d.ownSettings(); own != nil {
+		t.Errorf("the usual settings: %q", own)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "/a/config")
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)
+	d.Settings.ClaudeBin, d.Settings.Model, d.Settings.Sandbox = bin, "opus", false
+	want := []string{"HOP_CLAUDE_BIN=" + bin, "HOP_CLAUDE_MODEL=opus", "HOP_SANDBOX=off", "HOP_CLAUDE_CONFIG_DIR=/a/config"}
+	if own := d.ownSettings(); !slices.Equal(own, want) {
+		t.Errorf("%q", own)
 	}
 }

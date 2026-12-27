@@ -145,6 +145,8 @@ func MCP(ctx context.Context, s Settings, stdin io.Reader, stdout io.Writer) err
 		for _, kv := range os.Environ() {
 			if strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "USER=") {
 				ca.env = append(ca.env, kv)
+			} else if dir, ok := strings.CutPrefix(kv, configDirKey+"="); ok {
+				ca.env = append(ca.env, "CLAUDE_CONFIG_DIR="+dir)
 			}
 		}
 	}

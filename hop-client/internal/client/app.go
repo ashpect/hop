@@ -25,8 +25,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/conscience-ai/netlayer/hop-client/internal/agent"
 )
 
 // defaultServer is the server the sign in offers when this Mac kept none.
@@ -688,9 +686,10 @@ func (d *Door) signOut(ctx context.Context) (int, error) {
 	d.mu.Unlock()
 	// Its key ended at the server: only the entries this client added go, hop-device first.
 	d.removeDevice(ctx)
-	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil && name != "" {
-		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
+	if err := d.takeOut(ctx, name); err == nil {
 		name = ""
+	} else {
+		slog.Warn("hop could not be taken out of Claude Code", "err", err)
 	}
 	if err := d.saveEntry("", name); err != nil {
 		slog.Warn("agents.json could not be written", "err", err)
