@@ -212,6 +212,11 @@ func TestDraft_EachRefusal(t *testing.T) {
 		}, `the draft has a character nobody can see, U+202E, after "x ". Leave it out.`},
 		{"hidden in a prompt", func(d *Draft) { d.Actions[0].Prompt = "Give back the free times.\U000e0049" },
 			`the draft has a character nobody can see, U+E0049, after "back the free times.". Leave it out.`},
+		{"hidden in a prompt, a selector", func(d *Draft) { d.Actions[0].Prompt = "Give back the free times.\U000e0101" },
+			`the draft has a character nobody can see, U+E0101, after "back the free times.". Leave it out.`},
+		{"hidden in an argument, a filler", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"a": "x\u3164y", "b": "{day}{length}"}`)
+		}, `the draft has a character nobody can see, U+3164, after "x". Leave it out.`},
 		{"changes by its name", func(d *Draft) { d.Actions[0].Tool = "mcp__claude_ai_Google_Calendar__create_event" },
 			"find a free slot calls mcp__claude_ai_Google_Calendar__create_event, which by its name changes something. Set changes to true, and say in effect what people the owner allows can do."},
 		{"F28", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day}"}`) },
@@ -245,7 +250,7 @@ func TestDraft_EachRefusal(t *testing.T) {
 // another system, an address in capitals, a server on this Mac, a tool with a
 // dot, and a name in replaces that hop took before.
 func TestDraft_TakenAsMeant(t *testing.T) {
-	raw := strings.NewReplacer("count pages left", " count  pages\\tleft ", "tray asked can still print, ", "tray asked can still print,\\r\\n", "https://printer", "HTTPS://printer",
+	raw := strings.NewReplacer("count pages left", " count  pages\\tleft ", "tray asked can still print, ", "tray \u2764\ufe0f asked can still print,\\r\\n", "https://printer", "HTTPS://printer",
 		`"paper_status"`, `"paper.status"`, `"type": "number"`, `"type": "number", "choices": []`, `"name": "Office printer"`, `"name": "Office printer", "replaces": "Office\u200bprinter"`).Replace(printerDraft)
 	d := draftOf(t, raw)
 	if problem := checkDraft(&d); problem != "" {
@@ -288,6 +293,9 @@ func TestChangesByName(t *testing.T) {
 		"mcp__claude_ai_Slack__slack_send_message": true, "mcp__claude_ai_Gmail__create_draft": true, "mcp__claude_ai_Notion__notion-update-page": true,
 		"mcp__claude_ai_Gmail__label_thread": true, "mcp__claude_ai_Gmail__untrash_message": true, "mcp__claude_ai_Google_Calendar__respond_to_event": true,
 		"mcp__claude_ai_Atlassian__createJiraIssue": true, "send_message": true, "delete.page": true,
+		"mcp__claude_ai_Notion__notion-calendar-create-events": true, "mcp__claude_ai_Notion__notion-calendar-update-events": true, "mcp__claude_ai_Notion__notion-calendar-cancel-events": true,
+		"mcp__claude_ai_Notion__notion-duplicate-page": true, "mcp__claude_ai_Notion__notion-restore-pages": true, "issue_write": true, "chat_postMessage": true, "push_files": true,
+		"mcp__claude_ai_Notion__notion-calendar-list-events": false, "mcp__claude_ai_Slack__slack_get_reactions": false, "list_post_labels": false,
 		"mcp__claude_ai_Google_Calendar__suggest_time": false, "mcp__claude_ai_Google_Drive__search_files": false, "mcp__claude_ai_Notion__notion-query-data-sources": false,
 		"mcp__claude_ai_Atlassian__getJiraIssue": false, "run_query": false, "order_status": false, "paper_status": false, "resolve-library-id": false, "markdown_of": false,
 	} {
@@ -586,6 +594,11 @@ func TestStore_WithAnOlderHop(t *testing.T) {
 	if st, err := c.read(); err != nil || string(st.Salt) != "0123456789abcdef" || st.Resources[0].Waiting.Replaced.Replaced.ProposalID != "p-2" || st.Resources[0].Live.Account != "maya@example.com" {
 		t.Fatalf("this hop reads %+v, %v", st, err)
 	}
+	// An older hop mcp, still open in a Claude Code session, writes back only what it knows.
+	os.WriteFile(p, []byte(old), 0o600)
+	if st, err := c.read(); err != nil || string(st.Salt) != "0123456789abcdef" || st.Resources[0].Live.Account != "maya@example.com" {
+		t.Fatalf("after an older hop wrote the store, the salt is %q and the account %q, %v", st.Salt, st.Resources[0].Live.Account, err)
+	}
 }
 
 func TestCustoms_SyncApproveDenyGone(t *testing.T) {
@@ -762,6 +775,54 @@ func TestWatcher_FolderMissingTheRestGoesOn(t *testing.T) {
 		err = start.Once(context.Background())
 		if l, _ := c.Live(".custom-a"); l.ProposalID != id || err == nil || f.syncCount() != n {
 			t.Errorf("%s: live %s, %v, %d syncs", id, l.ProposalID, err, f.syncCount()-n)
+		}
+	}
+}
+
+// A change is approved while this device can send no list, so the server goes on
+// naming what it holds: an action that makes the same call runs with its new
+// words, one that makes another call waits.
+func TestCustomRun_AnApprovedChangeBeforeItIsRegistered(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(l *Live)
+		runs bool
+	}{
+		"the prompt":           {func(l *Live) {}, true},
+		"the words":            {func(l *Live) { l.Draft.Actions[0].Does, l.Draft.Name = "Finds a time.", "Diary" }, true},
+		"the arguments":        {func(l *Live) { l.Draft.Actions[0].Arguments = json.RawMessage(`{"a": "{day}{length}"}`) }, false},
+		"a limit":              {func(l *Live) { l.Draft.Actions[0].Params[0].DaysAhead = ptr(3) }, false},
+		"the tool":             {func(l *Live) { l.Actions[0].Tool = "mcp__claude_ai_Google_Calendar__list_events" }, false},
+		"the server":           {func(l *Live) { l.Server.Name = "claude.ai Google (Calendar)" }, false},
+		"the account":          {func(l *Live) { l.Account = "maya@work.example" }, false},
+		"an account not known": {func(l *Live) { l.Account = "" }, true},
+		"the fields":           {func(l *Live) { l.Draft.Actions[0].Fields = []wire.Field{{Name: "times", About: "times"}} }, false}, // the server would not take them yet
+	} {
+		cs := newCustomSetup(t, scopedScript)
+		cs.c.update(func(st *customStore) { st.Resources[0].Live.Account = "maya@example.com" })
+		folder := hopFolder(t)
+		w := watcherWith(cs.f, folder, cs.c)
+		os.Rename(folder, folder+"-away") // hop started without it
+		lists := cs.f.syncCount()
+		for _, id := range []string{"p-2", "p-3"} { // two changes, one after the other
+			next := liveOf(t, calendarDraft, id)
+			next.Account, next.Draft.Actions[0].Prompt = "maya@example.com", "Version "+id
+			if id == "p-3" {
+				c.edit(&next)
+			}
+			cs.c.update(func(st *customStore) {
+				st.Resources[0].Waiting = &Waiting{ProposalID: id, Kind: "change", SentAt: time.Now().UTC().Format(time.RFC3339), Def: next}
+			})
+			cs.f.set(func() { cs.f.proposals[id] = "approved" })
+			w.Once(context.Background())
+		}
+		run := customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"})
+		run.Resource.Proposal = "p-cal"
+		res := cs.r.Handle(context.Background(), true, run)
+		if live, _ := cs.c.Live(".custom-cal"); live.ProposalID != "p-3" || cs.f.syncCount() != lists {
+			t.Fatalf("%s: live %s, %d lists sent", name, live.ProposalID, cs.f.syncCount()-lists)
+		}
+		if (res.Outcome == "ran") != c.runs || !c.runs && !strings.Contains(res.Detail, "is not the one the server holds yet") || c.runs && cs.spy.jobs[0].Prompt != "Version p-3" {
+			t.Errorf("%s: %+v", name, res)
 		}
 	}
 }

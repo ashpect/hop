@@ -175,6 +175,7 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 	switch {
 	case errors.Is(context.Cause(ctx), errStopped): // logged only, never posted
 		res = failed("stopped", "The server stopped the run.")
+	case custom && res.Outcome == "ran": // its call is done, also when the time ran out after it
 	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
 		res = failed("timeout", "The run took more than "+durationWords(limit)+".")
 	case runCtx.Err() != nil:
@@ -210,7 +211,9 @@ func (r *Runner) limitOf(run wire.Run) time.Duration {
 // scrub keeps paths out of what the server gets: it never holds a path
 // (03-client-execution.md, "The idea").
 func (r *Runner) scrub(detail string) string {
-	detail = strings.ReplaceAll(detail, r.Folder, "the hop folder")
+	if r.Folder != "" { // a try from Add resources has none
+		detail = strings.ReplaceAll(detail, r.Folder, "the hop folder")
+	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		detail = strings.ReplaceAll(detail, home, "~")
 	}

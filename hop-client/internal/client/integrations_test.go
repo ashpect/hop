@@ -333,7 +333,7 @@ func TestIntegration_OneClick(t *testing.T) {
 	if want := `{"answer":"approve","on":["find a free slot","read event titles"],"proposal_id":"` + in.ID + `"}`; strings.TrimSpace(it.f.decides[0]) != want {
 		t.Fatalf("answered %s, want %s", it.f.decides[0], want)
 	}
-	if in.Name != "Google Calendar" || in.Kind != "add" || in.Server != (wire.ProposalServer{Kind: "connector", Name: calendarOf}) ||
+	if name, _, _ := strings.Cut(in.Server.Name, "#"); in.Name != "Google Calendar" || in.Kind != "add" || name != calendarOf ||
 		len(in.Actions) != 3 || in.Actions[2].Name != "add an event" || in.Actions[0].Does == "" || !strings.Contains(string(in.Actions[2].Arguments), `"calendarId":"maya@example.com"`) {
 		t.Fatalf("proposed %+v", in)
 	}
@@ -377,7 +377,7 @@ func TestIntegration_FailedThenTriedAgain(t *testing.T) {
 	it.d.mu.Lock() // signed in to another account since
 	it.d.looked.account = "maya@work.example"
 	it.d.mu.Unlock()
-	if l := it.list(t)["google-calendar"]; l.State != "added" || l.Problem != otherAccount {
+	if l := it.list(t)["google-calendar"]; l.State != "added" || l.Problem != "Claude Code is signed in to another claude.ai account than when this was set up. Sign in to that one again, or ask Claude Code to set this up again." {
 		t.Fatalf("another account: %+v", l)
 	}
 }
@@ -798,6 +798,13 @@ func TestIntegration_Refusals(t *testing.T) {
 	refused(list, 409, "Claude Code is not connected on this device.")
 	if code, body, _ := it.call(t, "GET", "/local/v1/integrations", "", nil); code != 409 || strings.TrimSpace(body) != "Claude Code is not connected on this device." {
 		t.Errorf("not connected: %d %s", code, body)
+	}
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err == nil { // connected, but the test's claude is a script
+		writePrivate(filepath.Join(it.d.Settings.Home, "agents.json"), []byte(`{"claude-code": {"key_id": "key-1", "name": "hop"}}`))
+		it.d.looked = connectorLook{}
+		if code, body, _ := it.call(t, "GET", "/local/v1/integrations", "", nil); code != 409 || strings.TrimSpace(body) != agent.ErrNotNative.Error() {
+			t.Errorf("not the native install: %d %s", code, body)
+		}
 	}
 	it.script(t, "")
 	ended, stop := context.WithCancel(context.Background())

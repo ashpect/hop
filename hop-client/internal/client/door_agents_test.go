@@ -450,6 +450,55 @@ func TestDisconnect_TheCLIFails(t *testing.T) {
 	}
 }
 
+// A hop-device that cannot be removed gets no second one beside it.
+func TestConnect_AHopDeviceThatStaysGetsNoSecond(t *testing.T) {
+	c := &fakeClaude{entries: map[string]string{}}
+	dt, _ := rvDoor(t, c)
+	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	dt.d.Exec = func(ctx context.Context, args ...string) error {
+		if args[2] == "remove" && args[len(args)-1] == "hop-device" {
+			return fmt.Errorf("the CLI broke")
+		}
+		return c.exec(ctx, args...)
+	}
+	code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
+	if e := readAgent(dt.d.Settings.Home); code != 200 || e.DeviceName != "hop-device" || len(c.stdio) != 1 || len(c.entries) != 1 {
+		t.Errorf("%d %s, hop knows %+v, Claude Code holds %v %v", code, body, e, c.entries, c.stdio)
+	}
+}
+
+// A quit in the middle of a Disconnect: hop ends once Claude Code has let both
+// entries go, so the next start does not read that it is connected still.
+func TestDisconnect_QuitInTheMiddle(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	f := newFakeServer(t)
+	s := appSettings(t)
+	calls := filepath.Join(t.TempDir(), "calls")
+	s.ClaudeBin = filepath.Join(filepath.Dir(calls), "claude")
+	os.WriteFile(s.ClaudeBin, []byte("#!/bin/sh\necho \"$2\" >> '"+calls+"'\n[ \"$2\" = remove ] && sleep 0.5\nexit 0\n"), 0o755)
+	if _, err := SignIn(context.Background(), s, f.URL, "MacBook", nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	a := startApp(t, s)
+	a.next("state", "running")
+	if code, body := a.call("POST", "/local/v1/agents/connect", `{"id":"claude-code"}`); code != 200 || readAgent(s.Home).DeviceName == "" {
+		t.Fatalf("connect: %d %s", code, body)
+	}
+	go func() {
+		req, _ := http.NewRequest("POST", a.base+"/local/v1/agents/disconnect", strings.NewReader(`{"id":"claude-code"}`))
+		req.Header.Set(keyHeader, a.key)
+		req.Header.Set("Origin", a.base)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	waitFor(t, "the first remove", func() bool { d, _ := os.ReadFile(calls); return strings.Contains(string(d), "remove") })
+	a.quit()
+	if e := readAgent(s.Home); e != (agentEntry{}) {
+		t.Errorf("hop ended, and still knows %+v", e)
+	}
+}
+
 // The owner removed an entry in Claude Code by hand: that is no failure, and in
 // words hop does not know it still ends with one of each.
 func TestDisconnect_EntryRemovedByHand(t *testing.T) {

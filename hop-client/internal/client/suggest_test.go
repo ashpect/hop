@@ -328,13 +328,15 @@ func TestApps_OnlyTheOneOfItsName(t *testing.T) {
 		t.Fatalf("Launch list: %+v", l)
 	}
 	named := live
-	named.Draft.Name, named.ProposalID = "Notion", "p-2"
 	it.f.set(func() { it.f.proposals["p-2"] = "waiting" })
-	it.c.update(func(st *customStore) {
-		st.Resources = append(st.Resources, customEntry{Key: ".custom-2", Name: "Notion", Waiting: &Waiting{ProposalID: "p-2", Kind: "add", Def: named}})
-	})
-	if l := it.list(t)["notion"]; l.State != "waiting" || l.Actions != nil {
-		t.Fatalf("Notion, proposed by an agent: %+v", l)
+	for _, name := range []string{"Notion", "notion"} { // a second one could not be added: names have no case
+		named.Draft.Name, named.ProposalID = name, "p-2"
+		it.c.update(func(st *customStore) {
+			st.Resources = append(st.Resources[:1], customEntry{Key: ".custom-2", Name: name, Waiting: &Waiting{ProposalID: "p-2", Kind: "add", Def: named}})
+		})
+		if l := it.list(t)["notion"]; l.State != "waiting" || l.Actions != nil {
+			t.Fatalf("%s, proposed by an agent: %+v", name, l)
+		}
 	}
 }
 
@@ -415,14 +417,27 @@ func TestSuggested(t *testing.T) {
 
 // The model says that a send changes nothing: hop goes by the tool's name, so it is not picked at first.
 func TestSuggested_ASendIsNotPickedAtFirst(t *testing.T) {
-	for _, tool := range []string{"slack_send_message", "mcp__claude_ai_Slack__slack_send_message"} {
+	for _, tool := range []string{"slack_send_message", "mcp__claude_ai_Slack__slack_send_message", "slack_channel_send_message"} {
 		data, _ := json.Marshal(map[string]any{"actions": []any{map[string]any{"name": "tell the team", "does": "Sends it.", "prompt": "Send it.", "changes": false, "tool": tool,
 			"params": []any{}, "arguments": `{"text": "hello"}`, "fields": []any{map[string]any{"name": "sent", "about": "yes or no"}}}}})
 		in := integration{connector: "claude.ai Slack", by: "claude", draft: Draft{Name: "Slack", Server: DraftServer{Kind: "connector"}}}
-		in = in.suggested(agent.Record{Tools: []string{"mcp__claude_ai_Slack__slack_send_message"}, Done: &agent.Done{Structured: data}})
+		in = in.suggested(agent.Record{Tools: []string{"mcp__claude_ai_Slack__slack_send_message", "mcp__claude_ai_Slack__slack_channel_send_message"}, Done: &agent.Done{Structured: data}})
 		if as := in.actions(); len(as) != 1 || !as[0].Changes || as[0].Picked {
 			t.Errorf("%s: %+v", tool, as)
 		}
+	}
+}
+
+// A link copied from a chat can carry a character nobody can see: hop leaves
+// it out, where a draft with one is refused.
+func TestSuggest_APastedLinkWithSomethingHidden(t *testing.T) {
+	it := newIntegrationTest(t, "")
+	it.appScript(t, `, "draft": {"claude.ai Notion": {"answer": `+notionAnswer+`}}`)
+	it.suggest(t, "", `{"id": "notion"}`)
+	it.looked(t, "notion")
+	it.add(t, `{"id": "notion", "on": ["read shared page"], "value": "\ufeff https://notion.so/x\u200b"}`)
+	if l := it.settled(t, "notion"); l.State != "added" || !strings.Contains(string(it.f.proposalIns[0].Actions[0].Arguments), `"https://notion.so/x"`) {
+		t.Fatalf("%+v", l)
 	}
 }
 

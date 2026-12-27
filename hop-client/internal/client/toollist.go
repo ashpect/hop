@@ -87,6 +87,22 @@ func listTools(ctx context.Context, address string) ([]ownTool, error) {
 		}
 		return errors.New(method + ": no result")
 	}
+	defer func() { // the end of the session: many servers keep one until they start again
+		if session == "" {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, "DELETE", address, nil)
+		if err != nil {
+			return
+		}
+		req.Header.Set("Mcp-Session-Id", session)
+		req.Header.Set("MCP-Protocol-Version", version)
+		if resp, err := client.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
 	var hello struct {
 		Version string `json:"protocolVersion"`
 	}
@@ -131,8 +147,8 @@ func listed(tools []ownTool, a DraftAction) string {
 	if len(left) > 0 {
 		return fmt.Sprintf("%s needs %s, which the arguments of %s leave out.", a.Tool, listWith(left, " and "), a.Name)
 	}
-	h := t.Annotations
-	if !a.Changes && (h.ReadOnly != nil && !*h.ReadOnly || h.Destructive != nil && *h.Destructive) {
+	h := t.Annotations // destructive says something only of a tool that does not say it reads; many servers write it on every tool
+	if !a.Changes && (h.ReadOnly != nil && !*h.ReadOnly || h.ReadOnly == nil && h.Destructive != nil && *h.Destructive) {
 		return fmt.Sprintf("its server says that %s changes something. Set changes of %s to true.", a.Tool, a.Name)
 	}
 	return ""
