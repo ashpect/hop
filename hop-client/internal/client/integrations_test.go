@@ -333,7 +333,7 @@ func TestIntegration_OneClick(t *testing.T) {
 	if want := `{"answer":"approve","on":["find a free slot","read event titles"],"proposal_id":"` + in.ID + `"}`; strings.TrimSpace(it.f.decides[0]) != want {
 		t.Fatalf("answered %s, want %s", it.f.decides[0], want)
 	}
-	if in.Name != "Google Calendar" || in.Kind != "add" || in.Server != (wire.ProposalServer{Kind: "connector", Name: calendarOf}) ||
+	if name, _, _ := strings.Cut(in.Server.Name, "#"); in.Name != "Google Calendar" || in.Kind != "add" || name != calendarOf ||
 		len(in.Actions) != 3 || in.Actions[2].Name != "add an event" || in.Actions[0].Does == "" || !strings.Contains(string(in.Actions[2].Arguments), `"calendarId":"maya@example.com"`) {
 		t.Fatalf("proposed %+v", in)
 	}

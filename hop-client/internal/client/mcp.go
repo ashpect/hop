@@ -696,12 +696,14 @@ func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []s
 		if dec, no = decide(*st, d.Name, replaces); no != nil {
 			return
 		}
+		if len(st.Salt) == 0 && (server.Kind == "url" || account != "") {
+			st.Salt = make([]byte, 16)
+			rand.Read(st.Salt)
+		}
 		if server.Kind == "url" {
-			if len(st.Salt) == 0 {
-				st.Salt = make([]byte, 16)
-				rand.Read(st.Salt)
-			}
 			told.URL = toldURL(server.URL, st.Salt)
+		} else if account != "" { // the same app of another account is another call
+			told.Name += "#" + saltedMark(strings.ToLower(account), st.Salt)
 		}
 		st.Denied = slices.DeleteFunc(st.Denied, func(n denied) bool { return strings.EqualFold(n.Name, d.Name) })
 		w := &Waiting{ProposalID: id, Kind: dec.kind, SentAt: time.Now().UTC().Format(time.RFC3339), Def: def}
@@ -776,17 +778,22 @@ func didNotEnd(action, why string) error {
 
 // toldURL is an address as hop's server is told it: the scheme and the host
 // (with its port), and as the fragment a mark of the whole address. The rest can
-// be a key, and nobody there needs it. The mark tells the server that a change
-// goes to another address on the same host, and the salt, which stays on this
-// Mac, that nobody can find the address by trying.
+// be a key, and nobody there needs it.
 func toldURL(address string, salt []byte) string {
 	u, err := url.Parse(address)
 	if err != nil { // serverURL took it
 		return ""
 	}
+	return u.Scheme + "://" + u.Host + "#" + saltedMark(address, salt)
+}
+
+// saltedMark lets hop's server see that a change goes to another address on the
+// same host, or to the app of another account, without telling it which. The
+// salt stays on this Mac, so nobody can find either by trying.
+func saltedMark(what string, salt []byte) string {
 	mac := hmac.New(sha256.New, salt)
-	mac.Write([]byte(address))
-	return u.Scheme + "://" + u.Host + "#" + hex.EncodeToString(mac.Sum(nil))[:8]
+	mac.Write([]byte(what))
+	return hex.EncodeToString(mac.Sum(nil))[:8]
 }
 
 // lineOf is one line on why a run did not end: the CLI's first line, or that

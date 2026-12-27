@@ -586,6 +586,11 @@ func TestStore_WithAnOlderHop(t *testing.T) {
 	if st, err := c.read(); err != nil || string(st.Salt) != "0123456789abcdef" || st.Resources[0].Waiting.Replaced.Replaced.ProposalID != "p-2" || st.Resources[0].Live.Account != "maya@example.com" {
 		t.Fatalf("this hop reads %+v, %v", st, err)
 	}
+	// An older hop mcp, still open in a Claude Code session, writes back only what it knows.
+	os.WriteFile(p, []byte(old), 0o600)
+	if st, err := c.read(); err != nil || string(st.Salt) != "0123456789abcdef" || st.Resources[0].Live.Account != "maya@example.com" {
+		t.Fatalf("after an older hop wrote the store, the salt is %q and the account %q, %v", st.Salt, st.Resources[0].Live.Account, err)
+	}
 }
 
 func TestCustoms_SyncApproveDenyGone(t *testing.T) {

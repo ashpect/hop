@@ -863,7 +863,7 @@ type Live struct {
 	ProposalID string              `json:"proposal_id"`
 	Draft      Draft               `json:"draft"`
 	Server     wire.ProposalServer `json:"server"`
-	Account    string              `json:"account,omitempty"` // connector: who Claude Code was signed in as at the dry run; "" when it did not say
+	Account    string              `json:"-"` // connector: who Claude Code was signed in as at the dry run; "" when it did not say. Kept in sideStore
 	Actions    []LiveAction        `json:"actions"`
 }
 
@@ -935,7 +935,28 @@ type customStore struct {
 	DeviceID  string        `json:"device_id"`
 	Resources []customEntry `json:"resources"`
 	Denied    []denied      `json:"denied,omitempty"` // the newest maxDenied, until the same name is proposed again
-	Salt      []byte        `json:"salt,omitempty"`   // of the mark of a url server's address (toldURL)
+	Salt      []byte        `json:"-"`                // of the marks hop's server is told (saltedMark). Kept in sideStore
+}
+
+// sideStore is what the store must not lose, in a file of its own beside it. A
+// hop mcp from before an update goes on in an open Claude Code session, and
+// writes the store without the keys it does not know: without the account no run
+// is held to it, and with another salt nothing looks the same to hop's server.
+type sideStore struct {
+	Salt     []byte            `json:"salt,omitempty"`
+	Accounts map[string]string `json:"accounts,omitempty"` // Live.Account by proposal: a few bytes each, never pruned
+}
+
+// defs visits every definition of the store, live or waiting.
+func (st *customStore) defs(visit func(l *Live)) {
+	for i := range st.Resources {
+		if l := st.Resources[i].Live; l != nil {
+			visit(l)
+		}
+		for w := st.Resources[i].Waiting; w != nil; w = w.Replaced {
+			visit(&w.Def)
+		}
+	}
 }
 
 // denied is a draft the owner said no to, for the agent that asks how it went.
@@ -1006,29 +1027,36 @@ func deviceFile(home, folder, deviceID, ext string) (string, error) {
 	return filepath.Join(home, folder, deviceID+ext), nil
 }
 
-// read reads the store without the lock: a write is one rename, so it sees
-// the old file or the new one. A missing file is an empty store.
-func (c *Customs) read() (customStore, error) {
-	st := customStore{DeviceID: c.DeviceID}
-	p, err := c.path(".json")
+// readFile reads one of the device's files; a missing one leaves v as it is.
+func (c *Customs) readFile(ext string, v any) error {
+	p, err := c.path(ext)
 	if err != nil {
-		return st, err
+		return err
 	}
 	data, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
-		return st, nil
+		return nil
 	}
 	if err == nil {
-		err = json.Unmarshal(data, &st)
+		err = json.Unmarshal(data, v)
 	}
-	for _, e := range st.Resources {
-		if e.Live != nil {
-			e.Live.mark()
-		}
-		if e.Waiting != nil {
-			e.Waiting.Def.mark()
-		}
+	return err
+}
+
+// read reads the store without the lock: a write is one rename, so it sees
+// the old file or the new one. A missing file is an empty store. The side store
+// is read last and written first, so it has the account of all that is seen.
+func (c *Customs) read() (customStore, error) {
+	st, side := customStore{DeviceID: c.DeviceID}, sideStore{}
+	err := c.readFile(".json", &st)
+	if err == nil {
+		err = c.readFile(".side.json", &side)
 	}
+	st.Salt = side.Salt
+	st.defs(func(l *Live) {
+		l.Account = side.Accounts[l.ProposalID]
+		l.mark()
+	})
 	return st, err
 }
 
@@ -1059,6 +1087,26 @@ func (c *Customs) update(change func(st *customStore)) error {
 	st.Resources = slices.DeleteFunc(st.Resources, func(e customEntry) bool { return e.Live == nil && e.Waiting == nil })
 	if st.Resources == nil {
 		st.Resources = []customEntry{}
+	}
+	var side sideStore
+	if err := c.readFile(".side.json", &side); err != nil {
+		return err
+	}
+	side.Salt = st.Salt
+	st.defs(func(l *Live) {
+		if l.Account != "" {
+			if side.Accounts == nil {
+				side.Accounts = map[string]string{}
+			}
+			side.Accounts[l.ProposalID] = l.Account
+		}
+	})
+	if len(side.Salt)+len(side.Accounts) > 0 {
+		data, _ := json.Marshal(side)
+		beside, _ := c.path(".side.json")
+		if err := writePrivate(beside, append(data, '\n')); err != nil {
+			return err
+		}
 	}
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {

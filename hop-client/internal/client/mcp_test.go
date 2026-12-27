@@ -837,16 +837,33 @@ func TestMCP_EndsOnASignal(t *testing.T) {
 	}
 }
 
-// The draft keeps who Claude Code was signed in as when it was tried.
+// The draft keeps who Claude Code was signed in as when it was tried. hop's
+// server is told a mark of it, beside the connector's name: another for another
+// account, and none when it is not known.
 func TestMCP_KeepsTheAccountOfTheDryRun(t *testing.T) {
 	m := newMCPTest(t, true)
-	os.WriteFile(m.s.FakeAgent, []byte(strings.Replace(mcpScript, `{"answers"`, `{"account": "maya@example.com", "answers"`, 1)), 0o600)
-	m = startMCP(t, m.f, m.s)
-	m.propose(calendarDraft)
-	if a := m.store().Resources[0].Waiting.Def.Account; a != "maya@example.com" {
-		t.Errorf("kept %q", a)
+	told := map[string]string{}
+	for i, account := range []string{"maya@example.com", "Maya@Example.com", "maya@work.example", ""} {
+		os.WriteFile(m.s.FakeAgent, []byte(strings.Replace(mcpScript, `{"answers"`, `{"account": "`+account+`", "answers"`, 1)), 0o600)
+		m = startMCP(t, m.f, m.s)
+		replaces := "Calendar"
+		if i == 0 {
+			replaces = ""
+		}
+		if text, isErr := m.propose(replacing(calendarDraft, replaces, "Find the free times.")); isErr {
+			t.Fatal(text)
+		}
+		if w := m.store().Resources[0].Waiting.Def; w.Account != account || w.Server.Name != "claude.ai Google Calendar" {
+			t.Errorf("%q: kept %q of %q", account, w.Account, w.Server.Name)
+		}
+		data, _ := json.Marshal(m.lastProposal())
+		if told[account] = m.lastProposal().Server.Name; strings.Contains(strings.ToLower(string(data)), "maya@work") || strings.Contains(string(data), `"account"`) {
+			t.Errorf("the server was told: %s", data)
+		}
 	}
-	if data, _ := json.Marshal(m.lastProposal()); strings.Contains(string(data), `"account"`) {
-		t.Errorf("the server was told: %s", data)
+	first := told["maya@example.com"]
+	if !regexp.MustCompile(`^claude\.ai Google Calendar#[0-9a-f]{8}$`).MatchString(first) || told["Maya@Example.com"] != first ||
+		told["maya@work.example"] == first || !strings.HasPrefix(told["maya@work.example"], "claude.ai Google Calendar#") || told[""] != "claude.ai Google Calendar" {
+		t.Errorf("the server was told %q", told)
 	}
 }
