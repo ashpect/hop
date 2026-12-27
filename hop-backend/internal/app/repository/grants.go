@@ -70,10 +70,11 @@ func NewGrantRepository(database *db.DB) GrantRepository {
 }
 
 // liveGrant is the live grant of a person on a resource's action that also
-// meets and, or ErrNotFound.
+// meets and, one for a time before a once grant, or ErrNotFound.
 func liveGrant(ctx context.Context, ex execer, holderID, resourceID, action, and string, args ...any) (id int64, period string, err error) {
 	err = ex.QueryRowContext(ctx,
-		`SELECT g.id, g.period FROM grants g WHERE g.holder_id = ? AND g.resource_id = ? AND g.action = ? AND `+live+and+`;`,
+		`SELECT g.id, g.period FROM grants g WHERE g.holder_id = ? AND g.resource_id = ? AND g.action = ? AND `+live+and+`
+		 ORDER BY g.period = 'once', g.id LIMIT 1;`,
 		append([]any{holderID, resourceID, action}, args...)...).Scan(&id, &period)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", ErrNotFound
@@ -92,16 +93,16 @@ func useOnce(ctx context.Context, ex execer, grantID int64) (bool, error) {
 	return n == 1, err
 }
 
-// makeGrant makes a grant, or returns the live one that appeared at the same
-// moment, with its period. The open row of the same person, resource and
-// action that is no longer live is closed first, and so is a once grant whose
-// run came back: it serves only its own request (LiveGrant), and the new one
-// must be what was allowed now. So the unique key holds one open row. MySQL's
-// LEAST with NULL is NULL, so a missing cap is left out of the end.
+// makeGrant makes a grant, or for one with a time returns the live one that
+// appeared at the same moment, with its period. The open row of the same
+// person, resource and action whose time is over is closed first, so the unique
+// key holds one. A once grant is always a row of its own, beside any other: it
+// serves only its own request (LiveGrant). MySQL's LEAST with NULL is NULL, so
+// a missing cap is left out of the end.
 func makeGrant(ctx context.Context, ex execer, g NewGrant) (int64, string, error) {
 	if _, err := ex.ExecContext(ctx,
 		`UPDATE grants g SET g.ended_at = NOW(), g.end_reason = 'ran_out'
-		 WHERE g.open_key = CONCAT(?, '/', ?, '/', ?) AND (g.period = 'once' OR NOT `+live+`);`,
+		 WHERE g.open_key = CONCAT(?, '/', ?, '/', ?) AND NOT `+live+`;`,
 		g.HolderID, g.ResourceID, g.Action); err != nil {
 		return 0, "", fmt.Errorf("make grant: close: %w", err)
 	}
@@ -123,7 +124,7 @@ func makeGrant(ctx context.Context, ex execer, g NewGrant) (int64, string, error
 		 VALUES (?, ?, ?, ?, ?, `+ends+`, ?, ?, ?);`,
 		append(append([]any{g.OwnerID, g.HolderID, g.ResourceID, g.Action, g.Period}, args...), g.MadeBy, g.RuleID, request)...)
 	if isDuplicate(err, "uniq_grants_open") {
-		id, period, err := liveGrant(ctx, ex, g.HolderID, g.ResourceID, g.Action, "")
+		id, period, err := liveGrant(ctx, ex, g.HolderID, g.ResourceID, g.Action, ` AND g.period <> 'once'`)
 		if err != nil {
 			return 0, "", fmt.Errorf("make grant: the live grant: %w", err)
 		}

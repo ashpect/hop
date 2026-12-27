@@ -275,17 +275,23 @@ func (t *RequestTx) StillAsRead(x *Resource) (bool, error) {
 
 // LiveGrant is the live grant that lets q through: its id and period, or
 // ErrNotFound. A once grant whose run came back serves only the request it
-// was given for, sent again: the owner allowed those values and no others.
+// was given for, sent again: the owner allowed those values and no others. The
+// grant's row says which resource, whatever it is called by now, so only the
+// inputs are compared, byte for byte, as Save writes them.
 func (t *RequestTx) LiveGrant(q *Request) (int64, string, error) {
+	inputs, err := json.Marshal(q.Inputs)
+	if err != nil {
+		return 0, "", err
+	}
 	return liveGrant(t.ctx, t.tx, q.AskerID, q.ResourceID, q.Action,
-		` AND (g.period <> 'once' OR EXISTS (SELECT 1 FROM requests q WHERE q.id = g.request_id AND q.same_key = ?))`, q.SameKey)
+		` AND (g.period <> 'once' OR EXISTS (SELECT 1 FROM requests q WHERE q.id = g.request_id AND CAST(q.inputs AS BINARY) = CAST(? AS BINARY)))`, string(inputs))
 }
 
 // UseOnce takes the one run of a once grant; false when it is gone.
 func (t *RequestTx) UseOnce(grantID int64) (bool, error) { return useOnce(t.ctx, t.tx, grantID) }
 
-// MakeGrant makes a grant, or returns the live one of the same person,
-// resource and action.
+// MakeGrant makes a grant, or for one with a time returns the live one of the
+// same person, resource and action.
 func (t *RequestTx) MakeGrant(g NewGrant) (int64, string, error) { return makeGrant(t.ctx, t.tx, g) }
 
 // QuestionsUsed counts the asker's questions on a resource since a moment

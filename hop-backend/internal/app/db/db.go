@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	_ "github.com/go-sql-driver/mysql"
 )
@@ -271,9 +272,11 @@ func InitDB(dsn string) (database *DB, err error) {
 
 	// grants --------
 	// One person may do one action on one resource for a time (decision 33).
-	// At most one open row per person, resource and action: open_key is NULL
-	// once something ended the grant. A grant is live while it is open, not
-	// used (once) and its ends_at, when it has one, is ahead.
+	// At most one open row for a time or forever per person, resource and
+	// action: open_key is NULL once something ended the grant, and for a once
+	// grant, which serves only its own request, so several may stand. A grant is
+	// live while it is open, not used (once) and its ends_at, when it has one, is
+	// ahead.
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS grants (
 			id BIGINT PRIMARY KEY AUTO_INCREMENT,
 			owner_id CHAR(36) NOT NULL,
@@ -289,7 +292,7 @@ func InitDB(dsn string) (database *DB, err error) {
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			ended_at TIMESTAMP NULL,
 			end_reason ENUM('ran_out','revoked','rule_revoked','deny_rule','connection_removed','gone') NULL,
-			open_key VARCHAR(140) AS (IF(ended_at IS NULL, CONCAT(holder_id, '/', resource_id, '/', action), NULL)) STORED,
+			`+openKey+`,
 			UNIQUE KEY uniq_grants_open (open_key),
 			INDEX idx_grants_owner (owner_id, ended_at),
 			INDEX idx_grants_holder (holder_id, ended_at),
@@ -298,6 +301,9 @@ func InitDB(dsn string) (database *DB, err error) {
 			FOREIGN KEY (holder_id) REFERENCES users(id),
 			FOREIGN KEY (resource_id) REFERENCES resources(id)
 		)`); err != nil {
+		return nil, err
+	}
+	if err = onceOutOfOpenKey(conn); err != nil {
 		return nil, err
 	}
 
@@ -692,6 +698,26 @@ func exactKeys(conn *sql.DB) error {
 	_, err = conn.ExecContext(context.Background(), `ALTER TABLE resources
 		MODIFY COLUMN client_key VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL,
 		MODIFY COLUMN live_key VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin AS (IF(gone_at IS NULL, CONCAT(device_id, '/', client_key), NULL)) STORED`)
+	return err
+}
+
+// openKey is the grants column that holds one open grant for a time or forever
+// per person, resource and action.
+const openKey = `open_key VARCHAR(140) AS (IF(ended_at IS NULL AND period <> 'once', CONCAT(holder_id, '/', resource_id, '/', action), NULL)) STORED`
+
+// onceOutOfOpenKey makes a grants table whose open_key held once grants too
+// leave them out. It runs once, and changes no grant.
+func onceOutOfOpenKey(conn *sql.DB) error {
+	var as string
+	err := conn.QueryRowContext(
+		context.Background(),
+		`SELECT GENERATION_EXPRESSION FROM information_schema.COLUMNS
+		 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'grants' AND COLUMN_NAME = 'open_key'`,
+	).Scan(&as)
+	if err != nil || strings.Contains(as, "period") {
+		return err
+	}
+	_, err = conn.ExecContext(context.Background(), `ALTER TABLE grants MODIFY COLUMN `+openKey)
 	return err
 }
 

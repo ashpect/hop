@@ -219,3 +219,82 @@ func TestInitDBComparesKeysExactly(t *testing.T) {
 	}
 	start() // and again, with both there
 }
+
+// A database made when a grant's open_key held once grants too: from the next
+// start on two of them may stand for one person and action, one for a time
+// still may not, and no grant changes.
+func TestInitDBLetsOnceGrantsStandSideBySide(t *testing.T) {
+	baseDSN := os.Getenv("TEST_DSN")
+	if baseDSN == "" {
+		t.Skip("TEST_DSN not set")
+	}
+	config, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminConfig := config.Clone()
+	adminConfig.DBName = ""
+	admin, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	name := fmt.Sprintf("%s_grants_%d", config.DBName, time.Now().UnixNano())
+	if _, err := admin.Exec("CREATE DATABASE `" + name + "`"); err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Exec("DROP DATABASE IF EXISTS `" + name + "`")
+	testConfig := config.Clone()
+	testConfig.DBName = name
+	start := func() *sql.DB {
+		t.Helper()
+		database, err := InitDB(testConfig.FormatDSN())
+		if err != nil {
+			t.Fatalf("InitDB: %v", err)
+		}
+		t.Cleanup(func() { database.Close() })
+		return database.Conn()
+	}
+	conn := start()
+	for _, q := range []string{
+		// The column as it was made before.
+		`ALTER TABLE grants MODIFY COLUMN open_key VARCHAR(140) AS (IF(ended_at IS NULL, CONCAT(holder_id, '/', resource_id, '/', action), NULL)) STORED`,
+		`INSERT INTO users (id, username, name, password) VALUES ('o', 'maya', 'Maya', ''), ('h', 'dev', 'Dev', '')`,
+		`INSERT INTO devices (id, owner_id, ident, name, token_hash) VALUES ('d', 'o', 'hop@maya-macbook', 'MacBook', '')`,
+		`INSERT INTO resources (id, owner_id, device_id, client_key, name, kind) VALUES ('r', 'o', 'd', 'a.md', 'a.md', 'file')`,
+	} {
+		if _, err := conn.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grant := func(action, period string) error {
+		_, err := conn.Exec(`INSERT INTO grants (owner_id, holder_id, resource_id, action, period, made_by) VALUES ('o', 'h', 'r', ?, ?, 'owner')`, action, period)
+		return err
+	}
+	if err := grant("ask", "once"); err != nil {
+		t.Fatal(err)
+	}
+	if err := grant("read", "forever"); err != nil {
+		t.Fatal(err)
+	}
+	if grant("ask", "once") == nil {
+		t.Fatal("the table from before takes both once grants, so this test proves nothing")
+	}
+	conn = start()
+	for what, err := range map[string]error{"a second once grant": grant("ask", "once"), "one for a time beside them": grant("ask", "forever")} {
+		if err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if grant("read", "span") == nil {
+		t.Error("two grants for a time stand on one action")
+	}
+	start() // and again
+	var got string
+	if err := conn.QueryRow(`SELECT GROUP_CONCAT(CONCAT_WS(' ', action, period, IFNULL(ended_at, 'open')) ORDER BY action, period + 0, id) FROM grants`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "ask once open,ask once open,ask forever open,read forever open"; got != want {
+		t.Errorf("the grants: %s, want %s", got, want)
+	}
+}
