@@ -73,6 +73,7 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	srv := &http.Server{Handler: door.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 	defer srv.Close()
+	defer door.settle()
 	defer door.stopChange() // a change of server that waits ends with hop run
 
 	return work(ctx, s, door, moved, runAgent, func(first bool) {

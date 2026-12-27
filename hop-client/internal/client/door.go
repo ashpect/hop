@@ -496,10 +496,22 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 }
 
 // toTheEnd is the context of a call that changes Claude Code: neither a page
-// that goes away nor a quit stops the CLI in the middle, since an entry that
-// is there and nobody names is never removed.
+// that goes away nor a quit (settle) stops the CLI in the middle, since an entry
+// that is there and nobody names is never removed.
 func toTheEnd(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+}
+
+// settle ends a hop that quits: what changes Claude Code now (Connect,
+// Disconnect, a sign out, a Change server) goes to its end, and nothing new
+// starts.
+//
+// ponytail: Hop.app kills hop 5 seconds after a quit, so calls of the CLI that
+// take longer than 4 seconds together are still cut off.
+func (d *Door) settle() {
+	for end := time.Now().Add(4 * time.Second); !d.agentMu.TryLock() && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // statusNow is GET /local/v1/status in hop app's state now. Each state's

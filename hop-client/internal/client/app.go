@@ -99,6 +99,7 @@ func App(ctx context.Context, s Settings, stdin io.Reader, out io.Writer) error 
 		}
 	}
 	defer unlock()
+	defer door.settle() // before another hop may start
 
 	runAgent, err := agentOf(s)
 	if err != nil {
