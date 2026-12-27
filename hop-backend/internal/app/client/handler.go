@@ -269,6 +269,9 @@ func (h *Handler) Result(w http.ResponseWriter, r *http.Request) {
 		default:
 			f.Failed = "run"
 		}
+		// A device that refused, or whose hop saw no call, says that none went
+		// out. Any other failure of a custom run, also from an older hop, may have made its call.
+		f.NoCall, f.Detail = res.NoCall || res.Reason == "refused", cut(res.Detail, 500)
 		slog.Info("a run did not complete", "request_id", reqID, "reason", res.Reason, "detail", cut(res.Detail, 500))
 	} else {
 		misfit := res.Kind != run.Gives.Kind

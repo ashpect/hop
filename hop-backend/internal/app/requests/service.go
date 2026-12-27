@@ -382,7 +382,7 @@ func (s *Service) refuse(q *repository.Request, reason, state string) Reply {
 	if err := s.reqs.Tx(func(t *repository.RequestTx) error { return t.Save(q) }); err != nil {
 		return fault("refuse", err)
 	}
-	return said(q.ID, q.State, words.Told(reason))
+	return said(q.ID, q.State, words.Told(reason, false))
 }
 
 // told tells the asker a request decided in the same call, and records it.
@@ -390,7 +390,7 @@ func (s *Service) told(q *repository.Request) Reply {
 	if _, err := s.reqs.Tell(q.ID, ""); err != nil {
 		return fault("tell", err)
 	}
-	return said(q.ID, q.State, words.Told(q.Reason))
+	return said(q.ID, q.State, words.Told(q.Reason, false))
 }
 
 // settle is steps 9 to 12 on a new request, or on a waiting one that is
@@ -418,7 +418,7 @@ func (s *Service) settle(t *repository.RequestTx, q *repository.Request, deviceI
 	}
 
 	// 10. A live grant lets it through, and no rule is read (decisions 1, 34).
-	id, period, err := t.LiveGrant(q.AskerID, q.ResourceID, q.Action)
+	id, period, err := t.LiveGrant(q)
 	switch {
 	case err == nil:
 		ok := true
@@ -542,7 +542,7 @@ func (s *Service) tell(q *repository.Request) Reply {
 	case err != nil:
 		return fault("tell", err)
 	case withheld != nil:
-		return said(q.ID, "failed", words.Told(withheld.Reason))
+		return said(q.ID, "failed", words.Told(withheld.Reason, withheld.MayHaveRun))
 	}
 	return r
 }
@@ -562,7 +562,7 @@ func (s *Service) hand(q *repository.Request) (reply Reply, withheld *repository
 			return Reply{}, nil, err
 		}
 		q.ToldAt = &h.At
-		return said(q.ID, q.State, words.Told(q.Reason)), nil, nil
+		return said(q.ID, q.State, words.Told(q.Reason, q.MayHaveRun)), nil, nil
 	}
 	if q.AskerID != q.OwnerID {
 		ok, err := s.conns.AreConnected(q.AskerID, q.OwnerID)
@@ -637,7 +637,7 @@ func (s *Service) taskOf(q *repository.Request) (*Task, error) {
 	}
 	switch {
 	case q.Reason == "taken_back":
-		t.Status, t.Message = "cancelled", words.TakenBack
+		t.Status, t.Message = "cancelled", words.Told(q.Reason, q.MayHaveRun)
 	case q.State == "waiting":
 		t.Status, t.Message, t.PollMs = "working", words.NotApprovedYet, 5000
 	case q.State == "allowed" && q.SentAt == nil:

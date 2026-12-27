@@ -41,6 +41,7 @@ const (
 	WaitingForTurn  = "Allowed. Waiting for its turn on the owner's device."
 	RunningOnDevice = "Allowed. Running on the owner's device."
 	WasTakenBack    = "The request was taken back."
+	MayHaveRun      = "It may have gone through, so check before you send it again."
 )
 
 // NewVersionSaved is the asker's result of a write (02-resources.md, open point 7).
@@ -52,8 +53,15 @@ func FileReady(name, url string) string {
 }
 
 // Told is the sentence for a request that did not go through, by its reason
-// (docs/internals.md, part 2).
-func Told(reason string) string {
+// (docs/internals.md, part 2). mayHaveRun is requests.may_have_run, a custom
+// run that may have made its call: then it never says that nothing was sent.
+func Told(reason string, mayHaveRun bool) string {
+	if mayHaveRun {
+		switch reason {
+		case "run", "timeout", "taken_back":
+			return strings.TrimSuffix(Told(reason, false), " Nothing was sent.") + " " + MayHaveRun
+		}
+	}
 	switch reason {
 	case "screen":
 		return QuestionRefused

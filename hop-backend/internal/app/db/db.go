@@ -345,6 +345,14 @@ func InitDB(dsn string) (database *DB, err error) {
 		)`); err != nil {
 		return nil, err
 	}
+	// Of a run its device took: may_have_run, a custom action's call may have
+	// gone out; gives, what the action gave when it was sent, whatever it
+	// becomes; detail, the device's own reason for a failure, for the owner.
+	for _, c := range [][2]string{{"may_have_run", "TINYINT(1) NOT NULL DEFAULT 0"}, {"gives", "TEXT NULL"}, {"detail", "VARCHAR(500) NULL"}} {
+		if err = ensureColumn(conn, "requests", c[0], c[1]); err != nil {
+			return nil, err
+		}
+	}
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS result_files (
 			request_id CHAR(36) PRIMARY KEY,
 			name VARCHAR(255) NOT NULL,

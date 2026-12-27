@@ -84,8 +84,19 @@ func TestTold(t *testing.T) {
 		"not_delivered": "The result was not picked up within 24 hours.",
 		"no such":       "Denied by the owner.",
 	} {
-		if got := Told(reason); got != want {
+		if got := Told(reason, false); got != want {
 			t.Errorf("%s: %q, want %q", reason, got, want)
+		}
+	}
+	// A custom run that may have made its call never says that nothing happened.
+	for reason, want := range map[string]string{
+		"run":           "The request could not be completed. It may have gone through, so check before you send it again.",
+		"timeout":       "The request ran out of time on the owner's device. It may have gone through, so check before you send it again.",
+		"taken_back":    "Taken back by the asker. It may have gone through, so check before you send it again.",
+		"not_delivered": NotPickedUp,
+	} {
+		if got := Told(reason, true); got != want {
+			t.Errorf("%s, may have run: %q, want %q", reason, got, want)
 		}
 	}
 }

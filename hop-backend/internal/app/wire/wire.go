@@ -231,7 +231,8 @@ type Result struct {
 	DataBase64 string            `json:"data_base64,omitempty"` // file: at most 50 MB once decoded
 	Fields     map[string]string `json:"fields,omitempty"`      // fields
 	Reason     string            `json:"reason,omitempty"`      // failed: halted | refused | timeout | run_failed
-	Detail     string            `json:"detail,omitempty"`      // failed: for the owner's log, at most 500 characters
+	Detail     string            `json:"detail,omitempty"`      // failed: why, for the owner, at most 500 characters
+	NoCall     bool              `json:"no_call,omitempty"`     // failed, custom: no call went out; left out, it may have
 }
 
 // OffersArgs is the input of the MCP tool hop_offers.

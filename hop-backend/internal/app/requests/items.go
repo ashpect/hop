@@ -125,6 +125,8 @@ type Item struct {
 	Budget        int            `json:"budget"`
 	Result        any            `json:"result"`
 	Told          *string        `json:"told"`
+	MayHaveRun    bool           `json:"may_have_run"` // a custom run whose call may have gone out
+	Detail        *string        `json:"detail"`       // in only: the device's reason for a failed run
 	Line          words.Sentence `json:"line"`
 	CreatedAt     string         `json:"created_at"`
 	DecidedAt     *string        `json:"decided_at"`
@@ -181,11 +183,12 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		Resource: Ref{Name: it.ResourceName}, Action: it.Action, ActPhrase: words.ActPhrase(it.Action),
 		Inputs: it.Inputs, Period: it.Period, PeriodSeconds: secondsOf(it.Period, it.Seconds),
 		TimeWords: words.TimeWords(it.Period, it.Seconds), State: it.State, Budget: budget,
-		Line:      words.Line(side, it.State, it.Basis, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds),
-		CreatedAt: Stamp(it.CreatedAt), DecidedAt: StampOf(it.DecidedAt), DoneAt: StampOf(it.DoneAt)}
+		MayHaveRun: it.MayHaveRun,
+		Line:       words.Line(side, it.State, it.Basis, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds),
+		CreatedAt:  Stamp(it.CreatedAt), DecidedAt: StampOf(it.DecidedAt), DoneAt: StampOf(it.DoneAt)}
 	if side == "in" {
 		out.Resource.ID = optional(it.ResourceID)
-		out.Reason, out.Basis, out.QuestionNo = optional(it.Reason), optional(it.Basis), optional(it.QuestionNo)
+		out.Reason, out.Basis, out.QuestionNo, out.Detail = optional(it.Reason), optional(it.Basis), optional(it.QuestionNo), optional(it.Detail)
 		if it.DeviceID != "" {
 			out.Device = &IDName{it.DeviceID, it.DeviceName}
 		}
@@ -198,7 +201,7 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		}
 	}
 	if it.State == "denied" || it.State == "failed" || (it.State == "ran" && it.Reason != "") {
-		told := words.Told(it.Reason)
+		told := words.Told(it.Reason, it.MayHaveRun && !(side == "in" && it.State == "ran"))
 		out.Told = &told
 	}
 	switch {
@@ -209,8 +212,8 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		out.Line = words.Line(side, "failed", it.Basis, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds)
 	case it.State == "ran" && (side == "in" || it.ToldAt != nil):
 		// The asker sees a result only once their agent was handed it, so a
-		// take back or the fetch limit gives a once run back for an answer
-		// nobody read.
+		// take back or the fetch limit gives a once run of a file back for an
+		// answer nobody read.
 		out.Result = resultOf(&it.Request)
 	}
 	return out

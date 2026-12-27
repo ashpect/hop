@@ -621,6 +621,7 @@ func TestD34_TakeBackGivesTheOnceRunBack(t *testing.T) {
 	check(t, "the device gets nothing", len(work.Runs), 0)
 
 	taken := w.taskOf("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "Taken?"})
+	w.decide(w.as("maya"), taken, "allow") // the run that came back is for the first question only
 	run := w.claim(w.mac)
 	polled := make(chan wire.Work, 1)
 	go func() {
@@ -892,6 +893,7 @@ func TestRunLimitEndsAsRanOutOfTime(t *testing.T) {
 	check(t, "told", []any{text, out["state"]}, []any{ranOutOfTime, "failed"})
 
 	again := w.taskOf("priya", "maya", "client-notes.md", "ask", map[string]any{"question": "Slower?"})
+	w.decide(w.as("maya"), again, "allow")
 	w.claim(w.mac)
 	w.post(w.mac, again, wire.Result{Outcome: "failed", Reason: "timeout", Detail: "The run took more than 119 seconds."})
 	check(t, "the device's own limit", []any{w.row(again), w.onceRun(again)}, []any{"failed timeout untold 2", "back"})

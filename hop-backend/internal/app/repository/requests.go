@@ -41,7 +41,9 @@ type Request struct {
 	QuestionNo                  int
 	ResultKind, ResultText      string
 	ResultName                  string
-	Told                        bool // insert with told_at set: the asker is told in the same call
+	MayHaveRun                  bool   // a custom run its device took: its call may have gone out
+	Detail                      string // the device's own reason for a failed run, for the owner
+	Told                        bool   // insert with told_at set: the asker is told in the same call
 	ToldAt, DecidedAt           *time.Time
 	SentAt, DoneAt              *time.Time
 	CreatedAt                   time.Time
@@ -109,6 +111,8 @@ type Run struct {
 // Finished is what a device hands in for a run.
 type Finished struct {
 	Failed     string // "" for ran; unreachable, timeout or run when it did not run
+	NoCall     bool   // failed: the device says that no call went out
+	Detail     string // failed: the device's reason
 	Kind       string // text | fields | version | file
 	Text, Name string
 	Data       []byte
@@ -191,7 +195,7 @@ const requestColumns = `r.id, r.asker_id, r.owner_id, r.agent, COALESCE(r.resour
 	COALESCE(r.rule_id, 0), COALESCE(r.grant_id, 0), COALESCE(r.device_id, ''), COALESCE(r.question_no, 0),
 	COALESCE(r.result_kind, ''), COALESCE(r.result_text, ''), COALESCE(r.result_name, ''),
 	UNIX_TIMESTAMP(r.told_at), UNIX_TIMESTAMP(r.created_at), UNIX_TIMESTAMP(r.decided_at),
-	UNIX_TIMESTAMP(r.sent_at), UNIX_TIMESTAMP(r.done_at)`
+	UNIX_TIMESTAMP(r.sent_at), UNIX_TIMESTAMP(r.done_at), r.may_have_run, COALESCE(r.detail, '')`
 
 func scanRequest(s scanner, extra ...any) (*Request, error) {
 	var q Request
@@ -202,7 +206,7 @@ func scanRequest(s scanner, extra ...any) (*Request, error) {
 		&inputs, &q.SameKey, &q.Period, &q.Seconds, &q.State, &q.Reason, &q.Basis,
 		&q.RuleID, &q.GrantID, &q.DeviceID, &q.QuestionNo,
 		&q.ResultKind, &q.ResultText, &q.ResultName,
-		&told, &created, &decided, &sent, &done}
+		&told, &created, &decided, &sent, &done, &q.MayHaveRun, &q.Detail}
 	if err := s.Scan(append(dest, extra...)...); err != nil {
 		return nil, err
 	}
@@ -253,10 +257,12 @@ func (r *requestRepository) Tx(f func(t *RequestTx) error) error {
 	})
 }
 
-// LiveGrant is the person's live grant on a resource's action: its id and
-// period, or ErrNotFound.
-func (t *RequestTx) LiveGrant(holderID, resourceID, action string) (int64, string, error) {
-	return liveGrant(t.ctx, t.tx, holderID, resourceID, action)
+// LiveGrant is the live grant that lets q through: its id and period, or
+// ErrNotFound. A once grant whose run came back serves only the request it
+// was given for, sent again: the owner allowed those values and no others.
+func (t *RequestTx) LiveGrant(q *Request) (int64, string, error) {
+	return liveGrant(t.ctx, t.tx, q.AskerID, q.ResourceID, q.Action,
+		` AND (g.period <> 'once' OR EXISTS (SELECT 1 FROM requests q WHERE q.id = g.request_id AND q.same_key = ?))`, q.SameKey)
 }
 
 // UseOnce takes the one run of a once grant; false when it is gone.
@@ -452,7 +458,7 @@ func (r *requestRepository) TakeBack(id string) (string, error) {
 			steps = []string{`UPDATE requests SET state = 'failed', reason = 'taken_back', decided_at = NOW(), done_at = NOW(), told_at = NOW()
 				WHERE id = ? AND state = 'waiting';`}
 		case state == "allowed":
-			steps = []string{`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+			steps = []string{`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND NOT r.may_have_run
 				SET r.state = 'failed', r.reason = 'taken_back', r.done_at = NOW(), r.told_at = NOW(),
 				    r.question_no = IF(r.sent_at IS NULL, NULL, r.question_no), g.used_at = NULL
 				WHERE r.id = ? AND r.state = 'allowed';`}
@@ -461,7 +467,7 @@ func (r *requestRepository) TakeBack(id string) (string, error) {
 			}
 		case state == "ran" && !told:
 			// The result stays for the owner's Activity; the asker never gets it.
-			steps = []string{`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND r.result_kind <> 'version'
+			steps = []string{`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND r.result_kind <> 'version' AND NOT r.may_have_run
 				SET r.reason = 'taken_back', r.told_at = NOW(), g.used_at = NULL
 				WHERE r.id = ? AND r.state = 'ran' AND r.told_at IS NULL;`,
 				`DELETE FROM result_files WHERE request_id = ?;`}
@@ -690,6 +696,7 @@ func (r *requestRepository) Claim(deviceID string, max int) ([]wire.Run, error) 
 			return fmt.Errorf("repository.RequestRepository.Claim: %w", err)
 		}
 		defer rows.Close()
+		custom := map[string]string{} // what each custom run gives, by request id
 		for rows.Next() {
 			var run wire.Run
 			var needs, gives, inputs string
@@ -708,9 +715,23 @@ func (r *requestRepository) Claim(deviceID string, max int) ([]wire.Run, error) 
 				return err
 			}
 			run.Deadline = fromUnix(deadline).Format(time.RFC3339)
+			if run.Resource.Kind == "custom" {
+				custom[run.RequestID] = gives
+			}
 			runs = append(runs, run)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		// From now on its call may go out, and its result is checked against
+		// what the action gives now, not after a change.
+		for id, gives := range custom {
+			if _, err := tx.ExecContext(ctx, `UPDATE requests SET may_have_run = 1, gives = ? WHERE id = ?;`, gives, id); err != nil {
+				return fmt.Errorf("repository.RequestRepository.Claim: %w", err)
+			}
+		}
+		return nil
 	})
 	return runs, err
 }
@@ -719,7 +740,7 @@ func (r *requestRepository) RunOn(deviceID, id string) (*Run, error) {
 	var run Run
 	var gives string
 	err := r.conn.QueryRowContext(context.Background(),
-		`SELECT r.id, r.state, r.action, COALESCE(a.gives, '{}') FROM requests r
+		`SELECT r.id, r.state, r.action, COALESCE(r.gives, a.gives, '{}') FROM requests r
 		 LEFT JOIN actions a ON a.resource_id = r.resource_id AND a.name = r.action
 		 WHERE r.id = ? AND r.device_id = ? AND r.sent_at IS NOT NULL;`, id, deviceID).Scan(&run.ID, &run.State, &run.Action, &gives)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -743,15 +764,16 @@ func (r *requestRepository) Finish(id string, f Finished) error {
 			// Halted on the device: nothing ran, as when it was never sent.
 			res, err = tx.ExecContext(ctx,
 				`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
-				 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), r.question_no = NULL, g.used_at = NULL
-				 WHERE r.id = ? AND r.state = 'allowed';`, id)
+				 SET r.state = 'failed', r.reason = 'unreachable', r.detail = ?, r.done_at = NOW(), r.question_no = NULL, r.may_have_run = 0, g.used_at = NULL
+				 WHERE r.id = ? AND r.state = 'allowed';`, nullStr(f.Detail), id)
 		case f.Failed != "":
 			// Nothing went back and nothing was saved: a once grant gets its run
-			// back, and a question counts, since the device took it.
+			// back, unless a call may have gone out. A question counts, since the
+			// device took it.
 			res, err = tx.ExecContext(ctx,
-				`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
-				 SET r.state = 'failed', r.reason = ?, r.done_at = NOW(), g.used_at = NULL
-				 WHERE r.id = ? AND r.state = 'allowed';`, f.Failed, id)
+				`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND (? OR NOT r.may_have_run)
+				 SET r.state = 'failed', r.reason = ?, r.detail = ?, r.done_at = NOW(), r.may_have_run = r.may_have_run AND NOT ?, g.used_at = NULL
+				 WHERE r.id = ? AND r.state = 'allowed';`, f.NoCall, f.Failed, nullStr(f.Detail), f.NoCall, id)
 		default:
 			res, err = tx.ExecContext(ctx,
 				`UPDATE requests SET state = 'ran', result_kind = ?, result_text = ?, result_name = ?, done_at = NOW()
@@ -804,13 +826,13 @@ func (r *requestRepository) Sweep(deviceGone bool) (map[string]int64, error) {
 		// Not reachable: Answer requests off does not stop a run already taken.
 		{"device gone", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
 			SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), g.used_at = NULL
-			WHERE r.state = 'allowed' AND r.sent_at IS NOT NULL
+			WHERE r.state = 'allowed' AND r.sent_at IS NOT NULL AND NOT r.may_have_run
 			  AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id
 			                  AND d.last_seen IS NOT NULL AND d.last_seen > NOW() - INTERVAL 60 SECOND);`},
-		{"run time", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+		{"run time", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND NOT r.may_have_run
 			SET r.state = 'failed', r.reason = 'timeout', r.done_at = NOW(), g.used_at = NULL
 			WHERE r.state = 'allowed' AND r.sent_at < NOW() - INTERVAL 150 SECOND;`},
-		{"fetch limit", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND r.result_kind <> 'version'
+		{"fetch limit", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND r.result_kind <> 'version' AND NOT r.may_have_run
 			SET r.reason = 'not_delivered', r.told_at = NOW(), g.used_at = NULL
 			WHERE r.state = 'ran' AND r.told_at IS NULL AND r.done_at < NOW() - INTERVAL 24 HOUR;`},
 		{"fetch limit files", `DELETE f FROM result_files f JOIN requests r ON r.id = f.request_id
