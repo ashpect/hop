@@ -883,6 +883,26 @@ type LiveAction struct {
 	Tool       string   `json:"tool"`
 	OtherTools []string `json:"other_tools"`
 	Answer     string   `json:"answer,omitempty"` // which of hop's answers writes the one field, in place of the model
+	Was        []string `json:"was,omitempty"`    // the earlier proposals in which it made this same call
+}
+
+// follow notes in l, approved now, which actions make the call they made in
+// was. Until this device has registered l, which waits while its list cannot be
+// sent, the server goes on naming the proposal of was: such an action runs all
+// the same, with its new words. It is never looser than the server's own word on
+// what is another call.
+func (l *Live) follow(was Live) {
+	call := func(a DraftAction) DraftAction {
+		a.Does, a.Prompt, a.Changes, a.Effect, a.Fields = "", "", false, "", nil
+		return a
+	}
+	for i := range l.Actions {
+		is, now, _ := l.action(l.Actions[i].Name)
+		had, before, ok := was.action(l.Actions[i].Name)
+		if ok && l.Server == was.Server && !l.another(was.Account) && now.Tool == before.Tool && sameShape(call(is), call(had)) {
+			l.Actions[i].Was = append(slices.Clone(before.Was), was.ProposalID)
+		}
+	}
 }
 
 // Waiting is a draft that waits for the owner.
@@ -1161,6 +1181,9 @@ func (c *Customs) Answers(ctx context.Context) {
 				st.Denied = append(st.Denied, denied{w.Def.Draft.Name, w.Kind, time.Now().UTC().Format(time.RFC3339)})
 			}
 			if e.Waiting = left; approved != nil {
+				if e.Live != nil {
+					approved.Def.follow(*e.Live)
+				}
 				e.Live, e.Name = &approved.Def, approved.Def.Draft.Name
 				slog.Info("a custom resource is approved", "name", e.Name)
 			} else if e.Live == nil && left != nil { // a waiting add goes by its name

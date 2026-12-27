@@ -771,6 +771,54 @@ func TestWatcher_FolderMissingTheRestGoesOn(t *testing.T) {
 	}
 }
 
+// A change is approved while this device can send no list, so the server goes on
+// naming what it holds: an action that makes the same call runs with its new
+// words, one that makes another call waits.
+func TestCustomRun_AnApprovedChangeBeforeItIsRegistered(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(l *Live)
+		runs bool
+	}{
+		"the prompt":           {func(l *Live) {}, true},
+		"the words":            {func(l *Live) { l.Draft.Actions[0].Does, l.Draft.Name = "Finds a time.", "Diary" }, true},
+		"the arguments":        {func(l *Live) { l.Draft.Actions[0].Arguments = json.RawMessage(`{"a": "{day}{length}"}`) }, false},
+		"a limit":              {func(l *Live) { l.Draft.Actions[0].Params[0].DaysAhead = ptr(3) }, false},
+		"the tool":             {func(l *Live) { l.Actions[0].Tool = "mcp__claude_ai_Google_Calendar__list_events" }, false},
+		"the server":           {func(l *Live) { l.Server.Name = "claude.ai Google (Calendar)" }, false},
+		"the account":          {func(l *Live) { l.Account = "maya@work.example" }, false},
+		"an account not known": {func(l *Live) { l.Account = "" }, true},
+		"the fields":           {func(l *Live) { l.Draft.Actions[0].Fields = []wire.Field{{Name: "times", About: "times"}} }, false}, // the server would not take them yet
+	} {
+		cs := newCustomSetup(t, scopedScript)
+		cs.c.update(func(st *customStore) { st.Resources[0].Live.Account = "maya@example.com" })
+		folder := hopFolder(t)
+		w := watcherWith(cs.f, folder, cs.c)
+		os.Rename(folder, folder+"-away") // hop started without it
+		lists := cs.f.syncCount()
+		for _, id := range []string{"p-2", "p-3"} { // two changes, one after the other
+			next := liveOf(t, calendarDraft, id)
+			next.Account, next.Draft.Actions[0].Prompt = "maya@example.com", "Version "+id
+			if id == "p-3" {
+				c.edit(&next)
+			}
+			cs.c.update(func(st *customStore) {
+				st.Resources[0].Waiting = &Waiting{ProposalID: id, Kind: "change", SentAt: time.Now().UTC().Format(time.RFC3339), Def: next}
+			})
+			cs.f.set(func() { cs.f.proposals[id] = "approved" })
+			w.Once(context.Background())
+		}
+		run := customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"})
+		run.Resource.Proposal = "p-cal"
+		res := cs.r.Handle(context.Background(), true, run)
+		if live, _ := cs.c.Live(".custom-cal"); live.ProposalID != "p-3" || cs.f.syncCount() != lists {
+			t.Fatalf("%s: live %s, %d lists sent", name, live.ProposalID, cs.f.syncCount()-lists)
+		}
+		if (res.Outcome == "ran") != c.runs || !c.runs && !strings.Contains(res.Detail, "is not the one the server holds yet") || c.runs && cs.spy.jobs[0].Prompt != "Version p-3" {
+			t.Errorf("%s: %+v", name, res)
+		}
+	}
+}
+
 // Two drafts reach the server in the wrong order: the older one took the place
 // of the newer, and the owner approves it.
 func TestCustoms_TwoDraftsInTheWrongOrder(t *testing.T) {
