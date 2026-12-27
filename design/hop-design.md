@@ -765,12 +765,14 @@ Decisions and reasons:
   it does in professional tech language, not the prompt even." An owner who wants it opens it (5.13).
 - The x beside the button took the place of "No thanks". It is small and easy to hit, so the card
   offers "Undo" for a moment, as Revoke does.
+- Only what Claude Code has connected is suggested: that is the point of looking (2026-12-27). An app
+  it does not have has no card. With none at all, one line says where to connect one.
 - "Suggest actions" waits for a click. It uses the owner's own Claude plan, once for each app.
 - Drawn and dropped: an "Import resources" screen of its own, with "Something else?" at the end for
   the custom resource.
 
 States the canvas does not show, built from the earlier drawings: looking for the apps, Claude Code not connected
-to hop, Claude Code did not answer, an app that is not connected, a card that could not be set up,
+to hop, Claude Code did not answer, no app connected at all, a card that could not be set up,
 a card that waits on Home, no address known for the calendar, and the website, which cannot see the
 apps of a Mac.
 

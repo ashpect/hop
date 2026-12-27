@@ -26,7 +26,6 @@ describe("an app of Claude Code", () => {
     expect(as("looking")).toMatchObject({ state: "looking", sub: "Your Claude Code is looking at what fits" });
     expect(as("adding")).toMatchObject({ state: "adding", sub: "About half a minute. You can leave this page." });
     expect(as("waiting")).toMatchObject({ state: "waits", sub: "It waits on Home." });
-    expect(as("not_connected")).toMatchObject({ state: "missing" });
   });
   it("a problem stands in place of where the card comes from", () => {
     const problem = "hop could not set up Google Calendar. Check that it is connected in Claude Code, then try again.";

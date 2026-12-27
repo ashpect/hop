@@ -4,7 +4,6 @@
 // markup has no clicks (as in Pressed.test.tsx): the pill buttons keep their
 // onClick by their words.
 import type { ReactElement, ReactNode } from "react";
-import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { makeWorld } from "../api/fixtures";
@@ -98,7 +97,7 @@ describe("the page", () => {
   it("asks the apps again every 2 seconds only while one is added or looked at", () => {
     expect(appsEvery(undefined)).toBe(false);
     expect(appsEvery({ integrations: apps })).toBe(false);
-    for (const state of ["failed", "waiting", "added", "not_connected"] as const) expect(appsEvery({ integrations: app("slack", { state }) })).toBe(false);
+    for (const state of ["failed", "waiting", "added"] as const) expect(appsEvery({ integrations: app("slack", { state }) })).toBe(false);
     for (const state of ["adding", "looking"] as const) expect(appsEvery({ integrations: app("slack", { state }) })).toBe(2000);
   });
 });
@@ -147,10 +146,10 @@ describe("a card of Import", () => {
       expect(card("Google Drive", { apps: app("google-drive", { state, problem, resource_id: "res-drive" }) }).html)
         .toContain(`<span role="alert" class="amber">${problem} <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Open claude.ai</a></span>`);
   });
-  it("one Claude Code does not have: where to connect it, and Look again", () => {
-    const { words, html } = card("Google Drive", { apps: app("google-drive", { state: "not_connected" }) });
-    expect(words).toBe("D Google Drive Connect it at claude.ai , then look again. Look again What it does");
-    expect(html).toContain('<a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">claude.ai</a>');
+  it("no app connected: where to connect one", () => {
+    const { words, html } = page({ apps: [] });
+    expect(words).toContain("Claude Code has no apps connected. Connect one at claude.ai, such as Google Calendar. It shows here when you come back. Open claude.ai Custom");
+    expect(html).toContain('href="https://claude.ai/customize/connectors"');
   });
   it("one that waits: See it on Home", () => {
     const { words, html } = card("Google Drive", { apps: app("google-drive", { state: "waiting" }) });
@@ -181,13 +180,6 @@ describe("what a card sends", () => {
     expect(html).not.toContain("Your calendar");
     pressed.on.get("Add 1 action of Google Calendar")!();
     expect(add).toHaveBeenCalledWith("google-calendar", ["read event titles"], "maya@example.com");
-  });
-  it("Look again looks, and a look that fails is not taken for one that found nothing", async () => {
-    const look = vi.spyOn(QueryClient.prototype, "refetchQueries");
-    vi.spyOn(api, "integrations").mockRejectedValue(new ApiError("Claude Code could not list its connectors.", 502));
-    page({ apps: app("google-drive", { state: "not_connected" }) });
-    pressed.on.get("Look again for Google Drive")!();
-    await expect(look.mock.results[0].value).rejects.toThrow("Claude Code could not list its connectors.");
   });
   it("Add with an empty field sends nothing", () => {
     const add = vi.spyOn(api, "addIntegration").mockResolvedValue({ status: "adding" });

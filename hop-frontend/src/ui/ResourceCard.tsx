@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorText } from "../api/http";
-import { ADDING, LOOKING, addWords, cardNow, type Card } from "../lib/card";
+import { ADDING, CONNECTORS, LOOKING, addWords, cardNow, type Card } from "../lib/card";
 import { flips, setBox, useBox } from "../lib/claudeBox";
 import { useFocusKept } from "../lib/useFocusKept";
 import { changeAbout, changeText, upperFirst } from "../lib/words";
@@ -17,10 +17,7 @@ import { Icon, Thing } from "./marks";
 import { MainButton, SecondButton } from "./parts";
 import { Words } from "./Sentence";
 
-/** where the owner connects an app of Claude Code */
-const CONNECTORS = "https://claude.ai/customize/connectors";
-
-export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest, onStop, onLook }: {
+export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest, onStop }: {
   c: Card;
   box: string; // whose text box it has (lib/claudeBox.ts), which keeps the chips the owner flipped too
   draft: string; // on what: the proposal, or the app
@@ -29,14 +26,13 @@ export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest
   onUndo?: () => void;
   onSuggest?: () => Promise<unknown>;
   onStop?: () => Promise<unknown>;
-  onLook?: () => Promise<unknown>;
 }) {
   const qc = useQueryClient();
   const b = useBox(box);
   const uid = useId();
   const [typed, setTyped] = useState<string | null>(null);
   const [said, setSaid] = useState(""); // why the last press did nothing
-  const [doing, setDoing] = useState<"" | "adding" | "looking" | "again">(""); // a press on its way
+  const [doing, setDoing] = useState<"" | "adding" | "looking" | "stop">(""); // a press on its way
   const [opened, setOpened] = useState<boolean | null>(null);
   const [prompts, setPrompts] = useState<string[]>([]); // the actions whose prompt is open
   const [undone, setUndone] = useState(false); // the x takes the focus only back from Undo
@@ -50,12 +46,12 @@ export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest
   const pick = state === "pick";
   const sub = doing === "adding" ? ADDING : doing === "looking" ? LOOKING : c.sub;
 
-  const press = async (what: "adding" | "looking" | "again", go?: () => Promise<unknown>) => {
+  const press = async (what: "adding" | "looking" | "stop", go?: () => Promise<unknown>) => {
     setSaid("");
     setDoing(what);
     try {
       await go?.();
-      if (what !== "again") setBox(qc, box, { own: {} }); // the next actions here start anew
+      if (what !== "stop") setBox(qc, box, { own: {} }); // the next actions here start anew
     } catch (e) {
       setSaid(errorText(e));
     }
@@ -96,7 +92,6 @@ export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest
         <div className="acard-who">
           <strong>{c.name}</strong>
           {c.problem && !doing ? <span role="alert" className="amber"><Words text={c.sub} />{c.sub.includes("claude.ai") && <> <a href={CONNECTORS} target="_blank" rel="noreferrer">Open claude.ai</a></>}</span>
-            : state === "missing" ? <span>Connect it at <a href={CONNECTORS} target="_blank" rel="noreferrer">claude.ai</a>, then look again.</span>
             : <span><Words text={sub} /></span>}
         </div>
         {state === "unknown" && <SecondButton data-focus aria-label={`Suggest actions for ${c.name}`} onClick={() => void press("looking", onSuggest)}>Suggest actions</SecondButton>}
@@ -112,18 +107,17 @@ export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest
         )}
         {/* always there, so that each state is said once */}
         <span role="status" className={state === "added" ? "added" : "meta"}>
-          {state === "adding" ? "Setting up…" : state === "looking" ? "Looking…" : doing === "again" ? "Looking again…"
+          {state === "adding" ? "Setting up…" : state === "looking" ? "Looking…"
             : state === "added" ? <><span aria-hidden="true" className="dot" />Added</> : ""}
         </span>
-        {state === "looking" && onStop && !doing && <button type="button" data-focus className="btn-quiet" onClick={() => void press("again", onStop)}>Stop</button>}
-        {state === "missing" && doing !== "again" && <SecondButton data-focus aria-label={`Look again for ${c.name}`} onClick={() => void press("again", onLook)}>Look again</SecondButton>}
+        {state === "looking" && onStop && !doing && <button type="button" data-focus className="btn-quiet" onClick={() => void press("stop", onStop)}>Stop</button>}
         {state === "waits" && <Link className="link" to="/?waiting=agents">See it on Home</Link>}
         {state === "added" && c.open && <Link className="link" aria-label={`Open ${c.name}`} to={c.open}>Open</Link>}
       </div>
 
       {said && !(pick && asks) && <div role="alert" className="acard-in amber"><Words text={said} /></div>}
 
-      {(pick || ((state === "missing" || state === "answered") && c.actions.length > 0)) && (
+      {(pick || (state === "answered" && c.actions.length > 0)) && (
         <div className="acard-in">
           {pick && c.notes?.map((n) => <p key={n} className="note"><Words text={n} /></p>)}
           {pick && (

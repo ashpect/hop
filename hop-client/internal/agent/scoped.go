@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -95,11 +96,13 @@ func (c *Claude) ScopedCommand(ctx context.Context, j CustomJob) (*exec.Cmd, err
 	default:
 		return nil, fmt.Errorf("agent.Claude.ScopedCommand: no mode %q", j.Mode)
 	}
-	wait := "30000"
-	if j.Mode == "list" { // every connector connects: one that hangs must not hold up the rest for long
-		wait = "20000"
+	wait, env := "30000", c.env(Job{Tmp: j.Tmp})
+	if j.Mode == "list" {
+		wait = "20000" // every connector connects: one that hangs must not hold up the rest for long
+		// With this Claude Code calls an app connected that nobody signed in to at claude.ai.
+		env = slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=") })
 	}
-	env := append(c.env(Job{Tmp: j.Tmp}), "MCP_CONNECTION_NONBLOCKING=0", "MCP_CONNECT_TIMEOUT_MS="+wait)
+	env = append(env, "MCP_CONNECTION_NONBLOCKING=0", "MCP_CONNECT_TIMEOUT_MS="+wait)
 	name := bin
 	if c.Sandbox {
 		sb := sandboxArgs(lookup(env, "HOME"), filepath.Dir(bin), j.Dir, j.Tmp, env)

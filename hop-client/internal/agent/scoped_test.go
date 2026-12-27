@@ -53,6 +53,10 @@ func TestScopedCommand_Shapes(t *testing.T) {
 				t.Errorf("the environment lacks %s: %v", want, env)
 			}
 		}
+		// left out of a listing: with it an app nobody signed in to reads as connected
+		if quiet := slices.Contains(env, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"); quiet != (wait == "30000") {
+			t.Errorf("wait %s: %v", wait, env)
+		}
 		for _, kv := range env {
 			if strings.HasPrefix(kv, "SSH_AUTH_SOCK") {
 				t.Errorf("%s reached the run", kv)

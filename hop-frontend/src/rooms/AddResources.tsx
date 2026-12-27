@@ -11,7 +11,7 @@ import { api } from "../api";
 import { ApiError, errorText } from "../api/http";
 import type { Integration, ProposalCard } from "../api/types";
 import { approve, reject, undoReject, useApproved, useLeaving, useRejected } from "../lib/answered";
-import { fromApp, fromProposal, isOfApp, proposedBy } from "../lib/card";
+import { CONNECTORS, fromApp, fromProposal, isOfApp, proposedBy } from "../lib/card";
 import { CUSTOM, appBox, proposalBox, useBox } from "../lib/claudeBox";
 import { hasDoor, useMode } from "../lib/mode";
 import { useApps, useDevices, useLocal, useProposal, useResources, useWaiting } from "../lib/queries";
@@ -40,8 +40,7 @@ function AppCard({ i }: { i: Integration }) {
     <ResourceCard c={fromApp(i, r)} box={appBox(i.name)} draft={i.id}
       onAdd={(on, value) => then(api.addIntegration(i.id, on, value))}
       onSuggest={() => then(api.suggestActions(i.id))}
-      onStop={() => then(api.stopSuggesting(i.id))}
-      onLook={() => qc.refetchQueries({ queryKey: ["apps"] }, { throwOnError: true })} />
+      onStop={() => then(api.stopSuggesting(i.id))} />
   );
 }
 
@@ -119,6 +118,11 @@ export function AddResources() {
         {show === "failed" && (
           <Note title={apps.error instanceof ApiError && apps.error.status === 502 ? "Claude Code did not answer." : errorText(apps.error)} line="Nothing was changed.">
             <MainButton onClick={() => void apps.refetch()}>Try again</MainButton>
+          </Note>
+        )}
+        {show === "apps" && list.length === 0 && (
+          <Note title="Claude Code has no apps connected." line="Connect one at claude.ai, such as Google Calendar. It shows here when you come back.">
+            <a className="btn btn-main" href={CONNECTORS} target="_blank" rel="noreferrer">Open claude.ai</a>
           </Note>
         )}
         {/* an app hop is adding has a proposal of its own for a moment: that is not one to answer */}

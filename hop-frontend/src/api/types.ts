@@ -254,7 +254,6 @@ export interface UpdateStart { started: boolean; message?: string }
 // GET /local/v1/integrations: the apps Claude Code has connected on this Mac,
 // hop's own two first, and how each stands here.
 export type IntegrationState =
-  | "not_connected" // hop's own only: Claude Code does not have it
   | "unknown"       // nothing is ready for it: "Suggest actions"
   | "looking" | "offer" | "adding" | "failed" | "waiting" | "added";
 export interface IntegrationAction extends ActionDraft {
@@ -267,7 +266,7 @@ export interface Integration {
   by?: "hop" | "claude"; // who wrote the actions
   problem?: string;      // one sentence for the owner
   field?: IntegrationField;
-  actions?: IntegrationAction[]; // in offer, failed and not_connected
+  actions?: IntegrationAction[]; // in offer and failed
   resource_id?: string;  // added: the server's id of the resource, once known
 }
 export interface IntegrationsResponse { integrations: Integration[] }

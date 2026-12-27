@@ -64,8 +64,7 @@ func (it *integrationTest) list(t *testing.T) map[string]localIntegration {
 	var out struct {
 		Integrations []localIntegration `json:"integrations"`
 	}
-	if err := json.Unmarshal([]byte(body), &out); code != 200 || err != nil || len(out.Integrations) < 2 ||
-		out.Integrations[0].ID != "google-calendar" || out.Integrations[1].ID != "google-drive" {
+	if err := json.Unmarshal([]byte(body), &out); code != 200 || err != nil || out.Integrations == nil {
 		t.Fatalf("integrations: %d %s", code, body)
 	}
 	m := map[string]localIntegration{}
@@ -295,7 +294,7 @@ func TestPickedAtFirst(t *testing.T) {
 func TestIntegration_OneClick(t *testing.T) {
 	it := newIntegrationTest(t, `, "custom": [{"when": "find a free slot", "sleep_seconds": 0.3, "other_tools": ["create_event"]}]`)
 	got := it.list(t)
-	cal, drive := got["google-calendar"], got["google-drive"]
+	cal := got["google-calendar"]
 	if cal.State != "offer" || cal.By != "hop" || cal.Name != "Google Calendar" || cal.names() != "find a free slot*, read event titles*, add an event" ||
 		*cal.Field != (ownerField{"Your calendar", "you@gmail.com", "Type the Google address of your calendar first.", "maya@example.com"}) {
 		t.Fatalf("the calendar's offer: %+v", cal)
@@ -304,9 +303,8 @@ func TestIntegration_OneClick(t *testing.T) {
 		cal.Actions[2].Effect != "put events in your calendar" || !cal.Actions[2].Changes {
 		t.Fatalf("its actions: %+v", cal.Actions)
 	}
-	if drive.State != "not_connected" || drive.By != "" || drive.names() != "list recent files*, ask about a file" || drive.Actions[1].Needs.Kind != "question" || drive.Actions[1].Gives.Kind != "text" ||
-		*drive.Field != (ownerField{"Link of the file", "Paste it here", "Paste the link of the file first.", ""}) {
-		t.Fatalf("a Drive that Claude Code is not signed in to: %+v", drive)
+	if _, ok := got["google-drive"]; ok {
+		t.Fatal("a Drive that Claude Code is not signed in to is suggested")
 	}
 	if g := got["gmail"]; g.State != "unknown" || g.Name != "Gmail" || g.By+g.Problem != "" || g.Actions != nil || g.Field != nil {
 		t.Fatalf("an app hop does not know: %+v", g)
@@ -563,7 +561,8 @@ func TestIntegration_AskAboutAFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "agent.json")
 	os.WriteFile(p, []byte(`{"connectors": [{"name": "claude.ai Google Drive", "status": "connected"}], "custom": [{"when": "ask about a file", "fields": {"answer": "On 4 March."}}]}`), 0o600)
 	it.d.Settings.FakeAgent = p
-	if l := it.list(t)["google-drive"]; l.State != "offer" || l.names() != "list recent files*, ask about a file" || !l.Actions[1].Asks {
+	if l := it.list(t)["google-drive"]; l.State != "offer" || l.names() != "list recent files*, ask about a file" || !l.Actions[1].Asks || l.Actions[1].Needs.Kind != "question" ||
+		l.Actions[1].Gives.Kind != "text" || *l.Field != (ownerField{"Link of the file", "Paste it here", "Paste the link of the file first.", ""}) {
 		t.Fatalf("%+v", l)
 	}
 	it.add(t, `{"id": "google-drive", "on": ["list recent files"], "value": ""}`)
@@ -727,7 +726,7 @@ func TestIntegration_SetUpByHand(t *testing.T) {
 		st.Resources = []customEntry{{Key: ".custom-1", Name: "Calendar", Live: &cal}, {Key: ".custom-2", Name: "Office printer", Live: &printer}}
 	})
 	got := it.list(t)
-	if l := got["google-calendar"]; l.State != "added" || l.Field != nil || l.Actions != nil || got["google-drive"].State != "not_connected" {
+	if l := got["google-calendar"]; l.State != "added" || l.Field != nil || l.Actions != nil || len(got) != 2 {
 		t.Fatalf("%+v", got)
 	}
 	it.add(t, clickMaya)
@@ -804,14 +803,13 @@ func TestIntegration_Refusals(t *testing.T) {
 	}
 }
 
-// Claude Code with no connector at all: hop's own two, to connect.
+// Claude Code with no connector at all: nothing to suggest.
 func TestIntegrations_NoConnector(t *testing.T) {
 	it := newIntegrationTest(t, "")
 	p := filepath.Join(t.TempDir(), "agent.json")
 	os.WriteFile(p, []byte(`{"connectors": [{"name": "hop", "status": "connected"}]}`), 0o600)
 	it.d.Settings.FakeAgent = p
-	if got := it.list(t); len(got) != 2 || got["google-calendar"].State != "not_connected" || got["google-drive"].State != "not_connected" ||
-		got["google-calendar"].names() != "find a free slot, read event titles*, add an event" || got["google-calendar"].Field.Value != "" {
+	if got := it.list(t); len(got) != 0 {
 		t.Fatalf("%+v", got)
 	}
 }

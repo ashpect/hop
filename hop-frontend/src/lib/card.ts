@@ -11,7 +11,6 @@ export type CardState =
   | "pick"     // chips, and the button that counts
   | "adding"
   | "added"
-  | "missing"  // the app is not connected in Claude Code
   | "waits"    // on Home
   | "rejected"
   | "answered"; // nothing to do here any more: its name and its actions to read
@@ -29,6 +28,9 @@ export interface Card {
   open?: string;      // added: the page of the resource
   notes?: string[];   // a change that waits: what it takes away, and what people keep
 }
+
+/** where the owner connects an app to their Claude Code */
+export const CONNECTORS = "https://claude.ai/customize/connectors";
 
 export const ADDING = "About half a minute. You can leave this page.";
 export const LOOKING = "Your Claude Code is looking at what fits";
@@ -52,7 +54,6 @@ export function fromApp(i: Integration, r?: Resource): Card {
     case "unknown": return { ...c, state: "unknown", sub: i.problem ?? "hop has nothing ready for it yet" };
     case "looking": return { ...c, state: "looking", sub: LOOKING };
     case "adding": return { ...c, state: "adding", sub: ADDING };
-    case "not_connected": return { ...c, state: "missing", sub: "" };
     case "waiting": return { ...c, state: "waits", sub: "It waits on Home." };
     case "added": return { ...c, state: "added", sub: i.problem ?? onNames(r), open: pageOf(r) };
     default: return { ...c, state: "pick", sub: i.problem ?? (i.by === "claude" ? "Suggested by your Claude Code" : "Ready to add") };

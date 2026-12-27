@@ -66,7 +66,7 @@ func TestSuggest_ThenAdded(t *testing.T) {
 	it := newIntegrationTest(t, "")
 	it.appScript(t, `, "draft": {"claude.ai Notion": {"answer": `+notionAnswer+`, "sleep_seconds": 0.3}}`)
 	got := it.list(t)
-	if len(got) != 4 || got["notion"].State != "unknown" || got["slack"].State != "unknown" || got["notion"].Name != "Notion" {
+	if len(got) != 2 || got["notion"].State != "unknown" || got["slack"].State != "unknown" || got["notion"].Name != "Notion" {
 		t.Fatalf("%+v", got)
 	}
 	for range 2 { // the second click changes nothing
@@ -292,7 +292,7 @@ func TestSuggest_NoLongerConnected(t *testing.T) {
 	it.d.mu.Lock()
 	it.d.adds, it.d.suggests = nil, nil
 	it.d.mu.Unlock()
-	if got := it.list(t); len(got) != 2 {
+	if got := it.list(t); len(got) != 0 {
 		t.Errorf("with nothing to say: %+v", got)
 	}
 }

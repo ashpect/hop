@@ -276,11 +276,10 @@ func (in integration) drafted(on []string, typed string) (Draft, []string, error
 type localIntegration struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// not_connected: hop's own only, Claude Code has no such connector
-	// connected. unknown: nothing is ready for it. looking: Claude Code
-	// suggests actions now. offer: a click adds it. adding: that runs now.
-	// failed: it did not work; a click tries again. waiting: it waits for the
-	// owner on Home. added: it is one of this Mac's resources.
+	// unknown: nothing is ready for it. looking: Claude Code suggests actions
+	// now. offer: a click adds it. adding: that runs now. failed: it did not
+	// work; a click tries again. waiting: it waits for the owner on Home. added:
+	// it is one of this Mac's resources.
 	State   string `json:"state"`
 	By      string `json:"by,omitempty"` // hop | claude: in offer, adding and failed
 	Problem string `json:"problem,omitempty"`
@@ -486,7 +485,10 @@ func (d *Door) integrations(ctx context.Context) ([]localIntegration, int, error
 	w := d.watcherNow()
 	list := []localIntegration{}
 	for _, in := range apps {
-		l := in.stands(clicks[in.id], suggests[in.id], st, seen.connected(in.connector))
+		l := in.stands(clicks[in.id], suggests[in.id], st)
+		if l.State == "offer" && !seen.connected(in.connector) { // only what Claude Code has is suggested
+			continue
+		}
 		if e := in.entry(st); l.State == "added" && w != nil {
 			l.ResourceID = w.ID(e.Key)
 		}
@@ -499,7 +501,7 @@ func (d *Door) integrations(ctx context.Context) ([]localIntegration, int, error
 }
 
 // stands is the app as it stands on this device.
-func (in integration) stands(click adding, sg suggestion, st customStore, connected bool) localIntegration {
+func (in integration) stands(click adding, sg suggestion, st customStore) localIntegration {
 	l := localIntegration{ID: in.id, Name: strings.TrimPrefix(in.connector, "claude.ai ")}
 	if e := in.entry(st); e != nil {
 		if l.State = "waiting"; e.Live != nil {
@@ -521,15 +523,13 @@ func (in integration) stands(click adding, sg suggestion, st customStore, connec
 		l.State = "looking"
 	case len(in.draft.Actions) == 0:
 		l.State, l.Problem = "unknown", sg.problem
-	case !connected:
-		l.State = "not_connected"
 	default:
 		l.State = "offer"
 	}
 	if slices.Contains([]string{"offer", "adding", "failed"}, l.State) {
 		l.By = in.by
 	}
-	if slices.Contains([]string{"offer", "failed", "not_connected"}, l.State) {
+	if slices.Contains([]string{"offer", "failed"}, l.State) {
 		if l.State == "failed" {
 			in.field.Value = click.value // as the owner typed it
 		}
