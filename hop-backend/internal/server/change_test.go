@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
@@ -123,6 +124,43 @@ func TestChange_TheSameCallKeepsWhatWasGiven(t *testing.T) {
 	check(t, "what was given", []any{len(w.grants("maya", "")), w.ruleState(rule)[0], w.row(waits), w.row(id)},
 		[]any{1, "active", "waiting - untold -", "allowed - untold -"})
 	check(t, "the run is of the new definition", w.claim(w.mac).Resource.Proposal, change.ID)
+}
+
+// A request in the moment a change registers waits for it and is not let
+// through on what was given for the old call.
+func TestChange_ARequestInTheMomentOfAChange(t *testing.T) {
+	w := newWorld(t, nil)
+	add := draft("add", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+	w.approved(add)
+	w.register(registered(add))
+	w.allowed("dev", "Dinner", "book dinner", map[string]any{"period": "7d"})
+	w.rule("sana", "Dinner", "book dinner", "allow", -60, nil)
+	id := w.resource["Dinner"]
+	// The registration, held open where Sync has done its work.
+	tx, err := w.e.conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`UPDATE resources SET proposal_id = UUID() WHERE id = ?`, `UPDATE rules SET status = 'revoked' WHERE resource_id = ?`,
+		`UPDATE requests SET state = 'denied', reason = 'changed', told_at = NOW() WHERE resource_id = ?`, `UPDATE grants SET ended_at = NOW() WHERE resource_id = ?`} {
+		if _, err := tx.Exec(q, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answers := make(chan told, 2)
+	for _, who := range []string{"dev", "sana"} {
+		go func() { answers <- w.ask(who, "maya", "Dinner", "book dinner", map[string]any{"period": "7d"}) }()
+	}
+	time.Sleep(700 * time.Millisecond) // both wait for it by now
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		got := <-answers
+		check(t, "told", []any{got.text, got.out.State}, []any{actionChanged, "denied"})
+	}
+	check(t, "the grants", len(w.grants("maya", "")), 0)
 }
 
 // Bx2, Bx3, E3, W16, W22, W23, W34: a renamed action is one that goes and a

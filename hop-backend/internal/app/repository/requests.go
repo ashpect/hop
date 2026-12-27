@@ -259,6 +259,20 @@ func (r *requestRepository) Tx(f func(t *RequestTx) error) error {
 	})
 }
 
+// StillAsRead is whether a resource is live and runs the definition it ran
+// when x was read. It waits for a registration (Sync) that goes on and holds
+// back the next one, so it comes first in its transaction: the grants and
+// rules read after it are then those the registration left.
+func (t *RequestTx) StillAsRead(x *Resource) (bool, error) {
+	var same bool
+	err := t.tx.QueryRowContext(t.ctx,
+		`SELECT gone_at IS NULL AND COALESCE(proposal_id, '') = ? FROM resources WHERE id = ? FOR SHARE;`, x.ProposalID, x.ID).Scan(&same)
+	if err != nil {
+		return false, fmt.Errorf("lock resource: %w", err)
+	}
+	return same, nil
+}
+
 // LiveGrant is the live grant that lets q through: its id and period, or
 // ErrNotFound. A once grant whose run came back serves only the request it
 // was given for, sent again: the owner allowed those values and no others.

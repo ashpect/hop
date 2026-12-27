@@ -383,8 +383,18 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 		}
 	}
 
-	// 9 to 12. The budget, a grant, a rule, the owner.
+	// 9 to 12. The budget, a grant, a rule, the owner. A change that the
+	// device registered since step 6 (the screen takes seconds) denies the
+	// request as it denies those that wait: what was given was for another call.
 	if err := s.reqs.Tx(func(t *repository.RequestTx) error {
+		same, err := t.StillAsRead(x)
+		if err != nil {
+			return err
+		}
+		if !same {
+			q.State, q.Reason = "denied", "changed"
+			return t.Save(q)
+		}
 		return s.settle(t, q, x.DeviceID, act.Needs.Kind)
 	}); err != nil {
 		return fault("decide", err), nil
