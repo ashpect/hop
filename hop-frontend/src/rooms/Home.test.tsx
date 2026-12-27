@@ -12,6 +12,7 @@ import type { Mode } from "../lib/mode";
 import { openTab } from "../lib/queries";
 import { renderPage } from "../lib/testPage";
 import { proposalSentence } from "../lib/words";
+import css from "../ui/hop.css?raw";
 import { Menu } from "../ui/Menu";
 import { Home } from "./Home";
 
@@ -218,6 +219,12 @@ describe("Waiting on you", () => {
     const gone = "This change takes away share my ride, and every grant and rule on it.";
     const { words } = home({ proposals: [agents[1]], resources: [both], full: [{ ...p, notes: [gone], actions: p.actions.map(({ changed: _, anew: __, ...a }) => a) }] });
     expect(words).toContain(`Books a ride between two of the owner’s places. With “Book a cab”, people you allow can book a cab with your account. ${gone} Approve Review`);
+  });
+  it("an action that starts off says so on a line of its own, whatever its own line ends with, and a long word stays in the card", () => {
+    const p = details.find((d) => d.id === "p-hermes-uber")!;
+    const { html } = home({ proposals: [agents[1]], full: [{ ...p, kind: "add", actions: [{ ...p.actions[1], does: "Books a ride" }] }] });
+    expect(html).toContain('<strong>Book a cab</strong><span>Books a ride</span><span class="note">Off until you switch it on.</span>');
+    expect(css).toMatch(/\.acard-does \{.* overflow-wrap: anywhere; \}/);
   });
   it("a request card shows the typed values of a custom action, in the order sent", () => {
     const typed = { ...reqs[2], inputs: { params: { day: "2026-12-21", length: "30" } } };
