@@ -131,7 +131,7 @@ func mcpTools() map[string]any {
 // protocols are the versions of MCP hop mcp answers in kind.
 var protocols = []string{"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 
-// MCP is hop mcp. It ends when stdin ends.
+// MCP is hop mcp. It ends when stdin or ctx ends.
 func MCP(ctx context.Context, s Settings, stdin io.Reader, stdout io.Writer) error {
 	a, err := agentOf(s)
 	if err != nil {
@@ -215,9 +215,34 @@ func (m *mcpServer) serve(ctx context.Context, stdin io.Reader) error {
 			m.handle(c)
 		}
 	}()
-	r := bufio.NewReader(stdin)
+	type read struct {
+		line    []byte
+		tooLong bool
+		err     error
+	}
+	lines := make(chan read)
+	go func() { // a read of stdin cannot be ended, not even by closing it
+		r := bufio.NewReader(stdin)
+		for {
+			line, tooLong, err := agent.ReadLine(r, 1<<20)
+			select {
+			case lines <- read{line, tooLong, err}:
+			case <-ctx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 	for {
-		line, tooLong, err := agent.ReadLine(r, 1<<20)
+		var got read
+		select {
+		case got = <-lines:
+		case <-ctx.Done(): // a SIGTERM ends it as the end of stdin does: Claude Code shows that it ended
+			got.err = ctx.Err()
+		}
+		line, tooLong, err := got.line, got.tooLong, got.err
 		var in rpcIn
 		switch {
 		case len(strings.TrimSpace(string(line))) == 0 && !tooLong:
@@ -246,7 +271,7 @@ func (m *mcpServer) serve(ctx context.Context, stdin io.Reader) error {
 		default:
 			queue <- rpcCall{in, base}
 		}
-		if err != nil { // the end of stdin ends every call
+		if err != nil { // the end ends every call
 			end()
 			close(queue)
 			<-done

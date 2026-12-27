@@ -783,6 +783,60 @@ func TestMCP_TwoTriesWhileTheServerIsAway(t *testing.T) {
 	}
 }
 
+// A sign out and a sign in elsewhere during the dry run: nothing goes to the
+// server this Mac left, and nothing is kept for the new device.
+func TestMCP_ServerChangedDuringTheDryRun(t *testing.T) {
+	m := newMCPTest(t, true)
+	other := newFakeServer(t)
+	m.next++
+	data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.next, "method": "tools/call",
+		"params": map[string]any{"name": "hop_propose_resource", "arguments": json.RawMessage(replacing(calendarDraft, "", "Find the free times. take a moment"))}})
+	m.write(string(data))
+	time.Sleep(500 * time.Millisecond) // in the dry run, which takes a second
+	cfg, _ := LoadConfig(m.s.Home)
+	cfg.Server, cfg.DeviceID = other.URL, "another-device"
+	SaveConfig(m.s.Home, cfg)
+	text := m.reply(m.next)["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"]
+	if text != notTheDraft("this Mac's sign in to hop changed while the draft was tried.") || m.posts() != 0 || len(m.store().Resources) != 0 {
+		t.Fatalf("%s; the server it left got %d, the new device's store holds %d", text, m.posts(), len(m.store().Resources))
+	}
+}
+
+// The server ended this device's sign in: said before the dry run, which takes
+// a minute, and hop_device_resources never calls something live that is gone.
+func TestMCP_EndedSignInIsSaidFirst(t *testing.T) {
+	m := newMCPTest(t, true)
+	m.propose(calendarDraft)
+	m.f.set(func() { m.f.removed = true })
+	start := time.Now()
+	if text, _ := m.propose(replacing(calendarDraft, "Calendar", "Find the free times. take a moment")); text != notTheDraft(notSignedIn) || time.Since(start) > 900*time.Millisecond {
+		t.Errorf("after %s: %s", time.Since(start), text)
+	}
+	if text, isErr := m.tool("hop_device_resources", map[string]any{}); !isErr || text != notSignedIn {
+		t.Errorf("%v %s", isErr, text)
+	}
+}
+
+// A SIGTERM ends hop mcp although its stdin stays open, as Claude Code leaves it.
+func TestMCP_EndsOnASignal(t *testing.T) {
+	m := newMCPTest(t, true) // its settings, not its server
+	r, w, _ := os.Pipe()
+	defer w.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- MCP(ctx, m.s, r, io.Discard) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("hop mcp still runs 5 seconds after the signal")
+	}
+}
+
 // The draft keeps who Claude Code was signed in as when it was tried.
 func TestMCP_KeepsTheAccountOfTheDryRun(t *testing.T) {
 	m := newMCPTest(t, true)
