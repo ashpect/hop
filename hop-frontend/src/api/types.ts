@@ -127,7 +127,7 @@ export interface ActivityItem {
   budget: number;
   result: StoredResult | null;
   told: string | null;          // what the asker was told when it did not go through, or why a result that ran was not handed over
-  may_have_run?: boolean;       // a custom run that ended with no answer after its device took it: its call may have gone out. Absent from an older server
+  may_have_run?: boolean;       // a custom run its device took: its call may have gone out. True on one that ran too, so read state first. Absent from an older server
   detail?: string;              // in only: the device's own reason for a failed run
   line: Sentence;
   created_at: string; decided_at: string | null; done_at: string | null;
