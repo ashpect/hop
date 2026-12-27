@@ -895,11 +895,14 @@ var humpRule = regexp.MustCompile(`([a-z])([A-Z])`)
 // notion-calendar-create-events, issue_write, but not calendar_list_changes. A
 // noun can be taken for one (user_post_count): that is a warning too many.
 func changesByName(tool string) bool {
-	for _, w := range toolWords(tool, func(s string) []string { return wordsOf(humpRule.ReplaceAllString(s, "$1 $2")) }) {
+	_, _, connector := splitTool(tool)
+	words := toolWords(tool, func(s string) []string { return wordsOf(humpRule.ReplaceAllString(s, "$1 $2")) })
+	for i, w := range words {
 		switch {
-		case slices.Contains(reading, w):
-			return false
+		case slices.Contains(reading, w), slices.Contains([]string{"retrieve", "check", "download"}, w): // but not find_and_replace, get_or_create_page
+			return i+2 < len(words) && (words[i+1] == "and" || words[i+1] == "or") && slices.Contains(changing, words[i+2])
 		case slices.Contains([]string{"run", "execute", "order", "resolve"}, w): // run_query, order_status
+		case w == "convert" && !connector: // convert_time; Notion's convert-page-to-skill makes something
 		case slices.Contains(changing, w):
 			return true
 		}
