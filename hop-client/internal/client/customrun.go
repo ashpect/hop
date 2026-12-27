@@ -174,6 +174,11 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 		if err != nil {
 			return failed("run_failed", "Claude Code could not list its connectors."), nil
 		}
+		if live.Account != "" {
+			if account, _ := r.Scoped.Account(ctx, b.Tmp); live.another(account) {
+				return failed("refused", otherAccount), nil
+			}
+		}
 		connected := false
 		for _, s := range states {
 			if s.Name == live.Server.Name {

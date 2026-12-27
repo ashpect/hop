@@ -782,3 +782,17 @@ func TestMCP_TwoTriesWhileTheServerIsAway(t *testing.T) {
 		t.Fatalf("the approved one is not live: %+v", e)
 	}
 }
+
+// The draft keeps who Claude Code was signed in as when it was tried.
+func TestMCP_KeepsTheAccountOfTheDryRun(t *testing.T) {
+	m := newMCPTest(t, true)
+	os.WriteFile(m.s.FakeAgent, []byte(strings.Replace(mcpScript, `{"answers"`, `{"account": "maya@example.com", "answers"`, 1)), 0o600)
+	m = startMCP(t, m.f, m.s)
+	m.propose(calendarDraft)
+	if a := m.store().Resources[0].Waiting.Def.Account; a != "maya@example.com" {
+		t.Errorf("kept %q", a)
+	}
+	if data, _ := json.Marshal(m.lastProposal()); strings.Contains(string(data), `"account"`) {
+		t.Errorf("the server was told: %s", data)
+	}
+}

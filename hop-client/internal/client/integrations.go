@@ -495,6 +495,9 @@ func (d *Door) integrations(ctx context.Context) ([]localIntegration, int, error
 		if l.State == "added" && l.Problem == "" && unconnected(seen.servers, in.connector) {
 			l.Problem = needsConnecting(l.Name) // each request fails until then
 		}
+		if l.State == "added" && l.Problem == "" && in.entry(st).Live.another(seen.account) {
+			l.Problem = otherAccount // the same
+		}
 		list = append(list, l)
 	}
 	return list, http.StatusOK, nil

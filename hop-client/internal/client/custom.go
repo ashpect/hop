@@ -863,8 +863,18 @@ type Live struct {
 	ProposalID string              `json:"proposal_id"`
 	Draft      Draft               `json:"draft"`
 	Server     wire.ProposalServer `json:"server"`
+	Account    string              `json:"account,omitempty"` // connector: who Claude Code was signed in as at the dry run; "" when it did not say
 	Actions    []LiveAction        `json:"actions"`
 }
+
+// another says whether account, who Claude Code is signed in as now, is
+// known to be another than the one this was tried with: a connector of the
+// same name then opens somebody else's calendar.
+func (l Live) another(account string) bool {
+	return l.Account != "" && account != "" && !strings.EqualFold(l.Account, account)
+}
+
+const otherAccount = "Claude Code is signed in to another claude.ai account than when this was set up."
 
 // LiveAction is an action's tool as the run names it, and the server's other
 // tools, kept out of a real run.

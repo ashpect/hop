@@ -575,6 +575,7 @@ func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []s
 	// The listing run, for a connector: its shown name, and the others to deny.
 	server := wire.ProposalServer{Kind: "url", URL: d.Server.URL}
 	var deny []string
+	account := ""
 	if d.Server.Kind == "connector" {
 		part, _, _ := splitTool(d.Actions[0].Tool)
 		b, err := box.New("")
@@ -583,6 +584,7 @@ func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []s
 		}
 		listCtx, cancel := context.WithTimeout(ctx, dryLimit)
 		states, err := sc.Servers(listCtx, b.Dir, b.Tmp)
+		account, _ = sc.Account(listCtx, b.Tmp) // "" when it does not say: then no run is held to it
 		cancel()
 		b.Remove()
 		if ctx.Err() != nil {
@@ -626,7 +628,7 @@ func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []s
 	}
 
 	// The dry run of each action, a few at a time, and then what each gave, in order.
-	def := Live{Draft: d, Server: server}
+	def := Live{Draft: d, Server: server, Account: account}
 	runs := make([]dryRun, len(d.Actions))
 	atOnce(len(runs), func(i int) { runs[i] = tryAction(ctx, sc, server, deny, d.Actions[i]) })
 	if ctx.Err() != nil {

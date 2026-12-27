@@ -537,3 +537,20 @@ func TestCheckDry_EachMiss(t *testing.T) {
 		t.Errorf("needs-auth: %q", got)
 	}
 }
+
+// A grant for one person's calendar never reads another's: with Claude Code
+// signed in to another account than at the dry run, nothing runs. An account
+// that is not known refuses nothing.
+func TestCustomRun_AnotherAccount(t *testing.T) {
+	for _, c := range []struct {
+		had, is string
+		ran     bool
+	}{{"maya@example.com", "maya@work.example", false}, {"maya@example.com", "Maya@example.com", true}, {"", "maya@work.example", true}, {"maya@example.com", "", true}} {
+		cs := newCustomSetup(t, strings.Replace(scopedScript, `{"answers"`, `{"account": "`+c.is+`", "answers"`, 1))
+		cs.c.update(func(st *customStore) { st.Resources[0].Live.Account = c.had })
+		res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
+		if (res.Outcome == "ran") != c.ran || (cs.spy.runs == 1) != c.ran || !c.ran && (res.Reason != "refused" || res.Detail != otherAccount || !res.NoCall) {
+			t.Errorf("%+v: %+v, %d runs", c, res, cs.spy.runs)
+		}
+	}
+}

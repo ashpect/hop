@@ -374,6 +374,12 @@ func TestIntegration_FailedThenTriedAgain(t *testing.T) {
 	if l := it.settled(t, "google-calendar"); l.State != "added" || l.Problem != "" || !strings.Contains(it.f.decides[0], `"on":["add an event"]`) {
 		t.Fatalf("tried again: %+v", l)
 	}
+	it.d.mu.Lock() // signed in to another account since
+	it.d.looked.account = "maya@work.example"
+	it.d.mu.Unlock()
+	if l := it.list(t)["google-calendar"]; l.State != "added" || l.Problem != otherAccount {
+		t.Fatalf("another account: %+v", l)
+	}
 }
 
 // Claude Code lists an app as connected that nobody signed in to at claude.ai:

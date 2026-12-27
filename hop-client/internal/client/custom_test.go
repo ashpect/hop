@@ -529,6 +529,65 @@ func TestStore_StatesAndLock(t *testing.T) {
 	}
 }
 
+// A store that an older hop wrote is read whole and written back as it was: what
+// is new in it is left out while there is none. And an older hop, which passes
+// over keys it does not know, finds what it had in one with all of the new.
+func TestStore_WithAnOlderHop(t *testing.T) {
+	const old = `{
+  "device_id": "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94",
+  "resources": [
+    {
+      "key": ".custom-1",
+      "name": "Office printer",
+      "agent": "Claude Code",
+      "live": {"proposal_id": "p-1", "draft": ` + printerDraft + `, "server": {"kind": "url", "url": "https://printer.example.com/mcp"},
+        "actions": [{"name": "count pages left", "tool": "mcp__custom__paper_status", "other_tools": []}]},
+      "waiting": {"proposal_id": "p-3", "kind": "change", "sent_at": "2026-12-20T10:00:00Z",
+        "def": {"proposal_id": "p-3", "draft": ` + printerDraft + `, "server": {"kind": "url", "url": "https://printer.example.com/mcp"}, "actions": []},
+        "replaced": {"proposal_id": "p-2", "kind": "change", "sent_at": "2026-12-20T09:00:00Z",
+          "def": {"proposal_id": "p-2", "draft": ` + printerDraft + `, "server": {"kind": "url", "url": "https://printer.example.com/mcp"}, "actions": []}}}
+    }
+  ]
+}`
+	c := storeFor(t, nil)
+	p, _ := c.path(".json")
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	os.WriteFile(p, []byte(old), 0o600)
+	if err := c.update(func(*customStore) {}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(p); !sameJSON(got, json.RawMessage(old)) {
+		t.Fatalf("written back as\n%s", got)
+	}
+	c.update(func(st *customStore) {
+		e := &st.Resources[0]
+		e.Live.Account, st.Salt, st.Denied = "maya@example.com", []byte("0123456789abcdef"), []denied{{"Printer", "add", "2026-12-20T09:00:00Z"}}
+		e.Waiting = &Waiting{ProposalID: "p-4", Kind: "change", SentAt: "2026-12-20T11:00:00Z", Def: e.Waiting.Def, Replaced: e.Waiting}
+	})
+	var was struct { // what an older hop reads of it
+		Resources []struct {
+			Live *struct {
+				ProposalID string `json:"proposal_id"`
+				Draft      Draft  `json:"draft"`
+			} `json:"live"`
+			Waiting *struct {
+				ProposalID string `json:"proposal_id"`
+				Replaced   *struct {
+					ProposalID string `json:"proposal_id"`
+				} `json:"replaced"`
+			} `json:"waiting"`
+		} `json:"resources"`
+	}
+	data, _ := os.ReadFile(p)
+	if err := json.Unmarshal(data, &was); err != nil || len(was.Resources) != 1 || was.Resources[0].Live.ProposalID != "p-1" || checkForm(&was.Resources[0].Live.Draft) != "" ||
+		was.Resources[0].Waiting.ProposalID != "p-4" || was.Resources[0].Waiting.Replaced.ProposalID != "p-3" {
+		t.Fatalf("an older hop reads %+v, %v", was, err)
+	}
+	if st, err := c.read(); err != nil || string(st.Salt) != "0123456789abcdef" || st.Resources[0].Waiting.Replaced.Replaced.ProposalID != "p-2" || st.Resources[0].Live.Account != "maya@example.com" {
+		t.Fatalf("this hop reads %+v, %v", st, err)
+	}
+}
+
 func TestCustoms_SyncApproveDenyGone(t *testing.T) {
 	f := newFakeServer(t)
 	c := storeFor(t, f)
