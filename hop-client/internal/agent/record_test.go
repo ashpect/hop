@@ -10,7 +10,7 @@ import (
 const stream = `{"type":"system","subtype":"hook_started","message":"a system line whose message is a string"}
 {"type":"system","subtype":"init","cwd":"/box","tools":["StructuredOutput","mcp__cal__suggest_time"],"mcp_servers":[{"name":"cal","status":"connected","source":"dynamic"}],"slash_commands":["mcp__x__prompt"],"permissionMode":"dontAsk"}
 not json at all
-{"type":"assistant","message":{"content":[{"type":"text","text":"I will call it."},{"type":"tool_use","id":"toolu_1","name":"mcp__cal__suggest_time","input":{"durationMinutes":30}}]}}
+{"type":"assistant","message":{"id":"msg_1","content":[{"type":"text","text":"I will call it."},{"type":"tool_use","id":"toolu_1","name":"mcp__cal__suggest_time","input":{"durationMinutes":30}}]}}
 {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"line one"},{"type":"image"},{"type":"text","text":"line two"}]}]},"tool_result_meta":[{"id":"toolu_1","permission_decision":{"decision":"accept","source":"hook","reason_type":"hook"}}]}
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"mcp__cal__suggest_time","input":{"durationMinutes":60}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_2","content":"PreToolUse:mcp__cal__suggest_time hook error: hop: the approved call was already made once in this run; this one was not sent","is_error":true}]},"tool_result_meta":[{"id":"toolu_2","permission_decision":{"decision":"reject","source":"hook","reason_type":"hook","hook_framing":{"lead":"x"}}}]}
@@ -38,7 +38,7 @@ func TestReadRecord(t *testing.T) {
 		t.Fatalf("%d calls", len(rec.Calls))
 	}
 	c1, c2, c3 := rec.Calls[0], rec.Calls[1], rec.Calls[2]
-	if c1.Tool != "mcp__cal__suggest_time" || string(c1.Input) != `{"durationMinutes":30}` || !c1.Answered || c1.IsError ||
+	if c1.Message != "msg_1" || c1.Tool != "mcp__cal__suggest_time" || string(c1.Input) != `{"durationMinutes":30}` || !c1.Answered || c1.IsError ||
 		c1.Text != "line one\nline two" || c1.Decision != "accept" || c1.Source != "hook" {
 		t.Errorf("call 1: %+v", c1)
 	}

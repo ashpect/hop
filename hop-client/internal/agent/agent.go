@@ -96,6 +96,7 @@ type Record struct {
 
 // Call is one tool call and what came of it.
 type Call struct {
+	Message  string // the id of the model's message it is in
 	Tool     string
 	Input    json.RawMessage
 	Answered bool   // a tool_result came for it

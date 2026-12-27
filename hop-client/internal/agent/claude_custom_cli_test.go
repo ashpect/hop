@@ -309,6 +309,10 @@ func TestClaudeCustomWithAFakeModel(t *testing.T) {
 		string(rec.Done.Structured) != `{"slots":"2026-12-21T09:00 to 2026-12-21T10:30"}` || !slicesHas(rec.Tools, tool) || slicesHas(rec.Tools, "mcp__custom__create_event") {
 		t.Errorf("good: the record would fail the client's checks: %+v", rec)
 	}
+	// The client tells an answer that came after the result by the messages' ids.
+	if n := len(rec.Calls); n != 2 || rec.Calls[0].Message == "" || rec.Calls[1].Message == "" || rec.Calls[0].Message == rec.Calls[1].Message {
+		t.Errorf("good: the messages of the calls: %+v", rec.Calls)
+	}
 	// Other arguments: hop's are sent in their place.
 	rec = run("otherargs", "run")
 	if got := stand.got(); len(got) != 1 || got[0] != good[0] {

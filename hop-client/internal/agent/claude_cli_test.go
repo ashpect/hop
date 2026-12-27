@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -166,6 +167,8 @@ func tool(name string, input map[string]any) block {
 	return block{Type: "tool_use", Name: name, Input: in, ToolUseID: fmt.Sprintf("toolu_%02d", toolN)}
 }
 
+var messageN atomic.Int64
+
 func answer(w http.ResponseWriter, stream bool, b block) {
 	stop := "end_turn"
 	content := map[string]any{"type": "text", "text": b.Text}
@@ -173,7 +176,7 @@ func answer(w http.ResponseWriter, stream bool, b block) {
 		stop = "tool_use"
 		content = map[string]any{"type": "tool_use", "id": b.ToolUseID, "name": b.Name, "input": b.Input}
 	}
-	msg := map[string]any{"id": "msg_mock", "type": "message", "role": "assistant", "model": "claude-mock",
+	msg := map[string]any{"id": fmt.Sprintf("msg_%02d", messageN.Add(1)), "type": "message", "role": "assistant", "model": "claude-mock",
 		"content": []any{content}, "stop_reason": stop, "stop_sequence": nil,
 		"usage": map[string]any{"input_tokens": 10, "output_tokens": 5}}
 	if !stream {

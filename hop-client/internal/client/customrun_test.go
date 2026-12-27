@@ -246,6 +246,49 @@ func TestCustomRun_Question(t *testing.T) {
 	}
 }
 
+// Every field blank is no answer; but what changed something did happen.
+func TestCustomRun_BlankAnswer(t *testing.T) {
+	cs := newCustomSetup(t, `{"custom": [{"when": "count pages", "fields": {"pages": " \n"}, "result": "Error: the printer did not answer (503)"}]}`)
+	tray := map[string]string{"tray": "2"}
+	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-printer", cs.printr, "count pages left", true, tray))
+	if res.Outcome != "failed" || res.Reason != "run_failed" || res.Detail != "The agent gave no answer." {
+		t.Errorf("got %+v", res)
+	}
+	cs.c.update(func(st *customStore) { st.Resources[1].Live.Draft.Actions[0].Changes = true })
+	if res = cs.r.Handle(context.Background(), true, customRun("r2", ".custom-printer", cs.printr, "count pages left", true, tray)); res.Outcome != "ran" {
+		t.Errorf("a change: %+v", res)
+	}
+}
+
+// scripted is an agent whose custom run does what do says, in the run's own box.
+type scripted struct {
+	agent.Scoped
+	do func(ctx context.Context, j agent.CustomJob) (agent.Record, error)
+}
+
+func (s scripted) Custom(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
+	return s.do(ctx, j)
+}
+
+// An event that is in the calendar is said to be added, whatever the model did after the call.
+func TestCustomRun_AnAddedEventIsNeverAFailure(t *testing.T) {
+	cs := newCustomSetup(t, scopedScript)
+	cs.c.update(func(st *customStore) { st.Resources[0].Live.Actions[0].Answer = "google added event" })
+	cs.r.Scoped = scripted{cs.r.Scoped, func(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
+		rec := goodRecord()
+		rec.Calls[0].Text = `{"start": {"dateTime": "2027-01-04T10:00:00+05:30"}, "end": {"dateTime": "2027-01-04T10:30:00+05:30"}}`
+		again := rec.Calls[0]
+		again.IsError, again.Decision, again.Text = true, "reject", callTwice
+		rec.Calls = []agent.Call{rec.Calls[0], again}
+		rec.Done = &agent.Done{Subtype: "error_max_turns", IsError: true, Denials: 1}
+		return rec, nil
+	}}
+	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
+	if res.Outcome != "ran" || res.Fields["slots"] != "Added: 4 Jan, 10:00 to 10:30.\nTimes are in UTC+05:30." {
+		t.Fatalf("got %+v", res)
+	}
+}
+
 func TestCustomRun_ListsConnectorsFirst(t *testing.T) {
 	cs := newCustomSetup(t, `{"answers": [], "connectors": [{"name": "claude.ai Google Calendar", "status": "needs-auth"}, {"name": "claude.ai Gmail", "status": "connected"}]}`)
 	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
@@ -276,9 +319,17 @@ func TestCustomRun_RemovesItsBox(t *testing.T) {
 func goodRecord() agent.Record {
 	return agent.Record{Started: true, Servers: []agent.ServerState{{Name: "claude.ai Google Calendar", Status: "connected"}},
 		Tools: []string{"mcp__claude_ai_Google_Calendar__suggest_time", "StructuredOutput"},
-		Calls: []agent.Call{{Tool: "mcp__claude_ai_Google_Calendar__suggest_time", Input: json.RawMessage(`{"d": 30, "a": "x"}`), Answered: true,
-			Text: `{"slots": []}`, Decision: "accept", Source: "hook"}, {Tool: "StructuredOutput", Input: json.RawMessage(`{}`), Answered: true}},
+		Calls: []agent.Call{{Message: "1", Tool: "mcp__claude_ai_Google_Calendar__suggest_time", Input: json.RawMessage(`{"d": 30, "a": "x"}`), Answered: true,
+			Text: `{"slots": []}`, Decision: "accept", Source: "hook"}, {Message: "2", Tool: "StructuredOutput", Input: json.RawMessage(`{}`), Answered: true}},
 		Done: &agent.Done{Subtype: "success", Structured: json.RawMessage(`{"slots": "10:00 to 10:30", "note": "none"}`)}}
+}
+
+func checkRun(rec agent.Record, b bound, stated []wire.Field, most int) (map[string]string, string) {
+	sent, problem := checkCall(rec, b)
+	if problem != "" {
+		return nil, problem
+	}
+	return checkAnswer(rec, b, sent, stated, most)
 }
 
 func TestCheckRun_EachMiss(t *testing.T) {
@@ -329,7 +380,35 @@ func TestCheckRun_EachMiss(t *testing.T) {
 		{"R10 none", func(r *agent.Record) { r.Done = nil }, "The run did not end with an answer."},
 		{"R10 subtype", func(r *agent.Record) { r.Done.Subtype = "error_max_turns" }, "The run did not end with an answer."},
 		{"R10 error", func(r *agent.Record) { r.Done.IsError = true }, "The run did not end with an answer."},
-		{"R11", func(r *agent.Record) { r.Done.Denials = 1 }, "A call was refused in the run."},
+		{"a second call, stopped", func(r *agent.Record) {
+			no := r.Calls[0]
+			no.Message, no.IsError, no.Decision, no.Text = "2", true, "reject", callTwice
+			r.Calls, r.Done.Denials = []agent.Call{r.Calls[0], no, {Message: "3", Tool: "StructuredOutput"}}, 1
+		}, ""},
+		{"a first call Claude Code could not read", func(r *agent.Record) {
+			bad := agent.Call{Message: "0", Tool: r.Calls[0].Tool, Answered: true, IsError: true, Text: "InputValidationError"}
+			r.Calls = append([]agent.Call{bad}, r.Calls...)
+		}, ""},
+		{"a second call, cut off", func(r *agent.Record) {
+			r.Calls = append(r.Calls, agent.Call{Message: "3", Tool: r.Calls[0].Tool})
+		}, ""},
+		{"a second call that gave something back", func(r *agent.Record) {
+			r.Calls = append(r.Calls, agent.Call{Message: "3", Tool: r.Calls[0].Tool, Answered: true, Text: "x"})
+		}, "The run called suggest_time 2 times."},
+		{"answered in the message that calls", func(r *agent.Record) { r.Calls[1].Message = "1" }, "The run answered before suggest_time did."},
+		{"answered before it calls", func(r *agent.Record) { r.Calls[0], r.Calls[1] = r.Calls[1], r.Calls[0] }, "The run answered before suggest_time did."},
+		{"answered in the message that calls, then an answer that was not taken", func(r *agent.Record) {
+			r.Calls[1].Message = "1"
+			r.Calls = append(r.Calls, agent.Call{Message: "2", Tool: "StructuredOutput", Answered: true, IsError: true, Decision: "accept", Source: "config"})
+		}, "The run answered before suggest_time did."},
+		{"R9 kept in a file", func(r *agent.Record) { r.Calls[0].Text = "<persisted-output>\nOutput too large (58.6KB)." }, "suggest_time gave back more than the run can read."},
+		{"R9 kept in a file, after a notice", func(r *agent.Record) {
+			r.Calls[0].Text = "<artifact-content-authored-by-others/>\nWritten by other people.\nError: result (58,600 characters) exceeds maximum allowed tokens. Failed to save output to file"
+		}, "suggest_time gave back more than the run can read."},
+		{"R9 cut", func(r *agent.Record) {
+			r.Calls[0].Text = "page 1\n\n[OUTPUT TRUNCATED - exceeded 25000 token limit]\n\nAsk for less of it."
+		}, "suggest_time gave back more than the run can read."},
+		{"R9 someone's words", func(r *agent.Record) { r.Calls[0].Text = `[{"text": "lol Output has been saved to my heart"}]` }, ""},
 		{"R12 none", func(r *agent.Record) { r.Done.Structured = nil }, "The run gave back no fields."},
 		{"R12 list", func(r *agent.Record) { r.Done.Structured = json.RawMessage(`["10:00"]`) }, "The run gave back no fields."},
 		{"R13 missing", func(r *agent.Record) { r.Done.Structured = json.RawMessage(`{"slots": "x"}`) }, "The answer does not have exactly the fields slots, note."},

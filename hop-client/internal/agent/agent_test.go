@@ -406,7 +406,7 @@ func TestFake_Custom(t *testing.T) {
 	j := CustomJob{Mode: "run", Server: Server{Kind: "connector", Name: "claude.ai Google Calendar"}, Tool: tool,
 		Arguments: json.RawMessage(`{"d":1}`), Prompt: "Find the free times.", Action: "find a free slot", Fields: []wire.Field{{Name: "slots"}}}
 	rec, err := f.Custom(context.Background(), j)
-	if err != nil || !rec.Started || len(rec.Calls) != 1 || rec.Calls[0].Decision != "accept" || rec.Calls[0].Source != "hook" ||
+	if err != nil || !rec.Started || len(rec.Calls) != 2 || rec.Calls[0].Message == rec.Calls[1].Message || rec.Calls[0].Decision != "accept" || rec.Calls[0].Source != "hook" ||
 		string(rec.Calls[0].Input) != `{"d":1}` || string(rec.Done.Structured) != `{"slots":"10:00 to 10:30"}` || !slices.Equal(rec.Tools, []string{tool, "StructuredOutput"}) {
 		t.Fatalf("run: %+v %v", rec, err)
 	}
