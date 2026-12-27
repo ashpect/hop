@@ -515,7 +515,7 @@ The reply is one sentence, or the result. The order of checks: who, the connecti
 | Past the budget | `No questions left this week.` |
 | The device cannot be reached | `The owner's device cannot be reached right now.` |
 | A run that failed | `The request could not be completed.` |
-| The action started anew in a change before the request ran | `This action has changed since you asked. Look at hop_offers again, then send a new request.` |
+| The action started anew in a change before the request ran, or an approved change that its device has not registered yet makes another call of it, or drops it | `This action has changed since you asked. Look at hop_offers again, then send a new request.` |
 | The run outlasts the call (45 seconds after the call began) | `The request is still running. Send the same request again to get the result.` |
 | The run ran out of time on the device | `The request ran out of time on the owner's device. Nothing was sent.` |
 | The agent took it back (newer protocol) | `Taken back by the asker.` |
@@ -729,7 +729,7 @@ curl -s -X POST $HOP/api/v1/client/proposals -H "Authorization: Bearer $STUDIO" 
 # a proposal with this id exists      (409)
 ```
 
-Of a server at an address (`"server": {"kind": "url", "url": "https://mcp.example.com#3f9a1c2b"}`) Hop's client sends only the scheme, the host and the port, and after `#` a mark of the whole address, which tells the server that a change goes to another address on the same host. The owner's API never shows the mark.
+Of a server at an address (`"server": {"kind": "url", "url": "https://mcp.example.com#3f9a1c2b"}`) Hop's client sends only the scheme, the host and the port, and after `#` a mark of the whole address, which tells the server that a change goes to another address on the same host. Of a connector it sends the name with a mark of the claude.ai account Claude Code is signed in to, when it can tell (`claude.ai Google Calendar#3f9a1c2b`): the same app of another account is another call. The owner's API never shows a mark.
 
 `replaced` is 1 when it took the place of a waiting draft of the same key, which becomes `replaced`. The checks and their answers are in `docs/internals.md`, 4.12: among them 400 `id must be a UUID in lower case`, 400 `agent must be Claude Code`, a resource the server would refuse (as for the whole list), a limit that does not fit its param, 400 `there is no custom resource with this key on this device to change`, 400 `this device already has a resource with this key`, 409 `this device has 5 proposals waiting already. Answer them first.`
 
@@ -776,7 +776,7 @@ curl -s "$HOP/api/v1/proposals/detail?id=nope" -H "Authorization: Bearer $MAYA"
 # proposal not found      (404)
 ```
 
-In a change that waits, each action that differs from the one of its name that runs now also has `changed`, a line for each thing, and `anew: true` when its call is another one: another server, tool or arguments, or other params, choices or limits. Once the device registers the change, such an action starts anew: its grants end, the rules that allow it are revoked, and its requests that have not run are refused (`changed`); a rule that blocks it stays. Everything given on an action whose call is the same stays. `notes` says all of it first:
+In a change that waits, each action that differs from the one of its name that runs now also has `changed`, a line for each thing, and `anew: true` when its call is another one: another server, tool or arguments, or other params, choices or limits. From the approval on, a request for such an action is refused (`changed`), also one its device has not taken yet: nothing is used up, and the owner reads why in Activity. Once the device registers the change, the action starts anew: its grants end and the rules that allow it are revoked; a rule that blocks it stays. Everything given on an action whose call is the same stays. `notes` says all of it first:
 
 ```json
 { "notes": ["Work calendar keeps working as it is until you approve.",
@@ -785,7 +785,7 @@ In a change that waits, each action that differs from the one of its name that r
     "changed": ["Calls list_events in Google Calendar. Before: suggest_time in Google Calendar."], ... } ] }
 ```
 
-An add whose name another resource has gets a note too: `You already have Calendar, so this one will be called Calendar (Studio Mac).` The whole shape, every note and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. With approve, `on` names the actions the owner picked: those start on and the others off; without it every action starts on. It answers the proposal as detail does; it touches no resource.
+An add whose name another resource has gets a note too: `You already have Calendar, so this one will be called Calendar (Studio Mac).` The whole shape, every note and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. With approve, `on` names the actions the owner picked: those start on and the others off; without it every action starts on. It answers the proposal as detail does; the resource stays as it is until the device registers the change, but for the calls that stop at once (above).
 
 ```bash
 curl -s -X POST $HOP/api/v1/proposals/decide -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
@@ -980,7 +980,7 @@ curl -s "$HOP/api/v1/activity?state=denied" -H "Authorization: Bearer $MAYA" | j
 # screen: Dev Mehta's agent asked to ask about your client-notes.md. Told: The question was refused.
 ```
 
-An item has `id`, `side`, `person`, `agent`, `resource`, `action`, `act_phrase`, `inputs`, `period`, `period_seconds`, `time_words`, `state`, `reason`, `basis`, `rule`, `grant`, `device`, `question_no` and `budget` (for an ask: "4th of 10 questions this week"), `result` (`{"kind": "text", "text"}`, `{"kind": "fields", "fields"}`, `{"kind": "version", "name"}`, `{"kind": "file", "name"}`), `told` (what the asker was told when it did not go through), `may_have_run` (a run of a custom resource that its device took, unless the device said that no call went out: when no answer came, hop cannot tell whether it ran), `detail` (only on `side=in`, and only when the device gave one: its own reason for a run that failed), `line`, `created_at`, `decided_at`, `done_at`.
+An item has `id`, `side`, `person`, `agent`, `resource`, `action`, `act_phrase`, `inputs`, `period`, `period_seconds`, `time_words`, `state`, `reason`, `basis`, `rule`, `grant`, `device`, `question_no` and `budget` (for an ask: "4th of 10 questions this week"), `result` (`{"kind": "text", "text"}`, `{"kind": "fields", "fields"}`, `{"kind": "version", "name"}`, `{"kind": "file", "name"}`), `told` (what the asker was told when it did not go through), `may_have_run` (a run of a custom resource that its device took, unless the device said that no call went out: when no answer came, hop cannot tell whether it ran), `detail` (only on `side=in`, and only when there is one: the device's own reason for a run that failed, or that the device had not taken an approved change yet), `line`, `created_at`, `decided_at`, `done_at`.
 
 On the asker's side (`side=out`), `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are null, there is no `detail`, `result` stays null until the asker's agent was handed it, and the resource is named as the asker sent it:
 

@@ -45,7 +45,7 @@ Signing in again later as the same person on the same server skips steps 2 to 4:
 
 ### 3. Share something, and connect a person
 
-Home starts with two cards and three rows. "Share something." opens your hop folder. "Connect a person." opens People. The rows open pages that show, in pictures of the app, how sharing works, how a hop works, and what custom resources will be.
+Home starts with two cards and three rows. "Share something." opens your hop folder. "Connect a person." opens People. The rows open pages that show, in pictures of the app, how sharing works, how a hop works, and what custom resources are.
 
 1. Put a file or a folder in your hop folder. It shows in Resources after a few seconds, under "On": your connections can request it. Or click "Add a file or folder" in Resources: "Copy it into hop-shared" copies a folder in for you, and "Link a folder where it is" shares a folder, such as a project, from where it is, with read and ask and never write. "Add resources" beside it shares from the apps your Claude Code uses, such as Google Calendar: pick the actions and click Add.
 2. Open it in Resources and switch off what should not be requested: read, ask or write.
@@ -77,6 +77,7 @@ Your mark, at the right of the top menu, opens a small menu: Settings, Open hop 
 | "This hop server is older than this app and cannot sign a Mac out." | The server needs an update first. Until then you stay signed in |
 | "Hop could not start." | The log says why: `~/Library/Logs/Hop/hop.log` |
 | Claude Code is "not found on this Mac" | Install Claude Code, then open Hop again |
+| "hop needs the native install of Claude Code" | The `claude` on this Mac is a script, as npm installs it. Install Claude Code with its own installer, then open Hop again |
 | Claude Code does not know hop | Start a new session. `claude mcp list` should show `hop` as connected |
 
 ### Update, and remove
