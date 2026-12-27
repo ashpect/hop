@@ -153,9 +153,12 @@ func (r *deviceRepository) Authenticate(tokenHash string) (*DeviceCaller, error)
 		return nil, fmt.Errorf("repository.DeviceRepository.Authenticate: %w", err)
 	}
 	// token_hash again: a sign out in the moment since the SELECT keeps the device offline.
-	if _, err := r.conn.ExecContext(ctx,
-		`UPDATE devices SET last_seen = NOW()
-		 WHERE id = ? AND token_hash = ? AND (last_seen IS NULL OR last_seen < NOW() - INTERVAL 10 SECOND);`, c.DeviceID, tokenHash); err != nil {
+	if err := retry(func() error {
+		_, err := r.conn.ExecContext(ctx,
+			`UPDATE devices SET last_seen = NOW()
+			 WHERE id = ? AND token_hash = ? AND (last_seen IS NULL OR last_seen < NOW() - INTERVAL 10 SECOND);`, c.DeviceID, tokenHash)
+		return err
+	}); err != nil {
 		return nil, fmt.Errorf("repository.DeviceRepository.Authenticate: seen: %w", err)
 	}
 	return &c, nil

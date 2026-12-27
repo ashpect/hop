@@ -100,11 +100,13 @@ func useOnce(ctx context.Context, ex execer, grantID int64) (bool, error) {
 // serves only its own request (LiveGrant). MySQL's LEAST with NULL is NULL, so
 // a missing cap is left out of the end.
 func makeGrant(ctx context.Context, ex execer, g NewGrant) (int64, string, error) {
-	if _, err := ex.ExecContext(ctx,
-		`UPDATE grants g SET g.ended_at = NOW(), g.end_reason = 'ran_out'
-		 WHERE g.open_key = CONCAT(?, '/', ?, '/', ?) AND NOT `+live+`;`,
-		g.HolderID, g.ResourceID, g.Action); err != nil {
-		return 0, "", fmt.Errorf("make grant: close: %w", err)
+	if g.Period != "once" { // a once grant has no open_key: closing one would only lock the gap the others insert into
+		if _, err := ex.ExecContext(ctx,
+			`UPDATE grants g SET g.ended_at = NOW(), g.end_reason = 'ran_out'
+			 WHERE g.open_key = CONCAT(?, '/', ?, '/', ?) AND NOT `+live+`;`,
+			g.HolderID, g.ResourceID, g.Action); err != nil {
+			return 0, "", fmt.Errorf("make grant: close: %w", err)
+		}
 	}
 	var capAt any
 	if g.Cap != nil {
