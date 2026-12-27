@@ -1,9 +1,11 @@
 package requests
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/conscience-ai/netlayer/internal/app/repository"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
@@ -57,5 +59,56 @@ func TestWeekStart(t *testing.T) {
 		if got := weekStart(at).Format(time.RFC3339); got != want {
 			t.Errorf("%s: %s, want %s", in, got, want)
 		}
+	}
+}
+
+// What a request sends is checked before the owner is asked: its shape, and
+// the limits the owner approved. The server does not know the device's date,
+// so a day that is within them anywhere on earth passes.
+func TestFit(t *testing.T) {
+	n := func(v int) *int { return &v }
+	f := func(v float64) *float64 { return &v }
+	params := func(ps ...wire.Param) wire.Needs { return wire.Needs{Kind: "params", Params: ps} }
+	slot := &repository.Action{Name: "find a free slot", Needs: params(wire.Param{Name: "day", Type: "date"}, wire.Param{Name: "length", Type: "one_of", Choices: []string{"15", "30"}}),
+		Limits: map[string]wire.Limit{"day": {DaysBack: n(1), DaysAhead: n(60)}}}
+	table := &repository.Action{Name: "book a table", Needs: params(wire.Param{Name: "people", Type: "number"}),
+		Limits: map[string]wire.Limit{"people": {Least: f(1), Most: f(3)}}}
+	free := &repository.Action{Name: "count", Needs: params(wire.Param{Name: "day", Type: "date"}, wire.Param{Name: "n", Type: "number"})}
+	const (
+		farDay  = "day must be a date, from 1 day back to 60 days ahead, in the owner's time zone"
+		people  = "people must be a number from 1 to 3"
+		aNumber = " must be a number such as 12 or 2.5, with at most 15 digits and at most 4 after the point"
+	)
+	noon, _ := time.Parse(time.RFC3339, "2026-12-27T12:30:00Z") // 00:30 of the 27th at UTC-12, 02:30 of the 28th at UTC+14
+	for _, c := range []struct {
+		act  *repository.Action
+		in   string // name=value, by comma
+		want string
+	}{
+		{slot, "day=2026-12-26,length=30", ""},
+		{slot, "day=2026-12-25,length=30", farDay},
+		{slot, "day=2027-02-26,length=30", ""}, // 60 days after the 28th
+		{slot, "day=2027-02-27,length=30", farDay},
+		{slot, "day=2026-02-30,length=30", "day must be a date such as 2026-12-18"},
+		{slot, "day=2026-12-27,length=45", "length must be one of: 15, 30"},
+		{slot, "day=2026-12-27", "find a free slot needs these params: day (a date), length (one of 15 or 30)"},
+		{table, "people=1", ""}, {table, "people=2.5", ""}, {table, "people=3", ""}, {table, "people=3.0000", ""},
+		{table, "people=0", people}, {table, "people=3.0001", people}, {table, "people=-2", people},
+		{table, "people=2.0014155551234567", "people" + aNumber}, {table, "people=1e3", "people" + aNumber},
+		{free, "day=2020-01-01,n=123456789012345", ""}, {free, "day=2020-01-01,n=-12345678901.1234", ""}, // no proposal, no limits
+		{free, "day=2020-01-01,n=1234567890123456", "n" + aNumber}, {free, "day=2020-01-01,n=123456789012.1", "n" + aNumber},
+	} {
+		in := wire.Inputs{Params: map[string]string{}}
+		for _, kv := range strings.Split(c.in, ",") {
+			k, v, _ := strings.Cut(kv, "=")
+			in.Params[k] = v
+		}
+		if got := Fit(c.act, in, noon); got != c.want {
+			t.Errorf("%s %s:\n got  %q\n want %q", c.act.Name, c.in, got, c.want)
+		}
+	}
+	both := wire.Inputs{Question: "When?", Params: map[string]string{"people": "2"}}
+	if got := Fit(table, both, noon); got != "book a table takes only its params: send no question or instruction" {
+		t.Errorf("a question beside the right params: %q", got)
 	}
 }

@@ -41,6 +41,9 @@ const (
 	// waits before it joins the open one (2.4): a take back sent just before
 	// it reaches the pair's lock first.
 	joinGrace = time.Second
+	// justRan is how long after a run its result is told as the answer to
+	// the call that fetches it; later, the result says when it ran (5.6).
+	justRan = time.Minute
 	// deviceGoneAfterStart is how long after a start the server waits
 	// before it ends the runs of a device it has not heard from: 60
 	// seconds, plus a device's longest back off of 30.
@@ -228,20 +231,28 @@ func (s *Service) AskTask(ctx context.Context, c Caller, a wire.RequestArgs) (Re
 	return Reply{}, t
 }
 
-// shape is steps 1 to 4: the limit, who, the shape of the call, and the
-// connection. A nil request is answered by reply.
+// limit is step 1, taken where a request would be stored, so a caller past it
+// can still fetch what is open: the reply to one who sent too many in the last
+// 24 hours, or nil.
+func (s *Service) limit(askerID string) *Reply {
+	var r Reply
+	switch n, err := s.reqs.CountLastDay(askerID); {
+	case err != nil:
+		r = fault("count", err)
+	case n >= perDay:
+		r = said("", "denied", words.TooManyRequests)
+	default:
+		return nil
+	}
+	return &r
+}
+
+// shape is steps 2 to 4: who, the shape of the call, and the connection. A
+// nil request is answered by reply.
 func (s *Service) shape(c Caller, a wire.RequestArgs) (q *repository.Request, own bool, reply Reply) {
 	person := strings.TrimSpace(a.Person)
 	if person == "" {
 		return nil, false, bad("person is required")
-	}
-	// 1. The limit.
-	n, err := s.reqs.CountLastDay(c.ID)
-	if err != nil {
-		return nil, false, fault("count", err)
-	}
-	if n >= perDay {
-		return nil, false, said("", "denied", words.TooManyRequests)
 	}
 	// 2. Who.
 	found, err := s.Match(c.ID, person)
@@ -261,7 +272,8 @@ func (s *Service) shape(c Caller, a wire.RequestArgs) (q *repository.Request, ow
 	owner := found[0]
 	own = owner.ID == c.ID
 	// 3. Shape.
-	resource, action := strings.TrimSpace(a.Resource), strings.TrimSpace(a.Action)
+	resource := strings.TrimSpace(a.Resource)
+	action := strings.ToLower(strings.TrimSpace(a.Action)) // every action's name is lower case (client.Check)
 	switch {
 	case resource == "":
 		return nil, false, bad("resource is required")
@@ -288,6 +300,9 @@ func (s *Service) shape(c Caller, a wire.RequestArgs) (q *repository.Request, ow
 			return nil, false, fault("connection", err)
 		}
 		if !ok {
+			if r := s.limit(c.ID); r != nil {
+				return nil, false, *r
+			}
 			return nil, false, s.refuse(q, "not_connected", "")
 		}
 	}
@@ -313,9 +328,17 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 		if same.State == "waiting" || same.State == "allowed" {
 			return Reply{}, same
 		}
-		return s.tell(same), nil
+		r := s.tell(same)
+		if r.Outcome.State == "ran" && s.now().Sub(*same.DoneAt) > justRan {
+			r.Outcome.Said = words.FromBefore(*same.DoneAt)
+			r.Text = r.Outcome.Said + "\n" + r.Text
+		}
+		return r, nil
 	case !errors.Is(err, repository.ErrNotFound):
 		return fault("same", err), nil
+	}
+	if r := s.limit(q.AskerID); r != nil {
+		return *r, nil
 	}
 
 	// 6. The resource and the action are on (02 open point 3, P9).
@@ -333,7 +356,7 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 	}
 
 	// 7. The inputs fit.
-	if problem := Fit(q.Action, act.Needs, q.Inputs); problem != "" {
+	if problem := Fit(act, q.Inputs, s.now()); problem != "" {
 		return bad(problem), nil
 	}
 
@@ -516,6 +539,9 @@ func (s *Service) await(ctx context.Context, q *repository.Request, deadline tim
 		cur, err := s.reqs.Get(q.ID)
 		if err != nil {
 			return fault("await", err)
+		}
+		if ctx.Err() != nil { // the call was closed: nobody would read what it tells
+			return said(q.ID, "running", words.StillRunning)
 		}
 		if cur.State != "allowed" {
 			return s.tell(cur)

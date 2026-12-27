@@ -95,6 +95,19 @@ func NeedsWithLimits(n wire.Needs, limits map[string]wire.Limit) string {
 	return strings.Join(out, ". ")
 }
 
+// OfferNeeds is what an asker reads of an action's needs: with its limits when
+// hop knows them, and then whose day a date is.
+func OfferNeeds(n wire.Needs, limits map[string]wire.Limit) string {
+	if limits == nil {
+		return NeedsWords(n)
+	}
+	out := NeedsWithLimits(n, limits)
+	if slices.ContainsFunc(n.Params, func(p wire.Param) bool { return p.Type == "date" }) {
+		out += ". Dates are in the owner's time zone"
+	}
+	return out
+}
+
 // ToolWords is what hop's code does for an action: "Calls suggest_time in
 // Google Calendar once. hop fills in day and length from the request."
 func ToolWords(server, tool string, n wire.Needs) string {

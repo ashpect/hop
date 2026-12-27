@@ -352,10 +352,10 @@ func TestModernPathErrors(t *testing.T) {
 			map[string]any{"requiredCapabilities": map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/tasks": map[string]any{}}}}})
 	r = w.modernCall(key, true, "tools/call", map[string]any{"name": "nope", "arguments": map[string]any{}})
 	check(t, "an unknown tool", rpcErr(r.status, r.body), []any{200, -32602, "Unknown tool: nope"})
-	for _, args := range []any{"x", map[string]any{"person": 5}} {
+	for _, args := range []any{"x", map[string]any{"person": 5}, map[string]any{"params": map[string]any{"people": 2}}} {
 		got := w.result(w.modern("dev", "tools/call", map[string]any{"name": "hop_request", "arguments": args}))
 		check(t, "arguments of a wrong type", []any{got["isError"], got["content"]},
-			[]any{true, []any{map[string]any{"type": "text", "text": "hop error: the arguments could not be read."}}})
+			[]any{true, []any{map[string]any{"type": "text", "text": "hop error: the arguments could not be read. Every one is a string, and params is an object of strings, such as {\"count\": \"10\"}."}}})
 	}
 	r = raw(`{"jsonrpc":"2.0","method":"notifications/initialized"}`, modernHeader...)
 	check(t, "a notification", []any{r.status, r.text}, []any{202, ""})

@@ -97,6 +97,10 @@ func listTools(m *mcpsdk.Server) (json.RawMessage, error) {
 // sdkVersions are the protocol versions go-sdk answers itself.
 var sdkVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
+// callKey is where a tool finds its HTTP request's own context: go-sdk passes
+// the values of that context on, and never its end.
+type callKey struct{}
+
 // HTTPHandler is mounted at /mcp. Stateless: every tool reads the caller
 // from its own request's headers, so no session is kept. A POST that names
 // a protocol version go-sdk does not know goes to the newer path
@@ -111,7 +115,7 @@ func (s *Server) HTTPHandler() http.Handler {
 			s.modern(w, r)
 			return
 		}
-		sdk.ServeHTTP(w, r)
+		sdk.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callKey{}, r.Context())))
 	})
 }
 
@@ -197,6 +201,9 @@ func (s *Server) request(ctx context.Context, req *mcpsdk.CallToolRequest, in wi
 	c, fail := s.whoCalls(req)
 	if fail != nil {
 		return fail, wire.RequestOutcome{Said: "authentication failed"}, nil
+	}
+	if call, ok := ctx.Value(callKey{}).(context.Context); ok {
+		ctx = call // it ends when the agent closes the call
 	}
 	r := s.deps.Requests.Ask(ctx, c, in)
 	res := textResult(r.Text)

@@ -48,6 +48,12 @@ const (
 // NewVersionSaved is the asker's result of a write (02-resources.md, open point 7).
 func NewVersionSaved(name string) string { return "A new version was saved as " + name + "." }
 
+// FromBefore is said with a result that waited for the asker: it answers the
+// request sent before, and this call ran nothing.
+func FromBefore(ran time.Time) string {
+	return "This ran on " + ran.UTC().Format("2 Jan 2006, 15:04 UTC") + ", for the request you sent before. Nothing ran now. To run it again, send the request again."
+}
+
 // FileReady is the asker's result of a read: one link that works for an hour.
 func FileReady(name, url string) string {
 	return "Here is " + name + ". Download it within 1 hour: " + url

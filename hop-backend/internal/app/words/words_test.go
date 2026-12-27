@@ -281,6 +281,7 @@ func TestWords_KeptNowChanges(t *testing.T) {
 // Stays and TakesAway.
 func TestWords_TheOtherProposalWords(t *testing.T) {
 	n := func(v int) *int { return &v }
+	f := func(v float64) *float64 { return &v }
 	cal := wire.Needs{Kind: "params", Params: []wire.Param{{Name: "day", Type: "date"},
 		{Name: "length", Type: "one_of", Choices: []string{"15", "30", "60"}}}}
 	for got, want := range map[string]string{
@@ -290,8 +291,13 @@ func TestWords_TheOtherProposalWords(t *testing.T) {
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "http://127.0.0.1:8123/mcp"}):        "the server at 127.0.0.1",
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "https://mcp.example.com#3f9a1c2b"}): "the server at mcp.example.com",
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "https://%zz#3f9a1c2b"}):             "the server at https://%zz",
-		CallsOther("book a slot"):      "book a slot does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays.",
-		Stays([]string{"a", "b", "c"}): "Every grant and rule on a, b and c stays.",
+		OfferNeeds(cal, map[string]wire.Limit{"day": {DaysBack: n(0), DaysAhead: n(60)}}):      "day: a date, from today to 60 days ahead. length: one of 15, 30 or 60. Dates are in the owner's time zone",
+		OfferNeeds(cal, nil): "day: a date. length: one of 15, 30 or 60",
+		OfferNeeds(wire.Needs{Kind: "params", Params: []wire.Param{{Name: "tray", Type: "number"}}}, map[string]wire.Limit{"tray": {Least: f(1), Most: f(3)}}): "tray: a number from 1 to 3",
+		OfferNeeds(wire.Needs{Kind: "question"}, nil):                                          "A question",
+		FromBefore(time.Date(2026, 12, 24, 23, 32, 0, 0, time.FixedZone("", 19800))):           "This ran on 24 Dec 2026, 18:02 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again.",
+		CallsOther("book a slot"):                                                              "book a slot does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays.",
+		Stays([]string{"a", "b", "c"}):                                                         "Every grant and rule on a, b and c stays.",
 		NeedsWithLimits(cal, map[string]wire.Limit{"day": {DaysBack: n(0), DaysAhead: n(60)}}): "day: a date, from today to 60 days ahead. length: one of 15, 30 or 60",
 		NeedsWithLimits(wire.Needs{Kind: "nothing"}, nil):                                      "Nothing",
 		NeedsWithLimits(wire.Needs{Kind: "question"}, nil):                                     "A question",

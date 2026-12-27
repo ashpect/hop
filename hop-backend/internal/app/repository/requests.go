@@ -124,7 +124,8 @@ type RequestRepository interface {
 	CountLastDay(askerID string) (int, error)
 	// Same returns the newest request with this key that the asker was not
 	// told the outcome of and that did not lapse, or ErrNotFound (5.6). An
-	// ending nobody fetched joins it for 24 hours.
+	// ending nobody fetched joins it for 24 hours, but not that its device
+	// could not be reached when nothing ran: the next send tries again.
 	Same(askerID, ownerID, sameKey string) (*Request, error)
 	Get(id string) (*Request, error)
 	// Tx runs f in one transaction with the steps that decide a request.
@@ -222,6 +223,7 @@ func (r *requestRepository) Same(askerID, ownerID, sameKey string) (*Request, er
 	q, err := scanRequest(r.conn.QueryRowContext(context.Background(),
 		`SELECT `+requestColumns+` FROM requests r
 		 WHERE r.asker_id = ? AND r.owner_id = ? AND r.same_key = ? AND r.told_at IS NULL AND r.state <> 'lapsed'
+		   AND NOT (r.state = 'failed' AND r.reason = 'unreachable' AND r.sent_at IS NULL)
 		   AND (r.state IN ('waiting', 'allowed', 'ran') OR COALESCE(r.done_at, r.decided_at, r.created_at) > NOW() - INTERVAL 24 HOUR)
 		 ORDER BY r.created_at DESC, r.id DESC LIMIT 1;`, askerID, ownerID, sameKey))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -761,10 +763,12 @@ func (r *requestRepository) Finish(id string, f Finished) error {
 		var err error
 		switch {
 		case f.Failed == "unreachable":
-			// Halted on the device: nothing ran, as when it was never sent.
+			// Halted on the device: nothing ran, so the row is as when it was
+			// never sent (Same).
 			res, err = tx.ExecContext(ctx,
 				`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
-				 SET r.state = 'failed', r.reason = 'unreachable', r.detail = ?, r.done_at = NOW(), r.question_no = NULL, r.may_have_run = 0, g.used_at = NULL
+				 SET r.state = 'failed', r.reason = 'unreachable', r.detail = ?, r.done_at = NOW(), r.sent_at = NULL,
+				     r.question_no = NULL, r.may_have_run = 0, g.used_at = NULL
 				 WHERE r.id = ? AND r.state = 'allowed';`, nullStr(f.Detail), id)
 		case f.Failed != "":
 			// Nothing went back and nothing was saved: a once grant gets its run

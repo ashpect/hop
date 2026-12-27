@@ -210,7 +210,8 @@ func (s *Server) modern(w http.ResponseWriter, r *http.Request) {
 		}
 		var in wire.RequestArgs
 		if json.Unmarshal(args, &in) != nil {
-			ok(toolResult("hop error: "+unread, wire.RequestOutcome{Said: unread}, true))
+			const why = unread + ` Every one is a string, and params is an object of strings, such as {"count": "10"}.`
+			ok(toolResult("hop error: "+why, wire.RequestOutcome{Said: why}, true))
 			return
 		}
 		if !c.tasks() {

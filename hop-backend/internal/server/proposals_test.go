@@ -441,8 +441,8 @@ func TestProposals_OtherOwnerCannotSeeOrDecide(t *testing.T) {
 	check(t, "still waiting", w.states(w.mac, in.ID), []wire.ProposalState{{ID: in.ID, State: "waiting"}})
 }
 
-// A connection's agent sees the action, what it needs and gives, and nothing
-// of how it runs.
+// A connection's agent sees the action, what it needs within the owner's
+// limits, and what it gives, and nothing of how it runs.
 func TestProposals_ConnectionNeverSeesThePrompt(t *testing.T) {
 	w := newWorld(t, nil)
 	in := draft("add", ".custom-5f2c9a1b7e30", "Work calendar")
@@ -456,13 +456,13 @@ func TestProposals_ConnectionNeverSeesThePrompt(t *testing.T) {
 		t.Fatalf("the offer: %s", all)
 	}
 	for _, never := range []string{"Find the free times", "suggest_time", "attendeeEmails", "maya@example.com", "Google Calendar",
-		"Claude Code", "60 days", in.ID, "MacBook", "proposal", "setup"} {
+		"Claude Code", in.ID, "MacBook", "proposal", "setup"} {
 		if strings.Contains(all, never) {
 			t.Errorf("hop_offers shows %q: %s", never, all)
 		}
 	}
 	// Dev's own lists carry none of it either.
-	asked := w.ask("dev", "maya", "Work calendar", "find a free slot", map[string]any{"params": map[string]string{"day": "2026-12-21", "length": "30"}})
+	asked := w.ask("dev", "maya", "Work calendar", "find a free slot", map[string]any{"params": map[string]string{"day": inDays(1), "length": "30"}})
 	for _, path := range []string{"/api/v1/activity?side=all", "/api/v1/grants", "/api/v1/requests", "/api/v1/resources"} {
 		if r := w.as("dev").get(path); strings.Contains(r.text, "Find the free times") || strings.Contains(r.text, "suggest_time") {
 			t.Errorf("%s shows the prompt or the tool: %s", path, r.text)
@@ -630,7 +630,7 @@ func TestProposals_ThePicksSetTheSwitches(t *testing.T) {
 	check(t, "registered again, the switches are the owner's", w.switches("Work calendar"), []string{"find a free slot +", "book a slot +"})
 
 	w.allowed("dev", "Work calendar", "find a free slot", map[string]any{"period": "forever",
-		"params": map[string]string{"day": "2026-12-21", "length": "30"}})
+		"params": map[string]string{"day": inDays(1), "length": "30"}})
 	change := draft("change", add.Key, "Work calendar", freeSlot(), bookSlot(true), askFile())
 	w.propose(w.mac, change)
 	w.decideProposal(w.as("maya"), change.ID, "approve", "ask about a file")

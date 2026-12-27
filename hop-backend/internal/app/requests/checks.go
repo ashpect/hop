@@ -11,7 +11,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/conscience-ai/netlayer/internal/app/repository"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
+	"github.com/conscience-ai/netlayer/internal/app/words"
 )
 
 // maxText is the longest question or instruction, in characters.
@@ -60,11 +62,15 @@ func SameKey(resource, action string, in wire.Inputs) string {
 	return hex.EncodeToString(sum[:])
 }
 
-var number = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+// number is a number that a float64 holds exactly, with no room in its
+// decimals for a message past the owner's limits.
+var number = regexp.MustCompile(`^-?([0-9]{1,15}|[0-9]{1,11}\.[0-9]{1,4})$`)
 
 // Fit checks what a request sends against what its action needs (part 2,
-// "What an action needs and gives"). It returns the bad call's text, or "".
-func Fit(action string, needs wire.Needs, in wire.Inputs) string {
+// "What an action needs and gives") and the limits the owner approved, before
+// the owner is asked. It returns the bad call's text, or "".
+func Fit(act *repository.Action, in wire.Inputs, now time.Time) string {
+	action, needs := act.Name, act.Needs
 	tooLong := func(what, s string) string {
 		if utf8.RuneCountInString(s) > maxText {
 			return "the " + what + " is too long (at most 4000 characters)"
@@ -83,7 +89,7 @@ func Fit(action string, needs wire.Needs, in wire.Inputs) string {
 		}
 		return tooLong("instruction", in.Instruction)
 	case "params":
-		var names, words []string
+		var names, takes []string
 		for _, p := range needs.Params {
 			names = append(names, p.Name)
 			w := "a date"
@@ -93,7 +99,7 @@ func Fit(action string, needs wire.Needs, in wire.Inputs) string {
 			case "one_of":
 				w = "one of " + orList(p.Choices)
 			}
-			words = append(words, p.Name+" ("+w+")")
+			takes = append(takes, p.Name+" ("+w+")")
 		}
 		sent := make([]string, 0, len(in.Params))
 		for k := range in.Params {
@@ -101,19 +107,37 @@ func Fit(action string, needs wire.Needs, in wire.Inputs) string {
 		}
 		slices.Sort(sent)
 		want := slices.Sorted(slices.Values(names))
-		if in.Question != "" || in.Instruction != "" || !slices.Equal(sent, want) {
-			return action + " needs these params: " + strings.Join(words, ", ")
+		if !slices.Equal(sent, want) {
+			return action + " needs these params: " + strings.Join(takes, ", ")
+		}
+		if in.Question != "" || in.Instruction != "" {
+			return action + " takes only its params: send no question or instruction"
 		}
 		for _, p := range needs.Params {
-			v := in.Params[p.Name]
+			v, l := in.Params[p.Name], act.Limits[p.Name]
 			switch p.Type {
 			case "date":
-				if _, err := time.Parse("2006-01-02", v); err != nil {
+				if _, err := time.Parse(time.DateOnly, v); err != nil {
 					return p.Name + " must be a date such as 2026-12-18"
+				}
+				if l.DaysBack == nil || l.DaysAhead == nil {
+					continue
+				}
+				// ponytail: the device counts from its own date, which hop does not
+				// know, so a day that is within the limits anywhere on earth (UTC-12
+				// to UTC+14) passes, and the device has the last word on the day at
+				// the edge. The device could send its offset, if that ever matters.
+				first := now.UTC().Add(-12*time.Hour).AddDate(0, 0, -*l.DaysBack).Format(time.DateOnly)
+				last := now.UTC().Add(14*time.Hour).AddDate(0, 0, *l.DaysAhead).Format(time.DateOnly)
+				if v < first || v > last {
+					return p.Name + " must be " + words.ParamWords(p, l) + ", in the owner's time zone"
 				}
 			case "number":
 				if !number.MatchString(v) {
-					return p.Name + " must be a number"
+					return p.Name + " must be a number such as 12 or 2.5, with at most 15 digits and at most 4 after the point"
+				}
+				if f, _ := strconv.ParseFloat(v, 64); l.Least != nil && l.Most != nil && (f < *l.Least || f > *l.Most) {
+					return p.Name + " must be " + words.ParamWords(p, l)
 				}
 			case "one_of":
 				if !slices.Contains(p.Choices, v) {

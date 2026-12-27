@@ -55,8 +55,8 @@ func ItemOf(x *repository.Resource) Item {
 
 // Offered is what a connection sees of one owner's resources (decision 30):
 // every live resource with an action on, with only the actions that are on,
-// each with what it needs and gives back. Never the device, the kind, a path
-// or a size.
+// each with what it needs, within which limits, and gives back. Never the
+// device, the kind, a path or a size.
 func Offered(list []*repository.Resource) []wire.OfferResource {
 	out := []wire.OfferResource{}
 	for _, x := range list {
@@ -64,7 +64,7 @@ func Offered(list []*repository.Resource) []wire.OfferResource {
 		for _, a := range x.Actions {
 			if a.On {
 				acts = append(acts, wire.OfferAction{Action: a.Name, Needs: a.Needs, Gives: a.Gives,
-					NeedsWords: words.NeedsWords(a.Needs), GivesWords: words.GivesWords(a.Gives)})
+					NeedsWords: words.OfferNeeds(a.Needs, a.Limits), GivesWords: words.GivesWords(a.Gives)})
 			}
 		}
 		if acts != nil {

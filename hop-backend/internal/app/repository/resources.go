@@ -38,6 +38,9 @@ type Action struct {
 	Gives wire.Gives
 	On    bool
 	Held  int // live grants on it
+	// Limits are what the approved proposal its device runs says of each date
+	// and number param, by name; nil when no proposal defines the resource.
+	Limits map[string]wire.Limit
 }
 
 // Find returns the named action, or nil.
@@ -370,11 +373,12 @@ func uniqueName(name, deviceName string, write func(string) error) (string, erro
 
 // resourceSelect reads live resources with their device's name. Moments go
 // through UNIX_TIMESTAMP, so the session's time zone never shifts them.
-const resourceSelect = `SELECT x.id, x.owner_id, x.device_id, x.client_key, x.name, x.kind, x.about, d.name, COALESCE(x.proposal_id, ''),
+const resourceSelect = `SELECT x.id, x.owner_id, x.device_id, x.client_key, x.name, x.kind, x.about, d.name, COALESCE(x.proposal_id, ''), COALESCE(p.body, '{}'),
 	(SELECT COUNT(DISTINCT g.holder_id) FROM grants g WHERE g.resource_id = x.id AND ` + live + `),
 	(SELECT UNIX_TIMESTAMP(MAX(r.created_at)) FROM requests r WHERE r.resource_id = x.id AND r.state = 'ran'),
 	UNIX_TIMESTAMP(x.created_at)
 	FROM resources x JOIN devices d ON d.id = x.device_id
+	LEFT JOIN proposals p ON p.id = x.proposal_id AND p.state = 'approved' AND p.device_id = x.device_id AND p.client_key = x.client_key
 	WHERE x.gone_at IS NULL AND `
 
 // load reads the resources that match where, with their actions.
@@ -386,18 +390,24 @@ func (r *resourceRepository) load(where, order string, args ...any) ([]*Resource
 	}
 	out := []*Resource{}
 	byID := map[string]*Resource{}
+	drafts := map[string][]wire.ProposalAction{} // of each custom resource, by its id
 	for rows.Next() {
 		var x Resource
+		var body []byte
 		var accessed sql.NullInt64
 		var created int64
-		if err := rows.Scan(&x.ID, &x.OwnerID, &x.DeviceID, &x.Key, &x.Name, &x.Kind, &x.About, &x.DeviceName, &x.ProposalID,
+		if err := rows.Scan(&x.ID, &x.OwnerID, &x.DeviceID, &x.Key, &x.Name, &x.Kind, &x.About, &x.DeviceName, &x.ProposalID, &body,
 			&x.Shared, &accessed, &created); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		x.LastAccessedAt, x.CreatedAt, x.Actions = unixTime(accessed), fromUnix(created), []Action{}
+		var b struct {
+			Actions []wire.ProposalAction `json:"actions"`
+		}
+		_ = json.Unmarshal(body, &b) // written by Propose from a checked draft
 		out = append(out, &x)
-		byID[x.ID] = &x
+		byID[x.ID], drafts[x.ID] = &x, b.Actions
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil || len(out) == 0 {
@@ -426,6 +436,9 @@ func (r *resourceRepository) load(where, order string, args ...any) ([]*Resource
 		}
 		if err := json.Unmarshal([]byte(gives), &a.Gives); err != nil {
 			return nil, err
+		}
+		if i := slices.IndexFunc(drafts[id], func(d wire.ProposalAction) bool { return d.Name == a.Name }); i >= 0 {
+			a.Limits = drafts[id][i].Limits
 		}
 		byID[id].Actions = append(byID[id].Actions, a)
 	}

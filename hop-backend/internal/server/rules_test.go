@@ -467,9 +467,9 @@ func TestD12_DenyEndsAOnceGrantWhoseRunWasTaken(t *testing.T) {
 	}
 	check(t, "its grant", w.one(`SELECT ended_at IS NOT NULL FROM grants g JOIN requests r ON r.grant_id = g.id WHERE r.id = ?`, id), "1")
 	home := w.serve(w.home)
-	check(t, "Dev picks up the halt", w.ask("dev", "maya", "project-atlas", "read", nil).text, "The owner's device cannot be reached right now.")
+	// The halt is not told later as "right now": the same request is a new one.
 	got := w.ask("dev", "maya", "project-atlas", "read", nil)
-	check(t, "then the rule answers", w.one(`SELECT CONCAT(state, ' ', reason, ' ', basis) FROM requests WHERE id = ?`, got.out.RequestID), "denied rule rule")
+	check(t, "the rule answers", w.one(`SELECT CONCAT(state, ' ', reason, ' ', basis) FROM requests WHERE id = ?`, got.out.RequestID), "denied rule rule")
 	check(t, "runs", home.count(), 0)
 }
 
