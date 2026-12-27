@@ -444,8 +444,10 @@ func (d *Door) look(ctx context.Context, any bool) (connectorLook, int, error) {
 	seen, err := d.connectors(ctx, any)
 	var no refusedError
 	switch {
-	case errors.As(err, &no), errors.Is(err, agent.ErrNotNative):
+	case errors.As(err, &no):
 		return seen, http.StatusConflict, err
+	case errors.Is(err, agent.ErrNotNative): // not a 409: the app reads that as not connected
+		return seen, http.StatusInternalServerError, err
 	case err != nil:
 		slog.Warn("Claude Code's connectors could not be listed", "err", err)
 		return seen, http.StatusBadGateway, errors.New("Claude Code could not list its connectors.")

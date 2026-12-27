@@ -802,7 +802,7 @@ func TestIntegration_Refusals(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/sandbox-exec"); err == nil { // connected, but the test's claude is a script
 		writePrivate(filepath.Join(it.d.Settings.Home, "agents.json"), []byte(`{"claude-code": {"key_id": "key-1", "name": "hop"}}`))
 		it.d.looked = connectorLook{}
-		if code, body, _ := it.call(t, "GET", "/local/v1/integrations", "", nil); code != 409 || strings.TrimSpace(body) != agent.ErrNotNative.Error() {
+		if code, body, _ := it.call(t, "GET", "/local/v1/integrations", "", nil); code != 500 || strings.TrimSpace(body) != agent.ErrNotNative.Error() {
 			t.Errorf("not the native install: %d %s", code, body)
 		}
 	}
