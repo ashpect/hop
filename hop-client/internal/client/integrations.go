@@ -180,7 +180,17 @@ func integrationsOf(account string) []integration {
 
 // valueOf reads what the owner typed or pasted as the value the calls take.
 func (in integration) valueOf(typed string) (string, error) {
-	value, link := typed, linkOf(typed)
+	value := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unseen(r) { // a link copied from a chat can carry one
+			return -1
+		}
+		return r
+	}, typed))
+	link := linkOf(value)
+	// In a name it can belong there (a joined emoji, Persian): without it that is another name.
+	if value != strings.TrimSpace(typed) && !strings.Contains(link.Hostname(), ".") {
+		return "", errors.New("That has a character nobody can see, which hop cannot take. Type it without that character, or paste a link.")
+	}
 	parts := strings.Split(link.Path, "/")
 	switch host := link.Hostname(); in.connector {
 	case "claude.ai Google Calendar":
@@ -644,12 +654,7 @@ func (d *Door) addIntegration(ctx context.Context, id string, on []string, value
 	if err != nil {
 		return status, err
 	}
-	value = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unseen(r) { // a link copied from a chat can carry one
-			return -1
-		}
-		return r
-	}, value))
+	value = strings.TrimSpace(value)
 	draft, on, err := in.drafted(on, value)
 	if err != nil {
 		return http.StatusBadRequest, err
