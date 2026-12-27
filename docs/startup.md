@@ -13,7 +13,7 @@ The blocks are bash. In zsh, the Mac's own shell, run `setopt interactive_commen
 | Go 1.25 | The server and the client |
 | Node and npm (Node 20.19, or 22.12 or newer: what Vite 8 needs) | The app |
 | MySQL 8, running locally, user `root` with no password | The server's database. Other settings: see "The server's settings" |
-| Claude Code, installed and signed in (`claude auth login`) | Only for ask and write run by a real agent. Not needed for read, and not needed with the fake agent below |
+| Claude Code, its native install (not a script, as npm installs it: `docs/client.md`, "The sandbox"), signed in (`claude auth login`) | Only for ask, write and custom resources run by a real agent. Not needed for read, and not needed with the fake agent below |
 | An Anthropic API key | Only for the real model. Not needed with the fake model below |
 
 ## The ports
