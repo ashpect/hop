@@ -125,8 +125,8 @@ type Item struct {
 	Budget        int            `json:"budget"`
 	Result        any            `json:"result"`
 	Told          *string        `json:"told"`
-	MayHaveRun    bool           `json:"may_have_run"` // a custom run whose call may have gone out
-	Detail        *string        `json:"detail"`       // in only: the device's reason for a failed run
+	MayHaveRun    bool           `json:"may_have_run"`     // a custom run whose call may have gone out
+	Detail        string         `json:"detail,omitempty"` // in only: the device's reason for a failed run
 	Line          words.Sentence `json:"line"`
 	CreatedAt     string         `json:"created_at"`
 	DecidedAt     *string        `json:"decided_at"`
@@ -188,7 +188,7 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		CreatedAt:  Stamp(it.CreatedAt), DecidedAt: StampOf(it.DecidedAt), DoneAt: StampOf(it.DoneAt)}
 	if side == "in" {
 		out.Resource.ID = optional(it.ResourceID)
-		out.Reason, out.Basis, out.QuestionNo, out.Detail = optional(it.Reason), optional(it.Basis), optional(it.QuestionNo), optional(it.Detail)
+		out.Reason, out.Basis, out.QuestionNo, out.Detail = optional(it.Reason), optional(it.Basis), optional(it.QuestionNo), it.Detail
 		if it.DeviceID != "" {
 			out.Device = &IDName{it.DeviceID, it.DeviceName}
 		}
