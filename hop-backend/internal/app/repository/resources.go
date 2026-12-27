@@ -125,6 +125,7 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 		for _, c := range list {
 			h, ok := had[c.Key]
 			var picks, anew []string
+			var takes string // the approved change it takes, when what ran before is known
 			if p := proposalOf(c); p != "" && p != h.proposal {
 				now, err := approvedBody(ctx, tx, deviceID, c.Key, p)
 				if err != nil {
@@ -139,6 +140,9 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 						return fmt.Errorf("repository.ResourceRepository.Sync: proposal: %w", err)
 					}
 					anew = OtherCalls(was, now)
+					if was != nil {
+						takes = p
+					}
 				}
 			}
 			if !ok {
@@ -172,7 +176,7 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 					}
 				}
 			}
-			if err := syncActions(ctx, tx, ownerID, h, c.Actions, anew); err != nil {
+			if err := syncActions(ctx, tx, ownerID, h, c.Actions, anew, takes); err != nil {
 				return fmt.Errorf("repository.ResourceRepository.Sync: actions: %w", err)
 			}
 			if picks == nil {
@@ -304,8 +308,11 @@ func heldOf(ctx context.Context, tx *sql.Tx, deviceID string) (map[string]held, 
 // request through), one that keeps its name keeps its switch, and one that
 // is missing goes with what was given on it. One in anew, or that people send
 // something else to, starts anew: its grants end, the rules that allow it are
-// revoked, and its requests that have not run are denied. A block stays.
-func syncActions(ctx context.Context, tx *sql.Tx, ownerID string, h held, actions []wire.Action, anew []string) error {
+// revoked, and its requests that have not run are denied. A block stays, and so
+// does a rule the owner made after they approved the change it takes: the old
+// call was over by then (StillAsRead), so it is for the new one. When the device
+// goes back to a change approved before the one that ran, no rule stays.
+func syncActions(ctx context.Context, tx *sql.Tx, ownerID string, h held, actions []wire.Action, anew []string, takes string) error {
 	var drop []string
 	for name := range h.actions {
 		if !hasAction(actions, name) {
@@ -340,7 +347,9 @@ func syncActions(ctx context.Context, tx *sql.Tx, ownerID string, h held, action
 			return err
 		}
 	}
-	return endGiven(ctx, tx, "changed", ownerID, h.id, anew, `access = 'allow'`)
+	return endGiven(ctx, tx, "changed", ownerID, h.id, anew,
+		`access = 'allow' AND created_at <= COALESCE((SELECT p.decided_at FROM proposals p, proposals was
+		   WHERE p.id = ? AND was.id = ? AND p.decided_at > was.decided_at), NOW())`, takes, h.proposal)
 }
 
 func hasAction(actions []wire.Action, name string) bool {

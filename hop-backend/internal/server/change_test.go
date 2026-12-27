@@ -263,6 +263,40 @@ func TestChange_ThePageWhileTheOneBeforeIsOnItsWay(t *testing.T) {
 	check(t, "taken", first(), "Dinner keeps working as it is until you approve.")
 }
 
+// From the approval of a change the old call is over, so an allow rule made
+// after it is for the new call and stays when the device registers the change.
+// One made before ends, and so does each when the device goes back.
+func TestChange_ARuleMadeAfterTheApprovalStays(t *testing.T) {
+	w := newWorld(t, nil)
+	change := func(kind, to string, hoursAgo int) wire.ProposalIn {
+		in := draft(kind, dinnerKey, "Dinner", dinner("create_event", `{"to": "`+to+`"}`))
+		w.approved(in)
+		w.exec(`UPDATE proposals SET decided_at = NOW() - INTERVAL ? HOUR WHERE id = ?`, hoursAgo, in.ID)
+		return in
+	}
+	rule := func(who string, hoursAgo int) int64 {
+		id := w.rule(who, "Dinner", "book dinner", "allow", -60, nil)
+		w.exec(`UPDATE rules SET created_at = NOW() - INTERVAL ? HOUR WHERE id = ?`, hoursAgo, id)
+		return id
+	}
+	mom := change("add", "mom", 9)
+	w.register(registered(mom))
+	before := rule("dev", 8)
+	boss := change("change", "boss", 7)
+	between := rule("sana", 6)
+	dad := change("change", "dad", 5)
+	after := rule("priya", 4)
+	states := func() []any { return []any{w.ruleState(before)[0], w.ruleState(between)[0], w.ruleState(after)[0]} }
+
+	w.register(registered(boss))
+	check(t, "the first change is there", states(), []any{"revoked", "active", "active"})
+	w.register(registered(dad))
+	check(t, "the second too", states(), []any{"revoked", "revoked", "active"})
+	check(t, "the rule answers", w.taskAsk("priya", "maya", "Dinner", "book dinner", nil)["statusMessage"], waitingForTurn)
+	w.register(registered(boss))
+	check(t, "the device goes back to the first", states(), []any{"revoked", "revoked", "revoked"})
+}
+
 // A request in the moment a change registers waits for it and is not let
 // through on what was given for the old call.
 func TestChange_ARequestInTheMomentOfAChange(t *testing.T) {
