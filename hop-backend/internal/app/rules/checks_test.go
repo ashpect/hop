@@ -312,6 +312,7 @@ func TestCheckRemove(t *testing.T) {
 		{ID: 13, Username: "sara_k", Name: "Sara Khan", ResourceID: "notes", Resource: "notes", Access: "deny", StartsAt: nov19, Status: "active"},
 		{ID: 14, Username: "sara_k", Name: "Sara Khan", ResourceID: "notes", Resource: "notes", Action: "read", Access: "allow", StartsAt: nov19, Status: "revoked"},
 		{ID: 15, Username: "dana_m", Name: "Dana Mehta", ResourceID: "notes", Resource: "notes", Action: "write", Access: "allow", StartsAt: nov19.Add(-3 * time.Hour), EndsAt: &past, Status: "active"},
+		{ID: 16, Username: "dana_m", Name: "Dana Mehta", ResourceID: "diary", Resource: "diary", ResourceGone: true, Action: "read", Access: "allow", StartsAt: nov19, Status: "active"},
 	}
 	env := Env{Resources: Resources, Connections: conns, Now: nov19, Typed: typedAt, Rules: rules}
 	noRule := func(name string) []Failure {
@@ -327,6 +328,7 @@ func TestCheckRemove(t *testing.T) {
 		{"case and spaces do not matter (my pick)", "  SARA_K-Calendar-read-deny-12 ", preset.Preset{Rule: "sara_k-calendar-read-deny-12", Username: "sara_k"}, nil},
 		{"a revoked rule", "sara_k-notes-read-allow-14", preset.Preset{Rule: "sara_k-notes-read-allow-14"}, noRule("sara_k-notes-read-allow-14")},
 		{"a rule that has ended", "dana_m-notes-write-allow-15", preset.Preset{Rule: "dana_m-notes-write-allow-15"}, noRule("dana_m-notes-write-allow-15")},
+		{"a rule whose resource is gone", "dana_m-diary-read-allow-16", preset.Preset{Rule: "dana_m-diary-read-allow-16"}, noRule("dana_m-diary-read-allow-16")},
 		{"a name the model wrote itself", "sara-calendar-deny", preset.Preset{Rule: "sara-calendar-deny"}, noRule("sara-calendar-deny")},
 		{"the other fields do not count", "sara_k-calendar-read-deny-12", preset.Preset{Rule: "sara_k-calendar-read-deny-12", Username: "sara_k"}, nil},
 	} {

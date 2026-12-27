@@ -1,7 +1,12 @@
 package words
 
 import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,13 +22,21 @@ func Proposal(agent, kind, name string) Sentence {
 	return join(mark(MarkWho, agent), plain(" is requesting to "), mark(MarkAct, kind), plain(" "), mark(MarkRes, name))
 }
 
+// ShownServer is the server as the owner's API shows it: without the mark of
+// its whole address, the url's fragment, which only tells two addresses on one
+// host apart (repository.OtherCalls).
+func ShownServer(s wire.ProposalServer) wire.ProposalServer {
+	s.URL, _, _ = strings.Cut(s.URL, "#")
+	return s
+}
+
 // ServerWords is the server in words: a connector's name without
 // "claude.ai " ("Google Calendar"), or "the server at printer.example.com".
 func ServerWords(s wire.ProposalServer) string {
 	if s.Kind == "connector" {
 		return strings.TrimPrefix(s.Name, "claude.ai ")
 	}
-	host := s.URL
+	host := ShownServer(s).URL
 	if u, err := url.Parse(s.URL); err == nil && u.Hostname() != "" {
 		host = u.Hostname()
 	}
@@ -107,21 +120,106 @@ func TriedWords(device string) string {
 	return "Tried on " + device + " with sample values. Each call was stopped before it was sent."
 }
 
-// The notes of a change, in this order: KeepsWorking, Renamed, PeopleKeep,
-// KeptNowChanges, TakesAway.
+// The notes of a change, in this order: KeepsWorking, Renamed, Stays,
+// KeptNowChanges, CallsOther, TakesAway.
 func KeepsWorking(name string) string { return name + " keeps working as it is until you approve." }
 func Renamed(name string) string      { return "It will be called " + name + "." }
 
-const PeopleKeep = "People who already hold an action keep it."
+// Stays names the actions whose call is the same: what was given on them holds.
+func Stays(actions []string) string {
+	return "Every grant and rule on " + listWith(actions, " and ") + " stays."
+}
 
 func KeptNowChanges(action, server string) string {
 	return action + " now changes something in " + server + ", and people who already hold it keep it."
 }
 
-// TakesAway names the actions a change removes, with their grants.
+// CallsOther names an action that keeps its name and makes another call.
+func CallsOther(action string) string {
+	return action + " does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays."
+}
+
+// TakesAway names the actions a change removes, with what was given on them.
 func TakesAway(actions []string) string {
+	them := "them"
 	if len(actions) == 1 {
-		return "This change takes away " + actions[0] + ", and every grant on it."
+		them = "it"
 	}
-	return "This change takes away " + listWith(actions, " and ") + ", and every grant on them."
+	return "This change takes away " + listWith(actions, " and ") + ", and every grant and rule on " + them + "."
+}
+
+// WhatChanged is how an action of a change differs from the one of that name
+// that runs now, one line for each thing. ran and runs are their servers.
+func WhatChanged(ran, runs wire.ProposalServer, was, now wire.ProposalAction) []string {
+	var out []string
+	say := func(what, before, after string) {
+		if before != after {
+			out = append(out, what+after+". Before: "+before+".")
+		}
+	}
+	old, server := ServerWords(ran), ServerWords(runs)
+	say("Calls ", was.Tool+" in "+old, now.Tool+" in "+server)
+	if ran.URL != runs.URL && old == server { // on the same host: only the rest of the address, or its mark, differs
+		out = append(out, "The server is now another address at "+strings.TrimPrefix(server, "the server at ")+".")
+	}
+	a, b := argumentsOf(was), argumentsOf(now)
+	keys := slices.Collect(maps.Keys(b))
+	for k := range a {
+		if _, ok := b[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		say("In the call, "+k+" is ", cmp.Or(a[k], "not there"), cmp.Or(b[k], "not there"))
+	}
+	say("People send: ", NeedsWithLimits(was.Needs, was.Limits), NeedsWithLimits(now.Needs, now.Limits))
+	say("Comes back: ", GivesWords(was.Gives), GivesWords(now.Gives))
+	if was.Changes && !now.Changes {
+		out = append(out, "It no longer says that it changes something.")
+	}
+	gone, added := without(was.Prompt, now.Prompt), without(now.Prompt, was.Prompt)
+	if gone != "" {
+		out = append(out, "Gone from the prompt: \u201c"+gone+"\u201d")
+	}
+	if added != "" {
+		out = append(out, "New in the prompt: \u201c"+added+"\u201d")
+	}
+	return out
+}
+
+// argumentsOf is the call's arguments by name, each as compact JSON with its
+// keys in order, so two that hold the same value read the same.
+func argumentsOf(a wire.ProposalAction) map[string]string {
+	var vs map[string]any
+	d := json.NewDecoder(bytes.NewReader(a.Arguments))
+	d.UseNumber() // a long id stays as it is written
+	_ = d.Decode(&vs)
+	out := map[string]string{}
+	for k, v := range vs {
+		var b bytes.Buffer
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false)
+		_ = e.Encode(v)
+		out[k] = strings.TrimSpace(b.String())
+	}
+	return out
+}
+
+// without is the sentences and lines of a prompt that the other does not have.
+func without(prompt, other string) string {
+	split := func(s string) []string {
+		return strings.Split(strings.NewReplacer(". ", ".\n", "? ", "?\n", "! ", "!\n").Replace(s), "\n")
+	}
+	had := map[string]bool{"": true}
+	for _, s := range split(other) {
+		had[strings.TrimSpace(s)] = true
+	}
+	var out []string
+	for _, s := range split(prompt) {
+		if s = strings.TrimSpace(s); !had[s] {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, " ")
 }

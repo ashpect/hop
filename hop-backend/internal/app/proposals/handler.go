@@ -29,7 +29,9 @@ type ActionOut struct {
 	NeedsWords   string       `json:"needs_words"`
 	GivesWords   string       `json:"gives_words"`
 	ToolWords    string       `json:"tool_words"`
-	ChangesWords string       `json:"changes_words"` // "" when it changes nothing
+	ChangesWords string       `json:"changes_words"`     // "" when it changes nothing
+	Changed      []string     `json:"changed,omitempty"` // in a change that waits: how it differs from the one that runs
+	Anew         bool         `json:"anew,omitempty"`    // in a change that waits: it keeps its name and starts anew
 }
 
 // Out is one proposal as the owner reads it.
@@ -102,7 +104,7 @@ func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository
 	shown := *p
 	shown.Name = requests.ShownName(p)
 	out := Out{ProposalCard: requests.CardOf(&shown), State: p.State, DecidedAt: requests.StampOf(p.DecidedAt),
-		Server: b.Server, Actions: ActionsOut(b.Server, b.Actions), Notes: []string{},
+		Server: words.ShownServer(b.Server), Actions: ActionsOut(b.Server, b.Actions), Notes: []string{},
 		TriedWords: words.TriedWords(p.DeviceName)}
 	x := requests.LiveOf(p, live)
 	if p.Kind != "change" || x == nil {
@@ -112,26 +114,40 @@ func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository
 	if p.State != "waiting" {
 		return out
 	}
-	ran, before := x.Name, []wire.ProposalAction(nil)
+	ran, before, known := x.Name, body{}, []byte(nil)
 	if runs != nil {
-		ran, before = runs.Name, bodyOf(runs).Actions
+		ran, before, known = runs.Name, bodyOf(runs), runs.Body
 	}
 	out.Notes = append(out.Notes, words.KeepsWorking(x.Name))
 	if p.Name != ran {
 		out.Notes = append(out.Notes, words.Renamed(p.Name))
 	}
-	out.Notes = append(out.Notes, words.PeopleKeep)
-	for _, a := range b.Actions {
-		if i := slices.IndexFunc(before, func(o wire.ProposalAction) bool { return o.Name == a.Name }); i >= 0 && !before[i].Changes && a.Changes {
-			out.Notes = append(out.Notes, words.KeptNowChanges(a.Name, out.ServerWords))
-		}
-	}
-	var gone []string
+	// What Sync will do once the device registers it, by the same comparison.
+	other := repository.OtherCalls(known, p.Body)
+	var stays, gone, more []string
 	for _, act := range x.Actions {
-		if !slices.ContainsFunc(b.Actions, func(o wire.ProposalAction) bool { return o.Name == act.Name }) {
+		i := slices.IndexFunc(b.Actions, func(a wire.ProposalAction) bool { return a.Name == act.Name })
+		j := slices.IndexFunc(before.Actions, func(a wire.ProposalAction) bool { return a.Name == act.Name })
+		if i >= 0 && j >= 0 {
+			out.Actions[i].Changed = words.WhatChanged(before.Server, b.Server, before.Actions[j], b.Actions[i])
+		}
+		switch {
+		case i < 0:
 			gone = append(gone, act.Name)
+		case slices.Contains(other, act.Name):
+			out.Actions[i].Anew = true
+			more = append(more, words.CallsOther(act.Name))
+		default:
+			stays = append(stays, act.Name)
+			if !before.Actions[j].Changes && b.Actions[i].Changes {
+				more = append(more, words.KeptNowChanges(act.Name, out.ServerWords))
+			}
 		}
 	}
+	if stays != nil {
+		out.Notes = append(out.Notes, words.Stays(stays))
+	}
+	out.Notes = append(out.Notes, more...)
 	if gone != nil {
 		out.Notes = append(out.Notes, words.TakesAway(gone))
 	}
@@ -145,7 +161,7 @@ func SetupOf(x *repository.Resource, p *repository.Proposal, waiting []*reposito
 		return nil
 	}
 	b := bodyOf(p)
-	s := &Setup{ProposalID: p.ID, Agent: p.Agent, Server: b.Server, ServerWords: words.ServerWords(b.Server),
+	s := &Setup{ProposalID: p.ID, Agent: p.Agent, Server: words.ShownServer(b.Server), ServerWords: words.ServerWords(b.Server),
 		Actions: ActionsOut(b.Server, b.Actions)}
 	if p.DecidedAt != nil {
 		s.ApprovedAt = requests.Stamp(*p.DecidedAt)

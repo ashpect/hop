@@ -193,16 +193,17 @@ func ruleNamed(rules []*repository.RuleWithNames, name string, now time.Time) *r
 // ended at now, its resource still there. nil for 0, and for another owner's.
 func ruleOf(rules []*repository.RuleWithNames, id int64, now time.Time) *repository.RuleWithNames {
 	for _, r := range rules {
-		if r.ID == id && live(r, now) && !r.ResourceGone {
+		if r.ID == id && live(r, now) {
 			return r
 		}
 	}
 	return nil
 }
 
-// live is whether a rule is active and has not ended at now.
+// live is whether a rule still answers: active, not ended at now, and its
+// resource still there.
 func live(r *repository.RuleWithNames, now time.Time) bool {
-	return r.Status == "active" && (r.EndsAt == nil || r.EndsAt.After(now))
+	return r.Status == "active" && !r.ResourceGone && (r.EndsAt == nil || r.EndsAt.After(now))
 }
 
 // ruleName is a rule's name in English words (01, remove_rule).

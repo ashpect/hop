@@ -93,21 +93,42 @@ func goneResources(ctx context.Context, ex execer, ids []string) error {
 	return nil
 }
 
-// actionsGone deletes actions of a resource that its client dropped: their
-// grants end and their requests that have not run are denied.
-func actionsGone(ctx context.Context, ex execer, resourceID string, names []string) error {
+// actionsGone deletes actions of a resource that its client dropped, and ends
+// what was given on them, blocks too: a later action of that name is another
+// one.
+func actionsGone(ctx context.Context, ex execer, ownerID, resourceID string, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if _, err := ex.ExecContext(ctx, `DELETE FROM actions WHERE resource_id = ? AND name IN (`+placeholders(len(names))+`);`,
+		append([]any{resourceID}, anys(names)...)...); err != nil {
+		return fmt.Errorf("actions gone: %w", err)
+	}
+	return endGiven(ctx, ex, "gone", ownerID, resourceID, names, `1 = 1`)
+}
+
+// endGiven ends what was given on actions of a resource: the active rules that
+// name one and match which, their requests that have not run, denied with
+// reason, and their grants. A rule with no action stays. The order is that of
+// every cascade that touches rules: rules, requests, grants. The owner's id is
+// for the index on rules.
+func endGiven(ctx context.Context, ex execer, reason, ownerID, resourceID string, names []string, which string) error {
 	if len(names) == 0 {
 		return nil
 	}
 	in := `IN (` + placeholders(len(names)) + `)`
 	args := append([]any{resourceID}, anys(names)...)
-	if _, err := ex.ExecContext(ctx, `DELETE FROM actions WHERE resource_id = ? AND name `+in+`;`, args...); err != nil {
-		return fmt.Errorf("actions gone: %w", err)
+	if _, err := ex.ExecContext(ctx, `UPDATE rules SET status = 'revoked', revoked_at = NOW()
+		 WHERE owner_id = ? AND resource_id = ? AND action `+in+` AND status = 'active' AND `+which+`;`, append([]any{ownerID}, args...)...); err != nil {
+		return fmt.Errorf("end given: rules: %w", err)
+	}
+	if err := deny(ctx, ex, reason, `r.resource_id = ? AND r.action `+in, args...); err != nil {
+		return fmt.Errorf("end given: %w", err)
 	}
 	if _, err := endAs(ctx, ex, "gone", `g.resource_id = ? AND g.action `+in, args...); err != nil {
-		return fmt.Errorf("actions gone: %w", err)
+		return fmt.Errorf("end given: %w", err)
 	}
-	return deny(ctx, ex, "gone", `r.resource_id = ? AND r.action `+in, args...)
+	return nil
 }
 
 // endGrantsDenying ends the open grants that match where with reason, and

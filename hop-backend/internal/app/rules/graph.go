@@ -166,7 +166,7 @@ func (t *turn) llm(ctx context.Context, s *FlowState, in Step) (Step, error) {
 			blocks = append(blocks, UserBlock{Text: hopNote + fmt.Sprintf("The owner clicked Edit on their saved rule %s: %q. "+
 				"Their message says what the rule should be now; the words \"Change this rule:\" come from the app and name no action. "+
 				"Hand over the whole new rule to add, and ask what is missing as always. When the owner accepts its card, "+
-				"code revokes the saved rule in the same step, so never hand that rule over to remove.", ruleName(r), r.CardSentence)})
+				"code revokes the saved rule in the same step, so never hand that rule over to remove.", ruleName(r), sentenceOf(r).Text)})
 		}
 	}
 	if in.Note != "" { // Hop's own words: their own block, apart from the owner's

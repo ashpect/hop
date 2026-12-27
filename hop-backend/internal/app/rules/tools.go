@@ -90,7 +90,7 @@ func (t *turn) runTool(call ToolCall, s *FlowState) (result string, isErr bool, 
 		case removes > 10:
 			return fmt.Sprintf("hand over one to ten rules to remove, got %d", removes), true, nil
 		case removes == 0 && (len(in.Presets) < 1 || len(in.Presets) > 2):
-			return fmt.Sprintf("hand over one or two presets, got %d", len(in.Presets)), true, nil
+			return fmt.Sprintf(notOneCard, len(in.Presets)), true, nil
 		}
 		return "handed over", false, in.Presets
 	case "fetch_rule":
@@ -109,7 +109,7 @@ func (t *turn) runTool(call ToolCall, s *FlowState) (result string, isErr bool, 
 		now := t.c.now()
 		for _, r := range t.ownerRules {
 			if live(r, now) && about(r, in.Person) && holdsAWord(r.Resource, in.Resource) {
-				found = append(found, item{ruleName(r), r.CardSentence})
+				found = append(found, item{ruleName(r), sentenceOf(r).Text})
 			}
 		}
 		return mustJSON(map[string]any{"rules": found}), false, nil

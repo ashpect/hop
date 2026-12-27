@@ -687,7 +687,7 @@ func (r *requestRepository) Claim(deviceID string, max int) ([]wire.Run, error) 
 			return fmt.Errorf("repository.RequestRepository.Claim: %w", err)
 		}
 		rows, err = tx.QueryContext(ctx,
-			`SELECT r.id, x.client_key, x.name, x.kind, a.name, a.needs, a.gives, a.is_on, r.inputs,
+			`SELECT r.id, x.client_key, x.name, x.kind, IF(x.kind = 'custom', COALESCE(x.proposal_id, ''), ''), a.name, a.needs, a.gives, a.is_on, r.inputs,
 			        UNIX_TIMESTAMP(r.sent_at) + 150
 			 FROM requests r JOIN resources x ON x.id = r.resource_id
 			 JOIN actions a ON a.resource_id = r.resource_id AND a.name = r.action
@@ -701,7 +701,7 @@ func (r *requestRepository) Claim(deviceID string, max int) ([]wire.Run, error) 
 			var run wire.Run
 			var needs, gives, inputs string
 			var deadline int64
-			if err := rows.Scan(&run.RequestID, &run.Resource.Key, &run.Resource.Name, &run.Resource.Kind,
+			if err := rows.Scan(&run.RequestID, &run.Resource.Key, &run.Resource.Name, &run.Resource.Kind, &run.Resource.Proposal,
 				&run.Action.Name, &needs, &gives, &run.Action.On, &inputs, &deadline); err != nil {
 				return err
 			}

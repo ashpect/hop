@@ -82,11 +82,16 @@ type RuleResource struct {
 	Gone bool   `json:"gone"`
 }
 
+// sentenceOf is a rule's sentence as it was saved, its resource by today's name.
+func sentenceOf(r *repository.RuleWithNames) sentences.Sentence {
+	return sentences.SentenceOf(r.CardSentence, r.CardParts, r.Resource)
+}
+
 // viewOfRule is a rule as RuleView shows it.
 func viewOfRule(r *repository.RuleWithNames) RuleView {
 	v := RuleView{ID: r.ID, Name: ruleName(r), Person: personOf(r), Resource: RuleResource{r.ResourceID, r.Resource, r.ResourceGone},
 		Access: r.Access, StartsAt: r.StartsAt, EndsAt: r.EndsAt, Status: r.Status, Ended: r.Ended,
-		Sentence: sentences.SentenceOf(r.CardSentence, r.CardParts), Typed: r.TypedSentence,
+		Sentence: sentenceOf(r), Typed: r.TypedSentence,
 		Answered: r.Answered, Refused: r.Refused, GrantsMade: r.GrantsMade, CreatedAt: r.CreatedAt, RevokedAt: r.RevokedAt}
 	if r.Action != "" {
 		v.Action = &r.Action

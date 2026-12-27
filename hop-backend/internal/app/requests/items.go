@@ -197,7 +197,7 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		}
 		if r := it.Rule; r != nil {
 			out.Rule = &RuleRef{ID: r.ID, Name: words.RuleName(it.Asker.Username, it.ResourceName, r.Action, r.Access, r.ID),
-				Sentence: words.SentenceOf(r.Sentence, r.Parts), CreatedAt: Stamp(r.CreatedAt)}
+				Sentence: words.SentenceOf(r.Sentence, r.Parts, it.ResourceName), CreatedAt: Stamp(r.CreatedAt)}
 		}
 	}
 	if it.State == "denied" || it.State == "failed" || (it.State == "ran" && it.Reason != "") {

@@ -125,9 +125,9 @@ func TestCombine(t *testing.T) {
 		{name: "01 with two presets, each reason says which one",
 			presets: []preset.Preset{notesPreset, rule("Sara", "meetings", "read", "deny", "", sixPM)},
 			fails:   []Failure{fails("resource", `preset 2: "meetings" is not one of the owner's resources`, resourceNamesOfAll...)}},
-		{name: "6.3 no preset", fails: []Failure{fails("presets", "hand over one or two presets, not 0")}},
+		{name: "6.3 no preset", fails: []Failure{fails("presets", strings.Replace(tooMany, "%d", "0", 1))}},
 		{name: "6.3 three presets to add", presets: []preset.Preset{notesPreset, notesPreset, notesPreset},
-			fails: []Failure{fails("presets", "hand over one or two presets, not 3")}},
+			fails: []Failure{fails("presets", strings.Replace(tooMany, "%d", "3", 1))}},
 		{name: "6.3 a rule to add and a rule to remove on one card", presets: []preset.Preset{notesPreset, {Rule: "sara_k-calendar-read-deny-1"}},
 			fails: []Failure{fails("presets", "a card holds rules to add or rules to remove, never both. Hand them over apart")}},
 		{name: "6.3 eleven rules to remove", presets: slices.Repeat([]preset.Preset{{Rule: "sara_k-calendar-read-deny-1"}}, 11),
@@ -280,6 +280,11 @@ func accepted(card *Card, now time.Time) []*repository.RuleWithNames {
 	return rowsOf(card.Presets, Env{Resources: Resources, Connections: conns, Now: now})
 }
 
+// tooMany and onlyThis are what the model is told when it hands over more than one card
+// holds: two cards make "only this action", the block first.
+const tooMany = "one card holds one or two rules to add, not %d. Hand over one or two, and tell the owner to ask for the others once this card is saved. " + onlyThis
+const onlyThis = `For "this action and nothing else", make the block first and the allow after: hand over only the block of every action now, and tell the owner to ask for the allow once it is saved, since the newer rule answers`
+
 // rules-1: an allow and a block for the same person and resource that cover
 // the same action on one card. Accept saves them in the card's order and the
 // newer answers wherever both cover a moment, so when their times overlap
@@ -292,7 +297,7 @@ func TestTwoPresetsOnTheSameAction(t *testing.T) {
 	}
 	env := Env{Resources: Resources, OwnerWords: []string{"Block Sara from my calendar until 6pm, but let her read it this week"}, Connections: conns, Now: nov19, Typed: typedAt}
 	sixPM, nextWeek := at19(8), at19(168) // 18:00 IST today, 10:00 IST next Thursday
-	refused := []Failure{fails("presets", "the two presets allow and block the same action at the same time. Ask the owner which one holds when, and give the later one a from where the other ends")}
+	const refused = "the two presets allow and block the same action at the same time. Ask the owner which one holds when, and give the later one a from where the other ends"
 	for _, ps := range [][]preset.Preset{
 		{r("read", "deny", "", sixPM), r("read", "allow", "", nextWeek)},
 		{r("read", "allow", "", sixPM), r("read", "deny", "", nextWeek)},
@@ -304,7 +309,11 @@ func TestTwoPresetsOnTheSameAction(t *testing.T) {
 		{r("", "deny", "", sixPM), r("write", "allow", "", sixPM)},
 		{r("read", "allow", "", sixPM), r("", "deny", "", sixPM)},
 	} {
-		if card, got := Combine(ps, env); card != nil || !reflect.DeepEqual(got, refused) {
+		want := refused
+		if ps[0].Action == "" || ps[1].Action == "" { // "only write": two cards make it
+			want += ". " + onlyThis
+		}
+		if card, got := Combine(ps, env); card != nil || !reflect.DeepEqual(got, []Failure{fails("presets", want)}) {
 			t.Errorf("%+v:\n card %+v\n failures %v", ps, card, got)
 		}
 	}

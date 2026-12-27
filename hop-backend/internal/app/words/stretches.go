@@ -76,12 +76,18 @@ func Stretches(now time.Time, p wire.Person, resource string, actions []string, 
 	return strings.Join(out, " ")
 }
 
-// SentenceOf is a stored sentence and its parts (a rule's card_parts). A
-// sentence stored with no parts shows as one plain part.
-func SentenceOf(text, parts string) Sentence {
-	s := Sentence{Text: text}
-	if json.Unmarshal([]byte(parts), &s.Parts) != nil || len(s.Parts) == 0 {
-		s.Parts = []Part{{T: text}}
+// SentenceOf is a rule's stored sentence and its parts, with its resource by
+// the name it has now: a renamed resource keeps its rules (02 open point 8). A
+// sentence stored with no parts shows as it is, as one plain part.
+func SentenceOf(text, parts, resource string) Sentence {
+	var ps []Part
+	if json.Unmarshal([]byte(parts), &ps) != nil || len(ps) == 0 {
+		return Sentence{Text: text, Parts: []Part{{T: text}}}
 	}
-	return s
+	for i := range ps {
+		if ps[i].M == MarkRes && resource != "" {
+			ps[i].T = resource
+		}
+	}
+	return join(ps...)
 }

@@ -1,13 +1,18 @@
 package repository
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"time"
 
 	"github.com/conscience-ai/netlayer/internal/app/db"
+	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
 // ErrTooMany is Add's answer when 5 other proposals wait on the device.
@@ -147,6 +152,9 @@ func (r *proposalRepository) load(where string, args ...any) ([]*Proposal, error
 			return nil, err
 		}
 		p.Body, p.CreatedAt, p.DecidedAt = []byte(body), fromUnix(created), unixTime(decided)
+		if p.State == "waiting" && p.LiveName != "" { // sent as an add while the one before it was being approved
+			p.Kind = "change"
+		}
 		out = append(out, &p)
 	}
 	return out, rows.Err()
@@ -229,4 +237,42 @@ func (r *proposalRepository) Approved(ownerID string, ids []string) (map[string]
 		out[p.ID] = p
 	}
 	return out, nil
+}
+
+// OtherCalls names the actions of a definition that are not, call for call, an
+// action of the one before: another server, tool or arguments, or other values
+// people can send. Nothing given on the old name is for them. A prompt, a line
+// of words or what comes back is not a call. Of a url server the device sends
+// a mark of the whole address as the url's fragment, so another address on the
+// same host is another server. was is nil when nobody knows it: then it names
+// them all. Sync ends what was given by it, and the owner's page says so by it.
+func OtherCalls(was, now []byte) []string {
+	type definition struct {
+		Server  wire.ProposalServer   `json:"server"`
+		Actions []wire.ProposalAction `json:"actions"`
+	}
+	var a, b definition
+	_, _ = json.Unmarshal(was, &a), json.Unmarshal(now, &b) // written by Propose from checked drafts
+	var out []string
+	for _, y := range b.Actions {
+		if a.Server != b.Server || !slices.ContainsFunc(a.Actions, func(x wire.ProposalAction) bool {
+			return x.Name == y.Name && x.Tool == y.Tool && sameJSON(x.Arguments, y.Arguments) &&
+				reflect.DeepEqual(x.Needs, y.Needs) && reflect.DeepEqual(x.Limits, y.Limits)
+		}) {
+			out = append(out, y.Name)
+		}
+	}
+	return out
+}
+
+// sameJSON is whether two JSON texts hold the same value. Numbers are compared
+// as written: as floats, two long ids can be one.
+func sameJSON(a, b []byte) bool {
+	read := func(b []byte) (v any) {
+		d := json.NewDecoder(bytes.NewReader(b))
+		d.UseNumber()
+		_ = d.Decode(&v)
+		return v
+	}
+	return reflect.DeepEqual(read(a), read(b))
 }

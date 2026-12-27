@@ -30,6 +30,11 @@ func TestToolsAnswerFromTheOwnersData(t *testing.T) {
 				CardSentence: "Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T07:30:00Z]]."},
 			{ID: 11, Username: "sara_k", Name: "Sara Khan", ResourceID: "notes", Resource: "notes", Access: "deny", StartsAt: nov19, Status: "revoked",
 				CardSentence: "Sara Khan (sara_k) cannot read or write on your notes, with no end."},
+			// Its resource has another name now, and the sentence says it.
+			{ID: 10, Username: "kim_t", ResourceID: "uber", Resource: "Uber", Action: "book a cab", Access: "allow", StartsAt: nov19, Status: "active",
+				CardSentence: "kim_t can book a cab on your Taxi, with no end.", CardParts: `[{"t":"kim_t can book a cab on your "},{"t":"Taxi","m":"res"},{"t":", with no end."}]`},
+			{ID: 9, Username: "kim_t", ResourceID: "old", Resource: "Old diary", ResourceGone: true, Action: "read", Access: "allow", StartsAt: nov19, Status: "active",
+				CardSentence: "kim_t can read your Old diary, with no end."},
 		}}
 	s := &FlowState{OwnerWords: []string{"Don't let Sara see my calendar until 6pm", "Always let Dana read my notes"}, Typed: typedAt.Unix()}
 	remove := `{"name":"","resource":"","action":"","access":"","from":"","until":"","left_over":"","rule":"sara_k-calendar-read-deny-12"}`
@@ -63,8 +68,8 @@ func TestToolsAnswerFromTheOwnersData(t *testing.T) {
 		{"valid_preset", remove, `{"ok":true,"username":"sara_k"}`, false, 0},
 		{"submit_preset", `{"presets":[{"name":"Dana","resource":"notes","action":"read","access":"allow","from":"","until":"forever","left_over":"","rule":""}]}`, "handed over", false, 1},
 		{"submit_preset", `{"presets":[` + remove + `,` + remove + `,` + remove + `]}`, "handed over", false, 3},
-		{"submit_preset", `{"presets":[]}`, "hand over one or two presets, got 0", true, 0},
-		{"submit_preset", `{"presets":[{},{},{}]}`, "hand over one or two presets, got 3", true, 0},
+		{"submit_preset", `{"presets":[]}`, fmt.Sprintf(notOneCard, 0), true, 0},
+		{"submit_preset", `{"presets":[{},{},{}]}`, fmt.Sprintf(notOneCard, 3), true, 0},
 		{"submit_preset", `{"presets":[{"rule":"x"},{}]}`, "hand over rules to add or rules to remove, never both in one call", true, 0},
 		{"submit_preset", `{"presets":[` + strings.TrimSuffix(strings.Repeat(remove+",", 11), ",") + `]}`, "hand over one to ten rules to remove, got 11", true, 0},
 		{"submit_preset", `{"presets":"Dana"}`, "bad input: json: cannot unmarshal string into Go struct field .presets of type []preset.Preset", true, 0},
@@ -72,9 +77,12 @@ func TestToolsAnswerFromTheOwnersData(t *testing.T) {
 			`{"rules":[{"name":"sara_k-calendar-read-deny-12","sentence":"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T07:30:00Z]]."}]}`, false, 0},
 		{"fetch_rule", `{"person":"","resource":"notes"}`,
 			`{"rules":[{"name":"dana_m-notes-read-allow-13","sentence":"Dana Mehta (dana_m) can read your notes, with no end."}]}`, false, 0},
+		{"fetch_rule", `{"person":"kim_t","resource":""}`, // not the one whose resource is gone: it answers nothing
+			`{"rules":[{"name":"kim_t-uber-book-a-cab-allow-10","sentence":"kim_t can book a cab on your Uber, with no end."}]}`, false, 0},
 		{"fetch_rule", `{"person":"","resource":""}`,
 			`{"rules":[{"name":"dana_m-notes-read-allow-13","sentence":"Dana Mehta (dana_m) can read your notes, with no end."},` +
-				`{"name":"sara_k-calendar-read-deny-12","sentence":"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T07:30:00Z]]."}]}`, false, 0},
+				`{"name":"sara_k-calendar-read-deny-12","sentence":"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T07:30:00Z]]."},` +
+				`{"name":"kim_t-uber-book-a-cab-allow-10","sentence":"kim_t can book a cab on your Uber, with no end."}]}`, false, 0},
 		{"fetch_rule", `{"person":"Ravi","resource":""}`, `{"rules":[]}`, false, 0},
 		{"save_rule", `{}`, "unknown tool save_rule", true, 0},
 	} {

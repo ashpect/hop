@@ -52,7 +52,7 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 	case removes > 10:
 		return nil, []Failure{{Part: "presets", Reason: fmt.Sprintf("hand over one to ten rules to remove, not %d", removes)}}
 	case removes == 0 && (len(presets) < 1 || len(presets) > 2):
-		return nil, []Failure{{Part: "presets", Reason: fmt.Sprintf("hand over one or two presets, not %d", len(presets))}}
+		return nil, []Failure{{Part: "presets", Reason: fmt.Sprintf(notOneCard, len(presets))}}
 	}
 	card := &Card{Kind: "add", Notes: []string{}}
 	if removes > 0 {
@@ -102,7 +102,11 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 		// The block on read and the allow on write are the one pair that may.
 		if ps[0].Access != ps[1].Access && !pair("deny read", "allow write") && from0.Before(until1) && from1.Before(until0) &&
 			intersects(covered(ps[0].Action, ps[0].Access, every), covered(ps[1].Action, ps[1].Access, every)) {
-			return nil, []Failure{{Part: "presets", Reason: "the two presets allow and block the same action at the same time. Ask the owner which one holds when, and give the later one a from where the other ends"}}
+			reason := "the two presets allow and block the same action at the same time. Ask the owner which one holds when, and give the later one a from where the other ends"
+			if ps[0].Action == "" || ps[1].Action == "" { // the block of every action
+				reason += ". " + blockFirst
+			}
+			return nil, []Failure{{Part: "presets", Reason: reason}}
 		}
 		// The block drops "or write" only when the allow on write answers write
 		// for all of the block's time: it starts no later and ends no earlier.
@@ -115,7 +119,7 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 	lead := []string{}
 	if old := ruleOf(env.Rules, env.Replaces, env.Now); old != nil {
 		card.Replaces = old.ID
-		lead = append(lead, sentences.Replaces(old.CardSentence))
+		lead = append(lead, sentences.Replaces(sentenceOf(old).Text))
 		madeBy := func(g *repository.Grant) bool { return g.RuleID != nil && *g.RuleID == old.ID }
 		if slices.ContainsFunc(env.Grants, madeBy) {
 			lead = append(lead, sentences.GrantEndsWithIt(personOf(old), old.Resource))
@@ -144,6 +148,13 @@ func Combine(presets []preset.Preset, env Env) (*Card, []Failure) {
 	return card, nil
 }
 
+// notOneCard is the answer for a count of presets to add that one card does
+// not hold, and blockFirst how two cards make "only this action".
+const (
+	notOneCard = "one card holds one or two rules to add, not %d. Hand over one or two, and tell the owner to ask for the others once this card is saved. " + blockFirst
+	blockFirst = `For "this action and nothing else", make the block first and the allow after: hand over only the block of every action now, and tell the owner to ask for the allow once it is saved, since the newer rule answers`
+)
+
 // removeCard writes a remove card: each rule in its fixed wording, as saved,
 // and under it what follows (01-policy-addition.md, "Intents come first"):
 // the grant it made ends with it, or the person's requests come to the owner
@@ -154,14 +165,14 @@ func removeCard(card *Card, env Env) {
 		removing = append(removing, ruleNamed(env.Rules, p.Rule, env.Now))
 	}
 	for _, r := range removing {
-		card.Sentences = append(card.Sentences, sentences.SentenceOf(r.CardSentence, r.CardParts))
+		card.Sentences = append(card.Sentences, sentenceOf(r))
 		p := personOf(r)
 		var older []string
 		for _, o := range env.Rules {
 			if o.ID < r.ID && !slices.Contains(removing, o) && sameGroup(o, r) && live(o, env.Now) &&
 				intersects(covered(o.Action, o.Access, r.Actions), covered(r.Action, r.Access, r.Actions)) &&
 				overlap(o, r, env.Now) {
-				older = append(older, sentences.OlderAnswersAgain(o.CardSentence))
+				older = append(older, sentences.OlderAnswersAgain(sentenceOf(o).Text))
 			}
 		}
 		switch {

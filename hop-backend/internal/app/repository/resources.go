@@ -120,10 +120,21 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 		}
 		for _, c := range list {
 			h, ok := had[c.Key]
-			var picks []string
+			var picks, anew []string
 			if p := proposalOf(c); p != "" && p != h.proposal {
-				if picks, err = picksOf(ctx, tx, deviceID, c.Key, p); err != nil {
+				now, err := approvedBody(ctx, tx, deviceID, c.Key, p)
+				if err != nil {
+					return fmt.Errorf("repository.ResourceRepository.Sync: proposal: %w", err)
+				}
+				if picks, err = picksOf(now); err != nil {
 					return fmt.Errorf("repository.ResourceRepository.Sync: picks: %w", err)
+				}
+				if ok && now != nil {
+					was, err := approvedBody(ctx, tx, deviceID, c.Key, h.proposal)
+					if err != nil {
+						return fmt.Errorf("repository.ResourceRepository.Sync: proposal: %w", err)
+					}
+					anew = OtherCalls(was, now)
 				}
 			}
 			if !ok {
@@ -157,7 +168,7 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 					}
 				}
 			}
-			if err := syncActions(ctx, tx, h, c.Actions); err != nil {
+			if err := syncActions(ctx, tx, ownerID, h, c.Actions, anew); err != nil {
 				return fmt.Errorf("repository.ResourceRepository.Sync: actions: %w", err)
 			}
 			if picks == nil {
@@ -210,22 +221,27 @@ func proposalOf(c wire.ClientResource) string {
 	return c.Proposal
 }
 
-// picksOf is the owner's picks of an approved proposal of this device and
-// key, or nil when it is not one or was approved with none named.
-func picksOf(ctx context.Context, tx *sql.Tx, deviceID, key, id string) ([]string, error) {
-	var body string
+// approvedBody is the body of an approved proposal of this device and key, or
+// nil when it is not one.
+func approvedBody(ctx context.Context, tx *sql.Tx, deviceID, key, id string) ([]byte, error) {
+	var body []byte
 	err := tx.QueryRowContext(ctx,
 		`SELECT body FROM proposals WHERE id = ? AND device_id = ? AND client_key = ? AND state = 'approved';`, id, deviceID, key).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
+	return body, err
+}
+
+// picksOf is the owner's picks in a proposal's body, or nil with none named.
+func picksOf(body []byte) ([]string, error) {
+	if body == nil {
+		return nil, nil
 	}
 	var b struct {
 		On []string `json:"on"`
 	}
-	err = json.Unmarshal([]byte(body), &b)
+	err := json.Unmarshal(body, &b)
 	return b.On, err
 }
 
@@ -282,15 +298,17 @@ func heldOf(ctx context.Context, tx *sql.Tx, deviceID string) (map[string]held, 
 // syncActions makes a resource's actions the ones sent: a new one starts
 // on (decision 37: on only makes it requestable, and only a grant lets a
 // request through), one that keeps its name keeps its switch, and one that
-// is missing goes with its grants and requests.
-func syncActions(ctx context.Context, tx *sql.Tx, h held, actions []wire.Action) error {
+// is missing goes with what was given on it. One in anew, or that people send
+// something else to, starts anew: its grants end, the rules that allow it are
+// revoked, and its requests that have not run are denied. A block stays.
+func syncActions(ctx context.Context, tx *sql.Tx, ownerID string, h held, actions []wire.Action, anew []string) error {
 	var drop []string
 	for name := range h.actions {
 		if !hasAction(actions, name) {
 			drop = append(drop, name)
 		}
 	}
-	if err := actionsGone(ctx, tx, h.id, drop); err != nil {
+	if err := actionsGone(ctx, tx, ownerID, h.id, drop); err != nil {
 		return err
 	}
 	for i, a := range actions {
@@ -308,6 +326,9 @@ func syncActions(ctx context.Context, tx *sql.Tx, h held, actions []wire.Action)
 			_, err = tx.ExecContext(ctx, `INSERT INTO actions (resource_id, name, needs, gives, is_on, position) VALUES (?, ?, ?, ?, 1, ?);`,
 				h.id, a.Name, needs, gives, i)
 		case old.needs != string(needs) || old.gives != string(gives) || old.position != i:
+			if old.needs != string(needs) {
+				anew = append(anew, a.Name) // OtherCalls says the same of a proposal
+			}
 			_, err = tx.ExecContext(ctx, `UPDATE actions SET needs = ?, gives = ?, position = ? WHERE resource_id = ? AND name = ?;`,
 				needs, gives, i, h.id, a.Name)
 		}
@@ -315,7 +336,7 @@ func syncActions(ctx context.Context, tx *sql.Tx, h held, actions []wire.Action)
 			return err
 		}
 	}
-	return nil
+	return endGiven(ctx, tx, "changed", ownerID, h.id, anew, `access = 'allow'`)
 }
 
 func hasAction(actions []wire.Action, name string) bool {
