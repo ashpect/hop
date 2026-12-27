@@ -153,6 +153,7 @@ func TestChange_FromTheApprovalOnTheOldCallDoesNotGoOut(t *testing.T) {
 		[]any{"allowed - untold -", "denied changed untold -", "denied changed untold -", "allowed - untold -", "denied changed untold -"})
 	check(t, "nothing is used up", []any{w.onceRun(once), len(w.grants("maya", ""))}, []any{"back", 4})
 	check(t, "the owner reads why", w.ended(once), []any{"denied", "changed", actionChanged, false, "MacBook had not taken the change you approved yet."})
+	check(t, "and not that she denied it", w.activity("side=in&id=" + once)[0]["line"].(map[string]any)["text"], "Ashish Gupta's agent asked to book dinner on your Dinner")
 	text, _ := ending(t, w.taskGet("priya", waits))
 	check(t, "the one that waited is told", text, actionChanged)
 	w.taskGet("ashish", once)

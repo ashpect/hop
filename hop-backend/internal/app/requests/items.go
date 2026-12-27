@@ -179,12 +179,16 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 	if it.AskerID == userID {
 		side, person = "out", Person(it.Owner.Username, it.Owner.Name)
 	}
+	answered := it.Basis
+	if it.State == "denied" && it.Reason != answered {
+		answered = "" // let through, and ended before it ran: the owner or their rule did not deny it
+	}
 	out := Item{ID: it.ID, Side: side, Person: person, Agent: it.Agent,
 		Resource: Ref{Name: it.ResourceName}, Action: it.Action, ActPhrase: words.ActPhrase(it.Action),
 		Inputs: it.Inputs, Period: it.Period, PeriodSeconds: secondsOf(it.Period, it.Seconds),
 		TimeWords: words.TimeWords(it.Period, it.Seconds), State: it.State, Budget: budget,
 		MayHaveRun: it.MayHaveRun,
-		Line:       words.Line(side, it.State, it.Basis, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds),
+		Line:       words.Line(side, it.State, answered, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds),
 		CreatedAt:  Stamp(it.CreatedAt), DecidedAt: StampOf(it.DecidedAt), DoneAt: StampOf(it.DoneAt)}
 	if side == "in" {
 		out.Resource.ID = optional(it.ResourceID)
