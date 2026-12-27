@@ -299,7 +299,7 @@ func TestChangesByName(t *testing.T) {
 		"mcp__claude_ai_Google_Calendar__suggest_time": false, "mcp__claude_ai_Google_Drive__search_files": false, "mcp__claude_ai_Notion__notion-query-data-sources": false,
 		"mcp__claude_ai_Atlassian__getJiraIssue": false, "run_query": false, "order_status": false, "paper_status": false, "resolve-library-id": false, "markdown_of": false,
 		"find_and_replace_doc": true, "findAndReplace": true, "mcp__claude_ai_Notion__get_or_create_page": true, "retrieve_or_create_customer": true,
-		"mcp__claude_ai_Notion__notion-convert-page-to-skill": true, "convert_and_send": true, "search_and_filter": false, "calendar_list_changes": false,
+		"mcp__claude_ai_Notion__notion-convert-page-to-skill": true, "convert_and_send": true, "search_and_filter": false, "check_availability_and_book": true, "download_file_and_delete": true, "check_then_update": true, "get_page_or_create": true, "calendar_list_changes": false,
 		"convert_time": false, "convert_to_markdown": false, "retrieve_post": false, "check_share_price": false, "download_book": false,
 	} {
 		if changesByName(tool) != want {
@@ -322,9 +322,9 @@ func TestAPI_SendsAnAmpersandAsOneByte(t *testing.T) {
 // connector's name in the draft, hop finds it all the same.
 func TestDraft_ToolsNamedWithAnID(t *testing.T) {
 	for given, want := range map[string]string{
-		"mcp__9d723843-d409-446e-99fa-89a437d36eed__suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
+		"mcp__1b2c3d4e-0000-4000-8000-000000000001__suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
 		"suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
-		"mcp__9d723843-d409-446e-99fa-89a437d36eed__free__times": "mcp__claude_ai_Google_Calendar__free__times",
+		"mcp__1b2c3d4e-0000-4000-8000-000000000001__free__times": "mcp__claude_ai_Google_Calendar__free__times",
 		"mcp__claude_ai_Google_Calendar__suggest_time":           "mcp__claude_ai_Google_Calendar__suggest_time",
 	} {
 		for _, name := range []string{"Google Calendar", " claude.ai Google Calendar "} {
@@ -337,7 +337,7 @@ func TestDraft_ToolsNamedWithAnID(t *testing.T) {
 	}
 	// as Claude Code writes a name with two signs in a row, or one at an end
 	for name, want := range map[string]string{"Notion (2)": "Notion_2", "claude.ai Ads / Reports": "Ads_Reports", "Notes_(work)": "Notes_work", "a-b": "a-b"} {
-		if got := connectorTool(name, "mcp__9d723843__fetch"); got != "mcp__claude_ai_"+want+"__fetch" {
+		if got := connectorTool(name, "mcp__1b2c3d4e__fetch"); got != "mcp__claude_ai_"+want+"__fetch" {
 			t.Errorf("%s: %s", name, got)
 		}
 	}

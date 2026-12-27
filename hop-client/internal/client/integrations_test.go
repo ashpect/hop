@@ -218,6 +218,7 @@ func TestValueOf(t *testing.T) {
 		{"claude.ai Google Calendar", "maya@example.com\u200b", "maya@example.com", ""},
 		{"claude.ai Notion", "👩\u200d💻 Engineering", "", hidden},
 		{"claude.ai Notion", "می\u200cخواهم", "", hidden},
+		{"claude.ai Notion", "👩\u200d💻.md", "", hidden},
 		{"claude.ai Notion", "❤\ufe0f Launch", "❤\ufe0f Launch", ""},
 	}
 	for _, c := range cases {
