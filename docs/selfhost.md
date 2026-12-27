@@ -83,7 +83,7 @@ A Mac that is set up on another hop server moves here with Change server, in Set
 |---|---|---|
 | Stop | `deploy/dev/down.sh` | The data stays in Docker's volume `<name>_db`, where `<name>` is `COMPOSE_PROJECT_NAME` in `deploy/dev/.env` |
 | Start | `deploy/dev/up.sh` | As above. Docker also starts hop again after the computer restarts, as long as Docker itself starts (Docker Desktop: "Start Docker Desktop when you sign in") |
-| Update | `git pull`, then `deploy/dev/up.sh` | Builds the new server and app, and starts them on the same data. Build the client again on each Mac too |
+| Update | `git pull`, then `deploy/dev/up.sh` | Builds the new server and app, and starts them on the same data. Then update each Mac: Hop with Update Hop, a client built from source by building it again. Always the server first: Update Hop does not update it, and an older server shows the owner what it does not know, such as the mark behind a connector's name (`Google Calendar#3f9a1c2b`) |
 | Remove everything | `deploy/dev/down.sh --wipe` | Asks first, then removes the data for good. `deploy/dev/.env` stays; remove it too for new secrets and a new address |
 
 When hop does not answer, `docker compose logs server`, run in `deploy/dev/`, says why. Its line `reachable on LAN (same wifi)` names the container's own address, which no other computer reaches: the address to use is `PUBLIC_BASE_URL` in `deploy/dev/.env`.

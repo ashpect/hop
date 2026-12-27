@@ -129,7 +129,7 @@ Indexes: `(owner_id, state, created_at)` for what waits on the owner, `(device_i
 | `id` | `BIGINT` auto | Also the order: a bigger id was accepted later, and the newest rule that covers the moment answers |
 | `owner_id`, `sender_id` | `CHAR(36)` | Whose rule, and the one person it is about |
 | `resource_id` | `CHAR(36)` | The resource, by id. When the resource goes, the rule stays and answers nothing |
-| `action` | `VARCHAR(64)`, NULL | NULL: every action of the resource. A rule that names an action is revoked when a change of the resource takes the action away, and an allow rule also when the action starts anew (its call becomes another one). A rule with NULL stays |
+| `action` | `VARCHAR(64)`, NULL | NULL: every action of the resource. A rule that names an action is revoked when a change of the resource takes the action away, and an allow rule also when the action starts anew (its call becomes another one), unless it was made after the owner approved that change. A rule with NULL stays |
 | `access` | `allow` or `deny` | |
 | `starts_at` | `TIMESTAMP` | Written with `FROM_UNIXTIME` |
 | `ends_at` | `TIMESTAMP`, NULL | NULL: no end |
@@ -173,7 +173,7 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `same_key` | `CHAR(64)` | SHA-256 of resource, action and inputs: finds "the same request sent again" |
 | `period`, `period_seconds` | | What the asker wants, for a grant |
 | `state` | `waiting`, `allowed`, `denied`, `lapsed`, `ran`, `failed` | |
-| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `changed`, `revoked`, `screen`, `budget`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. Also set on `ran` when the result was never handed to the asker: `taken_back` or `not_delivered`. Where each is written: below |
+| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `changed`, `changing`, `revoked`, `screen`, `budget`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. Also set on `ran` when the result was never handed to the asker: `taken_back` or `not_delivered`. Where each is written: below |
 | `basis` | `own`, `grant`, `rule`, `owner`, NULL | What let it through, or answered it |
 | `rule_id`, `grant_id` | | The rule that answered, the grant it ran on |
 | `device_id` | `CHAR(36)` | The device it was handed to |
@@ -181,7 +181,7 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `result_kind`, `result_text`, `result_name` | | The stored result: `text`, `fields` (JSON), `version` (a name), `file` (a name; the bytes are in `result_files`) |
 | `may_have_run` | `TINYINT(1)`, default 0 | 1 once a device took the run of a custom action: its call may have gone out, so a once grant stays used. 0 again when the device says that no call did (`no_call`, `refused` or `halted`). It stays 1 on a run that ended well. Added through `ensureColumn`, as the next two |
 | `gives` | `TEXT`, NULL | Of a custom action: what it gave when the device took the run, as `actions.gives`. The result is checked against this, also when the action changed meanwhile |
-| `detail` | `VARCHAR(500)`, NULL | The device's own reason for a failed run, or, on a request refused as `changed`, that the device had not taken the approved change yet. Only the owner reads it, in Activity |
+| `detail` | `VARCHAR(500)`, NULL | The device's own reason for a failed run, or, on a request refused as `changed` or `changing` because an approved change was on its way, that the device had not taken it yet. Only the owner reads it, in Activity |
 | `told_at` | `TIMESTAMP` | When the ending was handed over: the first answer to the asker's agent that carried it (a fetch), or the moment a take back or the fetch limit closed it |
 | `created_at`, `decided_at`, `sent_at`, `done_at`, `updated_at` | `TIMESTAMP` | Asked, answered, handed to the device, finished. `sent_at` is NULL again when the device answers `halted`: nothing ran, as when it was never sent |
 
@@ -199,7 +199,8 @@ Where each `reason` is written:
 | `reason` | On | Written by |
 |---|---|---|
 | `owner`, `rule`, `action_off`, `gone`, `revoked`, `screen`, `budget`, `not_connected`, `connection_removed`, `screen_error` | `denied` (`screen_error`: `failed`) | The checks of a request, the owner's Deny, a rule, and the events that end waiting requests |
-| `changed` | `denied` | The owner's approval of a change of a custom resource, for the requests that have not run on an action that makes another call in it or that it drops; the registration of a change, for those on an action that starts anew; and the last step of a request, while an approved change is not registered yet, or when the device registered one, or took the resource off its list, while the request was being decided |
+| `changed` | `denied` | The owner's approval of a change of a custom resource, for the requests that have not run on an action that makes another call in it or that it drops; the registration of a change, for those on an action that starts anew; and the last step of a request, when the device registered another definition, or took the resource off its list, while the request was being decided |
+| `changing` | `denied` | The last step of a request, while the owner has approved a change that makes another call of its action, or drops it, and the device has not registered it yet |
 | `unreachable` | `failed` | The hand-off and the janitor, for a run no device took; the janitor also for a run whose device was not seen for 60 seconds after it took it, but not for a custom action, whose result is taken until 150 seconds; the device's `halted` |
 | `run` | `failed` | The device's `refused` and `run_failed` |
 | `timeout` | `failed` | The janitor, 150 seconds after the device took the run; the device's own `timeout` |

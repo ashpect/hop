@@ -515,7 +515,8 @@ The reply is one sentence, or the result. The order of checks: who, the connecti
 | Past the budget | `No questions left this week.` |
 | The device cannot be reached | `The owner's device cannot be reached right now.` |
 | A run that failed | `The request could not be completed.` |
-| The action started anew in a change before the request ran, or an approved change that its device has not registered yet makes another call of it, or drops it | `This action has changed since you asked. Look at hop_offers again, then send a new request.` |
+| Before the request ran, the owner approved a change that makes another call of its action, or drops it, or the action started anew | `This action has changed since you asked. Look at hop_offers again, then send a new request.` |
+| Such a change was approved before the request was sent, and its device has not registered it yet | `The owner has changed this action, and their device does not have the change yet. Try again later.` |
 | The run outlasts the call (45 seconds after the call began) | `The request is still running. Send the same request again to get the result.` |
 | The run ran out of time on the device | `The request ran out of time on the owner's device. Nothing was sent.` |
 | The agent took it back (newer protocol) | `Taken back by the asker.` |
@@ -526,6 +527,7 @@ The reply is one sentence, or the result. The order of checks: who, the connecti
 | A write ran | `A new version was saved as <name>.` |
 | An ask ran | the answer |
 | A custom action ran | its fields, as one JSON object |
+| A custom action ran, and gave back every field blank | `It ran on the owner's device, and gave back no words. Sending it again would run it again.` (also in `said`; the fields are in `result`) |
 | A result fetched more than a minute after it ran, by the same request sent again | `This ran on 20 Dec 2026, 10:00 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again.`, then the result on the next line |
 | 300 requests in 24 hours | `You have sent too many requests in the last 24 hours. Try again later.` |
 
@@ -776,7 +778,7 @@ curl -s "$HOP/api/v1/proposals/detail?id=nope" -H "Authorization: Bearer $MAYA"
 # proposal not found      (404)
 ```
 
-In a change that waits, each action that differs from the one of its name that runs now also has `changed`, a line for each thing, and `anew: true` when its call is another one: another server, tool or arguments, or other params, choices or limits. From the approval on, a request for such an action is refused (`changed`), also one its device has not taken yet: nothing is used up, and the owner reads why in Activity. Once the device registers the change, the action starts anew: its grants end and the rules that allow it are revoked; a rule that blocks it stays. Everything given on an action whose call is the same stays. `notes` says all of it first:
+In a change that waits, each action that differs from the one of its name that runs now also has `changed`, a line for each thing, and `anew: true` when its call is another one: another server, tool or arguments, or other params, choices or limits. From the approval on, a request for such an action is refused: one that waits, or that its device has not taken yet, with the reason `changed`, and a new one, until the device registers the change, with `changing`. Nothing is used up, and the owner reads why in Activity. Once the device registers the change, the action starts anew: its grants end, and the rules that allow it and were made before the approval are revoked; one made after it stays, and so does a rule that blocks it. When the device goes back to an earlier change, every rule that allows it is revoked. Everything given on an action whose call is the same stays. `notes` says all of it first:
 
 ```json
 { "notes": ["Work calendar keeps working as it is until you approve.",
@@ -785,7 +787,7 @@ In a change that waits, each action that differs from the one of its name that r
     "changed": ["Calls list_events in Google Calendar. Before: suggest_time in Google Calendar."], ... } ] }
 ```
 
-An add whose name another resource has gets a note too: `You already have Calendar, so this one will be called Calendar (Studio Mac).` The whole shape, every note and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. With approve, `on` names the actions the owner picked: those start on and the others off; without it every action starts on. It answers the proposal as detail does; the resource stays as it is until the device registers the change, but for the calls that stop at once (above).
+While the device has not registered the change approved before this one, the first note is `Studio Mac has not taken the change you approved before this one yet. What that one changes does not run until it does.` An add whose name another resource has gets a note too: `You already have Calendar, so this one will be called Calendar (Studio Mac).` The whole shape, every note and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. With approve, `on` names the actions the owner picked: those start on and the others off; without it every action starts on. It answers the proposal as detail does; the resource stays as it is until the device registers the change, but for the calls that stop at once (above).
 
 ```bash
 curl -s -X POST $HOP/api/v1/proposals/decide -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
@@ -1074,7 +1076,7 @@ curl -s "$HOP/api/v1/rules/detail?id=$RULE" -H "Authorization: Bearer $MAYA" | j
 # {"id":1,"access":"allow","status":"active"}
 ```
 
-`action` null is every action. `sentence` names the resource as it is called now. A rule is also revoked when the action it names goes, and an allow when that action starts anew in a change. `ended` is true once `ends_at` passed. `answered`, `refused` and `grants_made` count what the rule did. Errors: 400 `id is required`, 404 for a rule that is not the caller's.
+`action` null is every action. `sentence` names the resource as it is called now. A rule is also revoked when the action it names goes, and an allow when that action starts anew in a change, unless it was made after the owner approved that change. `ended` is true once `ends_at` passed. `answered`, `refused` and `grants_made` count what the rule did. Errors: 400 `id is required`, 404 for a rule that is not the caller's.
 
 The rule now answers Dev's read for Maya: a grant, capped at the rule's end, and a run on the MacBook, in the same call.
 

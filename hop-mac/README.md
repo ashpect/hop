@@ -138,6 +138,10 @@ any other tag:
 git push origin main && v="v1.0.$(git rev-list --count main)" && git tag "$v" main && git push origin "$v"
 ```
 
+A server must be updated before the Macs that use it. Update Hop does not update a server, so when a release needs a newer
+one, add that to its notes, for people who run their own. A server of `v1.0.265`, for one, shows the owner the mark behind a connector's name
+(`Google Calendar#3f9a1c2b`; `docs/internals.md`, 4.12).
+
 Never attach a disk image built on your own Mac: a `hop-frontend/.env` there would be built into it.
 
 ## Signing
