@@ -287,6 +287,22 @@ func TestSandboxKeepsARunInItsBox(t *testing.T) {
 	}
 }
 
+// A script as the claude, as npm installs it: the owner is told what hop needs.
+func TestSandbox_AScriptIsNotTheNativeInstall(t *testing.T) {
+	sb := newSandbox(t)
+	c := &Claude{Bin: filepath.Join(sb.cli, "claude"), Sandbox: true, Environ: []string{"HOME=" + sb.home}}
+	os.WriteFile(c.Bin, []byte("#!/bin/sh\necho ok\n"), 0o755)
+	if out, err := c.Run(context.Background(), Job{Dir: sb.dir, Tmp: sb.tmp, Name: "notes.md", Action: "ask", Text: "What?"}); err != ErrNotNative {
+		t.Errorf("an ask: %q %v", out, err)
+	}
+	if _, err := c.Servers(context.Background(), sb.dir, sb.tmp); err != ErrNotNative {
+		t.Errorf("a listing: %v", err)
+	}
+	if err := stoppedWith("sandbox-exec: execvp() of '/x/claude' failed: No such file or directory"); err == ErrNotNative {
+		t.Error("a claude that is not there")
+	}
+}
+
 // TestSandboxIsASecondWall: the wrap must hold on the day the CLI's own
 // limits fail, so a command run inside it changes nothing of the owner's
 // Claude Code, reads nothing it closes, and starts no program of its own

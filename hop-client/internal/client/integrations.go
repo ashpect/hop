@@ -444,7 +444,7 @@ func (d *Door) look(ctx context.Context, any bool) (connectorLook, int, error) {
 	seen, err := d.connectors(ctx, any)
 	var no refusedError
 	switch {
-	case errors.As(err, &no):
+	case errors.As(err, &no), errors.Is(err, agent.ErrNotNative):
 		return seen, http.StatusConflict, err
 	case err != nil:
 		slog.Warn("Claude Code's connectors could not be listed", "err", err)

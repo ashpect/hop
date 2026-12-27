@@ -219,7 +219,7 @@ func (c *Claude) Run(ctx context.Context, j Job) (string, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("Claude Code stopped: %s", strings.ReplaceAll(msg, filepath.Dir(j.Dir), "the box"))
+		return "", stoppedWith(strings.ReplaceAll(msg, filepath.Dir(j.Dir), "the box"))
 	}
 	return strings.TrimSpace(out.String()), nil
 }
@@ -330,7 +330,19 @@ func (c *Claude) scoped(ctx context.Context, cmd *exec.Cmd, onInit func(Record) 
 	if msg == "" {
 		msg = "it gave no first line"
 	}
-	return rec, fmt.Errorf("Claude Code stopped: %s", msg)
+	return rec, stoppedWith(msg)
+}
+
+// ErrNotNative is said when the sandbox could not start the CLI: a script, as
+// npm installs it, starts another program from outside the CLI's folder.
+var ErrNotNative = errors.New("hop needs the native install of Claude Code: the one on this Mac starts a program from outside its own folder, which hop's sandbox does not allow.")
+
+// stoppedWith is the error of a run that ended with msg, its first line.
+func stoppedWith(msg string) error {
+	if strings.HasPrefix(msg, "sandbox-exec: execvp() of ") && strings.HasSuffix(msg, "Operation not permitted") {
+		return ErrNotNative
+	}
+	return fmt.Errorf("Claude Code stopped: %s", msg)
 }
 
 // capped keeps the first max bytes written to it.

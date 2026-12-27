@@ -799,6 +799,13 @@ func TestIntegration_Refusals(t *testing.T) {
 	if code, body, _ := it.call(t, "GET", "/local/v1/integrations", "", nil); code != 409 || strings.TrimSpace(body) != "Claude Code is not connected on this device." {
 		t.Errorf("not connected: %d %s", code, body)
 	}
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err == nil { // connected, but the test's claude is a script
+		writePrivate(filepath.Join(it.d.Settings.Home, "agents.json"), []byte(`{"claude-code": {"key_id": "key-1", "name": "hop"}}`))
+		it.d.looked = connectorLook{}
+		if code, body, _ := it.call(t, "GET", "/local/v1/integrations", "", nil); code != 409 || strings.TrimSpace(body) != agent.ErrNotNative.Error() {
+			t.Errorf("not the native install: %d %s", code, body)
+		}
+	}
 	it.script(t, "")
 	ended, stop := context.WithCancel(context.Background())
 	stop()

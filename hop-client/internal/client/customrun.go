@@ -184,7 +184,7 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 	if live.Server.Kind == "connector" {
 		states, err := r.Scoped.Servers(ctx, b.Dir, b.Tmp)
 		var no refusedError
-		if errors.As(err, &no) || ctx.Err() != nil {
+		if errors.As(err, &no) || errors.Is(err, agent.ErrNotNative) || ctx.Err() != nil {
 			return wire.Result{}, err
 		}
 		if err != nil {
@@ -221,14 +221,20 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 	job := agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "run", Server: runServer(live.Server), Deny: deny, Tool: la.Tool,
 		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: asked, Question: in.Question, Now: now(),
 		Init: func(rec agent.Record) bool { return initRun(rec, bd) == "" }}
-	if rec, err = r.Scoped.Custom(ctx, job); err != nil {
+	// Once its call was answered it is done, however the run ended: hop writes the
+	// answer itself, or it changed something.
+	did := la.Answer != "" || da.Changes && !da.Question
+	if rec, err = r.Scoped.Custom(ctx, job); err != nil && !did {
 		return wire.Result{}, err
 	}
-	sent, problem := checkCall(rec, bd)
-	if problem != "" {
-		return failed("run_failed", problem), nil
+	sent, problem := checkCall(rec, bd, did)
+	switch {
+	case problem != "" && err != nil: // cut off before that
+		return wire.Result{}, err
+	case problem != "":
+		return failed("run_failed", r.scrub(problem)), nil // it can hold Claude Code's own words
 	}
-	if la.Answer != "" { // hop writes it from the tool's result: how the model ended says nothing about a call that was made
+	if la.Answer != "" {
 		text, err := "", errors.New("no such answer")
 		if write := answers[la.Answer]; write != nil {
 			text, err = write(sent.Text)
@@ -240,8 +246,15 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 		return wire.Result{Outcome: "ran", Kind: "fields", Fields: map[string]string{da.Fields[0].Name: text}}, nil
 	}
 	fields, problem := checkAnswer(rec, bd, sent, stated, most)
-	if problem != "" {
-		return failed("run_failed", problem), nil
+	switch {
+	case problem != "" && did: // the words are left out, never the news that it ran
+		slog.Warn("a change was made, and its run gave no answer", "action", da.Name, "why", problem)
+		fields = map[string]string{}
+		for _, f := range stated {
+			fields[f.Name] = ""
+		}
+	case problem != "":
+		return failed("run_failed", r.scrub(problem)), nil
 	}
 	if da.Question {
 		text := strings.TrimSpace(fields["answer"])
@@ -260,7 +273,7 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 	for _, v := range fields {
 		blank = blank && strings.TrimSpace(v) == ""
 	}
-	if blank && !da.Changes { // what changed something did happen: that is never said to have failed for want of words
+	if blank && !did {
 		return failed("run_failed", "The agent gave no answer."), nil
 	}
 	return wire.Result{Outcome: "ran", Kind: "fields", Fields: fields}, nil
@@ -320,8 +333,9 @@ func mayHaveGone(c agent.Call) bool {
 // checkCall is R1 to R9 on a real run's whole record. It gives the one call
 // that was sent, or the sentence of the first miss. A model may try the call
 // again, or write one Claude Code cannot read: one that hop's check did not let
-// through was never sent, so it does not fail the run.
-func checkCall(rec agent.Record, b bound) (agent.Call, string) {
+// through was never sent, so it does not fail the run. Nor does one of another
+// tool that was refused, when did says that the call itself is what counts.
+func checkCall(rec agent.Record, b bound, did bool) (agent.Call, string) {
 	miss := func(problem string) (agent.Call, string) { return agent.Call{}, problem }
 	if problem := initRun(rec, b); problem != "" {
 		return miss(problem)
@@ -331,6 +345,7 @@ func checkCall(rec agent.Record, b bound) (agent.Call, string) {
 	for _, c := range rec.Calls {
 		switch {
 		case c.Tool == "StructuredOutput":
+		case c.Tool != b.tool && did && c.Answered && c.IsError && c.Decision != "accept":
 		case c.Tool != b.tool:
 			return miss("The run called another tool: " + c.Tool + ".")
 		case c.Decision == "accept" || c.Answered && !c.IsError:
@@ -345,7 +360,7 @@ func checkCall(rec agent.Record, b bound) (agent.Call, string) {
 	case len(sent) == 0 && cut:
 		return miss("The run did not end with an answer.")
 	case len(sent) == 0 && !tried && stoppedBy(rec) != "":
-		return miss("Claude Code stopped: " + strings.TrimSuffix(stoppedBy(rec), ".") + ".")
+		return miss(claudeStopped(stoppedBy(rec)))
 	case len(sent) == 0 && !tried:
 		return miss("The run did not call " + b.short + ".")
 	case len(sent) == 0 || sent[0].Decision != "accept" || sent[0].Source != "hook":
@@ -378,6 +393,8 @@ func checkAnswer(rec agent.Record, b bound, sent agent.Call, stated []wire.Field
 		}
 	}
 	switch {
+	case rec.Done != nil && rec.Done.Problem != "": // a usage limit
+		return nil, claudeStopped(rec.Done.Problem)
 	case rec.Done == nil || rec.Done.Subtype != "success" || rec.Done.IsError:
 		return nil, "The run did not end with an answer."
 	// The order of the lines does not tell: a result can come before the rest of the message that asked for it.
@@ -412,6 +429,10 @@ func checkAnswer(rec agent.Record, b bound, sent agent.Call, stated []wire.Field
 		return nil, "The fields are longer than hop can send."
 	}
 	return fields, ""
+}
+
+func claudeStopped(why string) string {
+	return "Claude Code stopped: " + strings.TrimSuffix(why, ".") + "."
 }
 
 // stoppedBy is why Claude Code itself ended a run (a usage limit, a sign in

@@ -281,22 +281,116 @@ func (s scripted) Custom(ctx context.Context, j agent.CustomJob) (agent.Record, 
 	return s.do(ctx, j)
 }
 
-// An event that is in the calendar is said to be added, whatever the model did after the call.
-func TestCustomRun_AnAddedEventIsNeverAFailure(t *testing.T) {
-	cs := newCustomSetup(t, scopedScript)
-	cs.c.update(func(st *customStore) { st.Resources[0].Live.Actions[0].Answer = "google added event" })
-	cs.r.Scoped = scripted{cs.r.Scoped, func(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
-		rec := goodRecord()
-		rec.Calls[0].Text = `{"start": {"dateTime": "2027-01-04T10:00:00+05:30"}, "end": {"dateTime": "2027-01-04T10:30:00+05:30"}}`
+// endings are the ways a run can go on badly after its one call was answered.
+var endings = map[string]func(ctx context.Context, rec *agent.Record) error{
+	"called again": func(ctx context.Context, rec *agent.Record) error {
 		again := rec.Calls[0]
 		again.IsError, again.Decision, again.Text = true, "reject", callTwice
-		rec.Calls = []agent.Call{rec.Calls[0], again}
-		rec.Done = &agent.Done{Subtype: "error_max_turns", IsError: true, Denials: 1}
-		return rec, nil
-	}}
-	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
-	if res.Outcome != "ran" || res.Fields["slots"] != "Added: 4 Jan, 10:00 to 10:30.\nTimes are in UTC+05:30." {
-		t.Fatalf("got %+v", res)
+		rec.Calls, rec.Done = []agent.Call{rec.Calls[0], again}, &agent.Done{Subtype: "error_max_turns", IsError: true, Denials: 1}
+		return nil
+	},
+	"tried another tool, which hop refused": func(ctx context.Context, rec *agent.Record) error {
+		rec.Calls = append(rec.Calls, agent.Call{Message: "3", Tool: "mcp__claude_ai_Google_Calendar__list_events", Answered: true, IsError: true, Decision: "reject", Source: "hook"})
+		return nil
+	},
+	"answered in the message that calls": func(ctx context.Context, rec *agent.Record) error {
+		rec.Calls[1].Message = rec.Calls[0].Message
+		return nil
+	},
+	"a limit of Claude Code": func(ctx context.Context, rec *agent.Record) error {
+		rec.Calls, rec.Done = rec.Calls[:1], &agent.Done{Subtype: "success", IsError: true, Problem: "You've hit your session limit."}
+		return nil
+	},
+	"out of time": func(ctx context.Context, rec *agent.Record) error {
+		rec.Calls, rec.Done = rec.Calls[:1], nil
+		<-ctx.Done()
+		return ctx.Err()
+	},
+	"a line that could not be read": func(ctx context.Context, rec *agent.Record) error {
+		rec.Calls, rec.Done = rec.Calls[:1], nil
+		return errors.New("Claude Code stopped: a line of the run's output is longer than 1 MiB")
+	},
+}
+
+// What changed something is said to have run, whatever the model did after the
+// call: hop writes that an event was added, and leaves other words out. An
+// action that only reads fails, since its answer is the model's own words.
+func TestCustomRun_WhatWasDoneIsNeverAFailure(t *testing.T) {
+	const added = "Added: 4 Jan, 10:00 to 10:30.\nTimes are in UTC+05:30."
+	for name, end := range endings {
+		for _, c := range []struct {
+			answer  string
+			changes bool
+			call    func(c *agent.Call)
+			want    string // the field's; "-" for a failure
+		}{
+			{"google added event", true, func(c *agent.Call) {}, added},
+			{"", true, func(c *agent.Call) {}, ""},
+			{"", false, func(c *agent.Call) {}, "-"},
+			{"google added event", true, func(c *agent.Call) { *c = agent.Call{Message: "1", Tool: c.Tool} }, "-"}, // cut off before the tool answered
+			{"google added event", true, func(c *agent.Call) { c.IsError = true }, "-"},
+		} {
+			cs := newCustomSetup(t, scopedScript)
+			cs.r.Limit = 50 * time.Millisecond
+			cs.c.update(func(st *customStore) {
+				st.Resources[0].Live.Actions[0].Answer, st.Resources[0].Live.Draft.Actions[0].Changes = c.answer, c.changes
+			})
+			cs.r.Scoped = scripted{cs.r.Scoped, func(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
+				os.WriteFile(filepath.Join(j.Tmp, "binding.json.used"), nil, 0o600)
+				rec := goodRecord()
+				rec.Calls[0].Text = `{"start": {"dateTime": "2027-01-04T10:00:00+05:30"}, "end": {"dateTime": "2027-01-04T10:30:00+05:30"}}`
+				rec.Done.Structured = json.RawMessage(`{"slots": "made up"}`)
+				err := end(ctx, &rec)
+				c.call(&rec.Calls[0])
+				return rec, err
+			}}
+			res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
+			if name == "tried another tool, which hop refused" && c.answer == "" && c.want == "" {
+				c.want = "made up" // it did answer
+			}
+			slots, has := res.Fields["slots"]
+			if c.want == "-" && (res.Outcome != "failed" || res.NoCall || name == "out of time" && res.Reason != "timeout") || c.want != "-" && (res.Outcome != "ran" || !has || slots != c.want) {
+				t.Errorf("%s, %+v: got %+v", name, c, res)
+			}
+		}
+	}
+}
+
+// What Claude Code says of why it stopped can name a path: the server never holds one.
+func TestCustomRun_ItsDetailHoldsNoPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cs := newCustomSetup(t, scopedScript)
+	for _, calls := range []int{0, 1} { // before the call, and after it
+		cs.r.Scoped = scripted{cs.r.Scoped, func(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
+			rec := goodRecord()
+			rec.Calls, rec.Done = rec.Calls[:calls], &agent.Done{Subtype: "success", IsError: true, Problem: "EACCES: permission denied, open '" + home + "/.claude/x.jsonl'"}
+			return rec, nil
+		}}
+		res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
+		if res.Detail != "Claude Code stopped: EACCES: permission denied, open '~/.claude/x.jsonl'." {
+			t.Errorf("%d calls: %+v", calls, res)
+		}
+	}
+}
+
+// With a script as the claude the sandbox starts nothing, and the owner is told what hop needs.
+func TestCustomRun_NeedsTheNativeInstall(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
+		t.Skip("sandbox-exec is macOS only")
+	}
+	cs := newCustomSetup(t, scopedScript)
+	s := Settings{Home: t.TempDir(), ClaudeBin: filepath.Join(t.TempDir(), "claude"), Sandbox: true}
+	os.WriteFile(s.ClaudeBin, []byte("#!/bin/sh\n"), 0o755)
+	os.WriteFile(filepath.Join(s.Home, "agents.json"), []byte(`{"claude-code": {"key_id": "key-1", "name": "hop"}}`), 0o600)
+	cs.r.Scoped = &claudeAgent{s: s, env: []string{"HOME=" + s.Home}}
+	for _, run := range []wire.Run{
+		customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}),
+		customRun("r2", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "2"}),
+	} {
+		if res := cs.r.Handle(context.Background(), true, run); res.Detail != agent.ErrNotNative.Error() || !res.NoCall {
+			t.Errorf("%s: %+v", run.RequestID, res)
+		}
 	}
 }
 
@@ -336,7 +430,7 @@ func goodRecord() agent.Record {
 }
 
 func checkRun(rec agent.Record, b bound, stated []wire.Field, most int) (map[string]string, string) {
-	sent, problem := checkCall(rec, b)
+	sent, problem := checkCall(rec, b, false)
 	if problem != "" {
 		return nil, problem
 	}
@@ -398,6 +492,9 @@ func TestCheckRun_EachMiss(t *testing.T) {
 		{"R10 none", func(r *agent.Record) { r.Done = nil }, "The run did not end with an answer."},
 		{"R10 subtype", func(r *agent.Record) { r.Done.Subtype = "error_max_turns" }, "The run did not end with an answer."},
 		{"R10 error", func(r *agent.Record) { r.Done.IsError = true }, "The run did not end with an answer."},
+		{"R10 a limit after the call", func(r *agent.Record) {
+			r.Calls, r.Done = r.Calls[:1], &agent.Done{Subtype: "success", IsError: true, Problem: "You've hit your session limit."}
+		}, "Claude Code stopped: You've hit your session limit."},
 		{"a second call, stopped", func(r *agent.Record) {
 			no := r.Calls[0]
 			no.Message, no.IsError, no.Decision, no.Text = "2", true, "reject", callTwice
@@ -426,7 +523,7 @@ func TestCheckRun_EachMiss(t *testing.T) {
 		{"R9 cut", func(r *agent.Record) {
 			r.Calls[0].Text = "page 1\n\n[OUTPUT TRUNCATED - exceeded 25000 token limit]\n\nAsk for less of it."
 		}, "suggest_time gave back more than the run can read."},
-		{"R9 someone's words", func(r *agent.Record) { r.Calls[0].Text = `[{"text": "lol Output has been saved to my heart"}]` }, ""},
+		{"R9 someone's words", func(r *agent.Record) { r.Calls[0].Text = `[{"text": "<persisted-output> hi"}]` }, ""},
 		{"R12 none", func(r *agent.Record) { r.Done.Structured = nil }, "The run gave back no fields."},
 		{"R12 list", func(r *agent.Record) { r.Done.Structured = json.RawMessage(`["10:00"]`) }, "The run gave back no fields."},
 		{"R13 missing", func(r *agent.Record) { r.Done.Structured = json.RawMessage(`{"slots": "x"}`) }, "The answer does not have exactly the fields slots, note."},
