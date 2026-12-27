@@ -90,10 +90,10 @@ func TestInitKeepsTheLinksOfTheSameAccountOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	linked := []Link{{Folder: "/Users/maya/code/project-atlas-site", Key: ".link-0123456789abcdef"}}
-	cfg.Links = linked
+	cfg.Links, cfg.Others = linked, []Config{{Server: f.URL, DeviceID: "dev-device", Username: "dev"}}
 	SaveConfig(s.Home, cfg)
-	if again, err := SignIn(ctx, Settings{Home: s.Home}, f.URL, "MacBook", nil, &strings.Builder{}); err != nil || !reflect.DeepEqual(again.Links, linked) {
-		t.Fatalf("Maya again: %+v, %v", again.Links, err)
+	if again, err := SignIn(ctx, Settings{Home: s.Home}, f.URL, "MacBook", nil, &strings.Builder{}); err != nil || !reflect.DeepEqual(again.Links, linked) || !reflect.DeepEqual(again.Others, cfg.Others) {
+		t.Fatalf("Maya again: %+v %+v, %v", again.Links, again.Others, err)
 	}
 	f.mu.Lock()
 	f.pollUser = "sana"
@@ -104,5 +104,7 @@ func TestInitKeepsTheLinksOfTheSameAccountOnly(t *testing.T) {
 	}
 	if kept, _ := LoadConfig(s.Home); kept.Links != nil {
 		t.Fatalf("config.json keeps %+v", kept.Links)
+	} else if o := kept.Others; len(o) != 2 || o[0].Username != "maya" || !reflect.DeepEqual(o[0].Links, linked) || o[0].Token != "" || o[1].Username != "dev" {
+		t.Fatalf("config.json keeps of the accounts before: %+v", o)
 	}
 }
