@@ -61,7 +61,7 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 	if err != nil {
 		return Config{}, fmt.Errorf("Could not add this device: %w", err)
 	}
-	cfg.Folder = s.Folder
+	cfg.Folder, cfg.Others = s.Folder, kept.without(cfg.Server, cfg.Username)
 	if s.Folder == kept.Folder && kept.Server == cfg.Server && strings.EqualFold(kept.Username, cfg.Username) { // the same account's only
 		cfg.Links = kept.Links
 	}

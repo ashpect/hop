@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Settings are the client's settings (docs/internals.md, part 4.10).
@@ -62,6 +63,31 @@ type Config struct {
 	Welcome  bool   `json:"welcome,omitempty"` // hop app: steps 3 and 4 of the first run are not done
 	Agent    bool   `json:"agent,omitempty"`   // Claude Code was connected when the owner signed out
 	Links    []Link `json:"links,omitempty"`   // the linked folders, outside the hop folder
+
+	Others []Config `json:"others,omitempty"` // the accounts signed in here before, as they were left and with no credential
+}
+
+// of is what this Mac kept of an account: the one config.json is of, or one
+// signed in here before it. The server takes a name in any case.
+func (c Config) of(server, username string) (Config, bool) {
+	for _, k := range append([]Config{c}, c.Others...) {
+		if k.Server == server && strings.EqualFold(k.Username, strings.TrimSpace(username)) {
+			return k, true
+		}
+	}
+	return Config{}, false
+}
+
+// without is every account this Mac kept but one, for the config.json of that one.
+func (c Config) without(server, username string) []Config {
+	var out []Config
+	for _, k := range append([]Config{c}, c.Others...) {
+		if k.DeviceID != "" && !(k.Server == server && strings.EqualFold(k.Username, username)) {
+			k.Token, k.Others = "", nil
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // Link is a linked folder: its real path, and the key it is registered
