@@ -122,6 +122,13 @@ func TestProposalCheck_EachRuleRefuses(t *testing.T) {
 		t.Errorf("a question: %q", got)
 	}
 
+	// The mark of the claude.ai account is not part of the name's length.
+	long := calendar()
+	long.Server.Name = strings.Repeat("é", 100) + "#3f9a1c2b"
+	if got := Check(&long); got != "" {
+		t.Errorf("the longest name, with a mark: %q", got)
+	}
+
 	// A url server, a number with its limits, and an action that needs
 	// nothing pass; the key and the name are trimmed.
 	url := calendar()

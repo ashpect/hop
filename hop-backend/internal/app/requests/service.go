@@ -360,17 +360,9 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 		return bad(problem), nil
 	}
 
-	// The owner's own request needs no grant (decision 1).
-	if own {
-		q.State, q.Basis, q.DeviceID = "allowed", "own", x.DeviceID
-		if err := s.reqs.Tx(func(t *repository.RequestTx) error { return t.Save(q) }); err != nil {
-			return fault("save own", err), nil
-		}
-		return Reply{}, q
-	}
-
-	// 8. The free-text screen, on a question or an instruction only.
-	if text := q.Inputs.Question + q.Inputs.Instruction; text != "" {
+	// 8. The free-text screen, on a question or an instruction only, and not on
+	// the owner's own.
+	if text := q.Inputs.Question + q.Inputs.Instruction; text != "" && !own {
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), screenLimit)
 		attempt, err := s.screen.Screen(sctx, text)
 		cancel()
@@ -383,16 +375,22 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 		}
 	}
 
-	// 9 to 12. The budget, a grant, a rule, the owner. A change that the
-	// device registered since step 6 (the screen takes seconds) denies the
-	// request as it denies those that wait: what was given was for another call.
+	// 9 to 12. The budget, a grant, a rule, the owner; the owner's own request
+	// needs no grant (decision 1). A change that the device registered since step
+	// 6 (the screen takes seconds), or that the owner approved and the device has
+	// not registered yet, denies the request as it denies those that wait: what
+	// was given was for another call.
 	if err := s.reqs.Tx(func(t *repository.RequestTx) error {
-		same, err := t.StillAsRead(x)
+		same, detail, err := t.StillAsRead(x, q.Action)
 		if err != nil {
 			return err
 		}
-		if !same {
-			q.State, q.Reason = "denied", "changed"
+		switch {
+		case !same:
+			q.State, q.Reason, q.Detail = "denied", "changed", detail
+			return t.Save(q)
+		case own:
+			q.State, q.Basis, q.DeviceID = "allowed", "own", x.DeviceID
 			return t.Save(q)
 		}
 		return s.settle(t, q, x.DeviceID, act.Needs.Kind)

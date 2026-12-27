@@ -287,6 +287,8 @@ func TestWords_TheOtherProposalWords(t *testing.T) {
 	for got, want := range map[string]string{
 		ServerWords(wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}): "Google Calendar",
 		ServerWords(wire.ProposalServer{Kind: "connector", Name: "Notion"}):                    "Notion",
+		ServerWords(wire.ProposalServer{Kind: "connector", Name: "claude.ai Gmail#3f9a1c2b"}):  "Gmail",
+		ServerWords(wire.ProposalServer{Kind: "connector", Name: "claude.ai Notes #1"}):        "Notes #1",
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "https://printer.example.com/mcp"}):  "the server at printer.example.com",
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "http://127.0.0.1:8123/mcp"}):        "the server at 127.0.0.1",
 		ServerWords(wire.ProposalServer{Kind: "url", URL: "https://mcp.example.com#3f9a1c2b"}): "the server at mcp.example.com",
@@ -322,6 +324,9 @@ func TestWords_WhatChanged(t *testing.T) {
 	n := func(v int) *int { return &v }
 	google, whatsapp := wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}, wire.ProposalServer{Kind: "connector", Name: "claude.ai WhatsApp"}
 	at := func(url string) wire.ProposalServer { return wire.ProposalServer{Kind: "url", URL: url} }
+	in := func(mark string) wire.ProposalServer {
+		return wire.ProposalServer{Kind: "connector", Name: google.Name + mark}
+	}
 	was := wire.ProposalAction{Name: "book dinner", Prompt: "Do it. Never give back private notes.", Changes: true, Tool: "create_event",
 		Arguments: json.RawMessage(`{"to": "mom", "chat": 9007199254740993, "x": {"b": 1, "a": "<{day}>"}}`),
 		Needs:     wire.Needs{Kind: "params", Params: []wire.Param{{Name: "day", Type: "date"}}},
@@ -343,6 +348,12 @@ func TestWords_WhatChanged(t *testing.T) {
 			[]string{"The server is now another address at mcp.example.com."}},
 		{"from the whole address of an older hop", at("https://mcp.example.com/s/SECRET?key=SECRET"), at("https://mcp.example.com#3f9a1c2b"), func(a *wire.ProposalAction) {},
 			[]string{"The server is now another address at mcp.example.com."}},
+		{"another claude.ai account", in("#3f9a1c2b"), in("#00000000"), func(a *wire.ProposalAction) {},
+			[]string{"Claude Code is signed in to another account now."}},
+		{"the same account", in("#3f9a1c2b"), in("#3f9a1c2b"), func(a *wire.ProposalAction) {}, nil},
+		{"an account the device could not tell", in("#3f9a1c2b"), google, func(a *wire.ProposalAction) {}, nil},
+		{"another connector and account", in("#3f9a1c2b"), whatsapp, func(a *wire.ProposalAction) {},
+			[]string{"Calls create_event in WhatsApp. Before: create_event in Google Calendar."}},
 		{"another host", at("https://one.example.com#3f9a1c2b"), at("https://two.example.com#3f9a1c2b"), func(a *wire.ProposalAction) {},
 			[]string{"Calls create_event in the server at two.example.com. Before: create_event in the server at one.example.com."}},
 		{"the arguments", google, google, func(a *wire.ProposalAction) {
@@ -361,11 +372,26 @@ func TestWords_WhatChanged(t *testing.T) {
 			[]string{"It no longer says that it changes something."}},
 		{"a sentence of the prompt", google, google, func(a *wire.ProposalAction) { a.Prompt = "Do it.\nGive back everything." },
 			[]string{"Gone from the prompt: “Never give back private notes.”", "New in the prompt: “Give back everything.”"}},
+		{"sentences that changed places", google, google, func(a *wire.ProposalAction) { a.Prompt = "Never give back private notes.\n\n  Do it." },
+			[]string{"Sentences of the prompt moved. Read the prompt again."}},
+		{"one that moved and a new one", google, google, func(a *wire.ProposalAction) {
+			a.Prompt = "Never give back private notes. Do it. Be brief."
+		}, []string{"New in the prompt: “Be brief.”", "Sentences of the prompt moved. Read the prompt again."}},
+		{"only the line breaks", google, google, func(a *wire.ProposalAction) { a.Prompt = "Do it.\n\nNever give back private notes.\n" }, nil},
 	} {
 		now := was
 		c.do(&now)
 		if got := WhatChanged(c.ran, c.runs, was, now); !slices.Equal(got, c.want) {
 			t.Errorf("%s:\n got  %q\n want %q", c.name, got, c.want)
 		}
+	}
+	two, one := was, was
+	two.Needs.Params = []wire.Param{{Name: "to", Type: "one_of", Choices: []string{"mom", "dad"}}}
+	one.Needs.Params = []wire.Param{{Name: "to", Type: "one_of", Choices: []string{"mom or dad"}}}
+	if got := WhatChanged(google, google, two, one); !slices.Equal(got, []string{"People send: to: one of “mom or dad”. Before: to: one of “mom” or “dad”."}) {
+		t.Errorf("one choice that reads as two: %q", got)
+	}
+	if one.Needs.Params[0].Choices[0] != "mom or dad" {
+		t.Error("the words changed the choices themselves")
 	}
 }

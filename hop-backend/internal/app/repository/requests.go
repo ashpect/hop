@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/conscience-ai/netlayer/internal/app/db"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
+	"github.com/conscience-ai/netlayer/internal/app/words"
 )
 
 // ErrAnswered is the answer for a request that is no longer waiting, or a
@@ -42,7 +44,7 @@ type Request struct {
 	ResultKind, ResultText      string
 	ResultName                  string
 	MayHaveRun                  bool   // a custom run its device took: its call may have gone out
-	Detail                      string // the device's own reason for a failed run, for the owner
+	Detail                      string // for the owner: the device's own reason for a failed run, or that an approved change is on its way (StillAsRead)
 	Told                        bool   // insert with told_at set: the asker is told in the same call
 	ToldAt, DecidedAt           *time.Time
 	SentAt, DoneAt              *time.Time
@@ -259,33 +261,49 @@ func (r *requestRepository) Tx(f func(t *RequestTx) error) error {
 	})
 }
 
-// StillAsRead is whether a resource is live and runs the definition it ran
-// when x was read. It waits for a registration (Sync) that goes on and holds
-// back the next one, so it comes first in its transaction: the grants and
-// rules read after it are then those the registration left.
-func (t *RequestTx) StillAsRead(x *Resource) (bool, error) {
-	var same bool
-	err := t.tx.QueryRowContext(t.ctx,
-		`SELECT gone_at IS NULL AND COALESCE(proposal_id, '') = ? FROM resources WHERE id = ? FOR SHARE;`, x.ProposalID, x.ID).Scan(&same)
-	if err != nil {
-		return false, fmt.Errorf("lock resource: %w", err)
+// StillAsRead is whether a request for an action may still run as x was read:
+// x is live, it runs the same definition, and the owner approved no change that
+// its device has not registered yet and that makes another call of the action,
+// or drops it. For such a change detail says so to the owner. It waits for a
+// registration (Sync) or an approval (Decide) that goes on and holds back the
+// next one, so it comes first in its transaction: the grants and rules read
+// after it are then those they left.
+func (t *RequestTx) StillAsRead(x *Resource, action string) (same bool, detail string, err error) {
+	var next string
+	if err := t.tx.QueryRowContext(t.ctx,
+		`SELECT gone_at IS NULL AND COALESCE(proposal_id, '') = ?, COALESCE(next_proposal, '') FROM resources WHERE id = ? FOR SHARE;`,
+		x.ProposalID, x.ID).Scan(&same, &next); err != nil {
+		return false, "", fmt.Errorf("lock resource: %w", err)
 	}
-	return same, nil
+	if !same || next == "" {
+		return same, "", nil
+	}
+	stays, err := callsThatStay(t.ctx, t.tx, x.DeviceID, x.Key, x.ProposalID, next)
+	if err != nil || slices.Contains(stays, action) {
+		return err == nil, "", err
+	}
+	return false, words.NotTakenYet(x.DeviceName), nil
 }
 
 // LiveGrant is the live grant that lets q through: its id and period, or
 // ErrNotFound. A once grant whose run came back serves only the request it
-// was given for, sent again: the owner allowed those values and no others.
+// was given for, sent again: the owner allowed those values and no others. The
+// grant's row says which resource, whatever it is called by now, so only the
+// inputs are compared, byte for byte, as Save writes them.
 func (t *RequestTx) LiveGrant(q *Request) (int64, string, error) {
+	inputs, err := json.Marshal(q.Inputs)
+	if err != nil {
+		return 0, "", err
+	}
 	return liveGrant(t.ctx, t.tx, q.AskerID, q.ResourceID, q.Action,
-		` AND (g.period <> 'once' OR EXISTS (SELECT 1 FROM requests q WHERE q.id = g.request_id AND q.same_key = ?))`, q.SameKey)
+		` AND (g.period <> 'once' OR EXISTS (SELECT 1 FROM requests q WHERE q.id = g.request_id AND CAST(q.inputs AS BINARY) = CAST(? AS BINARY)))`, string(inputs))
 }
 
 // UseOnce takes the one run of a once grant; false when it is gone.
 func (t *RequestTx) UseOnce(grantID int64) (bool, error) { return useOnce(t.ctx, t.tx, grantID) }
 
-// MakeGrant makes a grant, or returns the live one of the same person,
-// resource and action.
+// MakeGrant makes a grant, or for one with a time returns the live one of the
+// same person, resource and action.
 func (t *RequestTx) MakeGrant(g NewGrant) (int64, string, error) { return makeGrant(t.ctx, t.tx, g) }
 
 // QuestionsUsed counts the asker's questions on a resource since a moment
@@ -364,11 +382,11 @@ func (t *RequestTx) Save(q *Request) error {
 		_, err := t.tx.ExecContext(t.ctx,
 			`INSERT INTO requests (id, asker_id, owner_id, agent, resource_id, resource_name, action, inputs, same_key,
 			                       period, period_seconds, state, reason, basis, rule_id, grant_id, device_id, question_no,
-			                       told_at, decided_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL), IF(? = 'waiting', NULL, NOW()));`,
+			                       detail, told_at, decided_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL), IF(? = 'waiting', NULL, NOW()));`,
 			q.ID, q.AskerID, q.OwnerID, q.Agent, nullStr(q.ResourceID), q.ResourceName, q.Action, string(inputs), q.SameKey,
 			q.Period, seconds, q.State, nullStr(q.Reason), nullStr(q.Basis), nullInt(q.RuleID), nullInt(q.GrantID),
-			nullStr(q.DeviceID), nullInt(q.QuestionNo), q.Told, q.State)
+			nullStr(q.DeviceID), nullInt(q.QuestionNo), nullStr(q.Detail), q.Told, q.State)
 		if err != nil {
 			return fmt.Errorf("save request: %w", err)
 		}

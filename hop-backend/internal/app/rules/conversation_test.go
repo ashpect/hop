@@ -1403,28 +1403,30 @@ func TestRuleConversationRemovesRules(t *testing.T) {
 func TestRuleConversationEditReplacesASavedRule(t *testing.T) {
 	w := newWorld(t)
 	w.decide("accept", showing(w.msg("Don't let Sara see my calendar for 3 hours", submit(deny("Sara", "calendar", ahead(3))))).ID)
+	w.exec(`UPDATE resources SET name = 'diary' WHERE id = ?`, w.saved()[0].ResourceID) // renamed since: everything names it as it is now
 	old := w.saved()[0]
+	sentence := strings.Replace(old.CardSentence, "calendar", "diary", 1)
 
 	w.fake.push(ask("Until when?"))
-	v, err := w.c.MessageEditing(context.Background(), w.owner, "Change this rule: Sara cannot read or write my calendar", appOffset, old.ID)
+	v, err := w.c.MessageEditing(context.Background(), w.owner, "Change this rule: Sara cannot read or write my diary", appOffset, old.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.expect(v, "waiting_for_owner", "text", "Until when?")
-	if got := w.fake.lastTexts(); len(got) != 2 || !strings.HasSuffix(got[0], "\n\nChange this rule: Sara cannot read or write my calendar") ||
-		!strings.HasPrefix(got[1], hopNote+"The owner clicked Edit on their saved rule "+ruleName(old)+": "+fmt.Sprintf("%q", old.CardSentence)+". ") ||
+	if got := w.fake.lastTexts(); len(got) != 2 || !strings.HasSuffix(got[0], "\n\nChange this rule: Sara cannot read or write my diary") ||
+		!strings.HasPrefix(got[1], hopNote+"The owner clicked Edit on their saved rule "+ruleName(old)+": "+fmt.Sprintf("%q", sentence)+". ") ||
 		!strings.Contains(got[1], "never hand that rule over to remove") {
 		t.Errorf("the Edit reached Claude as %q", got)
 	}
 
 	until := ahead(1)
-	v = w.msg("For one hour", submit(deny("Sara", "calendar", until)))
+	v = w.msg("For one hour", submit(deny("Sara", "diary", until)))
 	card := showing(v)
-	if card == nil || !slices.Equal(card.Notes, []string{"This replaces your rule: " + old.CardSentence}) {
+	if card == nil || !slices.Equal(card.Notes, []string{"This replaces your rule: " + sentence}) {
 		t.Fatalf("the card: %+v", card)
 	}
 	v = w.decide("accept", card.ID)
-	w.expect(v, "saved", "done", "hop will refuse Sara's read and write requests on calendar for you.")
+	w.expect(v, "saved", "done", "hop will refuse Sara's read and write requests on diary for you.")
 	rules := w.saved()
 	if len(rules) != 2 || rules[0].ID != old.ID || rules[0].Status != "revoked" || rules[1].Status != "active" ||
 		rules[1].EndsAt.Format(time.RFC3339) != until {

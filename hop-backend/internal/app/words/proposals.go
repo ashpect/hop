@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,21 +23,34 @@ func Proposal(agent, kind, name string) Sentence {
 	return join(mark(MarkWho, agent), plain(" is requesting to "), mark(MarkAct, kind), plain(" "), mark(MarkRes, name))
 }
 
-// ShownServer is the server as the owner's API shows it: without the mark of
-// its whole address, the url's fragment, which only tells two addresses on one
-// host apart (repository.OtherCalls).
+// ShownServer is the server as the owner's API shows it: without its mark,
+// which only tells two apart that read the same (repository.OtherCalls): two
+// addresses on one host, by the url's fragment, or a connector of two claude.ai
+// accounts, by CutMark.
 func ShownServer(s wire.ProposalServer) wire.ProposalServer {
 	s.URL, _, _ = strings.Cut(s.URL, "#")
+	s.Name, _ = CutMark(s.Name)
 	return s
+}
+
+var nameMark = regexp.MustCompile(`#[0-9a-f]{8}$`)
+
+// CutMark is a connector's name, and the mark the device puts behind it of the
+// claude.ai account Claude Code was signed in to at the draft: "claude.ai
+// Gmail#3f9a1c2b". The mark is "" when the device could not tell the account.
+func CutMark(name string) (shown, mark string) {
+	mark = nameMark.FindString(name)
+	return strings.TrimSuffix(name, mark), mark
 }
 
 // ServerWords is the server in words: a connector's name without
 // "claude.ai " ("Google Calendar"), or "the server at printer.example.com".
 func ServerWords(s wire.ProposalServer) string {
+	s = ShownServer(s)
 	if s.Kind == "connector" {
 		return strings.TrimPrefix(s.Name, "claude.ai ")
 	}
-	host := ShownServer(s).URL
+	host := s.URL
 	if u, err := url.Parse(s.URL); err == nil && u.Hostname() != "" {
 		host = u.Hostname()
 	}
@@ -166,6 +180,12 @@ func TakesAway(actions []string) string {
 	return "This change takes away " + listWith(actions, " and ") + ", and every grant and rule on " + them + "."
 }
 
+// NotTakenYet tells the owner, of a request that was refused, why: the device
+// would still have made the call of before the change they approved.
+func NotTakenYet(device string) string {
+	return device + " had not taken the change you approved yet."
+}
+
 // WhatChanged is how an action of a change differs from the one of that name
 // that runs now, one line for each thing. ran and runs are their servers.
 func WhatChanged(ran, runs wire.ProposalServer, was, now wire.ProposalAction) []string {
@@ -180,6 +200,10 @@ func WhatChanged(ran, runs wire.ProposalServer, was, now wire.ProposalAction) []
 	if ran.URL != runs.URL && old == server { // on the same host: only the rest of the address, or its mark, differs
 		out = append(out, "The server is now another address at "+strings.TrimPrefix(server, "the server at ")+".")
 	}
+	_, m := CutMark(ran.Name)
+	if _, n := CutMark(runs.Name); old == server && m != "" && n != "" && m != n {
+		out = append(out, "Claude Code is signed in to another account now.")
+	}
 	a, b := argumentsOf(was), argumentsOf(now)
 	keys := slices.Collect(maps.Keys(b))
 	for k := range a {
@@ -191,17 +215,21 @@ func WhatChanged(ran, runs wire.ProposalServer, was, now wire.ProposalAction) []
 	for _, k := range keys {
 		say("In the call, "+k+" is ", cmp.Or(a[k], "not there"), cmp.Or(b[k], "not there"))
 	}
-	say("People send: ", NeedsWithLimits(was.Needs, was.Limits), NeedsWithLimits(now.Needs, now.Limits))
+	say("People send: ", NeedsWithLimits(quoted(was.Needs), was.Limits), NeedsWithLimits(quoted(now.Needs), now.Limits))
 	say("Comes back: ", GivesWords(was.Gives), GivesWords(now.Gives))
 	if was.Changes && !now.Changes {
 		out = append(out, "It no longer says that it changes something.")
 	}
-	gone, added := without(was.Prompt, now.Prompt), without(now.Prompt, was.Prompt)
+	gone, stood := apart(was.Prompt, now.Prompt)
+	added, stands := apart(now.Prompt, was.Prompt)
 	if gone != "" {
 		out = append(out, "Gone from the prompt: \u201c"+gone+"\u201d")
 	}
 	if added != "" {
 		out = append(out, "New in the prompt: \u201c"+added+"\u201d")
+	}
+	if !slices.Equal(stood, stands) { // under another heading, a line can say the opposite
+		out = append(out, "Sentences of the prompt moved. Read the prompt again.")
 	}
 	return out
 }
@@ -224,20 +252,38 @@ func argumentsOf(a wire.ProposalAction) map[string]string {
 	return out
 }
 
-// without is the sentences and lines of a prompt that the other does not have.
-func without(prompt, other string) string {
+// quoted is needs with each choice in quotes: one choice "mom or dad" does not
+// read as the two choices mom and dad.
+func quoted(n wire.Needs) wire.Needs {
+	n.Params = slices.Clone(n.Params)
+	for i, p := range n.Params {
+		n.Params[i].Choices = nil
+		for _, c := range p.Choices {
+			n.Params[i].Choices = append(n.Params[i].Choices, "\u201c"+c+"\u201d")
+		}
+	}
+	return n
+}
+
+// apart is the sentences and lines of a prompt that the other does not have,
+// and those that both have, each in the prompt's order.
+func apart(prompt, other string) (alone string, both []string) {
 	split := func(s string) []string {
 		return strings.Split(strings.NewReplacer(". ", ".\n", "? ", "?\n", "! ", "!\n").Replace(s), "\n")
 	}
-	had := map[string]bool{"": true}
+	had := map[string]bool{}
 	for _, s := range split(other) {
 		had[strings.TrimSpace(s)] = true
 	}
 	var out []string
 	for _, s := range split(prompt) {
-		if s = strings.TrimSpace(s); !had[s] {
+		switch s = strings.TrimSpace(s); {
+		case s == "":
+		case had[s]:
+			both = append(both, s)
+		default:
 			out = append(out, s)
 		}
 	}
-	return strings.Join(out, " ")
+	return strings.Join(out, " "), both
 }

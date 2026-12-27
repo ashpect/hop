@@ -13,6 +13,7 @@ import (
 
 	"github.com/conscience-ai/netlayer/internal/app/db"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
+	"github.com/conscience-ai/netlayer/internal/app/words"
 )
 
 // ErrTooMany is Add's answer when 5 other proposals wait on the device.
@@ -52,6 +53,8 @@ type ProposalRepository interface {
 	States(deviceID string, ids []string) (map[string]string, error)
 	// Decide sets approved or denied on a waiting one. ErrNotFound, or ErrAnswered when it is not waiting.
 	// picked is its body with the owner's picks, written in the same UPDATE; nil leaves the body as it is.
+	// Approving a change of a live resource also refuses the requests, as changed, that would still go out
+	// as a call the change no longer makes; StillAsRead refuses those that come until the device registers it.
 	Decide(ownerID, id string, approve bool, picked []byte) error
 	// Approved is the owner's approved proposals among ids, by id.
 	Approved(ownerID string, ids []string) (map[string]*Proposal, error)
@@ -202,25 +205,48 @@ func (r *proposalRepository) States(deviceID string, ids []string) (map[string]s
 }
 
 func (r *proposalRepository) Decide(ownerID, id string, approve bool, picked []byte) error {
+	p, err := r.Get(ownerID, id)
+	if err != nil {
+		return err
+	}
 	state := "denied"
 	if approve {
 		state = "approved"
 	}
-	res, err := r.conn.ExecContext(context.Background(),
-		`UPDATE proposals SET state = ?, decided_at = NOW(), body = COALESCE(?, body) WHERE id = ? AND owner_id = ? AND state = 'waiting';`,
-		state, nullStr(string(picked)), id, ownerID)
-	if err != nil {
-		return fmt.Errorf("repository.ProposalRepository.Decide: %w", err)
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return fmt.Errorf("repository.ProposalRepository.Decide: %w", err)
-	} else if n == 1 {
+	return inTx(r.conn, "repository.ProposalRepository.Decide", func(ctx context.Context, tx *sql.Tx) error {
+		// The resource first, as Sync and StillAsRead lock it.
+		var resource, runs string
+		if approve {
+			err := tx.QueryRowContext(ctx, `SELECT id, COALESCE(proposal_id, '') FROM resources WHERE live_key = CONCAT(?, '/', ?) AND kind = 'custom' FOR UPDATE;`,
+				p.DeviceID, p.Key).Scan(&resource, &runs)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("repository.ProposalRepository.Decide: resource: %w", err)
+			}
+		}
+		res, err := tx.ExecContext(ctx,
+			`UPDATE proposals SET state = ?, decided_at = NOW(), body = COALESCE(?, body) WHERE id = ? AND state = 'waiting';`,
+			state, nullStr(string(picked)), id)
+		if err := oneRow("repository.ProposalRepository.Decide", res, err); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return ErrAnswered
+			}
+			return err
+		}
+		if resource == "" || runs == id {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE resources SET next_proposal = ? WHERE id = ?;`, id, resource); err != nil {
+			return fmt.Errorf("repository.ProposalRepository.Decide: next: %w", err)
+		}
+		stays, err := callsThatStay(ctx, tx, p.DeviceID, p.Key, runs, id)
+		if err != nil {
+			return fmt.Errorf("repository.ProposalRepository.Decide: %w", err)
+		}
+		if err := denyForChange(ctx, tx, words.NotTakenYet(p.DeviceName), resource, stays); err != nil {
+			return fmt.Errorf("repository.ProposalRepository.Decide: %w", err)
+		}
 		return nil
-	}
-	if _, err := r.Get(ownerID, id); err != nil {
-		return err
-	}
-	return ErrAnswered
+	})
 }
 
 func (r *proposalRepository) Approved(ownerID string, ids []string) (map[string]*Proposal, error) {
@@ -242,27 +268,59 @@ func (r *proposalRepository) Approved(ownerID string, ids []string) (map[string]
 // OtherCalls names the actions of a definition that are not, call for call, an
 // action of the one before: another server, tool or arguments, or other values
 // people can send. Nothing given on the old name is for them. A prompt, a line
-// of words or what comes back is not a call. Of a url server the device sends
-// a mark of the whole address as the url's fragment, so another address on the
-// same host is another server. was is nil when nobody knows it: then it names
-// them all. Sync ends what was given by it, and the owner's page says so by it.
+// of words or what comes back is not a call. was is nil when nobody knows it:
+// then it names them all. Sync ends what was given by it, and the owner's page
+// says so by it.
 func OtherCalls(was, now []byte) []string {
+	_, other := calls(was, now)
+	return other
+}
+
+// callsThatStay names the actions whose call is the same in the approved
+// proposal next as in the one that runs.
+func callsThatStay(ctx context.Context, tx *sql.Tx, deviceID, key, runs, next string) ([]string, error) {
+	was, err := approvedBody(ctx, tx, deviceID, key, runs)
+	if err != nil {
+		return nil, fmt.Errorf("the proposal that runs: %w", err)
+	}
+	now, err := approvedBody(ctx, tx, deviceID, key, next)
+	if err != nil {
+		return nil, fmt.Errorf("the next proposal: %w", err)
+	}
+	same, _ := calls(was, now)
+	return same, nil
+}
+
+// calls names the actions of now by whether was makes the same call of them.
+func calls(was, now []byte) (same, other []string) {
 	type definition struct {
 		Server  wire.ProposalServer   `json:"server"`
 		Actions []wire.ProposalAction `json:"actions"`
 	}
 	var a, b definition
 	_, _ = json.Unmarshal(was, &a), json.Unmarshal(now, &b) // written by Propose from checked drafts
-	var out []string
 	for _, y := range b.Actions {
-		if a.Server != b.Server || !slices.ContainsFunc(a.Actions, func(x wire.ProposalAction) bool {
+		if !sameServer(a.Server, b.Server) || !slices.ContainsFunc(a.Actions, func(x wire.ProposalAction) bool {
 			return x.Name == y.Name && x.Tool == y.Tool && sameJSON(x.Arguments, y.Arguments) &&
 				reflect.DeepEqual(x.Needs, y.Needs) && reflect.DeepEqual(x.Limits, y.Limits)
 		}) {
-			out = append(out, y.Name)
+			other = append(other, y.Name)
+		} else {
+			same = append(same, y.Name)
 		}
 	}
-	return out
+	return same, other
+}
+
+// sameServer goes by the marks the device sends too (words.ShownServer): of a
+// url server's whole address, and of the claude.ai account a connector was
+// drafted with. A connector with no account's mark, as every one of before has,
+// is not another for that.
+func sameServer(a, b wire.ProposalServer) bool {
+	var m, n string
+	a.Name, m = words.CutMark(a.Name)
+	b.Name, n = words.CutMark(b.Name)
+	return a == b && (m == n || m == "" || n == "")
 }
 
 // sameJSON is whether two JSON texts hold the same value. Numbers are compared

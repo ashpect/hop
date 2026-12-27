@@ -697,3 +697,26 @@ func TestEverySentenceWritesTimesOnlyAsTokens(t *testing.T) {
 		}
 	}
 }
+
+// A card that removes or replaces a rule names its resource as it is called
+// now, not as when the rule was saved: another may have that name by now.
+func TestCardsNameARenamedResource(t *testing.T) {
+	row := func(id int64, access, does string) *repository.RuleWithNames {
+		return &repository.RuleWithNames{ID: id, Username: "sara_k", Name: "Sara Khan", ResourceID: "calendar", Resource: "calendar", Actions: actionsOf("calendar"),
+			Action: "read", Access: access, StartsAt: nov19.Add(-time.Hour), Status: "active",
+			CardSentence: "Sara Khan (sara_k) " + does + " your diary, with no end.",
+			CardParts:    `[{"t":"Sara Khan (sara_k) ` + does + ` your "},{"t":"diary","m":"res"},{"t":", with no end."}]`}
+	}
+	rules := []*repository.RuleWithNames{row(14, "allow", "can read"), row(12, "deny", "cannot read or write")}
+	env := Env{Resources: Resources, OwnerWords: []string{"Sara"}, Connections: conns, Now: nov19, Typed: typedAt, Rules: rules}
+	card, fails := Combine([]preset.Preset{{Rule: "sara_k-calendar-read-allow-14"}}, env)
+	if fails != nil || !slices.Equal(texts(card), []string{"Sara Khan (sara_k) can read your calendar, with no end."}) ||
+		!slices.Contains(card.Notes, "This older rule answers again: Sara Khan (sara_k) cannot read or write your calendar, with no end.") {
+		t.Errorf("remove: %v %q %q", fails, texts(card), card.Notes)
+	}
+	env.Replaces = 14
+	card, fails = Combine([]preset.Preset{rule("Sara", "calendar", "read", "deny", "", preset.Forever)}, env)
+	if fails != nil || !slices.Contains(card.Notes, "This replaces your rule: Sara Khan (sara_k) can read your calendar, with no end.") {
+		t.Errorf("edit: %v %q", fails, card.Notes)
+	}
+}

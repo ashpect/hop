@@ -96,7 +96,8 @@ func TestFit(t *testing.T) {
 		{table, "people=0", people}, {table, "people=3.0001", people}, {table, "people=-2", people},
 		{table, "people=2.0014155551234567", "people" + aNumber}, {table, "people=1e3", "people" + aNumber},
 		{free, "day=2020-01-01,n=123456789012345", ""}, {free, "day=2020-01-01,n=-12345678901.1234", ""}, // no proposal, no limits
-		{free, "day=2020-01-01,n=1234567890123456", "n" + aNumber}, {free, "day=2020-01-01,n=123456789012.1", "n" + aNumber},
+		{free, "day=2020-01-01,n=1234567890123456", "n" + aNumber}, {free, "day=2020-01-01,n=123456789012.1234", "n" + aNumber},
+		{free, "day=2020-01-01,n=123456789012.5", ""}, {free, "day=2020-01-01,n=12345678901234.5", ""}, {free, "day=2020-01-01,n=1.12345", "n" + aNumber},
 	} {
 		in := wire.Inputs{Params: map[string]string{}}
 		for _, kv := range strings.Split(c.in, ",") {

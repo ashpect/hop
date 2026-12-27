@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/conscience-ai/netlayer/internal/app/db"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
@@ -76,6 +77,26 @@ func TestOnce_TakenBackDuringTheRunIsUsed(t *testing.T) {
 	check(t, "the ending", w.ended(id), []any{"failed", "taken_back", takenBack + mayHaveGone, true, nil})
 	check(t, "the task", w.taskGet("dev", id)["statusMessage"], takenBack+mayHaveGone)
 	check(t, "the same again", w.again("2026-12-28", "30 minutes"), notApproved)
+}
+
+// A run its device took from the server of before this rule has no mark: the
+// next start gives it one, so its once grant is not given back either.
+func TestOnce_ARunTakenBeforeTheUpgradeIsUsed(t *testing.T) {
+	w := slotWorld(t)
+	running := w.onceSlot("2026-12-28", "30 minutes")
+	w.claim(w.mac)
+	ran := w.onceSlot("2026-12-29", "30 minutes")
+	w.post(w.mac, ran, answer(w.claim(w.mac)))
+	w.exec(`UPDATE requests SET may_have_run = 0, gives = NULL WHERE id IN (?, ?)`, running, ran)
+	database, err := db.InitDB(testDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	w.takeBack("dev", running)
+	w.takeBack("dev", ran)
+	check(t, "the once grants", []any{w.onceRun(running), w.onceRun(ran)}, []any{"used", "used"})
+	check(t, "what is told", []any{w.ended(running)[2], w.outOf("dev", ran)["told"]}, []any{takenBack + mayHaveGone, takenBack + mayHaveGone})
 }
 
 // Taken back before the device took it: nothing ran, and it comes back.
@@ -242,6 +263,53 @@ func TestOnce_AnotherCardIsNotAnsweredByARunThatCameBack(t *testing.T) {
 	w.decide(w.as("maya"), a, "allow")
 	check(t, "the allowed one", w.row(a), "failed unreachable untold -")
 	check(t, "the other", w.row(b), "waiting - untold -")
+}
+
+// Two cards allowed while the device is away: each keeps its own run for its
+// own request, so the owner is asked once for each, a slot or a question.
+func TestOnce_TwoCardsAllowedWhileTheDeviceIsAway(t *testing.T) {
+	w := slotWorld(t)
+	w.on("client-notes.md", "ask")
+	for resource, c := range map[string]struct {
+		action   string
+		one, two map[string]any
+	}{
+		"Calendar":        {"find a free slot", slot("2026-12-28", "30 minutes"), slot("2026-12-29", "30 minutes")},
+		"client-notes.md": {"ask", map[string]any{"question": "Café?"}, map[string]any{"question": "Cafe?"}},
+	} {
+		ask := func(more map[string]any) string { return w.taskOf("dev", "maya", resource, c.action, more) }
+		one, two := ask(c.one), ask(c.two)
+		w.exec(`UPDATE devices SET last_seen = NOW() - INTERVAL 2 MINUTE WHERE id = ?`, w.mac.id)
+		w.decide(w.as("maya"), one, "allow")
+		w.decide(w.as("maya"), two, "allow")
+		check(t, resource+": both came back", []any{w.row(one), w.row(two), w.onceRun(one), w.onceRun(two)},
+			[]any{"failed unreachable untold -", "failed unreachable untold -", "back", "back"})
+		w.exec(`UPDATE devices SET last_seen = NOW() WHERE id = ?`, w.mac.id)
+		for _, more := range []map[string]any{c.one, c.two} {
+			id := ask(more)
+			check(t, resource+": sent again", w.one(`SELECT state FROM requests WHERE id = ?`, id), "allowed")
+			w.post(w.mac, id, answer(w.claim(w.mac)))
+			w.taskGet("dev", id)
+			check(t, resource+": it ran", w.onceRun(id), "used")
+			check(t, resource+": and once more", w.one(`SELECT state FROM requests WHERE id = ?`, ask(more)), "waiting")
+		}
+	}
+}
+
+// A resource renamed since is still the one the run was given for.
+func TestOnce_ARunThatCameBackServesTheRenamedResource(t *testing.T) {
+	w := newWorld(t, nil)
+	add := draft("add", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+	w.approved(add)
+	w.register(registered(add))
+	id := w.allowed("dev", "Dinner", "book dinner", nil)
+	w.claim(w.mac)
+	w.post(w.mac, id, wire.Result{Outcome: "failed", Reason: "run_failed", NoCall: true})
+	w.taskGet("dev", id)
+	next := draft("change", dinnerKey, "Family dinner", dinner("create_event", `{"to": "mom"}`))
+	w.approved(next)
+	w.register(registered(next))
+	check(t, "sent again under its new name", w.taskAsk("dev", "maya", "Family dinner", "book dinner", nil)["statusMessage"], waitingForTurn)
 }
 
 // A grant for a time is unharmed by a run that failed after its call.

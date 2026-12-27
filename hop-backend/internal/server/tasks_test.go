@@ -870,8 +870,11 @@ func TestD39_AQuestionCountsOnceTheDeviceTookIt(t *testing.T) {
 	w.claim(w.mac)
 	w.exec(`UPDATE devices SET last_seen = NOW() - INTERVAL 2 MINUTE WHERE id = ?`, w.mac.id)
 	w.e.server.requests.Sweep()
-	check(t, "the questions", []string{w.row(timedOut), w.row(taken), w.row(never), w.row(gone)},
-		[]string{"failed timeout untold 2", "failed taken_back told 3", "failed taken_back told -", "failed unreachable untold 4"})
+	w.exec(`UPDATE devices SET last_seen = NOW() WHERE id = ?`, w.mac.id)
+	revoked := ask("Revoked?")
+	w.as("maya").post("/api/v1/grants/revoke", map[string]any{"id": w.grants("maya", "")[0]["id"]})
+	check(t, "the questions", []string{w.row(timedOut), w.row(taken), w.row(never), w.row(gone), w.row(revoked)},
+		[]string{"failed timeout untold 2", "failed taken_back told 3", "failed taken_back told -", "failed unreachable untold 4", "denied revoked untold -"})
 }
 
 // A3 of the cases: a run past its limit on the server ends as out of time,

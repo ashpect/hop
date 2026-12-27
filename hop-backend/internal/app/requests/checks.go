@@ -62,9 +62,9 @@ func SameKey(resource, action string, in wire.Inputs) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// number is a number that a float64 holds exactly, with no room in its
-// decimals for a message past the owner's limits.
-var number = regexp.MustCompile(`^-?([0-9]{1,15}|[0-9]{1,11}\.[0-9]{1,4})$`)
+// number is a number of at most 15 digits, which a float64 holds exactly, and
+// at most 4 after the point: no room there for a message past the owner's limits.
+var number = regexp.MustCompile(`^-?([0-9]{1,15}|[0-9]{1,14}\.[0-9]|[0-9]{1,13}\.[0-9]{2}|[0-9]{1,12}\.[0-9]{3}|[0-9]{1,11}\.[0-9]{4})$`)
 
 // Fit checks what a request sends against what its action needs (part 2,
 // "What an action needs and gives") and the limits the owner approved, before
