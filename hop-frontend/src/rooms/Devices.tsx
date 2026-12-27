@@ -14,6 +14,7 @@ import { hasDoor, useMode } from "../lib/mode";
 import { isOn } from "../lib/resources";
 import { useChange, useDevices, useLocal, useMe, useResources } from "../lib/queries";
 import { ago } from "../lib/time";
+import { initial } from "../lib/tint";
 import { useNow } from "../lib/useTick";
 import { deviceState, firstOf, reachable, upperFirst } from "../lib/words";
 import { AgentMark, DeviceIcon, Dot, Icon } from "../ui/marks";
@@ -87,7 +88,7 @@ function LivesHere({ list }: { list: Resource[] }) {
     <div className="dlines">
       {shown.map((r) => (
         <Link key={r.id} to={`/resources/${r.id}`} className={"dline" + (isOn(r) ? "" : " off")}>
-          <span aria-hidden="true" className="tile-sm">{r.name.charAt(0).toUpperCase()}</span>
+          <span aria-hidden="true" className="tile-sm">{initial(r.name)}</span>
           <span className="dline-name">{r.name}</span>
           <span className="dline-meta">{isOn(r) ? r.actions.filter((a) => a.on).map((a) => upperFirst(a.name)).join(", ") : "off"}</span>
           {Icon.right()}

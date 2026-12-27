@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeWorld } from "../api/fixtures";
 import type { WaitingResponse } from "../api/types";
 import { ModeContext, type Mode } from "../lib/mode";
+import css from "../ui/hop.css?raw";
 import { MenuBar } from "./MenuBar";
 
 const client: Mode = { kind: "fixtures" };
@@ -61,6 +62,10 @@ describe("the menu bar popover", () => {
     const { html } = popover({ requests: [ask!], connections: [] });
     expect(html).toContain('class="mask" aria-expanded="false"');
     expect(html).toContain(`title="${ask!.inputs.question!.replace(/'/g, "&#x27;").replace(/"/g, "&quot;")}"`);
+  });
+  it("never clips the action, the resource and the time", () => {
+    expect(css).toMatch(/\.mmeta \{[^}]*overflow-wrap: anywhere; \}/);
+    expect(css).not.toMatch(/\.mmeta \{[^}]*(nowrap|ellipsis)/);
   });
   it("says one quiet line when nothing waits", () => {
     const { html, words } = popover({ requests: [], connections: [] });

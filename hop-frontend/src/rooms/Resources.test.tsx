@@ -8,6 +8,7 @@ import type { LocalStatus, Resource } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { addFolder } from "../lib/queries";
 import { renderPage } from "../lib/testPage";
+import css from "../ui/hop.css?raw";
 import { AddWays, Resources } from "./Resources";
 
 // A page rendered to markup does not follow a redirect: write it out instead.
@@ -118,6 +119,12 @@ describe("Add a file or folder in the Hop app", () => {
     door(400, "That folder holds your hop folder. Link a folder beside it.");
     await expect(addFolder("link", "hop-shared")).rejects.toThrow("That folder holds your hop folder. Link a folder beside it.");
   });
+});
+
+it("a long name ends in an ellipsis, after the grey text gave way, and is whole in its title", () => {
+  expect(css).toMatch(/\.row-name \{ flex: 0 1 auto; min-width: 0; display: block;.* overflow: hidden; text-overflow: ellipsis;/);
+  expect(css).toMatch(/\.row-meta \{ flex: 1 1 0; min-width: 0;/); // it takes what the name leaves
+  expect(page("/resources").html).toContain('class="row-name" title="Calendar"');
 });
 
 describe("a linked folder's row", () => {
