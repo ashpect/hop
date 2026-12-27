@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/conscience-ai/netlayer/internal/app/db"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
@@ -76,6 +77,26 @@ func TestOnce_TakenBackDuringTheRunIsUsed(t *testing.T) {
 	check(t, "the ending", w.ended(id), []any{"failed", "taken_back", takenBack + mayHaveGone, true, nil})
 	check(t, "the task", w.taskGet("dev", id)["statusMessage"], takenBack+mayHaveGone)
 	check(t, "the same again", w.again("2026-12-28", "30 minutes"), notApproved)
+}
+
+// A run its device took from the server of before this rule has no mark: the
+// next start gives it one, so its once grant is not given back either.
+func TestOnce_ARunTakenBeforeTheUpgradeIsUsed(t *testing.T) {
+	w := slotWorld(t)
+	running := w.onceSlot("2026-12-28", "30 minutes")
+	w.claim(w.mac)
+	ran := w.onceSlot("2026-12-29", "30 minutes")
+	w.post(w.mac, ran, answer(w.claim(w.mac)))
+	w.exec(`UPDATE requests SET may_have_run = 0, gives = NULL WHERE id IN (?, ?)`, running, ran)
+	database, err := db.InitDB(testDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	w.takeBack("dev", running)
+	w.takeBack("dev", ran)
+	check(t, "the once grants", []any{w.onceRun(running), w.onceRun(ran)}, []any{"used", "used"})
+	check(t, "what is told", []any{w.ended(running)[2], w.outOf("dev", ran)["told"]}, []any{takenBack + mayHaveGone, takenBack + mayHaveGone})
 }
 
 // Taken back before the device took it: nothing ran, and it comes back.

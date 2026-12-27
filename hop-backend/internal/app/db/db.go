@@ -359,6 +359,12 @@ func InitDB(dsn string) (database *DB, err error) {
 			return nil, err
 		}
 	}
+	// A custom run taken before those columns were there has no gives, which is
+	// always written with the mark: its call may have gone out too.
+	if _, err = conn.ExecContext(context.Background(), `UPDATE requests r JOIN resources x ON x.id = r.resource_id SET r.may_have_run = 1
+		WHERE x.kind = 'custom' AND r.sent_at IS NOT NULL AND r.gives IS NULL AND r.state IN ('allowed', 'ran') AND NOT r.may_have_run`); err != nil {
+		return nil, err
+	}
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS result_files (
 			request_id CHAR(36) PRIMARY KEY,
 			name VARCHAR(255) NOT NULL,
