@@ -111,6 +111,16 @@ describe("a custom resource's page", () => {
     expect(words).toContain("What others may do Hermes is requesting to change Uber. Review →");
     expect(html).toContain('href="/proposals/p-hermes-uber"');
   });
+  it("shows the exact call as it goes out: {{ is one brace, and a template with params says so", () => {
+    const act = cal.setup!.actions[0];
+    const call = (o: Partial<typeof act>) => {
+      const { words } = resourcePage({ ...cal, setup: { ...cal.setup!, actions: [{ ...act, ...o }] } });
+      return words.replace(/&quot;/g, '"').match(/The exact call This is what is sent to Google Calendar each time\. (.*?\}) (?=Find|To change)/)?.[1];
+    };
+    expect(call({ param_words: [], arguments: { query: "{{ viewer {{ name }} }}" } })).toBe('{ "query": "{ viewer { name } }" }');
+    expect(call({ arguments: { query: "{{ day {day} }}" } })).toBe(
+      'hop puts the request’s values where {name} stands, and one brace for {{ or }}. { "query": "{{ day {day} }}" }');
+  });
   it("from an older server, with no setup: what the server has, as before", () => {
     const { setup: _, ...old } = cal;
     const { words, html } = resourcePage(old);
