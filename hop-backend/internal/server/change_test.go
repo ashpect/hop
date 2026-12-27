@@ -16,6 +16,8 @@ import (
 const (
 	dinnerKey     = ".custom-5f2c9a1b7e30"
 	actionChanged = "This action has changed since you asked. Look at hop_offers again, then send a new request."
+	// Said while hop_offers still lists the old action: the device has not the change yet.
+	actionChanging = "The owner has changed this action, and their device does not have the change yet. Try again later."
 )
 
 // dinner is an action that needs nothing.
@@ -160,7 +162,7 @@ func TestChange_FromTheApprovalOnTheOldCallDoesNotGoOut(t *testing.T) {
 	w.taskGet("sana", dropped)
 	for who, action := range map[string]string{"ashish": "book dinner", "maya": "book dinner", "sana": "book a slot"} {
 		got := w.ask(who, "maya", "Dinner", action, nil)
-		check(t, who+" asks now", []any{got.text, got.out.State}, []any{actionChanged, "denied"})
+		check(t, who+" asks now", []any{got.text, got.out.State, w.row(got.out.RequestID)}, []any{actionChanging, "denied", "denied changing told -"})
 	}
 	for _, id := range []string{same, ""} {
 		if id == "" {
@@ -206,23 +208,22 @@ func TestChange_ThatNeverRegisters(t *testing.T) {
 	w.approved(add)
 	w.register(registered(add))
 	w.post(w.mac, w.allowed("dev", "Dinner", "book dinner", map[string]any{"period": "7d"}), answer(w.claim(w.mac)))
-	asks := func(what, want string) {
+	asks := func(what string) {
 		t.Helper()
 		id := w.ask("dev", "maya", "Dinner", "book dinner", nil).out.RequestID
-		got := w.ended(id)
-		check(t, what, []any{got[0], got[1], got[4]}, []any{"denied", want, "MacBook had not taken the change you approved yet."})
+		check(t, what, w.ended(id), []any{"denied", "changing", actionChanging, false, "MacBook had not taken the change you approved yet."})
 	}
 	w.ask("dev", "maya", "Dinner", "book dinner", nil) // picks the result up
 	boss := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "boss"}`))
 	w.approved(boss)
-	asks("approved", "changed")
+	asks("approved")
 	w.register(registered(add))
-	asks("the device names the old one again", "changed")
+	asks("the device names the old one again")
 
 	dad := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "dad"}`))
 	w.propose(w.mac, dad)
 	w.decideProposal(w.as("maya"), dad.ID, "deny")
-	asks("a newer one that was denied", "changed")
+	asks("a newer one that was denied")
 	back := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
 	w.approved(back)
 	id := w.taskOf("dev", "maya", "Dinner", "book dinner", nil)
@@ -234,7 +235,7 @@ func TestChange_ThatNeverRegisters(t *testing.T) {
 	w.approved(boss)
 	w.approved(dad)
 	w.register(registered(boss))
-	asks("the device took one that is not the newest", "changed")
+	asks("the device took one that is not the newest")
 	w.register(registered(dad))
 	check(t, "the newest is there", w.ask("dev", "maya", "Dinner", "book dinner", nil).out.State, "waiting")
 

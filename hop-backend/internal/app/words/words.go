@@ -30,6 +30,7 @@ const (
 	StillRunning    = "The request is still running. Send the same request again to get the result."
 	TooManyRequests = "You have sent too many requests in the last 24 hours. Try again later."
 	ActionChanged   = "This action has changed since you asked. Look at hop_offers again, then send a new request."
+	ActionChanging  = "The owner has changed this action, and their device does not have the change yet. Try again later."
 )
 
 // The request's limits and the asker's take back: drafts of the build, in
@@ -88,6 +89,8 @@ func Told(reason string, mayHaveRun bool) string {
 		return NotPickedUp
 	case "changed":
 		return ActionChanged
+	case "changing":
+		return ActionChanging
 	}
 	return DeniedByOwner // owner, rule, action_off, gone, revoked
 }

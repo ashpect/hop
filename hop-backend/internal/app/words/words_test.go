@@ -84,6 +84,7 @@ func TestTold(t *testing.T) {
 		"timeout":       "The request ran out of time on the owner's device. Nothing was sent.",
 		"not_delivered": "The result was not picked up within 24 hours.",
 		"changed":       "This action has changed since you asked. Look at hop_offers again, then send a new request.",
+		"changing":      "The owner has changed this action, and their device does not have the change yet. Try again later.",
 		"no such":       "Denied by the owner.",
 	} {
 		if got := Told(reason, false); got != want {

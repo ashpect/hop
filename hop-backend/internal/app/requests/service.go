@@ -386,8 +386,11 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 			return err
 		}
 		switch {
+		case detail != "": // hop_offers still lists the old action: the asker is told to wait, not to look there
+			q.State, q.Reason, q.Detail = "denied", "changing", detail
+			return t.Save(q)
 		case !same:
-			q.State, q.Reason, q.Detail = "denied", "changed", detail
+			q.State, q.Reason = "denied", "changed"
 			return t.Save(q)
 		case own:
 			q.State, q.Basis, q.DeviceID = "allowed", "own", x.DeviceID
