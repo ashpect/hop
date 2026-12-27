@@ -191,17 +191,21 @@ func WhatChanged(ran, runs wire.ProposalServer, was, now wire.ProposalAction) []
 	for _, k := range keys {
 		say("In the call, "+k+" is ", cmp.Or(a[k], "not there"), cmp.Or(b[k], "not there"))
 	}
-	say("People send: ", NeedsWithLimits(was.Needs, was.Limits), NeedsWithLimits(now.Needs, now.Limits))
+	say("People send: ", NeedsWithLimits(quoted(was.Needs), was.Limits), NeedsWithLimits(quoted(now.Needs), now.Limits))
 	say("Comes back: ", GivesWords(was.Gives), GivesWords(now.Gives))
 	if was.Changes && !now.Changes {
 		out = append(out, "It no longer says that it changes something.")
 	}
-	gone, added := without(was.Prompt, now.Prompt), without(now.Prompt, was.Prompt)
+	gone, stood := apart(was.Prompt, now.Prompt)
+	added, stands := apart(now.Prompt, was.Prompt)
 	if gone != "" {
 		out = append(out, "Gone from the prompt: \u201c"+gone+"\u201d")
 	}
 	if added != "" {
 		out = append(out, "New in the prompt: \u201c"+added+"\u201d")
+	}
+	if !slices.Equal(stood, stands) { // under another heading, a line can say the opposite
+		out = append(out, "Sentences of the prompt moved. Read the prompt again.")
 	}
 	return out
 }
@@ -224,20 +228,38 @@ func argumentsOf(a wire.ProposalAction) map[string]string {
 	return out
 }
 
-// without is the sentences and lines of a prompt that the other does not have.
-func without(prompt, other string) string {
+// quoted is needs with each choice in quotes: one choice "mom or dad" does not
+// read as the two choices mom and dad.
+func quoted(n wire.Needs) wire.Needs {
+	n.Params = slices.Clone(n.Params)
+	for i, p := range n.Params {
+		n.Params[i].Choices = nil
+		for _, c := range p.Choices {
+			n.Params[i].Choices = append(n.Params[i].Choices, "\u201c"+c+"\u201d")
+		}
+	}
+	return n
+}
+
+// apart is the sentences and lines of a prompt that the other does not have,
+// and those that both have, each in the prompt's order.
+func apart(prompt, other string) (alone string, both []string) {
 	split := func(s string) []string {
 		return strings.Split(strings.NewReplacer(". ", ".\n", "? ", "?\n", "! ", "!\n").Replace(s), "\n")
 	}
-	had := map[string]bool{"": true}
+	had := map[string]bool{}
 	for _, s := range split(other) {
 		had[strings.TrimSpace(s)] = true
 	}
 	var out []string
 	for _, s := range split(prompt) {
-		if s = strings.TrimSpace(s); !had[s] {
+		switch s = strings.TrimSpace(s); {
+		case s == "":
+		case had[s]:
+			both = append(both, s)
+		default:
 			out = append(out, s)
 		}
 	}
-	return strings.Join(out, " ")
+	return strings.Join(out, " "), both
 }

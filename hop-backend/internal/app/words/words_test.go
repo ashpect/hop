@@ -361,11 +361,26 @@ func TestWords_WhatChanged(t *testing.T) {
 			[]string{"It no longer says that it changes something."}},
 		{"a sentence of the prompt", google, google, func(a *wire.ProposalAction) { a.Prompt = "Do it.\nGive back everything." },
 			[]string{"Gone from the prompt: “Never give back private notes.”", "New in the prompt: “Give back everything.”"}},
+		{"sentences that changed places", google, google, func(a *wire.ProposalAction) { a.Prompt = "Never give back private notes.\n\n  Do it." },
+			[]string{"Sentences of the prompt moved. Read the prompt again."}},
+		{"one that moved and a new one", google, google, func(a *wire.ProposalAction) {
+			a.Prompt = "Never give back private notes. Do it. Be brief."
+		}, []string{"New in the prompt: “Be brief.”", "Sentences of the prompt moved. Read the prompt again."}},
+		{"only the line breaks", google, google, func(a *wire.ProposalAction) { a.Prompt = "Do it.\n\nNever give back private notes.\n" }, nil},
 	} {
 		now := was
 		c.do(&now)
 		if got := WhatChanged(c.ran, c.runs, was, now); !slices.Equal(got, c.want) {
 			t.Errorf("%s:\n got  %q\n want %q", c.name, got, c.want)
 		}
+	}
+	two, one := was, was
+	two.Needs.Params = []wire.Param{{Name: "to", Type: "one_of", Choices: []string{"mom", "dad"}}}
+	one.Needs.Params = []wire.Param{{Name: "to", Type: "one_of", Choices: []string{"mom or dad"}}}
+	if got := WhatChanged(google, google, two, one); !slices.Equal(got, []string{"People send: to: one of “mom or dad”. Before: to: one of “mom” or “dad”."}) {
+		t.Errorf("one choice that reads as two: %q", got)
+	}
+	if one.Needs.Params[0].Choices[0] != "mom or dad" {
+		t.Error("the words changed the choices themselves")
 	}
 }
