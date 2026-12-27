@@ -293,9 +293,7 @@ func TestVersionAppearsOnlyAfterTheServerTookIt(t *testing.T) {
 
 	write("ok", 0) // 200: put in place, and the watcher is kicked
 	folderIs("ok in place", "notes.v2.md")
-	if saved.Load() != 1 {
-		t.Fatalf("Saved called %d times", saved.Load())
-	}
+	waitFor(t, "Saved, which is called a moment after", func() bool { return saved.Load() == 1 })
 	for _, c := range []struct {
 		id     string
 		status int
@@ -328,9 +326,7 @@ func TestVersionAppearsOnlyAfterTheServerTookIt(t *testing.T) {
 	folderIs("down kept", ".hop-new-down.notes.v4.md", "notes.v2.md", "notes.v3.md")
 	s.f.set(func() { s.f.takenIDs["down"] = true })
 	folderIs("down in place", "notes.v2.md", "notes.v3.md", "notes.v4.md")
-	if saved.Load() != 3 {
-		t.Fatalf("Saved called %d times, want 3", saved.Load())
-	}
+	waitFor(t, "Saved, three times in all", func() bool { return saved.Load() == 3 })
 
 	// A place that fails says so once, and the id is not named again.
 	write("lost", 409)
