@@ -129,4 +129,11 @@ describe("the device's page", () => {
     expect(words).toContain("Agents on this device");
     expect(html).not.toContain('aria-label="Server"');
   });
+  it("a resource named with an emoji first has the whole emoji in its tile", async () => {
+    const { devices } = await makeWorld().api.devices();
+    const list = [{ ...resources.find((r) => r.id === "res-calendar")!, name: "📅 Calendar" }];
+    const { html } = renderPage(<DevicePage />, client(), [[["devices"], { devices }], [["resources"], { resources: list }], [["local"], status()]],
+      "/devices/dev-macbook", "/devices/:id");
+    expect(html).toContain('<span aria-hidden="true" class="tile-sm">📅</span>');
+  });
 });

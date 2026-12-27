@@ -812,13 +812,13 @@ button.folder:enabled:hover { border-color: var(--control); }
 .acard-field .input.miss { border-color: var(--amber-dot); }
 .acard-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin: -2px 0 -8px; }
 .acard-links .btn-quiet { display: inline-flex; align-items: center; gap: 6px; }
-.acard-does { display: flex; flex-direction: column; gap: 5px; padding: 10px 0 4px; border-top: 1px solid var(--rule); }
+.acard-does { display: flex; flex-direction: column; gap: 5px; padding: 10px 0 4px; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
 .acard-does > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; }
 .acard-does strong { flex: 0 0 150px; }
 .acard-does strong + span { flex: 1 1 260px; min-width: 0; color: var(--body); }
 .acard-does .btn-quiet { min-height: 24px; font-size: 13px; }
 .acard-does .btn-quiet[aria-expanded="true"], .acard-does .btn-quiet:hover { color: var(--ink); }
-.acard-does .note { flex: 1 1 100%; overflow-wrap: anywhere; }
+.acard-does .note { flex: 1 1 100%; }
 .acard-does .prompt { flex: 1 1 100%; margin: 4px 0 8px; }
 .acard-box { padding: 12px 0 2px; border-top: 1px solid var(--rule); }
 

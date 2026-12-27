@@ -40,7 +40,8 @@ export function AgentCard({ p, now }: { p: ProposalCard; now: number }) {
           {c.actions.map((a) => (
             <div key={a.name}>
               <strong>{upperFirst(a.name)}</strong>
-              <span><Words text={a.does} />{on.includes(a.name) ? "" : " Off until you switch it on."}</span>
+              <span><Words text={a.does} /></span>
+              {!on.includes(a.name) && <span className="note">Off until you switch it on.</span>}
               {a.changed?.map((t) => <span key={t} className="note">{t}</span>)}
             </div>
           ))}

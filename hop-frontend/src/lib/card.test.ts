@@ -44,6 +44,8 @@ describe("an app of Claude Code", () => {
     const r = { ...resources.find((x) => x.id === "res-calendar")!, name: "Google Calendar (Home server)" };
     expect(fromApp({ ...cal, state: "added" }, r).name).toBe("Google Calendar (Home server)");
     expect(fromApp(cal, r).name).toBe("Google Calendar");
+    // one Claude Code set up on the app, under a name of its own: this is still the app's card
+    expect(fromApp({ ...cal, state: "added" }, { ...r, name: "Client meetings" })).toMatchObject({ name: "Google Calendar", open: "/resources/res-calendar" });
   });
   it("takes what is picked at first from the door: nothing that changes something, nor one that waits for an empty field", () => {
     expect(cardNow(fromApp(cal), {}, null).on).toEqual(["find a free slot", "read event titles"]);
@@ -95,9 +97,12 @@ describe("a proposal", () => {
     const on = { ...r, actions: r.actions.map((a) => ({ ...a, on: true })) };
     expect(uber.actions.map((a) => !!a.anew)).toEqual([false, true]);
     expect(firstPicks(uber, on)).toEqual(["get ride status"]);
-    // one that changes nothing is picked, as any new one, though the old one was switched off
+    expect(firstPicks({ actions: [{ ...uber.actions[0], anew: true }] }, on)).toEqual(["get ride status"]); // it changes nothing
+  });
+  it("never picks an action the owner switched off, also when it starts anew", () => {
+    const r = resources.find((x) => x.id === "res-uber")!;
     const off = { ...r, actions: r.actions.map((a) => ({ ...a, on: false })) };
-    expect(firstPicks({ actions: [{ ...uber.actions[0], anew: true }] }, off)).toEqual(["get ride status"]);
+    expect(firstPicks({ actions: uber.actions.map((a) => ({ ...a, anew: true })) }, off)).toEqual([]);
   });
   it("carries what changed in an action to its card", () => {
     expect(card(uber).actions.map((a) => a.changed)).toEqual([undefined, uber.actions[1].changed]);
@@ -124,8 +129,9 @@ describe("a proposal", () => {
   it("added here: Setting up until its resource shows, then Added with its page", () => {
     const p: Proposal = { ...notion, state: "approved" };
     expect(card(p, { approved: true })).toMatchObject({ state: "adding", sub: ADDING });
-    const r = { ...resources[0], id: "res-new", setup: { ...resources.find((x) => x.setup)!.setup!, proposal_id: p.id } };
-    expect(card(p, { approved: true, resources: [r] })).toMatchObject({ state: "added", open: "/resources/res-new" });
+    // by the name its resource really has: another device had Notion first
+    const r = { ...resources[0], id: "res-new", name: "Notion (MacBook)", setup: { ...resources.find((x) => x.setup)!.setup!, proposal_id: p.id } };
+    expect(card(p, { approved: true, resources: [r] })).toMatchObject({ name: "Notion (MacBook)", state: "added", open: "/resources/res-new" });
   });
   it("added here with its device away: says when it shows", () => {
     const c = card({ ...notion, state: "approved" }, { approved: true, online: false });

@@ -45,8 +45,10 @@ export function foot(i: ActivityItem): string {
   if (i.side === "out") return "";
   const o = outcome(i);
   if (o === "stop" || o === "wait") {
-    if (i.may_have_run) return `hop cannot tell whether it ran. Nothing went back.${i.detail ? ` ${i.detail}` : ""}`;
-    return i.detail ? `Nothing went back. ${i.detail}` : "Nothing ran and nothing went back."; // with a reason, a box may have run and failed
+    // the device says "this device" from where it stands, and this page is read on any
+    const why = i.detail?.replace(/\bthis (device|Mac)\b/gi, (t) => i.device?.name || `${t[0]}he device`);
+    if (i.may_have_run) return `hop cannot tell whether it ran. Nothing went back.${why ? ` ${why}` : ""}`;
+    return why ? `Nothing went back. ${why}` : "Nothing ran and nothing went back."; // with a reason, a box may have run and failed
   }
   if (o !== "ok") return "";
   const never = i.action === "ask" ? "The file itself never left." : "";
@@ -116,13 +118,14 @@ export function itemMatches(i: ActivityItem, q: string, now: number): boolean {
   return hay.join(" ").toLowerCase().includes(needle);
 }
 
-/** the line under the heading: "Today, 4 answered and 2 did not go through." */
+/** the line under the heading: "Today, 4 answered, 2 did not go through and 1 got no answer." */
 export function activitySummary(items: ActivityItem[], now: number): string {
   const today = items.filter((i) => sameDay(new Date(i.created_at), new Date(now)));
   const answered = today.filter((i) => outcome(i) === "ok").length;
-  const not = today.filter((i) => outcome(i) === "stop" || outcome(i) === "wait").length;
-  const parts = [answered ? `${answered} answered` : "", not ? `${not} did not go through` : ""].filter(Boolean);
-  return parts.length ? `Today, ${parts.join(" and ")}.` : "Nothing today yet.";
+  const unsure = today.filter((i) => outcome(i) === "stop" && i.may_have_run).length;
+  const not = today.filter((i) => outcome(i) === "stop" || outcome(i) === "wait").length - unsure;
+  const parts = [answered ? `${answered} answered` : "", not ? `${not} did not go through` : "", unsure ? `${unsure} got no answer` : ""].filter(Boolean);
+  return parts.length ? `Today, ${new Intl.ListFormat("en-GB").format(parts)}.` : "Nothing today yet.";
 }
 
 /** a short time for a narrow column: "now", "5m", "3h", "2d" */

@@ -128,10 +128,10 @@ describe("a card of Import", () => {
   });
   it("Setting up, then Added with what is on and its page", () => {
     expect(card("Google Drive", { apps: app("google-drive", { state: "adding" }) }).words).toBe("D Google Drive About half a minute. You can leave this page. Setting up…");
-    // under the name the resource has
-    const added = card("Calendar", { apps: app("google-calendar", { state: "added", resource_id: "res-calendar" }), resources });
-    expect(added.words).toBe("C Calendar Read event titles, find a free slot Added Open");
-    expect(added.html).toContain('<a class="link" aria-label="Open Calendar" href="/resources/res-calendar"');
+    // its resource is called Calendar, and the card is still the app's
+    const added = card("Google Calendar", { apps: app("google-calendar", { state: "added", resource_id: "res-calendar" }), resources });
+    expect(added.words).toBe("C Google Calendar Read event titles, find a free slot Added Open");
+    expect(added.html).toContain('<a class="link" aria-label="Open Google Calendar" href="/resources/res-calendar"');
   });
   it("one that could not be set up says why, and keeps its picks to try again", () => {
     const problem = "hop could not set up Google Drive. Check that it is connected in Claude Code, then try again.";
@@ -146,6 +146,14 @@ describe("a card of Import", () => {
     for (const state of ["failed", "added"] as const)
       expect(card("Google Drive", { apps: app("google-drive", { state, problem, resource_id: "res-drive" }) }).html)
         .toContain(`<span role="alert" class="amber">${problem} <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Open claude.ai</a></span>`);
+    const tried = `${problem} Connect it there, then add it again.`;
+    expect(card("Google Drive", { apps: app("google-drive", { state: "failed", problem: tried }) }).words).toContain(`${tried} Open claude.ai`);
+  });
+  it("Claude Code signed in to another account: no way to claude.ai's connectors, which cannot change that", () => {
+    const problem = "Claude Code is signed in to another claude.ai account than when this was set up.";
+    const { html, words } = card("Google Drive", { apps: app("google-drive", { state: "added", problem, resource_id: "res-drive" }) });
+    expect(words).toBe(`D Google Drive ${problem} Added`);
+    expect(html).not.toContain("claude.ai/customize");
   });
   it("no app connected: where to connect one", () => {
     const { words, html } = page({ apps: [] });
@@ -272,8 +280,8 @@ describe("a proposal", () => {
   });
   it("added here stays while its device sets it up, though it no longer waits", () => {
     expect(card("Launch list", { more: [[["approved"], [launch]]] }).words).toBe("L Launch list About half a minute. You can leave this page. Setting up…");
-    const there = [{ ...resources.find((r) => r.id === "res-uber")!, id: "res-l", setup: { ...resources.find((r) => r.setup)!.setup!, proposal_id: launch.id } }];
-    expect(card("Launch list", { resources: there, more: [[["approved"], [launch]]] }).words).toBe("L Launch list Get ride status Added Open");
+    const there = [{ ...resources.find((r) => r.id === "res-uber")!, id: "res-l", name: "Launch list (Home server)", setup: { ...resources.find((r) => r.setup)!.setup!, proposal_id: launch.id } }];
+    expect(card("Launch list \\(Home server\\)", { resources: there, more: [[["approved"], [launch]]] }).words).toBe("L Launch list (Home server) Get ride status Added Open");
   });
   it("is there with its name while its actions are read, and says when they cannot be", () => {
     const slow = { ...launch, id: "p-slow", name: "Slow list" };

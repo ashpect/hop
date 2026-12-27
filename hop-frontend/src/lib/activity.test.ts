@@ -58,6 +58,21 @@ describe("one exchange", () => {
     expect(answeredBy(i)).toBe("Did not go through");
     expect(foot({ ...i, may_have_run: undefined, detail: undefined })).toBe("Nothing ran and nothing went back.");
   });
+  it("the device's reason names the device, as the owner may read it on another one", async () => {
+    const i = { ...(await byId("f-sana-cab")), may_have_run: false, device: { id: "home", name: "Maya$'s Mac" } }; // $' must stay as it is
+    expect(foot({ ...i, detail: "Claude Code is not connected on this device." })).toBe("Nothing went back. Claude Code is not connected on Maya$'s Mac.");
+    expect(foot({ ...i, detail: "Claude Code was not found on this Mac" })).toBe("Nothing went back. Claude Code was not found on Maya$'s Mac");
+    const none = "This device has no agent that runs custom resources.";
+    expect(foot({ ...i, may_have_run: true, detail: none })).toBe("hop cannot tell whether it ran. Nothing went back. Maya$'s Mac has no agent that runs custom resources.");
+    expect(foot({ ...i, device: null, detail: none })).toBe("Nothing went back. The device has no agent that runs custom resources."); // removed since
+  });
+  it("a custom run that ran is answered, though the server says of it too that its call may have gone out", async () => {
+    const i = { ...(await byId("y-priya-uber")), may_have_run: true };
+    expect(answeredBy(i)).toBe("Your Uber answered");
+    expect(hopStatus(i)).toEqual(["answered", "ok"]);
+    expect(foot(i)).toBe("");
+    expect(activitySummary([i], Date.parse(i.created_at))).toBe("Today, 1 answered.");
+  });
   it("Hop out: the owner's own agent asked someone else", async () => {
     const i = await byId("o-ashish-design");
     expect(askedBy(i)).toBe("Your Claude Code asked");
@@ -117,6 +132,9 @@ describe("time words", () => {
     expect(activitySummary([item("ran"), item("ran"), item("denied"), item("waiting")], NOW)).toBe("Today, 2 answered and 2 did not go through.");
     expect(activitySummary([item("ran")], NOW)).toBe("Today, 1 answered.");
     expect(activitySummary([item("failed")], NOW)).toBe("Today, 1 did not go through.");
+    const unsure = { ...item("failed"), may_have_run: true };
+    expect(activitySummary([unsure], NOW)).toBe("Today, 1 got no answer.");
+    expect(activitySummary([item("ran"), item("denied"), unsure], NOW)).toBe("Today, 1 answered, 1 did not go through and 1 got no answer.");
     expect(activitySummary([item("ran", NOW - 2 * 86_400_000)], NOW)).toBe("Nothing today yet.");
   });
 });
