@@ -22,8 +22,8 @@ export function resultWords(r: StoredResult | null): string {
   if (r.kind === "text") return r.text;
   if (r.kind === "version") return `A new version was saved as ${r.name}.`;
   if (r.kind === "file") return `Handed over ${r.name}.`;
-  const fs = Object.entries(r.fields);
-  return fs.length === 1 ? fs[0][1] : fs.map(([k, v]) => `${k}: ${v}`.replace(/\.$/, "")).join(". ");
+  const fs = Object.entries(r.fields).map(([k, v]) => [k, v.trim() || "nothing"]);
+  return fs.length === 1 && fs[0][1] !== "nothing" ? fs[0][1] : fs.map(([k, v]) => `${k}: ${v}`.replace(/\.$/, "")).join(". ");
 }
 
 /** the answer, or what the asker was told when it did not go through. Server

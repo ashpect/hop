@@ -57,6 +57,8 @@ describe("one exchange", () => {
     expect(resultWords({ kind: "file", name: "project-atlas.zip" })).toBe("Handed over project-atlas.zip.");
     expect(resultWords({ kind: "fields", fields: { slots: "11:00 to 12:30" } })).toBe("11:00 to 12:30");
     expect(resultWords({ kind: "fields", fields: { status: "On the way", eta: "4" } })).toBe("status: On the way. eta: 4");
+    expect(resultWords({ kind: "fields", fields: { slots: "" } })).toBe("slots: nothing");
+    expect(resultWords({ kind: "fields", fields: { status: "On the way", eta: " " } })).toBe("status: On the way. eta: nothing");
     expect(resultWords(null)).toBe("");
   });
   it("counts the week's questions in order", () => {
