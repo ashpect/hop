@@ -20,7 +20,7 @@ The commands `hop init`, `hop run` and `hop open` still work for anyone who want
 
 The shell (`*.swift` here) is small on purpose. It starts one child, `Contents/Resources/hop app`,
 shows the child's local door in a web view, and shows the door's `/menu` page in the menu bar's
-popover. Everything hop does is in the child and the pages; the shell only frames them.
+popover, which opens over another app in full screen too. Everything hop does is in the child and the pages; the shell only frames them.
 
 ## Build
 
@@ -59,7 +59,7 @@ its stderr reaches the log, it is started again when it ends, and quitting ends 
 | `{"event":"waiting","count":N}` | requests and people waiting on the owner | shows N in the menu bar, and fires `hop:waiting` in both pages, which read again |
 
 The pages talk back with `window.webkit.messageHandlers.hop.postMessage(...)`:
-`{open: "/people"}` shows the window at that path, `{height: N}` sizes the popover (80 to 600).
+`{open: "/people"}` shows the window at that path, `{height: N}` sizes the popover (40 to 600).
 
 A question with an answer goes to the second handler, `window.webkit.messageHandlers.hopAsk.postMessage(m)`,
 which returns a promise:

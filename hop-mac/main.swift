@@ -34,7 +34,7 @@ import WebKit
     expect(menuTitle(0) == ("hop.", "hop, nothing waiting on you"), "title for 0")
     expect(menuTitle(3) == ("hop. 3", "hop, 3 waiting on you"), "title for 3")
     expect(menuTitle(120) == ("hop. 99+", "hop, 120 waiting on you"), "title for 120")
-    expect(clampHeight(10.0) == 80 && clampHeight(900.0) == 600 && clampHeight(300.0) == 300 && clampHeight("x") == nil,
+    expect(clampHeight(10.0) == 40 && clampHeight(900.0) == 600 && clampHeight(300.0) == 300 && clampHeight("x") == nil,
            "the popover height")
 
     func ask(_ json: String) -> Ask? { Ask(try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)) }

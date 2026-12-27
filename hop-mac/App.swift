@@ -349,7 +349,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             popover.close()
         } else if state == "running" && keyReady {
             popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            let panel = popover.contentViewController?.view.window
+            // Else it opens on Hop's own Space, unseen, when another app is in full screen.
+            panel?.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            panel?.orderFrontRegardless()
+            panel?.makeKey()
         } else {
             showWindow(nil)
         }

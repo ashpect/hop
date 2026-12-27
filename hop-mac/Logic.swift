@@ -67,7 +67,7 @@ func menuTitle(_ waiting: Int) -> (title: String, label: String) {
 
 func clampHeight(_ h: Any?) -> Double? {
     guard let n = h as? Double, n.isFinite else { return nil }
-    return min(600, max(80, n))
+    return min(600, max(40, n))
 }
 
 // What a page asks the shell through hopAsk, the handler with a reply. Anything else is refused.
