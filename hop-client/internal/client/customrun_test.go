@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -367,6 +369,10 @@ func TestCheckRun_EachMiss(t *testing.T) {
 			r.Calls = append(r.Calls, agent.Call{Tool: "mcp__claude_ai_Google_Calendar__create_event"})
 		}, "The run called another tool: mcp__claude_ai_Google_Calendar__create_event."},
 		{"R6 none", func(r *agent.Record) { r.Calls = r.Calls[1:] }, "The run did not call suggest_time."},
+		{"R6 none, a limit", func(r *agent.Record) {
+			r.Calls, r.Done = nil, &agent.Done{Subtype: "success", IsError: true, Problem: "You've hit your session limit."}
+		}, "Claude Code stopped: You've hit your session limit."},
+		{"R6 none, no last line", func(r *agent.Record) { r.Calls, r.Done = nil, nil }, "Claude Code stopped: it gave no last line."},
 		{"R9 an error, tried again", func(r *agent.Record) {
 			r.Calls[0].IsError = true
 			r.Calls = append(r.Calls, agent.Call{Tool: r.Calls[0].Tool, Answered: true, IsError: true, Decision: "reject", Source: "hook"})
@@ -483,8 +489,8 @@ func TestCheckDry_EachMiss(t *testing.T) {
 	sample, _ := fill(a, values)
 	b := boundOf(wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}, a.Tool)
 	others, problem := checkDry(dryRecord(string(sample)), b, a)
-	if problem != "" || len(others) != 1 || others[0] != "mcp__claude_ai_Google_Calendar__create_event" {
-		t.Fatalf("a good dry run: %v %s", others, problem)
+	if problem != nil || len(others) != 1 || others[0] != "mcp__claude_ai_Google_Calendar__create_event" {
+		t.Fatalf("a good dry run: %v %v", others, problem)
 	}
 	cases := []struct {
 		name   string
@@ -497,6 +503,10 @@ func TestCheckDry_EachMiss(t *testing.T) {
 		{"DR10", func(r *agent.Record) { r.Tools = append(r.Tools, "Bash") },
 			"the dry run of find a free slot had a tool that is not of Google Calendar: Bash. hop cannot run it this way."},
 		{"DR4", func(r *agent.Record) { r.Calls = nil }, "the dry run of find a free slot made no call of suggest_time. Check that its prompt and arguments fit the tool."},
+		{"DR4 a limit", func(r *agent.Record) {
+			r.Calls, r.Done = nil, &agent.Done{Subtype: "success", IsError: true, Problem: "You've hit your session limit."}
+		}, "the dry run of find a free slot did not end: You've hit your session limit."},
+		{"DR4 no last line", func(r *agent.Record) { r.Calls, r.Done = nil, nil }, "the dry run of find a free slot did not end: it gave no last line."},
 		{"DR6", func(r *agent.Record) {
 			r.Calls = append(r.Calls, agent.Call{Tool: "mcp__claude_ai_Google_Calendar__create_event", Answered: true, IsError: true, Decision: "reject", Source: "hook"})
 		}, "the dry run of find a free slot tried another tool: mcp__claude_ai_Google_Calendar__create_event."},
@@ -511,8 +521,19 @@ func TestCheckDry_EachMiss(t *testing.T) {
 	for _, c := range cases {
 		rec := dryRecord(string(sample))
 		c.change(&rec)
-		if _, got := checkDry(rec, b, a); got != c.want {
+		_, got := checkDry(rec, b, a)
+		if fmt.Sprint(got) != c.want {
 			t.Errorf("%s: got %q\nwant %q", c.name, got, c.want)
 		}
+		// what no change of the draft helps
+		var no notDraftError
+		if errors.As(got, &no) != (strings.Contains(c.want, " did not end: ") || c.name == "DR9 spawn") {
+			t.Errorf("%s: %T", c.name, got)
+		}
+	}
+	// A url server that wants a sign in.
+	rec := agent.Record{Started: true, Servers: []agent.ServerState{{Name: "custom", Status: "needs-auth"}}}
+	if got := initDry(rec, boundOf(wire.ProposalServer{Kind: "url", URL: "https://printer.example.com/mcp"}, "mcp__custom__paper_status"), "count pages left"); got != "the server at printer.example.com needs a sign in. hop takes only a server that needs none." {
+		t.Errorf("needs-auth: %q", got)
 	}
 }

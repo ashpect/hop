@@ -5,6 +5,7 @@ package client
 // checks of its record. Any miss: failed, and nothing of the run is sent.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -197,7 +198,7 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 		asked = []wire.Field{{Name: da.Fields[0].Name, About: "only the word done: hop writes the answer itself"}}
 	}
 	job := agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "run", Server: runServer(live.Server), Deny: deny, Tool: la.Tool,
-		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: asked, Question: in.Question,
+		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: asked, Question: in.Question, Now: now(),
 		Init: func(rec agent.Record) bool { return initRun(rec, bd) == "" }}
 	if rec, err = r.Scoped.Custom(ctx, job); err != nil {
 		return wire.Result{}, err
@@ -322,6 +323,8 @@ func checkCall(rec agent.Record, b bound) (agent.Call, string) {
 	switch {
 	case len(sent) == 0 && cut:
 		return miss("The run did not end with an answer.")
+	case len(sent) == 0 && !tried && stoppedBy(rec) != "":
+		return miss("Claude Code stopped: " + strings.TrimSuffix(stoppedBy(rec), ".") + ".")
 	case len(sent) == 0 && !tried:
 		return miss("The run did not call " + b.short + ".")
 	case len(sent) == 0 || sent[0].Decision != "accept" || sent[0].Source != "hook":
@@ -390,6 +393,18 @@ func checkAnswer(rec agent.Record, b bound, sent agent.Call, stated []wire.Field
 	return fields, ""
 }
 
+// stoppedBy is why Claude Code itself ended a run (a usage limit, a sign in
+// that is over), or "".
+func stoppedBy(rec agent.Record) string {
+	switch {
+	case rec.Done == nil:
+		return "it gave no last line"
+	case rec.Done.IsError || rec.Done.Subtype != "success":
+		return cmp.Or(rec.Done.Problem, rec.Done.Subtype)
+	}
+	return ""
+}
+
 // stopped says whether every call of a dry run was stopped before it was sent.
 func stopped(rec agent.Record, b bound) bool {
 	return !slices.ContainsFunc(rec.Calls, func(c agent.Call) bool {
@@ -401,6 +416,8 @@ func stopped(rec agent.Record, b bound) bool {
 // initDry is DR2, DR3 and DR10: the first line of a dry run.
 func initDry(rec agent.Record, b bound, action string) string {
 	switch {
+	case b.server == "custom" && len(rec.Servers) == 1 && rec.Servers[0].Status == "needs-auth":
+		return b.label + " needs a sign in. hop takes only a server that needs none."
 	case !rec.Started || len(rec.Servers) != 1 || rec.Servers[0].Name != b.server || rec.Servers[0].Status != "connected":
 		return fmt.Sprintf("the dry run of %s did not connect to %s.", action, b.label)
 	case !slices.Contains(rec.Tools, b.tool):
@@ -420,9 +437,9 @@ func initDry(rec agent.Record, b bound, action string) string {
 
 // checkDry is DR2 to DR10 on a dry run's record. It gives the server's other
 // tools by full name, or the reason of a refusal.
-func checkDry(rec agent.Record, b bound, a DraftAction) ([]string, string) {
+func checkDry(rec agent.Record, b bound, a DraftAction) ([]string, error) {
 	if problem := initDry(rec, b, a.Name); problem != "" {
-		return nil, problem
+		return nil, refusedError(problem)
 	}
 	var calls []agent.Call
 	for _, c := range rec.Calls {
@@ -430,20 +447,23 @@ func checkDry(rec agent.Record, b bound, a DraftAction) ([]string, string) {
 			calls = append(calls, c)
 		}
 	}
+	if why := stoppedBy(rec); len(rec.Calls) == 0 && why != "" {
+		return nil, didNotEnd(a.Name, why)
+	}
 	if len(calls) == 0 {
-		return nil, fmt.Sprintf("the dry run of %s made no call of %s. Check that its prompt and arguments fit the tool.", a.Name, b.short)
+		return nil, refusedError(fmt.Sprintf("the dry run of %s made no call of %s. Check that its prompt and arguments fit the tool.", a.Name, b.short))
 	}
 	for _, c := range rec.Calls {
 		if c.Tool != b.tool && c.Tool != "StructuredOutput" {
-			return nil, fmt.Sprintf("the dry run of %s tried another tool: %s.", a.Name, c.Tool)
+			return nil, refusedError(fmt.Sprintf("the dry run of %s tried another tool: %s.", a.Name, c.Tool))
 		}
 	}
 	if !stopped(rec, b) {
-		return nil, fmt.Sprintf("the dry run of %s was not stopped before the call. hop takes nothing from this draft.", a.Name)
+		return nil, refusedError(fmt.Sprintf("the dry run of %s was not stopped before the call. hop takes nothing from this draft.", a.Name))
 	}
 	for _, c := range calls {
 		if !strings.Contains(c.Text, callDry) {
-			return nil, fmt.Sprintf("the dry run of %s could not start hop's check of the call.", a.Name)
+			return nil, notDraftError(fmt.Sprintf("the dry run of %s could not start hop's check of the call.", a.Name))
 		}
 	}
 	others := []string{}
@@ -452,5 +472,5 @@ func checkDry(rec agent.Record, b bound, a DraftAction) ([]string, string) {
 			others = append(others, t)
 		}
 	}
-	return others, ""
+	return others, nil
 }

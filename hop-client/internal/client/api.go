@@ -36,11 +36,13 @@ var ErrSignedOut = errors.New("This device was removed, or its sign in ended. Ru
 func (a *API) Call(ctx context.Context, method, path string, in, out any) (int, error) {
 	var body io.Reader
 	if in != nil {
-		data, err := json.Marshal(in)
-		if err != nil {
+		var data bytes.Buffer
+		enc := json.NewEncoder(&data)
+		enc.SetEscapeHTML(false) // the server counts bytes: <, > and & are one each
+		if err := enc.Encode(in); err != nil {
 			return 0, err
 		}
-		body = bytes.NewReader(data)
+		body = &data
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(a.Base, "/")+path, body)
 	if err != nil {

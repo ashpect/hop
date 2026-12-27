@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -75,8 +77,9 @@ func TestDraft_EachRefusal(t *testing.T) {
 	frame := func(s string) string { return s }
 	n1 := func(given string) string {
 		return "this version of hop takes two kinds of MCP server: a claude.ai connector, named by its tools (mcp__claude_ai_<connector>__<tool>), " +
-			"or a server at an https address that needs no sign in. " + given + " is neither. Servers from your own Claude Code settings come later."
+			"or a server that needs no sign in, at an https address or on this Mac (http://localhost:<port>). " + given + " is neither. Servers from your own Claude Code settings come later."
 	}
+	const f3 = "the url must be an https address of at most 500 characters, such as https://mcp.example.com/mcp, or a server on this Mac with its port, such as http://localhost:3000/mcp."
 	const byName = ` If it is a claude.ai connector, give its name as the owner knows it in server.name, such as "Google Calendar".`
 	cases := []struct {
 		name   string
@@ -104,8 +107,8 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F1 long", func(d *Draft) { d.Name = strings.Repeat("é", 61) }, `the name must be 1 to 60 characters, with no "/".`},
 		{"F1 control", func(d *Draft) { d.Name = "Cal\x07endar" }, `the name must be 1 to 60 characters, with no "/".`},
 		{"N1 kind", func(d *Draft) { d.Server.Kind = "stdio" }, n1(`The kind "stdio"`)},
-		{"F3", func(d *Draft) { d.Server = DraftServer{Kind: "url", URL: "http://example.com/mcp"} }, "the url must be an https address, such as https://mcp.example.com/mcp."},
-		{"F3 no url", func(d *Draft) { d.Server = DraftServer{Kind: "url"} }, "the url must be an https address, such as https://mcp.example.com/mcp."},
+		{"F3", func(d *Draft) { d.Server = DraftServer{Kind: "url", URL: "http://example.com/mcp"} }, f3},
+		{"F3 no url", func(d *Draft) { d.Server = DraftServer{Kind: "url"} }, f3},
 		{"F4", func(d *Draft) { d.Server.URL = "https://mcp.example.com/mcp" }, "give a url for kind url only."},
 		{"F5 none", func(d *Draft) { d.Actions = nil }, "a resource has 1 to 8 actions."},
 		{"F5 nine", func(d *Draft) {
@@ -139,9 +142,9 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F14", func(d *Draft) { d.Actions[0].Params[0].Name = "Day" }, `the param "Day" of find a free slot must be 1 to 40 characters of a-z, 0-9 and _, used once.`},
 		{"F14 twice", func(d *Draft) { d.Actions[0].Params[1].Name = "day" }, `the param "day" of find a free slot must be 1 to 40 characters of a-z, 0-9 and _, used once.`},
 		{"F15", func(d *Draft) { d.Actions[0].Params[0].Type = "text" }, `the param "day" of find a free slot must be of type date, number or one_of. Free text is not taken: a value could carry instructions.`},
-		{"F16", func(d *Draft) { d.Actions[0].Params[1].Choices = nil }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`},
-		{"F16 spaces", func(d *Draft) { d.Actions[0].Params[1].Choices = []string{" 15"} }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`},
-		{"F16 on a date", func(d *Draft) { d.Actions[0].Params[0].Choices = []string{"x"} }, `the param "day" of find a free slot needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`},
+		{"F16", func(d *Draft) { d.Actions[0].Params[1].Choices = nil }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters with no space at an end.`},
+		{"F16 spaces", func(d *Draft) { d.Actions[0].Params[1].Choices = []string{" 15"} }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters with no space at an end.`},
+		{"F16 on a date", func(d *Draft) { d.Actions[0].Params[0].Choices = []string{"x"} }, `the param "day" of find a free slot has choices, and only a one_of has them.`},
 		{"F17", func(d *Draft) { d.Actions[0].Params[1].Least = ptr(1) }, "days_back and days_ahead are for a date param, least and most for a number param."},
 		{"F18", func(d *Draft) { d.Actions[0].Params[0].DaysAhead = ptr(4000) }, "days_back and days_ahead are whole numbers from 0 to 3650."},
 		{"F18 part of a day", func(d *Draft) { d.Actions[0].Params[0].DaysBack = ptr(1.5) }, "days_back and days_ahead are whole numbers from 0 to 3650."},
@@ -158,8 +161,8 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F21 big", func(d *Draft) {
 			d.Actions[0].Arguments = json.RawMessage(`{"a": "` + strings.Repeat("x", 8200) + `", "b": "{day}{length}"}`)
 		}, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
-		{"F21 big as sent, through &", func(d *Draft) { // the POST writes each & as 6 bytes, and the server counts those
-			d.Actions[0].Arguments = json.RawMessage(`{"a": "` + strings.Repeat("&", 1400) + `", "b": "{day}{length}"}`)
+		{"F21 big as sent, through &", func(d *Draft) { // one byte each, as the POST writes them and the server counts them
+			d.Actions[0].Arguments = json.RawMessage(`{"a": "` + strings.Repeat("&", 8193) + `", "b": "{day}{length}"}`)
 		}, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
 		{"F21 deep", func(d *Draft) {
 			d.Actions[0].Arguments = json.RawMessage(`{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a": "{day}{length}"}}}}}}}}}`)
@@ -200,6 +203,17 @@ func TestDraft_EachRefusal(t *testing.T) {
 			`in the arguments of find a free slot, "{length:number}" must be the whole string.`},
 		{"F27", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"{day}": "{length}"}`) },
 			"in the arguments of find a free slot, placeholders go in values, not in names."},
+		{"a url Claude Code would fill in", func(d *Draft) {
+			d.Server, d.Actions[0].Tool = DraftServer{Kind: "url", URL: "https://mcp.example.com/${USER}/mcp"}, "suggest_time"
+		}, "the url must be the address as it is: Claude Code would fill in ${...} from this Mac's environment."},
+		{"hidden in the name", func(d *Draft) { d.Name = "Office\u200b" }, `the draft has a character nobody can see, U+200B, after "Office". Leave it out.`},
+		{"hidden in an argument", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"a": ["x \u202e y"], "b": "{day}{length}"}`)
+		}, `the draft has a character nobody can see, U+202E, after "x ". Leave it out.`},
+		{"hidden in a prompt", func(d *Draft) { d.Actions[0].Prompt = "Give back the free times.\U000e0049" },
+			`the draft has a character nobody can see, U+E0049, after "back the free times.". Leave it out.`},
+		{"changes by its name", func(d *Draft) { d.Actions[0].Tool = "mcp__claude_ai_Google_Calendar__create_event" },
+			"find a free slot calls mcp__claude_ai_Google_Calendar__create_event, which by its name changes something. Set changes to true, and say in effect what people the owner allows can do."},
 		{"F28", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day}"}`) },
 			"the param length of find a free slot is not used in its arguments. Every param must be used, or the asker's value would change nothing."},
 	}
@@ -220,6 +234,77 @@ func TestDraft_EachRefusal(t *testing.T) {
 	if _, problem := decodeDraft(json.RawMessage(`{"name": "x", "colour": "red"}`)); problem != `the draft is not the JSON this tool takes: json: unknown field "colour".` {
 		t.Errorf("an unknown key: %s", problem)
 	}
+	for _, changes := range []string{"", `"changes": null,`} {
+		if _, problem := decodeDraft(json.RawMessage(strings.Replace(calendarDraft, `"changes": false,`, changes, 1))); problem != "say of find a free slot whether its call changes anything: changes is true or false." {
+			t.Errorf("changes %q: %s", changes, problem)
+		}
+	}
+}
+
+// What is meant is clear, so hop takes it: spaces in a name, line ends of
+// another system, an address in capitals, a server on this Mac, a tool with a
+// dot, and a name in replaces that hop took before.
+func TestDraft_TakenAsMeant(t *testing.T) {
+	raw := strings.NewReplacer("count pages left", " count  pages\\tleft ", "tray asked can still print, ", "tray asked can still print,\\r\\n", "https://printer", "HTTPS://printer",
+		`"paper_status"`, `"paper.status"`, `"type": "number"`, `"type": "number", "choices": []`, `"name": "Office printer"`, `"name": "Office printer", "replaces": "Office\\u200bprinter"`).Replace(printerDraft)
+	d := draftOf(t, raw)
+	if problem := checkDraft(&d); problem != "" {
+		t.Fatal(problem)
+	}
+	if a := d.Actions[0]; a.Name != "count pages left" || !strings.Contains(a.Prompt, "print,\nas a whole") || d.Server.URL != "https://printer.example.com/mcp" || a.Tool != "paper.status" {
+		t.Fatalf("%+v", d)
+	}
+	for _, url := range []string{"http://localhost:3000/mcp", "http://127.0.0.1:3000/mcp"} {
+		d := draftOf(t, strings.Replace(printerDraft, "https://printer.example.com/mcp", url, 1))
+		if problem := checkDraft(&d); problem != "" {
+			t.Errorf("%s: %s", url, problem)
+		}
+	}
+}
+
+// The checks of a new draft never judge one that is live: a live one hop
+// leaves out of its list goes from the server with every grant on it.
+func TestCustoms_NewChecksLeaveALiveOneAlone(t *testing.T) {
+	c := storeFor(t, nil)
+	cal, printer := liveOf(t, calendarDraft, "p-1"), liveOf(t, printerDraft, "p-2")
+	cal.Draft.Name, cal.Draft.Actions[0].Tool = "Cal\u200bendar", "mcp__claude_ai_Google_Calendar__create_event"
+	printer.Draft.Server.URL = "https://printer.example.com/${USER}/mcp"
+	printer.Draft.Actions[0].Arguments = json.RawMessage(`{"chat": 9007199254740993, "tray": "{tray:number}"}`)
+	for _, l := range []Live{cal, printer} {
+		if d := l.Draft; checkDraft(&d) == "" {
+			t.Fatalf("%s would be taken today", d.Name)
+		}
+	}
+	c.update(func(st *customStore) {
+		st.Resources = []customEntry{{Key: ".custom-1", Name: cal.Draft.Name, Live: &cal}, {Key: ".custom-2", Name: "Office printer", Live: &printer}}
+	})
+	if list, err := c.Sync(context.Background()); err != nil || !slices.Equal(keys(list), []string{".custom-1", ".custom-2"}) {
+		t.Fatalf("registered %v, %v", keys(list), err)
+	}
+}
+
+func TestChangesByName(t *testing.T) {
+	for tool, want := range map[string]bool{
+		"mcp__claude_ai_Slack__slack_send_message": true, "mcp__claude_ai_Gmail__create_draft": true, "mcp__claude_ai_Notion__notion-update-page": true,
+		"mcp__claude_ai_Gmail__label_thread": true, "mcp__claude_ai_Gmail__untrash_message": true, "mcp__claude_ai_Google_Calendar__respond_to_event": true,
+		"mcp__claude_ai_Atlassian__createJiraIssue": true, "send_message": true, "delete.page": true,
+		"mcp__claude_ai_Google_Calendar__suggest_time": false, "mcp__claude_ai_Google_Drive__search_files": false, "mcp__claude_ai_Notion__notion-query-data-sources": false,
+		"mcp__claude_ai_Atlassian__getJiraIssue": false, "run_query": false, "order_status": false, "paper_status": false, "resolve-library-id": false, "markdown_of": false,
+	} {
+		if changesByName(tool) != want {
+			t.Errorf("%s: %v", tool, !want)
+		}
+	}
+}
+
+// The server counts the bytes of a draft's arguments as it was sent them.
+func TestAPI_SendsAnAmpersandAsOneByte(t *testing.T) {
+	var got []byte
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got, _ = io.ReadAll(r.Body) }))
+	defer s.Close()
+	if _, err := (&API{Base: s.URL}).Call(context.Background(), "POST", "/", map[string]any{"a": json.RawMessage(`{"q":"<a>&b"}`)}, nil); err != nil || strings.TrimSpace(string(got)) != `{"a":{"q":"<a>&b"}}` {
+		t.Fatalf("sent %s, %v", got, err)
+	}
 }
 
 // The Claude desktop app names a connector's tools with an id: with the
@@ -228,7 +313,8 @@ func TestDraft_ToolsNamedWithAnID(t *testing.T) {
 	for given, want := range map[string]string{
 		"mcp__9d723843-d409-446e-99fa-89a437d36eed__suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
 		"suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
-		"mcp__claude_ai_Google_Calendar__suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
+		"mcp__9d723843-d409-446e-99fa-89a437d36eed__free__times": "mcp__claude_ai_Google_Calendar__free__times",
+		"mcp__claude_ai_Google_Calendar__suggest_time":           "mcp__claude_ai_Google_Calendar__suggest_time",
 	} {
 		for _, name := range []string{"Google Calendar", " claude.ai Google Calendar "} {
 			raw := strings.Replace(calendarDraft, `{"kind": "connector"}`, `{"kind": "connector", "name": "`+name+`"}`, 1)

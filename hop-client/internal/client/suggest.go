@@ -184,10 +184,11 @@ func (in integration) suggested(rec agent.Record) integration {
 		}
 		a.Name = line(strings.ToLower(a.Name), 64)
 		a.Does, a.Effect = line(a.Does, 160), line(a.Effect, 100)
+		a.Tool = connectorTool(in.connector, a.Tool)
+		a.Changes = a.Changes || changesByName(a.Tool) // the model's word alone would have it picked at first
 		if !a.Changes {
 			a.Effect = ""
 		}
-		a.Tool = connectorTool(in.connector, a.Tool)
 		a.Arguments = json.RawMessage(given.Arguments)
 		a.Params = usedParams(a)
 		for i := range a.Fields {
