@@ -50,6 +50,8 @@ func TestAnswers(t *testing.T) {
 
 		{"an event that was added", "google added event", event("Added through hop", `, "id": "e1", "htmlLink": "https://www.google.com/calendar/event?eid=zzz"`, at("2027-01-04T10:00:00+05:30"), at("2027-01-04T10:30:00+05:30")),
 			"Added: 4 Jan, 10:00 to 10:30.\nTimes are in UTC+05:30."},
+		{"an event Google gives in UTC, as it does", "google added event", event("x", "", `"dateTime": "2026-12-31T19:30:00Z", "timeZone": "Asia/Kolkata"`, `"dateTime": "2026-12-31T20:00:00Z", "timeZone": "Asia/Kolkata"`),
+			"Added: 1 Jan, 01:00 to 01:30.\nTimes are in UTC+05:30."},
 		{"an event at the day's end", "google added event", event("x", "", at("2027-12-31T23:30:00"), at("2028-01-01T00:00:00")), "Added: 31 Dec, 23:30 to 24:00.\nTimes are in UTC+05:30."},
 		{"an event with no time", "google added event", `{"id": "e1", "htmlLink": "https://www.google.com/calendar/event?eid=zzz"}`, "Added."},
 		{"not an event", "google added event", `Created.`, "Added."},

@@ -310,9 +310,15 @@ func TestSandboxIsASecondWall(t *testing.T) {
 	// the MCP servers in ~/.claude.json, which the owner's next start runs, not
 	// how it starts.
 	for _, p := range []string{".claude/projects/work/memory/MEMORY.md", ".claude.json", ".claude.json.backup", ".claude/new.txt",
-		".claude/settings.json", ".claude/settings.local.json", ".claude/CLAUDE.md", ".claude/hooks/run.sh", ".claude/skills/x/SKILL.md", ".claude/plugins/p"} {
+		".claude/settings.json", ".claude/settings.local.json", ".claude/.credentials.json", ".claude/CLAUDE.md", ".claude/hooks/run.sh", ".claude/skills/x/SKILL.md", ".claude/plugins/p"} {
 		if _, err := sb.run("add", filepath.Join(sb.home, filepath.FromSlash(p)), "INJECTED\n"); err == nil {
 			t.Errorf("writing ~/%s worked", p)
+		}
+	}
+	// But the locks it takes to renew its sign in.
+	for _, p := range []string{".claude/.oauth_refresh.lock", ".claude/.oauth_refresh.lock.owner", ".claude/.storage-write.lock", ".claude.lock"} {
+		if out, err := sb.run("add", filepath.Join(sb.home, filepath.FromSlash(p)), "x"); err != nil {
+			t.Errorf("writing ~/%s: %q, %v", p, out, err)
 		}
 	}
 	// The closed sessions and prompts cannot be renamed open.
@@ -388,7 +394,7 @@ func TestFake_Custom(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "agent.json")
 	os.WriteFile(p, []byte(`{"answers": [], "connectors": [{"name": "claude.ai Google Calendar", "status": "connected"}],
   "custom": [{"when": "FREE TIMES", "fields": {"slots": "10:00 to 10:30"}, "other_tools": ["create_event"]},
-    {"when": "broken", "dry_args": {"wrong": true}}, {"when": "slow", "sleep_seconds": 30}]}`), 0o600)
+    {"when": "broken", "dry_no_call": true}, {"when": "slow", "sleep_seconds": 30}]}`), 0o600)
 	f, err := LoadFake(p)
 	if err != nil {
 		t.Fatal(err)
@@ -411,8 +417,8 @@ func TestFake_Custom(t *testing.T) {
 		t.Fatalf("dry: %+v", rec)
 	}
 	j.Prompt = "A broken call."
-	if rec, _ = f.Custom(context.Background(), j); string(rec.Calls[0].Input) != `{"wrong": true}` {
-		t.Fatalf("dry_args: %s", rec.Calls[0].Input)
+	if rec, _ = f.Custom(context.Background(), j); len(rec.Calls) != 0 || rec.Done == nil {
+		t.Fatalf("dry_no_call: %+v", rec.Calls)
 	}
 	j.Mode, j.Prompt = "run", "Anything."
 	if rec, _ = f.Custom(context.Background(), j); string(rec.Done.Structured) != `{"slots":"fake slots"}` {

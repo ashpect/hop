@@ -15,14 +15,18 @@ const (
 	callNotOurs  = "hop: this call is not the approved one; it was not sent"
 	callTwice    = "hop: the approved call was already made once in this run; this one was not sent"
 	callUnread   = "hop: the call could not be checked; it was not sent"
-	callApproved = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"hop: the approved call"}}`
+	callApproved = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"hop: the approved call","updatedInput":%s}}`
 )
 
 // CheckCall is hop check-call, the program of the PreToolUse hook of a
 // custom run. It gives the exit code.
 //
 //	check-call refuse              refuses every call (the dry run)
-//	check-call check <binding>     lets through the one call that is the binding, once
+//	check-call check <binding>     lets through one call of the binding's tool, with the binding's arguments
+//
+// A model does not always copy arguments as they are, and with none to copy it
+// makes some up. So what it wrote is never what is sent: Claude Code sends
+// updatedInput in its place.
 //
 // Anything unexpected refuses: exit 2 and one line on stderr.
 func CheckCall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -46,13 +50,12 @@ func CheckCall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	in, err := io.ReadAll(io.LimitReader(stdin, 1<<20+1))
 	var call struct {
-		Tool  string          `json:"tool_name"`
-		Input json.RawMessage `json:"tool_input"`
+		Tool string `json:"tool_name"`
 	}
 	if err != nil || len(in) > 1<<20 || json.Unmarshal(in, &call) != nil {
 		return refuse(callUnread)
 	}
-	if call.Tool != binding.Tool || !sameJSON(call.Input, binding.Arguments) {
+	if call.Tool != binding.Tool {
 		return refuse(callNotOurs)
 	}
 	f, err := os.OpenFile(args[1]+".used", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -62,6 +65,7 @@ func CheckCall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil || f.Close() != nil {
 		return refuse(callUnread)
 	}
-	fmt.Fprintln(stdout, callApproved)
+	sent, _ := json.Marshal(binding.Arguments) // on one line, each number as it was
+	fmt.Fprintf(stdout, callApproved+"\n", sent)
 	return 0
 }

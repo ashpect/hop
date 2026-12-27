@@ -34,8 +34,8 @@ const sandboxExec = "/usr/bin/sandbox-exec"
 // folder, the system, and what the CLI itself needs to start and sign in
 // (its folder, ~/.claude but the owner's sessions and typed prompts,
 // ~/.claude.json, the login keychain). It can write only the box, its temp
-// folder and the login keychain, where the CLI renews its sign in: nothing
-// of how the owner's own Claude Code starts, what it remembers or which MCP
+// folder and the login keychain, where the CLI renews its sign in, with the
+// locks it takes for that: nothing of how the owner's own Claude Code starts, what it remembers or which MCP
 // servers it runs. It can start only the CLI and /usr/bin/security: no shell,
 // and nothing it wrote. Later rules win over earlier ones. The network rules
 // are added by network.
@@ -70,7 +70,11 @@ const profile = `(version 1)
   (subpath (param "BOX"))
   (subpath (param "TMP"))
   (subpath (string-append (param "HOME") "/Library/Keychains"))
-  (literal "/dev/null") (literal "/dev/tty"))
+  (literal "/dev/null") (literal "/dev/tty")
+  ;; Without these the CLI does not renew a sign in that ran out, and says nothing.
+  (prefix (string-append (param "HOME") "/.claude/.oauth_refresh.lock"))
+  (prefix (string-append (param "HOME") "/.claude/.storage-write.lock"))
+  (subpath (string-append (param "HOME") "/.claude.lock")))
 
 (allow file-map-executable (subpath (param "CLI")) (subpath (param "TMP")))
 

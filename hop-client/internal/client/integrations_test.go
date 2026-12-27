@@ -107,7 +107,6 @@ func (l localIntegration) names() string {
 
 const (
 	clickMaya  = `{"id": "google-calendar", "on": ["find a free slot", "read event titles"], "value": "maya@example.com"}`
-	couldNot   = "hop could not set up Google Calendar. Check that it is connected in Claude Code, then try again."
 	noServer   = "The hop server did not answer. Try again in a moment."
 	calendarOf = "claude.ai Google Calendar"
 )
@@ -150,7 +149,7 @@ func TestIntegrations_DraftsAndTheirCalls(t *testing.T) {
 		for _, a := range d.Actions {
 			seen++
 			filled, err := fill(a, values)
-			if got := sortedJSON(filled); err != nil || !sameJSON(filled, json.RawMessage(want[a.Name])) {
+			if got := string(filled); err != nil || !sameJSON(filled, json.RawMessage(want[a.Name])) {
 				t.Errorf("%s: %s %v\nwant %s", a.Name, got, err, want[a.Name])
 			}
 			if a.Does != does[a.Name] || a.Changes != (a.Name == "add an event") || a.Question != (a.Name == "ask about a file") || (a.Effect == "put events in your calendar") != a.Changes {
@@ -359,17 +358,17 @@ func TestIntegration_FailedThenTriedAgain(t *testing.T) {
 	var log bytes.Buffer
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	t.Cleanup(func() { slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil))) })
-	it := newIntegrationTest(t, `, "custom": [{"when": "add an event", "dry_args": {"wrong": true}}]`)
+	it := newIntegrationTest(t, `, "custom": [{"when": "add an event", "dry_no_call": true}]`)
 	click := `{"id": "google-calendar", "on": ["add an event"], "value": " other@example.com "}`
 	it.add(t, click)
 	l := it.settled(t, "google-calendar")
-	if l.State != "failed" || l.By != "hop" || l.Problem != couldNot || l.Field.Value != "other@example.com" || l.names() != "find a free slot, read event titles, add an event*" {
+	if l.State != "failed" || l.By != "hop" || l.Problem != "“Add an event”"+notWorking || l.Field.Value != "other@example.com" || l.names() != "find a free slot, read event titles, add an event*" {
 		t.Fatalf("%+v", l)
 	}
 	if st, _ := it.c.read(); len(st.Resources) != 0 || len(it.f.proposalIns) != 0 {
 		t.Fatalf("a failed one was kept: %+v", st)
 	}
-	if !strings.Contains(log.String(), "the dry run of add an event called create_event with other arguments") || strings.Contains(log.String(), "example.com") {
+	if !strings.Contains(log.String(), "the dry run of add an event made no call of create_event") || strings.Contains(log.String(), "example.com") {
 		t.Fatalf("the log: %s", log.String())
 	}
 	it.script(t, "")
@@ -379,6 +378,97 @@ func TestIntegration_FailedThenTriedAgain(t *testing.T) {
 	}
 }
 
+// Claude Code lists an app as connected that nobody signed in to at claude.ai:
+// one real call at the click says it, and that the app has nothing under the
+// owner's value. Nothing is sent then.
+func TestIntegration_OneRealCallAtTheClick(t *testing.T) {
+	const drive = `{"connectors": [{"name": "claude.ai Google Drive", "status": "%s"}], "custom": [%c]}`
+	const files, file = `{"id": "google-drive", "on": ["list recent files"], "value": ""}`, `{"id": "google-drive", "on": ["ask about a file"], "value": "1AbCdEfGhIjKlMn"}`
+	it := newIntegrationTest(t, "")
+	set := func(status, custom string) {
+		p := filepath.Join(t.TempDir(), "agent.json")
+		os.WriteFile(p, []byte(strings.NewReplacer("%s", status, "%c", custom).Replace(drive)), 0o600)
+		it.d.mu.Lock()
+		it.d.Settings.FakeAgent, it.d.looked = p, connectorLook{}
+		it.d.mu.Unlock()
+	}
+	for _, c := range [][3]string{
+		{files, `{"when": "with the word done", "error": "MCP server \"claude.ai Google Drive\" needs to be connected in claude.ai (run /mcp to connect it)"}`,
+			"Google Drive needs to be connected at claude.ai. Connect it there, then add it again."},
+		{file, `{"when": "with the word done", "error": "Requested entity was not found."}`, "Google Drive could not open the file under that link. Check the link, then try again."},
+	} {
+		set("connected", c[1])
+		it.add(t, c[0])
+		if l := it.settled(t, "google-drive"); l.State != "failed" || l.Problem != c[2] || len(it.f.proposalIns) != 0 {
+			t.Fatalf("%s: %+v", c[0], l)
+		}
+	}
+	set("connected", "")
+	it.add(t, file)
+	if l := it.settled(t, "google-drive"); l.State != "added" || l.Problem != "" {
+		t.Fatalf("connected: %+v", l)
+	}
+	set("needs-auth", "") // signed out at claude.ai since: the card says why its requests fail
+	if l := it.list(t)["google-drive"]; l.State != "added" || l.Problem != "Google Drive needs to be connected at claude.ai." {
+		t.Fatalf("signed out: %+v", l)
+	}
+}
+
+// The real call is the smallest that proves the app works with what the owner gave.
+func TestIntegration_Tries(t *testing.T) {
+	want := map[string]string{
+		"claude.ai Google Calendar ":                 "list_events",
+		"claude.ai Google Calendar maya@example.com": `suggest_time ["maya@example.com"]`,
+		"claude.ai Google Drive ":                    "search_files",
+		"claude.ai Google Drive 1AbCdEfGhIjKlMn":     `get_file_metadata "1AbCdEfGhIjKlMn"`,
+	}
+	for k, w := range want {
+		for _, in := range integrationsOf("") {
+			typed, ok := strings.CutPrefix(k, in.connector+" ")
+			if !ok {
+				continue
+			}
+			sc := &tried{Scoped: &agent.Fake{Connectors: []agent.ServerState{{Name: in.connector, Status: "connected"}}}}
+			if err := in.works(context.Background(), sc, adding{value: typed, on: []string{map[bool]string{true: "read event titles", false: map[string]string{"google-calendar": "find a free slot", "google-drive": "ask about a file"}[in.id]}[typed == ""]}}); err != nil || sc.job.Mode != "run" {
+				t.Fatalf("%s: %v %+v", k, err, sc.job)
+			}
+			var a struct {
+				AttendeeEmails, FileID json.RawMessage
+				StartTime, EndTime     string
+			}
+			json.Unmarshal(sc.job.Arguments, &a)
+			_, short, _ := splitTool(sc.job.Tool)
+			if got := strings.TrimSpace(short + " " + string(a.AttendeeEmails) + string(a.FileID)); got != w || strings.Contains(a.StartTime+a.EndTime, "{") {
+				t.Errorf("%s: %s %s", k, got, sc.job.Arguments)
+			}
+		}
+	}
+}
+
+// An address or a link that no picked action takes is not looked at: its field
+// is not even shown then.
+func TestIntegration_AValueNobodyTakes(t *testing.T) {
+	for i, in := range integrationsOf("") {
+		sc := &tried{Scoped: &agent.Fake{Connectors: []agent.ServerState{{Name: in.connector, Status: "connected"}}}}
+		on, want := []string{"read event titles", "list recent files"}[i], []string{"list_events", "search_files"}[i]
+		err := in.works(context.Background(), sc, adding{value: []string{"another@example.com", "9AbCdEfGhIjKlMn"}[i], on: []string{on}})
+		if _, short, _ := splitTool(sc.job.Tool); err != nil || short != want {
+			t.Errorf("%s: %v %s", on, err, sc.job.Tool)
+		}
+	}
+}
+
+// tried keeps the last job of a fake Claude Code.
+type tried struct {
+	agent.Scoped
+	job agent.CustomJob
+}
+
+func (s *tried) Custom(ctx context.Context, j agent.CustomJob) (agent.Record, error) {
+	s.job = j
+	return s.Scoped.Custom(ctx, j)
+}
+
 // An action the owner did not pick, whose dry run goes wrong, is left out and
 // the picked ones are added. When the server confirms nothing then, the click
 // is still known as hop's own: approved on Home, its problem is over.
@@ -386,7 +476,7 @@ func TestIntegration_OneNotPickedFails(t *testing.T) {
 	var log bytes.Buffer
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	t.Cleanup(func() { slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil))) })
-	const script = `, "custom": [{"when": "add an event", "dry_args": {"wrong": true}}]`
+	const script = `, "custom": [{"when": "add an event", "dry_no_call": true}]`
 	it := newIntegrationTest(t, script)
 	it.add(t, clickMaya)
 	if l := it.settled(t, "google-calendar"); l.State != "added" || l.Problem != "" {
@@ -397,7 +487,7 @@ func TestIntegration_OneNotPickedFails(t *testing.T) {
 	if len(in.Actions) != 2 || in.Actions[1].Name != "read event titles" || len(live.Actions) != 2 || len(live.Draft.Actions) != 2 || !strings.Contains(it.f.decides[0], `"on":["find a free slot","read event titles"]`) {
 		t.Fatalf("proposed %+v, live %+v", in.Actions, live)
 	}
-	if !strings.Contains(log.String(), "left out") || !strings.Contains(log.String(), "the dry run of add an event called create_event") || strings.Contains(log.String(), "example.com") {
+	if !strings.Contains(log.String(), "left out") || !strings.Contains(log.String(), "the dry run of add an event made no call") || strings.Contains(log.String(), "example.com") {
 		t.Fatalf("the log: %s", log.String())
 	}
 
@@ -501,11 +591,11 @@ func TestIntegration_AskAboutAFile(t *testing.T) {
 	// ends the change, picked or not.
 	it.d.mu.Lock()
 	it.d.Settings.FakeAgent = filepath.Join(t.TempDir(), "agent.json")
-	os.WriteFile(it.d.Settings.FakeAgent, []byte(`{"connectors": [{"name": "claude.ai Google Drive", "status": "connected"}], "custom": [{"when": "list recent files", "dry_args": {"wrong": true}}]}`), 0o600)
+	os.WriteFile(it.d.Settings.FakeAgent, []byte(`{"connectors": [{"name": "claude.ai Google Drive", "status": "connected"}], "custom": [{"when": "list recent files", "dry_no_call": true}]}`), 0o600)
 	it.d.mu.Unlock()
 	it.add(t, `{"id": "google-drive", "on": ["ask about a file"], "value": "2AbCdEfGhIjKlMn"}`)
 	l := it.settled(t, "google-drive")
-	if live, _ := it.c.Live(in.Key); l.State != "added" || !strings.HasPrefix(l.Problem, "hop could not set up Google Drive.") || len(live.Actions) != 2 || len(it.f.proposalIns) != 2 {
+	if live, _ := it.c.Live(in.Key); l.State != "added" || l.Problem != "hop could not set up Google Drive. Check that it is connected in Claude Code, then try again." || len(live.Actions) != 2 || len(it.f.proposalIns) != 2 {
 		t.Fatalf("a change with one that fails: %+v %+v", l, live)
 	}
 }
@@ -542,9 +632,9 @@ func TestIntegration_AnotherAccount(t *testing.T) {
 		t.Fatalf("over Claude Code's change: %+v", l)
 	}
 	it.c.update(func(st *customStore) { st.Resources[0].Waiting = nil })
-	it.script(t, `, "custom": [{"when": "find a free slot", "dry_args": {}}]`) // a change that fails leaves the live one, and says so
+	it.script(t, `, "custom": [{"when": "find a free slot", "dry_no_call": true}]`) // a change that fails leaves the live one, and says so
 	click("third@example.com")
-	if l := it.settled(t, "google-calendar"); l.State != "added" || l.Problem != couldNot || !runsFor("maya@example.com") {
+	if l := it.settled(t, "google-calendar"); l.State != "added" || l.Problem != "hop could not set up Google Calendar. Check that it is connected in Claude Code, then try again." || !runsFor("maya@example.com") {
 		t.Fatalf("a failed change: %+v", l)
 	}
 }
@@ -552,7 +642,7 @@ func TestIntegration_AnotherAccount(t *testing.T) {
 // Each reason why this Mac takes no more has its own sentence, before any
 // run; and after one, when an agent was first.
 func TestIntegration_Full(t *testing.T) {
-	it := newIntegrationTest(t, `, "custom": [{"when": "find a free slot", "dry_args": {"wrong": true}}]`)
+	it := newIntegrationTest(t, `, "custom": [{"when": "find a free slot", "dry_no_call": true}]`)
 	printer := liveOf(t, printerDraft, "p-1")
 	holds := func(live, waiting int) {
 		it.c.update(func(st *customStore) {
@@ -575,7 +665,7 @@ func TestIntegration_Full(t *testing.T) {
 		{0, 5, "Five requests of your agents wait already. Answer one on Home first."},
 		{20, 0, "This Mac has 20 custom resources already."},
 		{19, 4, "This Mac has 20 custom resources already."},
-		{15, 4, couldNot}, // not full: the dry run is what fails
+		{15, 4, "“Find a free slot”" + notWorking}, // not full: the dry run is what fails
 	} {
 		holds(c.live, c.waiting)
 		it.add(t, clickMaya)

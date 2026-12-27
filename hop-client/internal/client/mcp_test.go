@@ -22,7 +22,7 @@ const mcpScript = `{"answers": [],
   "custom": [
     {"when": "take your time", "sleep_seconds": 30},
     {"when": "take a moment", "sleep_seconds": 1},
-    {"when": "a broken call", "dry_args": {"wrong": true}},
+    {"when": "a broken call", "dry_no_call": true},
     {"when": "find the free times", "fields": {"slots": "10:00 to 10:30"}, "other_tools": ["create_event", "list_events"]}]}`
 
 // mcpTest is hop mcp on pipes, as Claude Code starts it.
@@ -295,13 +295,10 @@ func TestMCP_ProposeRefusedAndAccepted(t *testing.T) {
 	if text, isErr := m.propose(bad); !isErr || text != refusal(`the param "day" of find a free slot must be of type date, number or one_of. Free text is not taken: a value could carry instructions.`) {
 		t.Fatalf("refused: %v %s", isErr, text)
 	}
-	// A dry run whose call carried other arguments (DR5).
+	// A dry run that called nothing (DR4).
 	broken := strings.Replace(calendarDraft, `"prompt": "Find the free times`, `"prompt": "A broken call. Find the free times`, 1)
-	day := time.Now().AddDate(0, 0, 1).Format(time.DateOnly)
-	filled, _ := fill(draftOf(t, calendarDraft).Actions[0], map[string]string{"day": day, "length": "15"})
-	if text, isErr := m.propose(broken); !isErr || text != refusal(`the dry run of find a free slot called suggest_time with other arguments than the ones your template gives. hop filled them with day = `+
-		day+` and length = 15 as `+string(filled)+` and the call carried {"wrong":true}.`) {
-		t.Fatalf("DR5: %v %s", isErr, text)
+	if text, isErr := m.propose(broken); !isErr || text != refusal(`the dry run of find a free slot made no call of suggest_time. Check that its prompt and arguments fit the tool.`) {
+		t.Fatalf("DR4: %v %s", isErr, text)
 	}
 	if m.posts() != 0 || len(m.store().Resources) != 0 {
 		t.Fatal("a refused draft was kept or sent")

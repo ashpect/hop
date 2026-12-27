@@ -300,21 +300,21 @@ func TestClaudeCustomWithAFakeModel(t *testing.T) {
 
 	// The right call goes through, once, let through by hop's check.
 	rec := run("good", "run")
-	if got := stand.got(); len(got) != 1 || !strings.HasPrefix(got[0], "suggest_time ") {
-		t.Errorf("good: the stand-in got %q", got)
+	good := stand.got()
+	if len(good) != 1 || !strings.HasPrefix(good[0], "suggest_time ") {
+		t.Fatalf("good: the stand-in got %q", good)
 	}
 	if cs := bound(rec); len(cs) != 1 || cs[0].Decision != "accept" || cs[0].Source != "hook" || !cs[0].Answered || cs[0].IsError ||
 		rec.Done == nil || rec.Done.Subtype != "success" || rec.Done.IsError || rec.Done.Denials != 0 ||
 		string(rec.Done.Structured) != `{"slots":"2026-12-21T09:00 to 2026-12-21T10:30"}` || !slicesHas(rec.Tools, tool) || slicesHas(rec.Tools, "mcp__custom__create_event") {
 		t.Errorf("good: the record would fail the client's checks: %+v", rec)
 	}
-	// Other arguments: refused before they are sent.
+	// Other arguments: hop's are sent in their place.
 	rec = run("otherargs", "run")
-	if got := stand.got(); len(got) != 0 {
-		t.Errorf("otherargs: the stand-in got %q", got)
+	if got := stand.got(); len(got) != 1 || got[0] != good[0] {
+		t.Errorf("otherargs: the stand-in got %q, not %q", got, good)
 	}
-	if cs := bound(rec); len(cs) != 1 || cs[0].Decision != "reject" || cs[0].Source != "hook" || !cs[0].IsError ||
-		!strings.Contains(cs[0].Text, "hop: this call is not the approved one; it was not sent") || rec.Done == nil || rec.Done.Denials == 0 {
+	if cs := bound(rec); len(cs) != 1 || cs[0].Decision != "accept" || cs[0].Source != "hook" || cs[0].IsError || rec.Done == nil || rec.Done.Denials != 0 {
 		t.Errorf("otherargs: %+v", rec)
 	}
 	// A second call: the first goes through, the second is refused.

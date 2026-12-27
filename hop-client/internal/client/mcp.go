@@ -426,11 +426,76 @@ type taken struct {
 	confirmed bool   // the server said that it has it
 }
 
+// sampleQuestion is what an action that takes a question is tried with.
+const sampleQuestion = "What is this about?"
+
+// atOnce does n runs, four at a time: each is a Claude Code of its own.
+func atOnce(n int, do func(i int)) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 4)
+	for i := range n {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			do(i)
+		})
+	}
+	wg.Wait()
+}
+
+// dryRun is what the dry run of one action gave.
+type dryRun struct {
+	tool    string   // the tool's full name in the run
+	others  []string // the server's other tools
+	problem string   // why it did not pass
+	stopped bool     // no call of it was sent
+}
+
+// tryAction is the dry run of one action with sample values.
+func tryAction(ctx context.Context, sc agent.Scoped, server wire.ProposalServer, deny []string, a DraftAction) dryRun {
+	r := dryRun{tool: a.Tool, stopped: true}
+	if server.Kind == "url" {
+		r.tool = "mcp__custom__" + a.Tool
+	}
+	bd := boundOf(server, r.tool)
+	sample, err := fill(a, samples(a.Params, now()))
+	if err != nil {
+		r.problem = fmt.Sprintf("the arguments of %s could not be filled.", a.Name)
+		return r
+	}
+	fields, question := a.Fields, ""
+	if a.Question {
+		fields, question = answerField, sampleQuestion
+	}
+	b, err := box.New("")
+	if err != nil {
+		r.problem = "this Mac could not make a box for the dry run."
+		return r
+	}
+	defer b.Remove()
+	ctx, cancel := context.WithTimeout(ctx, dryLimit)
+	defer cancel()
+	rec, err := sc.Custom(ctx, agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "dry", Server: runServer(server), Deny: deny,
+		Tool: r.tool, Arguments: sample, Prompt: a.Prompt, Action: a.Name, Fields: fields, Question: question,
+		Init: func(rec agent.Record) bool { return initDry(rec, bd, a.Name) == "" }})
+	r.others, r.problem = checkDry(rec, bd, a)
+	if err != nil {
+		r.problem = fmt.Sprintf("the dry run of %s did not end: %s.", a.Name, lineOf(ctx, err))
+	}
+	r.stopped = stopped(rec, bd)
+	return r
+}
+
+// triedError is why the dry run of an action did not pass.
+type triedError struct{ action, reason string }
+
+func (e triedError) Error() string { return e.reason }
+
 // takeDraft checks a draft, tries each action on this Mac, keeps the draft
 // and sends it to the server (contract 3.6), for hop mcp and for an
 // integration. on is what the owner picked, nil when nobody has yet: an action
-// not picked that cannot be tried is left out. Its error is a refusedError, the
-// reason in a sentence, or ctx's when it was cancelled: nothing is kept then.
+// not picked that cannot be tried is left out. Its error is a refusedError or a
+// triedError, the reason in a sentence, or ctx's when it was cancelled: nothing is kept then.
 func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []string) (taken, error) {
 	refuse := func(reason string) (taken, error) {
 		if ctx.Err() != nil {
@@ -496,55 +561,26 @@ func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []s
 		}
 	}
 
-	// The dry run of each action, one after another.
+	// The dry run of each action, a few at a time, and then what each gave, in order.
 	def := Live{Draft: d, Server: server}
+	runs := make([]dryRun, len(d.Actions))
+	atOnce(len(runs), func(i int) { runs[i] = tryAction(ctx, sc, server, deny, d.Actions[i]) })
+	if ctx.Err() != nil {
+		return taken{}, ctx.Err()
+	}
 	var tried []DraftAction
-	for _, a := range d.Actions {
-		full := a.Tool
-		if d.Server.Kind == "url" {
-			full = "mcp__custom__" + a.Tool
+	for i, a := range d.Actions {
+		r := runs[i]
+		if r.problem != "" && (on == nil || slices.Contains(on, a.Name) || !r.stopped) {
+			return taken{}, triedError{a.Name, r.problem}
 		}
-		bd := boundOf(server, full)
-		values := samples(a.Params, now())
-		var said []string
-		for _, p := range a.Params {
-			said = append(said, p.Name+" = "+values[p.Name])
-		}
-		sample, err := fill(a, values)
-		if err != nil {
-			return refuse(fmt.Sprintf("the arguments of %s could not be filled.", a.Name))
-		}
-		fields, question := a.Fields, ""
-		if a.Question {
-			fields, question = answerField, "What is this about?"
-		}
-		b, err := box.New("")
-		if err != nil {
-			return refuse("this Mac could not make a box for the dry run.")
-		}
-		runCtx, cancel := context.WithTimeout(ctx, dryLimit)
-		rec, err := sc.Custom(runCtx, agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "dry", Server: runServer(server), Deny: deny,
-			Tool: full, Arguments: sample, Prompt: a.Prompt, Action: a.Name, Fields: fields, Question: question,
-			Init: func(rec agent.Record) bool { return initDry(rec, bd, a.Name) == "" }})
-		cancel()
-		b.Remove()
-		if ctx.Err() != nil {
-			return taken{}, ctx.Err()
-		}
-		others, problem := checkDry(rec, bd, a, sample, said)
-		if err != nil {
-			problem = fmt.Sprintf("the dry run of %s did not end: %s.", a.Name, lineOf(runCtx, err))
-		}
-		if problem != "" && (on == nil || slices.Contains(on, a.Name) || !stopped(rec, bd)) {
-			return refuse(problem)
-		}
-		if problem != "" { // it would be added switched off: it does not hold up the picked ones
-			why, _, _ := strings.Cut(problem, ". ") // what follows can hold the call's arguments
+		if r.problem != "" { // it would be added switched off: it does not hold up the picked ones
+			why, _, _ := strings.Cut(r.problem, ". ") // what follows can hold the call's arguments
 			slog.Warn("an action that was not picked is left out", "name", d.Name, "why", why)
 			continue
 		}
 		tried = append(tried, a)
-		def.Actions = append(def.Actions, LiveAction{Name: a.Name, Tool: full, OtherTools: others, Answer: a.answer})
+		def.Actions = append(def.Actions, LiveAction{Name: a.Name, Tool: r.tool, OtherTools: r.others, Answer: a.answer})
 	}
 	d.Actions, def.Draft.Actions = tried, tried
 

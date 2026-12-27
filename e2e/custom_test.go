@@ -227,15 +227,13 @@ func (s *customScenario) refusedDraft(t *testing.T) {
 	equal(t, "isError", isError, true)
 	equal(t, "a free text param", text, `hop did not take this draft: the param "query" of find a free slot must be of type date, number or one_of. Free text is not taken: a value could carry instructions. Fix it and call hop_propose_resource again.`)
 
-	// The dry run: the fake agent's call carries other arguments than the template gives.
+	// The dry run: the fake agent calls nothing.
 	text, isError = s.m.tool("hop_propose_resource", map[string]any{"name": "Broken calendar", "server": map[string]any{"kind": "connector"},
 		"actions": []any{map[string]any{"name": "find a free slot", "prompt": brokenCall, "changes": false, "tool": suggestTool,
 			"params": []any{map[string]any{"name": "day", "type": "date"}}, "arguments": map[string]any{"startTime": "{day}T00:00:00"},
 			"fields": []any{map[string]any{"name": "slots", "about": slotsAbout}}}}})
-	tomorrow := time.Now().AddDate(0, 0, 1).Format(time.DateOnly)
 	equal(t, "isError", isError, true)
-	equal(t, "a call with other arguments", text, `hop did not take this draft: the dry run of find a free slot called suggest_time with other arguments than the ones your template gives. hop filled them with day = `+
-		tomorrow+` as {"startTime":"`+tomorrow+`T00:00:00"} and the call carried {"wrong":true}. Fix it and call hop_propose_resource again.`)
+	equal(t, "a dry run with no call", text, "hop did not take this draft: the dry run of find a free slot made no call of suggest_time. Check that its prompt and arguments fit the tool. Fix it and call hop_propose_resource again.")
 	equal(t, "Maya's agents' requests", len(s.w.proposals("maya")), 0)
 	equal(t, "the MacBook's custom resources", len(s.deviceResources(t)), 0)
 }

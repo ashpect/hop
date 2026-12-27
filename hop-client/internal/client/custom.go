@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -592,24 +591,6 @@ func fillValue(v any, values map[string]string) (any, error) {
 		return b.String(), nil
 	}
 	return v, nil
-}
-
-// sameJSON is the equality of two JSON values: numbers as float64, key
-// order aside.
-func sameJSON(a, b json.RawMessage) bool {
-	var x, y any
-	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
-}
-
-// sortedJSON is a JSON value as json.Marshal writes it once decoded: keys
-// sorted, compact. A value that is not JSON is given as it is.
-func sortedJSON(raw json.RawMessage) string {
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
-		return string(raw)
-	}
-	data, _ := json.Marshal(v)
-	return string(data)
 }
 
 // fillDefaults writes each limit's default into the draft (contract 2.5), so

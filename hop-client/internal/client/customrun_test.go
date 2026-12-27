@@ -249,7 +249,7 @@ func TestCustomRun_Question(t *testing.T) {
 func TestCustomRun_ListsConnectorsFirst(t *testing.T) {
 	cs := newCustomSetup(t, `{"answers": [], "connectors": [{"name": "claude.ai Google Calendar", "status": "needs-auth"}, {"name": "claude.ai Gmail", "status": "connected"}]}`)
 	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-cal", cs.cal, "find a free slot", true, map[string]string{"day": tomorrow(), "length": "30"}))
-	if res.Outcome != "failed" || res.Reason != "run_failed" || res.Detail != "The run did not connect to Google Calendar." || cs.spy.runs != 0 || cs.spy.listings != 1 {
+	if res.Outcome != "failed" || res.Reason != "run_failed" || res.Detail != "Google Calendar needs to be connected at claude.ai." || cs.spy.runs != 0 || cs.spy.listings != 1 {
 		t.Fatalf("got %+v, %d runs", res, cs.spy.runs)
 	}
 }
@@ -283,9 +283,8 @@ func goodRecord() agent.Record {
 
 func TestCheckRun_EachMiss(t *testing.T) {
 	b := boundOf(wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}, "mcp__claude_ai_Google_Calendar__suggest_time")
-	filled := json.RawMessage(`{"a":"x","d":30}`)
 	stated := []wire.Field{{Name: "slots", About: "times"}, {Name: "note", About: "a note"}}
-	if fields, problem := checkRun(goodRecord(), b, filled, stated, maxField); problem != "" || fields["slots"] != "10:00 to 10:30" || fields["note"] != "none" {
+	if fields, problem := checkRun(goodRecord(), b, stated, maxField); problem != "" || fields["slots"] != "10:00 to 10:30" || fields["note"] != "none" {
 		t.Fatalf("a good run: %v %s", fields, problem)
 	}
 	bound := "mcp__claude_ai_Google_Calendar__suggest_time"
@@ -308,11 +307,17 @@ func TestCheckRun_EachMiss(t *testing.T) {
 			r.Calls = append(r.Calls, agent.Call{Tool: "mcp__claude_ai_Google_Calendar__create_event"})
 		}, "The run called another tool: mcp__claude_ai_Google_Calendar__create_event."},
 		{"R6 none", func(r *agent.Record) { r.Calls = r.Calls[1:] }, "The run did not call suggest_time."},
+		{"R9 an error, tried again", func(r *agent.Record) {
+			r.Calls[0].IsError = true
+			r.Calls = append(r.Calls, agent.Call{Tool: r.Calls[0].Tool, Answered: true, IsError: true, Decision: "reject", Source: "hook"})
+		}, "suggest_time gave back an error."},
 		{"R6 twice", func(r *agent.Record) { r.Calls = append(r.Calls, r.Calls[0]) }, "The run called suggest_time 2 times."},
-		{"R7", func(r *agent.Record) { r.Calls[0].Input = json.RawMessage(`{"a":"x","d":"30"}`) }, "The run called suggest_time with other arguments than hop gave."},
 		{"R8 config", func(r *agent.Record) { r.Calls[0].Source = "config" }, "The call of suggest_time was not let through by hop’s check."},
 		{"R8 reject", func(r *agent.Record) { r.Calls[0].Decision = "reject" }, "The call of suggest_time was not let through by hop’s check."},
 		{"R9 error", func(r *agent.Record) { r.Calls[0].IsError = true }, "suggest_time gave back an error."},
+		{"R9 nobody signed in", func(r *agent.Record) {
+			r.Calls[0].IsError, r.Calls[0].Text = true, `MCP server "claude.ai Google Calendar" needs to be connected in claude.ai (run /mcp to connect it)`
+		}, "Google Calendar needs to be connected at claude.ai."},
 		{"R9 no answer", func(r *agent.Record) { r.Calls[0].Answered = false }, "suggest_time gave back an error."},
 		{"R9 big", func(r *agent.Record) { r.Calls[0].Text = strings.Repeat("é", 50001) }, "suggest_time gave back more than the run can read."},
 		{"R9 saved", func(r *agent.Record) {
@@ -355,7 +360,7 @@ func TestCheckRun_EachMiss(t *testing.T) {
 		if c.name == "R15 all" {
 			fields = []wire.Field{{Name: "a"}, {Name: "b"}, {Name: "c"}}
 		}
-		if _, got := checkRun(rec, b, filled, fields, maxField); got != c.want {
+		if _, got := checkRun(rec, b, fields, maxField); got != c.want {
 			t.Errorf("%s: got %q\nwant %q", c.name, got, c.want)
 		}
 	}
@@ -385,9 +390,8 @@ func TestCheckDry_EachMiss(t *testing.T) {
 	a := d.Actions[0]
 	values := map[string]string{"day": "2026-12-21", "length": "15"}
 	sample, _ := fill(a, values)
-	said := []string{"day = 2026-12-21", "length = 15"}
 	b := boundOf(wire.ProposalServer{Kind: "connector", Name: "claude.ai Google Calendar"}, a.Tool)
-	others, problem := checkDry(dryRecord(string(sample)), b, a, sample, said)
+	others, problem := checkDry(dryRecord(string(sample)), b, a)
 	if problem != "" || len(others) != 1 || others[0] != "mcp__claude_ai_Google_Calendar__create_event" {
 		t.Fatalf("a good dry run: %v %s", others, problem)
 	}
@@ -402,9 +406,6 @@ func TestCheckDry_EachMiss(t *testing.T) {
 		{"DR10", func(r *agent.Record) { r.Tools = append(r.Tools, "Bash") },
 			"the dry run of find a free slot had a tool that is not of Google Calendar: Bash. hop cannot run it this way."},
 		{"DR4", func(r *agent.Record) { r.Calls = nil }, "the dry run of find a free slot made no call of suggest_time. Check that its prompt and arguments fit the tool."},
-		{"DR5", func(r *agent.Record) { r.Calls[0].Input = json.RawMessage(`{"wrong": true}`) },
-			`the dry run of find a free slot called suggest_time with other arguments than the ones your template gives. hop filled them with day = 2026-12-21 and length = 15 as ` +
-				string(sample) + ` and the call carried {"wrong":true}.`},
 		{"DR6", func(r *agent.Record) {
 			r.Calls = append(r.Calls, agent.Call{Tool: "mcp__claude_ai_Google_Calendar__create_event", Answered: true, IsError: true, Decision: "reject", Source: "hook"})
 		}, "the dry run of find a free slot tried another tool: mcp__claude_ai_Google_Calendar__create_event."},
@@ -419,18 +420,8 @@ func TestCheckDry_EachMiss(t *testing.T) {
 	for _, c := range cases {
 		rec := dryRecord(string(sample))
 		c.change(&rec)
-		if _, got := checkDry(rec, b, a, sample, said); got != c.want {
+		if _, got := checkDry(rec, b, a); got != c.want {
 			t.Errorf("%s: got %q\nwant %q", c.name, got, c.want)
 		}
-	}
-	// With no params, the values part is left out.
-	p := draftOf(t, printerDraft).Actions[0]
-	p.Params, p.Arguments = []DraftParam{}, json.RawMessage(`{"tray": 1}`)
-	ps, _ := fill(p, nil)
-	pb := boundOf(wire.ProposalServer{Kind: "url", URL: "https://printer.example.com/mcp"}, "mcp__custom__paper_status")
-	rec := agent.Record{Started: true, Servers: []agent.ServerState{{Name: "custom", Status: "connected"}}, Tools: []string{"mcp__custom__paper_status"},
-		Calls: []agent.Call{{Tool: "mcp__custom__paper_status", Input: json.RawMessage(`{"tray": 2}`)}}}
-	if _, got := checkDry(rec, pb, p, ps, nil); got != `the dry run of count pages left called paper_status with other arguments than the ones your template gives. hop filled them as {"tray":1} and the call carried {"tray":2}.` {
-		t.Errorf("no params: %q", got)
 	}
 }

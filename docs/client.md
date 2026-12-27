@@ -189,7 +189,7 @@ When `hop-device` is taken by an entry the owner made, it takes `hop-device-2` u
 
 1. checks its form, with the server's own rules among them, and this Mac (signed in; Claude Code connected and found);
 2. asks the server how its waiting drafts were answered, and checks the names in the store;
-3. for a claude.ai connector, lists Claude Code's connectors (no model call); then for each action runs a dry run: the scoped run with sample values, whose call hop's check refuses before it is sent. It checks from the record that the server connected, the tool is there, and the call carried exactly the template filled with the sample values. Each dry run gets a box in the system's temp folder, removed after it, and 90 seconds;
+3. for a claude.ai connector, lists Claude Code's connectors (no model call); then for each action, four at a time, runs a dry run: the scoped run with sample values, whose call hop's check refuses before it is sent. It checks from the record that the server connected, the tool is there, and the run called it and nothing else. Each dry run gets a box in the system's temp folder, removed after it, and 90 seconds;
 4. keeps the draft in the store, waiting, with a new proposal id, and sends a copy to the server (`POST /api/v1/client/proposals`). A refusal of the server takes it back; no answer keeps it, and it is dropped 2 minutes later when the server never got it. A draft that took the place of a waiting one keeps that one until the server answers about the new one: if the server never got the new one, the old one waits again, and if the owner approved the old one, it is made live.
 
 Its answer to Claude Code is one plain reason it can fix (`hop did not take this draft: ... Fix it and call hop_propose_resource again.`), or that the owner sees it on Home. `hop_device_resources` lists this Mac's custom resources with their drafts, so a later Claude Code session can send a change (`replaces`). A change waits beside the live one, which keeps running as it is; on Approve the new one takes its place, whole, and every action that keeps its name keeps its switch and grants; on Deny nothing changes.
@@ -225,11 +225,12 @@ hop's own actions:
 
 **The click.** `POST /local/v1/integrations/add` answers at once, and the rest goes on without the page:
 
-1. the draft goes the way of `hop_propose_resource` (steps 1 to 4 above): the same checks, one listing run, a dry run of each action with its call stopped, the store, the copy to the server;
-2. the client gives the owner's yes to that one proposal, with the picks (`POST /api/v1/proposals/decide`, with the device credential). Only a card's draft, by a click at the door, is ever approved this way: `hop mcp` never approves;
-3. the approved draft is made live and registered at once. Nobody holds anything until the owner allows it.
+1. one or more real calls, as a request would make them, whose result is thrown away. Claude Code can list an app as connected that nobody signed in to at claude.ai, and a dry run stops before the call, so only a call tells. For hop's own two it is one small call: the free times of tomorrow on the address the owner gave, or an event search on a day in 2000 with no address; a file search that finds nothing, or the name and dates of the file whose link they gave. For another app it is each picked action that changes nothing: a model wrote those calls. Not when the tool's name does not start with a word that reads (`slack_read_channel` does), or when a word that changes something, or a `true`, is in the name or in a value of the call: a draft's "changes nothing" is only a model's word. An app that is not signed in, an address or link the app does not have, and an action the app answers with an error are said on the card, and nothing is added;
+2. the draft goes the way of `hop_propose_resource` (steps 1 to 4 above): the same checks, one listing run, a dry run of each action with its call stopped, the store, the copy to the server;
+3. the client gives the owner's yes to that one proposal, with the picks (`POST /api/v1/proposals/decide`, with the device credential). Only a card's draft, by a click at the door, is ever approved this way: `hop mcp` never approves;
+4. the approved draft is made live and registered at once. Nobody holds anything until the owner allows it.
 
-It takes about 10 seconds an action (measured with the real connectors: 17 to 35 seconds for a card). When a check or the dry run of a picked action fails, a call was not stopped, or the server refuses, nothing is kept, the owner is told in one sentence, and the reason is in the log (its first sentence only: what follows can hold the call's arguments). When the server answers neither the draft nor the yes, the owner is told to try again, and the draft goes as any unconfirmed one does (step 4 above). When only the yes does not reach it, the proposal waits on Home as any other. A sign out, a Change server, a move of the hop folder or a quit during the dry runs ends it, and nothing is kept.
+It takes 14 to 28 seconds (measured with the real connectors). When a check or the dry run of a picked action fails, a call was not stopped, or the server refuses, nothing is kept, the owner is told in one sentence, and the reason is in the log (its first sentence only: what follows can hold the call's arguments). When the server answers neither the draft nor the yes, the owner is told to try again, and the draft goes as any unconfirmed one does (step 4 above). When only the yes does not reach it, the proposal waits on Home as any other. A sign out, a Change server, a move of the hop folder or a quit during the dry runs ends it, and nothing is kept.
 
 **Which Google account.** `suggest_time` wants the owner's address, and the calendar connector does not say which one is its own. hop offers the address Claude Code is signed in with (`claude auth status`), which is most often the same. The card shows it, the owner can type another, and the click names the one they saw. Google leaves out a calendar it cannot read and still gives times, as if the person were free all day, so the client fails every run whose result names somebody it left out. What hop cannot see is another person's calendar the connector can read: then the free times are that calendar's. `read event titles` names no address: it reads the connector's own main calendar.
 
@@ -287,13 +288,13 @@ The working folder is the box. The environment is built from nothing: `HOME`, `U
 | A run can | Only |
 |---|---|
 | Read | The box, its temp folder, the system, the CLI's own folder, `~/.claude` (but not `~/.claude/projects` or `~/.claude/history.jsonl`), `~/.claude.json`, the login keychain |
-| Write | The box, its temp folder, the login keychain (where the CLI renews its sign in), `/dev/null`, `/dev/tty`. Nothing in `~/.claude` or `~/.claude.json` |
+| Write | The box, its temp folder, the login keychain (where the CLI renews its sign in), the locks it takes for that (`~/.claude/.oauth_refresh.lock`, `~/.claude/.storage-write.lock`, `~/.claude.lock`), `/dev/null`, `/dev/tty`. Nothing else in `~/.claude` or `~/.claude.json` |
 | Start | Programs in the CLI's own folder, and `/usr/bin/security`. No shell |
 | Reach | Port 443, and the port of `ANTHROPIC_BASE_URL` when it is set |
 
 Still open to a run that could run a command: the rest of `~/.claude` and `~/.claude.json` (the owner's MCP settings, which can carry keys), the login keychain through `/usr/bin/security`, the system's services, and the network on port 443. `proposed-note-edits.md` has this as GC2 and GC3. Claude Code installed with npm starts `node` from outside its own folder, which the sandbox does not allow: it needs `HOP_SANDBOX=off`.
 
-`hop run` is meant to run unattended, and an interactive Claude Code sign in ends after a while. For runs that keep working, make a token with `claude setup-token` and start `hop run` with `CLAUDE_CODE_OAUTH_TOKEN` set.
+A run renews Claude Code's sign in when it ran out, every few hours, as Claude Code itself does. A sign in that ended for good (a sign out, a changed password) needs the owner. For a `hop run` that must never wait for that, make a token with `claude setup-token` and start `hop run` with `CLAUDE_CODE_OAUTH_TOKEN` set.
 
 ## The local door
 

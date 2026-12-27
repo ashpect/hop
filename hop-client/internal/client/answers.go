@@ -211,7 +211,12 @@ func addedEvent(result string) (string, error) {
 	if err != nil {
 		return "Added.", nil
 	}
+	// Google gives a new event's times in UTC, and names the calendar's zone beside them.
+	if named, err := time.LoadLocation(e.Start.TimeZone); err == nil && e.Start.TimeZone != "" {
+		from = from.In(named)
+	}
 	zone := fixed(from)
+	e.Start.DateTime = from.Format(time.RFC3339) // its own day is the calendar's too
 	when, err := span(e.Start, e.End, zone)
 	if err != nil {
 		return "Added.", nil

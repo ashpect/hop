@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -252,6 +253,13 @@ func TestDraft_Question(t *testing.T) {
 	if got, ok := c.Live(".custom-1"); !ok || !got.Draft.Actions[0].Question || checkForm(&got.Draft) != "" {
 		t.Fatalf("%+v", got)
 	}
+}
+
+// sameJSON is the equality of two JSON values: numbers as float64, key
+// order aside.
+func sameJSON(a, b json.RawMessage) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
 
 func TestTemplate_FillsTheCalendarExample(t *testing.T) {

@@ -51,6 +51,10 @@ type integration struct {
 	by        string     // who wrote its actions: hop, or claude for the owner's Claude Code
 	field     ownerField // what {owner} in its arguments stands for
 	draft     Draft      // named as the app; no actions when nothing is ready
+	// hop's own only: small calls. The last one with what it needs is made for
+	// real at the click (works).
+	tries []DraftAction
+	wrong string // said when that does not work with the owner's value
 }
 
 // ownerField is how a card asks for the one value only the owner knows.
@@ -95,6 +99,12 @@ func integrationsOf(account string) []integration {
 	return []integration{
 		{id: "google-calendar", connector: "claude.ai Google Calendar", by: "hop",
 			field: ownerField{Label: "Your calendar", Hint: "you@gmail.com", Missing: "Type the Google address of your calendar first.", Value: account},
+			wrong: "Google Calendar could not read the calendar with that address. Check the address, then try again.",
+			tries: []DraftAction{
+				{Tool: calendar + "list_events", Arguments: json.RawMessage(`{"startTime": "2000-01-01T00:00:00", "endTime": "2000-01-02T00:00:00", "pageSize": 1}`)},
+				{Tool: calendar + "suggest_time", Params: []DraftParam{day},
+					Arguments: json.RawMessage(`{"attendeeEmails": ["{owner}"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": 60, "preferences": {"pageSize": 1}}`)},
+			},
 			draft: Draft{Name: "Google Calendar", Server: DraftServer{Kind: "connector"}, Actions: []DraftAction{
 				{
 					Name: "find a free slot",
@@ -137,6 +147,11 @@ func integrationsOf(account string) []integration {
 			}}},
 		{id: "google-drive", connector: "claude.ai Google Drive", by: "hop",
 			field: ownerField{Label: "Link of the file", Hint: "Paste it here", Missing: "Paste the link of the file first."},
+			wrong: "Google Drive could not open the file under that link. Check the link, then try again.",
+			tries: []DraftAction{
+				{Tool: drive + "search_files", Arguments: json.RawMessage(`{"query": "title = 'a name no file has: hop'", "pageSize": 1, "excludeContentSnippets": true}`)},
+				{Tool: drive + "get_file_metadata", Arguments: json.RawMessage(`{"fileId": "{owner}", "excludeContentSnippets": true}`)},
+			},
 			draft: Draft{Name: "Google Drive", Server: DraftServer{Kind: "connector"}, Actions: []DraftAction{
 				{
 					Name: "list recent files",
@@ -331,9 +346,10 @@ func (d *Door) connectors(ctx context.Context, any bool) (connectorLook, error) 
 		return connectorLook{}, err
 	}
 	defer b.Remove()
-	ctx, cancel := context.WithTimeout(ctx, dryLimit)
+	// A page that goes away does not cut it short: it may be renewing Claude Code's sign in.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dryLimit)
 	defer cancel()
-	if work != nil { // a quit ends the look too
+	if work != nil { // a quit does
 		defer context.AfterFunc(work, cancel)()
 	}
 	states, err := sc.Servers(ctx, b.Dir, b.Tmp)
@@ -344,7 +360,7 @@ func (d *Door) connectors(ctx context.Context, any bool) (connectorLook, error) 
 	if l.account, err = sc.Account(ctx, b.Tmp); err != nil || !accountRule.MatchString(l.account) {
 		l.account = "" // the owner types it
 	}
-	if errors.Is(ctx.Err(), context.Canceled) { // the page went away: a look cut short is not kept
+	if errors.Is(ctx.Err(), context.Canceled) { // a look cut short is not kept
 		return connectorLook{}, ctx.Err()
 	}
 	d.mu.Lock()
@@ -473,6 +489,9 @@ func (d *Door) integrations(ctx context.Context) ([]localIntegration, int, error
 		l := in.stands(clicks[in.id], suggests[in.id], st, seen.connected(in.connector))
 		if e := in.entry(st); l.State == "added" && w != nil {
 			l.ResourceID = w.ID(e.Key)
+		}
+		if l.State == "added" && l.Problem == "" && unconnected(seen.servers, in.connector) {
+			l.Problem = needsConnecting(l.Name) // each request fails until then
 		}
 		list = append(list, l)
 	}
@@ -690,6 +709,9 @@ func (d *Door) setUp(ctx context.Context, s Settings, sc agent.Scoped, deviceID 
 	if err := full(st, name, draft.Replaces); err != nil {
 		return err
 	}
+	if err := in.works(ctx, sc, *click); err != nil {
+		return err
+	}
 	t, err := takeDraft(ctx, s, sc, draft, on)
 	if err != nil {
 		// The reason is written for an agent, and what follows its first
@@ -701,7 +723,11 @@ func (d *Door) setUp(ctx context.Context, s Settings, sc agent.Scoped, deviceID 
 				return err
 			}
 		}
-		return errors.New("hop could not set up " + name + ". Check that it is connected in Claude Code, then try again.")
+		var bad triedError
+		if errors.As(err, &bad) && slices.Contains(on, bad.action) { // on a change nothing can be left out
+			return errors.New(quoted(bad.action) + notWorking)
+		}
+		return couldNotSetUp(name)
 	}
 	call, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -717,6 +743,135 @@ func (d *Door) setUp(ctx context.Context, s Settings, sc agent.Scoped, deviceID 
 	d.lookNow(ctx) // and registered when the app hears that it is added
 	return nil
 }
+
+func couldNotSetUp(name string) error {
+	return errors.New("hop could not set up " + name + ". Check that it is connected in Claude Code, then try again.")
+}
+
+// works makes a real call or two before anything is added, as a request would,
+// and throws away what comes back. Claude Code can list an app as connected that
+// nobody signed in to at claude.ai, and a dry run stops before the call: only
+// a call tells, and also whether the owner's address or link is one the app
+// has. For hop's own apps it is one of in.tries. For the others it is each
+// picked action that changes nothing: a model wrote those calls.
+func (in integration) works(ctx context.Context, sc agent.Scoped, click adding) error {
+	picked := slices.DeleteFunc(slices.Clone(in.draft.Actions), func(a DraftAction) bool { return !slices.Contains(click.on, a.Name) })
+	value := "" // one that no picked action takes is nobody's problem
+	if slices.ContainsFunc(picked, asks) {
+		value, _ = in.valueOf(click.value)
+	}
+	tries := slices.DeleteFunc(picked, func(a DraftAction) bool { return a.Changes || !reads(a) })
+	if in.by == "hop" {
+		tries = nil
+		for _, a := range in.tries {
+			if value != "" || !asks(a) {
+				a.Name, a.Prompt, a.Fields = "try", "Answer with the word done.", []wire.Field{{Name: "done", About: "only the word done"}}
+				tries = []DraftAction{a}
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, dryLimit)
+	defer cancel()
+	problems := make([]error, len(tries))
+	atOnce(len(tries), func(i int) { problems[i] = in.try(ctx, sc, tries[i], value) })
+	for _, err := range problems {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// try is one of those calls, with sample values. It gives a problem only when the app
+// itself said no: the dry runs judge the rest.
+func (in integration) try(ctx context.Context, sc agent.Scoped, a DraftAction, value string) error {
+	valued := asks(a)
+	a.Arguments = putOwner(a.Arguments, value)
+	live := Live{Server: wire.ProposalServer{Kind: "connector", Name: in.connector}}
+	sent := wire.Inputs{Params: samples(a.Params, now())}
+	if a.Question {
+		sent.Question = sampleQuestion
+	}
+	res, err := (&Runner{Scoped: sc}).handleCustom(ctx, live, a, LiveAction{Name: a.Name, Tool: a.Tool}, sent)
+	b := boundOf(live.Server, a.Tool)
+	switch {
+	case err == nil && res.Outcome == "ran":
+		return nil
+	case err == nil && res.Detail == needsConnecting(b.label):
+		return errors.New(res.Detail + " Connect it there, then add it again.")
+	case err != nil || !slices.Contains([]string{gaveError, leftOne, gaveTooMuch}, strings.TrimPrefix(res.Detail, b.short)):
+		slog.Warn("an app could not be tried", "name", in.draft.Name, "why", res.Detail, "err", err)
+		return nil
+	case in.by != "hop" && valued:
+		return errors.New(quoted(a.Name) + " did not work when hop tried it. Check what you pasted, or leave it out.")
+	case in.by != "hop":
+		return errors.New(quoted(a.Name) + notWorking)
+	case valued:
+		return errors.New(in.wrong)
+	}
+	return couldNotSetUp(in.draft.Name)
+}
+
+const notWorking = " did not work when hop tried it. Try again, or leave it out."
+
+// quoted is an action's name in a sentence for the owner: “Find a free slot”.
+func quoted(action string) string {
+	first := cutRunes(action, 1)
+	return "“" + strings.ToUpper(first) + action[len(first):] + "”"
+}
+
+// reads says whether an action only reads, by its tool's own name and the
+// values of its call. What a draft says of an action is a model's word: that is
+// not enough to make a call nobody asked for. So the name starts with a word that reads
+// (after the app's own: slack_read_channel), and nothing in it or in a value
+// says otherwise: get_or_create, {"action": "delete"}, {"confirm": true}.
+func reads(a DraftAction) bool {
+	app, short, _ := splitTool(a.Tool)
+	split := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
+	}
+	words := split(short)
+	for own := split(app); len(words) > 1 && slices.Contains(own, words[0]); {
+		words = words[1:]
+	}
+	if len(words) == 0 || !slices.Contains(strings.Fields("get list read search fetch find query view show count lookup describe"), words[0]) {
+		return false
+	}
+	args, err := decodeTemplate(a.Arguments)
+	if err != nil {
+		return false
+	}
+	var values func(v any)
+	values = func(v any) {
+		switch v := v.(type) {
+		case string:
+			words = append(words, split(v)...)
+		case bool:
+			if v {
+				words = append(words, "confirm")
+			}
+		case []any:
+			for _, x := range v {
+				values(x)
+			}
+		case map[string]any:
+			for _, x := range v {
+				values(x)
+			}
+		}
+	}
+	values(args)
+	for _, p := range a.Params { // a choice becomes a value
+		words = append(words, split(strings.Join(p.Choices, " "))...)
+	}
+	return !slices.ContainsFunc(words, func(w string) bool { return slices.Contains(changing, w) })
+}
+
+// changing are words of a call that may change something.
+var changing = strings.Fields(`accept add append apply approve archive assign book buy call cancel change clear close complete confirm copy create
+	decline delete disable drop edit enable execute forward import insert invite join leave mark merge move order patch pay post publish purchase put
+	remove rename replace reply reset resolve run save schedule send set share start stop submit subscribe toggle trash trigger unsubscribe update
+	upload write`)
 
 // full is why this Mac takes no resource named name, or no change of the one
 // named replaces, whatever its draft says. The error is for the owner.

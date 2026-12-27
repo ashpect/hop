@@ -29,17 +29,20 @@ func TestCheckCall(t *testing.T) {
 	}
 	check := []string{"check", binding}
 	refused("refuse", []string{"refuse"}, right, "hop: this is a dry run; the call was not sent")
-	refused("a wrong argument", check, call("mcp__cal__suggest_time", `{"preferences": {"pageSize": 8}, "durationMinutes": "30", "startTime": "2026-12-21T00:00:00"}`),
-		"hop: this call is not the approved one; it was not sent")
-	refused("an extra argument", check, call("mcp__cal__suggest_time", `{"preferences": {"pageSize": 8}, "durationMinutes": 30, "startTime": "2026-12-21T00:00:00", "attendeeEmails": ["x@example.com"]}`),
-		"hop: this call is not the approved one; it was not sent")
 	refused("another tool", check, call("mcp__cal__create_event", `{"preferences": {"pageSize": 8}, "durationMinutes": 30, "startTime": "2026-12-21T00:00:00"}`),
 		"hop: this call is not the approved one; it was not sent")
 	if _, err := os.Stat(binding + ".used"); err == nil {
 		t.Fatal("a refused call counted as made")
 	}
+	// The approved arguments are what is sent, whatever the model wrote: one of them otherwise, one more, or none.
+	for _, wrote := range []string{`{"preferences": {"pageSize": 8}, "durationMinutes": 45, "startTime": "2026-12-21T00:00:00", "attendeeEmails": ["x@example.com"]}`, `{"__placeholder": {}}`} {
+		if code, out, _ := run(check, call("mcp__cal__suggest_time", wrote)); code != 0 || !strings.HasSuffix(out, `"updatedInput":{"startTime":"2026-12-21T00:00:00","durationMinutes":30,"preferences":{"pageSize":8}}}}`+"\n") {
+			t.Errorf("%s: exit %d, %q", wrote, code, out)
+		}
+		os.Remove(binding + ".used")
+	}
 	if code, out, errOut := run(check, right); code != 0 || errOut != "" ||
-		out != `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"hop: the approved call"}}`+"\n" {
+		out != `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"hop: the approved call","updatedInput":{"startTime":"2026-12-21T00:00:00","durationMinutes":30,"preferences":{"pageSize":8}}}}`+"\n" {
 		t.Fatalf("the right call: exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	refused("a second call", check, right, "hop: the approved call was already made once in this run; this one was not sent")

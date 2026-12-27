@@ -41,6 +41,27 @@ func boundOf(s wire.ProposalServer, tool string) bound {
 	return b
 }
 
+func needsConnecting(app string) string { return app + " needs to be connected at claude.ai." }
+
+// unconnected says whether the owner is not signed in to a connector at claude.ai,
+// as far as Claude Code's list knows: it can lag, and then a call says it.
+func unconnected(states []agent.ServerState, connector string) bool {
+	others := false // with no connector at all, the list may not have been read
+	for _, s := range states {
+		if s.Name == connector {
+			return s.Status == "needs-auth"
+		}
+		others = others || strings.HasPrefix(s.Name, "claude.ai ")
+	}
+	return others
+}
+
+const (
+	gaveError   = " gave back an error."
+	gaveTooMuch = " gave back more than the run can read."
+	leftOne     = " could not read every calendar it was asked about."
+)
+
 // runServer is the run's server as the agent takes it.
 func runServer(s wire.ProposalServer) agent.Server {
 	if s.Kind == "url" {
@@ -149,6 +170,9 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 				deny = append(deny, s.Name)
 			}
 		}
+		if unconnected(states, live.Server.Name) {
+			return failed("run_failed", needsConnecting(bd.label)), nil
+		}
 		if !connected {
 			return failed("run_failed", "The run did not connect to "+bd.label+"."), nil
 		}
@@ -168,7 +192,7 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 	if err != nil {
 		return wire.Result{}, err
 	}
-	fields, problem := checkRun(rec, bd, filled, stated, most)
+	fields, problem := checkRun(rec, bd, stated, most)
 	if problem != "" {
 		return failed("run_failed", problem), nil
 	}
@@ -245,7 +269,7 @@ const maxField = 2000
 // checkRun is R1 to R15 on a real run's whole record; most is the longest
 // field, in characters. It gives the fields to send, or the sentence of the
 // first miss.
-func checkRun(rec agent.Record, b bound, filled json.RawMessage, stated []wire.Field, most int) (map[string]string, string) {
+func checkRun(rec agent.Record, b bound, stated []wire.Field, most int) (map[string]string, string) {
 	if problem := initRun(rec, b); problem != "" {
 		return nil, problem
 	}
@@ -258,25 +282,23 @@ func checkRun(rec agent.Record, b bound, filled json.RawMessage, stated []wire.F
 			calls = append(calls, c)
 		}
 	}
-	switch len(calls) {
-	case 0:
+	if len(calls) == 0 {
 		return nil, "The run did not call " + b.short + "."
-	case 1:
-	default:
-		return nil, fmt.Sprintf("The run called %s %d times.", b.short, len(calls))
 	}
 	c := calls[0]
 	switch {
-	case !sameJSON(c.Input, filled):
-		return nil, "The run called " + b.short + " with other arguments than hop gave."
 	case c.Decision != "accept" || c.Source != "hook":
 		return nil, "The call of " + b.short + " was not let through by hop’s check."
+	case c.IsError && strings.HasPrefix(c.Text, `MCP server "`+b.server+`" needs `) && b.server != "custom": // Claude Code's own words, not the tool's
+		return nil, needsConnecting(b.label)
 	case !c.Answered || c.IsError:
-		return nil, b.short + " gave back an error."
+		return nil, b.short + gaveError
 	case utf8.RuneCountInString(c.Text) > 50000 || slices.ContainsFunc(tooMuch, func(s string) bool { return strings.Contains(c.Text, s) }):
-		return nil, b.short + " gave back more than the run can read."
+		return nil, b.short + gaveTooMuch
 	case leftOut(c.Text):
-		return nil, b.short + " could not read every calendar it was asked about."
+		return nil, b.short + leftOne
+	case len(calls) > 1: // after what the app said: a model may try again what the app refused
+		return nil, fmt.Sprintf("The run called %s %d times.", b.short, len(calls))
 	case rec.Done == nil || rec.Done.Subtype != "success" || rec.Done.IsError:
 		return nil, "The run did not end with an answer."
 	case rec.Done.Denials > 0:
@@ -340,10 +362,9 @@ func initDry(rec agent.Record, b bound, action string) string {
 	return ""
 }
 
-// checkDry is DR2 to DR10 on a dry run's record. values are the sample
-// values in the order of the action's params, as "<p> = <v>". It gives the
-// server's other tools by full name, or the reason of a refusal.
-func checkDry(rec agent.Record, b bound, a DraftAction, sample json.RawMessage, values []string) ([]string, string) {
+// checkDry is DR2 to DR10 on a dry run's record. It gives the server's other
+// tools by full name, or the reason of a refusal.
+func checkDry(rec agent.Record, b bound, a DraftAction) ([]string, string) {
 	if problem := initDry(rec, b, a.Name); problem != "" {
 		return nil, problem
 	}
@@ -355,14 +376,6 @@ func checkDry(rec agent.Record, b bound, a DraftAction, sample json.RawMessage, 
 	}
 	if len(calls) == 0 {
 		return nil, fmt.Sprintf("the dry run of %s made no call of %s. Check that its prompt and arguments fit the tool.", a.Name, b.short)
-	}
-	if !sameJSON(calls[0].Input, sample) {
-		with := ""
-		if len(values) > 0 {
-			with = " with " + listWith(values, " and ")
-		}
-		return nil, fmt.Sprintf("the dry run of %s called %s with other arguments than the ones your template gives. hop filled them%s as %s and the call carried %s.",
-			a.Name, b.short, with, sortedJSON(sample), sortedJSON(calls[0].Input))
 	}
 	for _, c := range rec.Calls {
 		if c.Tool != b.tool && c.Tool != "StructuredOutput" {

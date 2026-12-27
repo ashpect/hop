@@ -170,12 +170,12 @@ func TestSuggest_StopAndAgain(t *testing.T) {
 // A change that did not work keeps the suggestion, with what was picked.
 func TestSuggest_AddFails(t *testing.T) {
 	it := newIntegrationTest(t, "")
-	it.appScript(t, `, "draft": {"claude.ai Notion": {"answer": `+notionAnswer+`}}, "custom": [{"when": "add an item", "dry_args": {"wrong": true}}]`)
+	it.appScript(t, `, "draft": {"claude.ai Notion": {"answer": `+notionAnswer+`}}, "custom": [{"when": "add an item", "dry_no_call": true}]`)
 	it.suggest(t, "", `{"id": "notion"}`)
 	it.looked(t, "notion")
 	it.add(t, `{"id": "notion", "on": ["add an item"], "value": "https://notion.so/x"}`)
 	l := it.settled(t, "notion")
-	if l.State != "failed" || l.By != "claude" || l.Problem != "hop could not set up Notion. Check that it is connected in Claude Code, then try again." ||
+	if l.State != "failed" || l.By != "claude" || l.Problem != "“Add an item”"+notWorking ||
 		l.names() != "read shared page, see what is due, list my teams, add an item*" || l.Field.Value != "https://notion.so/x" {
 		t.Fatalf("%+v", l)
 	}
@@ -185,7 +185,7 @@ func TestSuggest_AddFails(t *testing.T) {
 	it.d.mu.Lock()
 	it.d.Settings.FakeAgent = strings.Replace(it.d.Settings.FakeAgent, "agent.json", "good.json", 1)
 	it.d.mu.Unlock()
-	os.WriteFile(it.d.Settings.FakeAgent, []byte(`{"connectors": [{"name": "claude.ai Notion", "status": "connected"}], "custom": [{"when": "list my teams", "dry_args": {"wrong": true}}]}`), 0o600)
+	os.WriteFile(it.d.Settings.FakeAgent, []byte(`{"connectors": [{"name": "claude.ai Notion", "status": "connected"}], "custom": [{"when": "see what is due", "dry_no_call": true}]}`), 0o600)
 	it.f.set(func() { it.f.decideStatus, it.f.proposalStatus = 502, 502 })
 	it.add(t, `{"id": "notion", "on": ["add an item"], "value": "https://notion.so/x"}`)
 	if l := it.settled(t, "notion"); l.State != "failed" || l.Problem != noServer {
@@ -219,6 +219,44 @@ func TestSuggest_TheSecondOfItsName(t *testing.T) {
 	it.add(t, `{"id": "notion-2", "on": ["list my teams"], "value": ""}`)
 	if l := it.settled(t, "notion-2"); l.State != "added" || it.f.proposalIns[0].Server.Name != "claude.ai Notion (2)" {
 		t.Fatalf("%+v", l)
+	}
+}
+
+// The picked actions that only read are tried for real at the click: a link
+// the app does not have is said at once. One that changes something never is.
+func TestSuggest_TriedForReal(t *testing.T) {
+	it := newIntegrationTest(t, "")
+	const custom = `, "draft": {"claude.ai Notion": {"answer": ` + notionAnswer + `}}, "custom": [{"when": "read shared page", "error": "Could not find page"}, {"when": "add an item", "error": "this was called"}]`
+	it.appScript(t, custom)
+	it.suggest(t, "", `{"id": "notion"}`)
+	it.looked(t, "notion")
+	it.add(t, `{"id": "notion", "on": ["read shared page", "list my teams"], "value": "https://example.com/x"}`)
+	if l := it.settled(t, "notion"); l.State != "failed" || l.Problem != "“Read shared page” did not work when hop tried it. Check what you pasted, or leave it out." || len(it.f.proposalIns) != 0 {
+		t.Fatalf("a wrong link: %+v", l)
+	}
+	it.add(t, `{"id": "notion", "on": ["list my teams", "add an item"], "value": "https://notion.so/x"}`)
+	if l := it.settled(t, "notion"); l.State != "added" || l.Problem != "" {
+		t.Fatalf("the picked ones work: %+v", l)
+	}
+}
+
+func TestReads(t *testing.T) {
+	for call, want := range map[string]bool{
+		`Slack__slack_read_channel {"channel_id": "{owner}", "limit": "{count:number}", "include_bots": false}`:           true,
+		`Notion__notion-query-data-sources {"data": {"mode": "view", "view_url": "{owner}", "archive_status": "active"}}`: true,
+		`Gmail__list_labels {}`: true, `Gmail__search_threads {"query": "is:unread in:inbox after:{since}"}`: true,
+		`Slack__slack_send_message {}`: false, `Gmail__get_or_create_label {}`: false, `X__search_and_replace {}`: false, `X__getPage {}`: false,
+		`X__mark_read {}`: false, `X__ping {}`: false, `X__append_to_list {}`: false, `X__unsubscribe_from_list {}`: false, `X__save_view {}`: false,
+		`Agensi__get_skill {"slug": "{owner}", "confirm": true}`: false, `X__query {"sql": "DELETE FROM notes"}`: false, `X__get {"op": ["{what}"]}`: false,
+	} {
+		tool, args, _ := strings.Cut(call, " ")
+		a := DraftAction{Tool: "mcp__claude_ai_" + tool, Arguments: json.RawMessage(args), Params: []DraftParam{{Name: "what", Type: "one_of", Choices: []string{"names"}}}}
+		if strings.Contains(args, "{what}") {
+			a.Params[0].Choices = []string{"read", "remove"}
+		}
+		if reads(a) != want {
+			t.Errorf("%s: %v", call, !want)
+		}
 	}
 }
 
@@ -262,7 +300,7 @@ func TestSuggest_NoLongerConnected(t *testing.T) {
 // Suggested again, other actions take the place of the ones that failed.
 func TestSuggest_AgainAfterAFailure(t *testing.T) {
 	it := newIntegrationTest(t, "")
-	it.appScript(t, `, "draft": {"claude.ai Notion": {"answer": `+notionAnswer+`}}, "custom": [{"when": "add an item", "dry_args": {"wrong": true}}]`)
+	it.appScript(t, `, "draft": {"claude.ai Notion": {"answer": `+notionAnswer+`}}, "custom": [{"when": "add an item", "dry_no_call": true}]`)
 	it.suggest(t, "", `{"id": "notion"}`)
 	it.looked(t, "notion")
 	it.add(t, `{"id": "notion", "on": ["add an item"], "value": "https://notion.so/x"}`)

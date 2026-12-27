@@ -35,8 +35,9 @@ type FakeCustom struct {
 	When         string            `json:"when"`
 	Fields       map[string]string `json:"fields"`      // a run's answer; default "fake <name>" for each field; a question's one field is answer
 	Result       json.RawMessage   `json:"result"`      // what a run's tool gives back; default {"ok": true}
+	Error        string            `json:"error"`       // a run's tool gives back this error
 	OtherTools   []string          `json:"other_tools"` // a dry run's other tools of the server, by their own names
-	DryArgs      json.RawMessage   `json:"dry_args"`    // what a dry run's call carries; default the job's arguments
+	DryNoCall    bool              `json:"dry_no_call"` // a dry run calls nothing, so it does not pass
 	SleepSeconds float64           `json:"sleep_seconds"`
 }
 
@@ -152,11 +153,11 @@ func (f *Fake) Custom(ctx context.Context, j CustomJob) (Record, error) {
 		return rec, nil
 	}
 	if j.Mode == "dry" {
-		args := j.Arguments
-		if s := strings.TrimSpace(string(fc.DryArgs)); s != "" && s != "null" {
-			args = fc.DryArgs
+		if fc.DryNoCall {
+			rec.Done = &Done{Subtype: "success"}
+			return rec, nil
 		}
-		rec.Calls = []Call{{Tool: j.Tool, Input: args, Answered: true, IsError: true, Text: fakeRefusal, Decision: "reject", Source: "hook"}}
+		rec.Calls = []Call{{Tool: j.Tool, Input: j.Arguments, Answered: true, IsError: true, Text: fakeRefusal, Decision: "reject", Source: "hook"}}
 		rec.Done = &Done{Subtype: "success", Denials: 1}
 		return rec, nil
 	}
@@ -172,7 +173,10 @@ func (f *Fake) Custom(ctx context.Context, j CustomJob) (Record, error) {
 	if len(fc.Result) > 0 {
 		result = string(fc.Result)
 	}
-	rec.Calls = []Call{{Tool: j.Tool, Input: j.Arguments, Answered: true, Text: result, Decision: "accept", Source: "hook"}}
+	if fc.Error != "" {
+		result = fc.Error
+	}
+	rec.Calls = []Call{{Tool: j.Tool, Input: j.Arguments, Answered: true, IsError: fc.Error != "", Text: result, Decision: "accept", Source: "hook"}}
 	rec.Done = &Done{Subtype: "success", Structured: structured}
 	return rec, nil
 }
