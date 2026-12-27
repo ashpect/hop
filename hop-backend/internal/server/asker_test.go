@@ -89,6 +89,39 @@ func TestAsker_AnOldResultSaysWhenItRan(t *testing.T) {
 	}
 }
 
+// A run whose fields all came back empty: the asker is told that it ran and
+// that sending it again runs it again, on both paths, now and later.
+func TestAsker_ARunWithNoWordsBack(t *testing.T) {
+	const blank = "It ran on the owner's device, and gave back no words. Sending it again would run it again."
+	w := newWorld(t, nil)
+	add := draft("add", dinnerKey, "Dinner", bookSlot(true))
+	w.approved(add)
+	w.register(registered(add))
+	run := func(id, booked string) {
+		w.claim(w.mac)
+		if r := w.post(w.mac, id, wire.Result{Outcome: "ran", Kind: "fields", Fields: map[string]string{"booked": booked}}); r.status != 200 {
+			t.Fatalf("the result: %d %s", r.status, r.text)
+		}
+	}
+	id := w.allowed("dev", "Dinner", "book a slot", map[string]any{"period": "7d"})
+	run(id, " ")
+	text, out := ending(t, w.taskGet("dev", id))
+	check(t, "a task", []any{text, out["state"], out["said"], out["result"]},
+		[]any{blank, "ran", blank, map[string]any{"kind": "fields", "fields": map[string]any{"booked": " "}}})
+
+	id = w.taskOf("dev", "maya", "Dinner", "book a slot", nil)
+	run(id, "")
+	w.exec(`UPDATE requests SET done_at = FROM_UNIXTIME(?) WHERE id = ?`, time.Date(2026, 12, 24, 18, 2, 0, 0, time.UTC).Unix(), id)
+	got := w.ask("dev", "maya", "Dinner", "book a slot", nil)
+	const before = "This ran on 24 Dec 2026, 18:02 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again."
+	check(t, "a direct answer, later", []any{got.text, got.out.State, got.out.Said}, []any{before + "\n" + blank, "ran", before + " " + blank})
+
+	id = w.taskOf("dev", "maya", "Dinner", "book a slot", nil)
+	run(id, "yes")
+	text, out = ending(t, w.taskGet("dev", id))
+	check(t, "with words", []any{text, out["said"]}, []any{`{"booked":"yes"}`, ""})
+}
+
 // W11: an agent on the older protocol closes the call while the run goes: the
 // result is not counted as told, and the same request sent again gets it.
 func TestAsker_AClosedCallIsToldNothing(t *testing.T) {

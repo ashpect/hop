@@ -31,6 +31,9 @@ const (
 	TooManyRequests = "You have sent too many requests in the last 24 hours. Try again later."
 	ActionChanged   = "This action has changed since you asked. Look at hop_offers again, then send a new request."
 	ActionChanging  = "The owner has changed this action, and their device does not have the change yet. Try again later."
+	// NoWordsBack is said of a run whose every field came back empty. It may
+	// have changed something, or not: only that it ran is known.
+	NoWordsBack = "It ran on the owner's device, and gave back no words. Sending it again would run it again."
 )
 
 // The request's limits and the asker's take back: drafts of the build, in
