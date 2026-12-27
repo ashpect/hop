@@ -25,6 +25,7 @@ type Resource struct {
 	ID, OwnerID, DeviceID, Key, Name, Kind, About string
 	DeviceName                                    string
 	ProposalID                                    string   // custom: the proposal the device says it runs, or ""
+	NextProposal                                  string   // custom: the newer one the owner approved and the device has not registered yet, or ""
 	Actions                                       []Action // in the client's order
 	Shared                                        int      // people with a live grant on it
 	LastAccessedAt                                *time.Time
@@ -392,7 +393,7 @@ func uniqueName(name, deviceName string, write func(string) error) (string, erro
 
 // resourceSelect reads live resources with their device's name. Moments go
 // through UNIX_TIMESTAMP, so the session's time zone never shifts them.
-const resourceSelect = `SELECT x.id, x.owner_id, x.device_id, x.client_key, x.name, x.kind, x.about, d.name, COALESCE(x.proposal_id, ''), COALESCE(p.body, '{}'),
+const resourceSelect = `SELECT x.id, x.owner_id, x.device_id, x.client_key, x.name, x.kind, x.about, d.name, COALESCE(x.proposal_id, ''), COALESCE(x.next_proposal, ''), COALESCE(p.body, '{}'),
 	(SELECT COUNT(DISTINCT g.holder_id) FROM grants g WHERE g.resource_id = x.id AND ` + live + `),
 	(SELECT UNIX_TIMESTAMP(MAX(r.created_at)) FROM requests r WHERE r.resource_id = x.id AND r.state = 'ran'),
 	UNIX_TIMESTAMP(x.created_at)
@@ -415,7 +416,7 @@ func (r *resourceRepository) load(where, order string, args ...any) ([]*Resource
 		var body []byte
 		var accessed sql.NullInt64
 		var created int64
-		if err := rows.Scan(&x.ID, &x.OwnerID, &x.DeviceID, &x.Key, &x.Name, &x.Kind, &x.About, &x.DeviceName, &x.ProposalID, &body,
+		if err := rows.Scan(&x.ID, &x.OwnerID, &x.DeviceID, &x.Key, &x.Name, &x.Kind, &x.About, &x.DeviceName, &x.ProposalID, &x.NextProposal, &body,
 			&x.Shared, &accessed, &created); err != nil {
 			rows.Close()
 			return nil, err

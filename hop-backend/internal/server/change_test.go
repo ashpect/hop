@@ -246,6 +246,23 @@ func TestChange_ThatNeverRegisters(t *testing.T) {
 	check(t, "its device was removed", w.ask("dev", "maya", "Dinner", "book dinner", nil).text, w.ask("dev", "maya", "No such thing", "book dinner", nil).text)
 }
 
+// While an approved change is on its way, the page of the next one does not say
+// that the resource keeps working: what the first one changes is off.
+func TestChange_ThePageWhileTheOneBeforeIsOnItsWay(t *testing.T) {
+	w := newWorld(t, nil)
+	add := draft("add", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+	w.approved(add)
+	w.register(registered(add))
+	boss := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "boss"}`))
+	w.approved(boss)
+	back := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+	w.propose(w.mac, back)
+	first := func() any { return w.as("maya").get("/api/v1/proposals/detail?id=" + back.ID).body["notes"].([]any)[0] }
+	check(t, "on its way", first(), "MacBook has not taken the change you approved before this one yet. What that one changes does not run until it does.")
+	w.register(registered(boss))
+	check(t, "taken", first(), "Dinner keeps working as it is until you approve.")
+}
+
 // A request in the moment a change registers waits for it and is not let
 // through on what was given for the old call.
 func TestChange_ARequestInTheMomentOfAChange(t *testing.T) {
