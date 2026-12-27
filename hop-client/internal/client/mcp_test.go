@@ -866,4 +866,13 @@ func TestMCP_KeepsTheAccountOfTheDryRun(t *testing.T) {
 		told["maya@work.example"] == first || !strings.HasPrefix(told["maya@work.example"], "claude.ai Google Calendar#") || told[""] != "claude.ai Google Calendar" {
 		t.Errorf("the server was told %q", told)
 	}
+	// A change under another account than the live one's: the agent hears what it ends.
+	m.f.set(func() { m.f.proposals[m.f.proposalIns[2].ID] = "approved" }) // maya@work.example's
+	for account, says := range map[string]bool{"maya@example.com": true, "Maya@work.example": false} {
+		os.WriteFile(m.s.FakeAgent, []byte(strings.Replace(mcpScript, `{"answers"`, `{"account": "`+account+`", "answers"`, 1)), 0o600)
+		m = startMCP(t, m.f, m.s)
+		if text, _ := m.propose(replacing(calendarDraft, "Calendar", "Find the free times.")); !strings.Contains(text, "requesting to change Calendar") || strings.Contains(text, otherAccount+" So every action of it starts anew.") != says {
+			t.Errorf("%s: %s", account, text)
+		}
+	}
 }

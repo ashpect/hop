@@ -472,6 +472,9 @@ func (m *mcpServer) propose(ctx context.Context, args json.RawMessage) (text str
 	first := fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to add %s" on Home and in Add resources, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, the actions they pick are on: their connections can request them, and nothing is given until the owner allows it.`, t.shown)
 	if t.kind == "change" {
 		first = fmt.Sprintf(`Sent to hop. The owner sees "Claude Code is requesting to change %s" on Home and in Add resources, on every device and on the web. %s keeps working as it is until they approve; then the new one takes its place, whole. What people hold on an action stays while it makes the same call. An action that calls another server or tool, or with other arguments, params, choices or limits, starts anew: every grant on it ends, and every rule that allows it. An action you left out goes, with every grant and rule on it.`, t.shown, t.shown)
+		if t.moved {
+			first += " " + otherAccount + " So every action of it starts anew."
+		}
 	}
 	return first + takes + "\nThe dry run tried each action on this Mac with sample values, and stopped each call before it was sent.\nTell the owner it waits for them on Home and in Add resources.", false, true
 }
@@ -482,6 +485,7 @@ type taken struct {
 	kind      string // add | change
 	shown     string // the name the owner sees it under
 	replaced  bool   // it took the place of a waiting draft
+	moved     bool   // a change of one that was set up with another claude.ai account
 	confirmed bool   // the server said that it has it
 }
 
@@ -691,6 +695,7 @@ func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []s
 	var dec decision
 	var no error
 	var before *customEntry
+	moved := false
 	told := server // what hop's server is told of it
 	err = c.update(func(st *customStore) {
 		if dec, no = decide(*st, d.Name, replaces); no != nil {
@@ -719,6 +724,8 @@ func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []s
 		e.Waiting = w
 		if e.Live == nil { // a waiting add goes by its newest name
 			e.Name = d.Name
+		} else {
+			moved = e.Live.another(account)
 		}
 	})
 	if no != nil {
@@ -733,7 +740,7 @@ func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []s
 	postCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	_, err = c.API.Call(postCtx, "POST", "/api/v1/client/proposals", in, nil)
 	cancel()
-	t := taken{id: id, kind: dec.kind, shown: d.Name, replaced: dec.replaced, confirmed: err == nil}
+	t := taken{id: id, kind: dec.kind, shown: d.Name, replaced: dec.replaced, moved: moved, confirmed: err == nil}
 	if dec.kind == "change" {
 		t.shown = dec.oldName
 	}
