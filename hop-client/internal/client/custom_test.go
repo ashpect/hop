@@ -707,6 +707,74 @@ func TestWatcher_FolderMissingTheRestGoesOn(t *testing.T) {
 	}
 }
 
+// Two drafts reach the server in the wrong order: the older one took the place
+// of the newer, and the owner approves it.
+func TestCustoms_TwoDraftsInTheWrongOrder(t *testing.T) {
+	for _, seenBetween := range []bool{false, true} {
+		f := newFakeServer(t)
+		c := storeFor(t, f)
+		sent := time.Now().UTC().Format(time.RFC3339)
+		older := &Waiting{ProposalID: "A", Kind: "add", SentAt: sent, Def: liveOf(t, calendarDraft, "A")}
+		c.update(func(st *customStore) {
+			st.Resources = []customEntry{{Key: ".custom-a", Name: "Calendar", Waiting: &Waiting{ProposalID: "B", Kind: "add", SentAt: sent, Def: liveOf(t, calendarDraft, "B"), Replaced: older}}}
+		})
+		if seenBetween { // B is there, A still on its way
+			f.set(func() { f.proposals["B"] = "waiting" })
+			c.Answers(context.Background())
+		}
+		f.set(func() { f.proposals["B"], f.proposals["A"] = "replaced", "waiting" })
+		c.Answers(context.Background())
+		f.set(func() { f.proposals["A"] = "approved" })
+		c.Answers(context.Background())
+		st, _ := c.read()
+		if e := st.Resources; len(e) != 1 || e[0].Live == nil || e[0].Live.ProposalID != "A" || e[0].Waiting != nil || len(st.Denied) != 0 {
+			t.Errorf("seen between %v: %+v", seenBetween, st)
+		}
+	}
+}
+
+// What each link of the chain comes to, newest first.
+func TestWaiting_Answered(t *testing.T) {
+	sent := time.Now().UTC().Format(time.RFC3339)
+	for _, c := range []struct{ states, left, approved, no string }{
+		{"waiting replaced replaced", "3", "", ""},
+		{"replaced waiting gone", "2 1", "", ""}, // 1 may be on its way still
+		{"denied waiting approved", "2", "1", "3"},
+		{"waiting approved denied", "3", "2", ""},
+		{"approved denied waiting", "", "3", ""},
+		{"denied denied denied", "", "", "1 2 3"},
+		{"- waiting -", "3 2 1", "", ""}, // not asked about
+	} {
+		var w *Waiting
+		state := map[string]string{}
+		for i, s := range strings.Fields(c.states) {
+			if id := fmt.Sprint(3 - i); s != "-" {
+				state[id] = s
+			}
+		}
+		for i := 1; i <= 3; i++ {
+			w = &Waiting{ProposalID: fmt.Sprint(i), SentAt: sent, Replaced: w}
+		}
+		left, approved, no := w.answered(state)
+		ids := func(ws ...*Waiting) string {
+			var out []string
+			for _, w := range ws {
+				if w != nil {
+					out = append(out, w.ProposalID)
+				}
+			}
+			return strings.Join(out, " ")
+		}
+		var chain []*Waiting
+		for l := left; l != nil; l = l.Replaced {
+			chain = append(chain, l)
+		}
+		if ids(chain...) != c.left || ids(approved) != c.approved || ids(no...) != c.no {
+			t.Errorf("%s: left %q, approved %q, denied %q", c.states, ids(chain...), ids(approved), ids(no...))
+		}
+	}
+}
+
 func TestWork_FirstLookHasTheCustomResources(t *testing.T) {
 	f := newFakeServer(t)
 	root := t.TempDir()

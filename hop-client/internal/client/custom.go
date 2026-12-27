@@ -881,10 +881,36 @@ type Waiting struct {
 	Kind       string `json:"kind"` // add | change
 	SentAt     string `json:"sent_at"`
 	Def        Live   `json:"def"`
-	// Replaced is the waiting draft this one took the place of, kept until the
-	// server answers about this one: when the server never got this one, the
-	// old one still waits there, and the owner may approve it.
+	// Replaced is the waiting draft this one took the place of, with the one
+	// that took the place of before it, and so on. Each is kept until the server
+	// has answered about it: the server may never have got this one, or got it
+	// first, and then the owner may still approve an old one.
 	Replaced *Waiting `json:"replaced,omitempty"`
+}
+
+// answered goes by the server's states over a draft and the ones it took the
+// place of, newest first. It gives those that may still be approved, the
+// newest approved one, and the denied ones: nothing older counts after an
+// approved one.
+func (w *Waiting) answered(state map[string]string) (left, approved *Waiting, no []*Waiting) {
+	if w == nil {
+		return nil, nil, nil
+	}
+	left, approved, no = w.Replaced.answered(state)
+	switch state[w.ProposalID] {
+	case "approved":
+		return nil, w, nil
+	case "denied":
+		return left, approved, append(no, w)
+	case "replaced":
+		return left, approved, no
+	case "gone": // it may be on its way to the server still
+		if sent, err := time.Parse(time.RFC3339, w.SentAt); err != nil || time.Since(sent) > 2*time.Minute {
+			return left, approved, no
+		}
+	}
+	w.Replaced = left
+	return w, approved, no
 }
 
 type customEntry struct {
@@ -1040,11 +1066,8 @@ func (c *Customs) Answers(ctx context.Context) {
 	}
 	var ids []string
 	for _, e := range st.Resources {
-		if w := e.Waiting; w != nil {
+		for w := e.Waiting; w != nil; w = w.Replaced {
 			ids = append(ids, w.ProposalID)
-			if w.Replaced != nil {
-				ids = append(ids, w.Replaced.ProposalID)
-			}
 		}
 	}
 	if len(ids) == 0 || c.API == nil {
@@ -1071,49 +1094,22 @@ func (c *Customs) Answers(ctx context.Context) {
 	for _, s := range states.Proposals {
 		state[s.ID] = s.State
 	}
-	live := func(e *customEntry, def Live) {
-		e.Live, e.Name = &def, def.Draft.Name
-		slog.Info("a custom resource is approved", "name", e.Name)
-	}
 	// Under the lock, each entry is acted on only for the ids it still holds.
 	err = c.update(func(st *customStore) {
 		for i := range st.Resources {
 			e := &st.Resources[i]
-			w := e.Waiting
-			if w == nil {
-				continue
-			}
-			if r := w.Replaced; r != nil {
-				switch state[r.ProposalID] {
-				case "approved": // before the server took the new one
-					live(e, r.Def)
-					w.Replaced = nil
-				case "denied", "replaced", "gone":
-					w.Replaced = nil
-				}
-			}
-			switch state[w.ProposalID] {
-			case "approved":
-				live(e, w.Def)
-				e.Waiting = nil
-			case "denied":
+			left, approved, no := e.Waiting.answered(state)
+			for _, w := range no {
 				st.Denied = append(st.Denied, denied{w.Def.Draft.Name, w.Kind, time.Now().UTC().Format(time.RFC3339)})
-				st.Denied = st.Denied[max(0, len(st.Denied)-maxDenied):]
-				e.Waiting = nil
-			case "replaced":
-				e.Waiting = nil
-			case "waiting": // the server has it, and it took the place of the old one
-				w.Replaced = nil
-			case "gone":
-				// it may be on its way to the server still; when it never got
-				// there, the one it was to take the place of still waits
-				if sent, err := time.Parse(time.RFC3339, w.SentAt); err != nil || time.Since(sent) > 2*time.Minute {
-					if e.Waiting = w.Replaced; e.Waiting != nil && e.Live == nil {
-						e.Name = e.Waiting.Def.Draft.Name // a waiting add goes by its name
-					}
-				}
+			}
+			if e.Waiting = left; approved != nil {
+				e.Live, e.Name = &approved.Def, approved.Def.Draft.Name
+				slog.Info("a custom resource is approved", "name", e.Name)
+			} else if e.Live == nil && left != nil { // a waiting add goes by its name
+				e.Name = left.Def.Draft.Name
 			}
 		}
+		st.Denied = st.Denied[max(0, len(st.Denied)-maxDenied):]
 	})
 	if err != nil {
 		slog.Warn("the store of custom resources could not be written", "err", err)

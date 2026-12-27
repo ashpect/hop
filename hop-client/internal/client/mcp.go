@@ -686,11 +686,7 @@ func takeDraft(ctx context.Context, s Settings, sc agent.Scoped, d Draft, on []s
 		e := &st.Resources[dec.index]
 		kept := *e
 		before = &kept
-		if e.Waiting != nil { // kept until the server answers about the new one (Customs.Answers)
-			r := *e.Waiting
-			r.Replaced = nil
-			w.Replaced = &r
-		}
+		w.Replaced = e.Waiting // kept until the server answers about it (Customs.Answers)
 		e.Waiting = w
 		if e.Live == nil { // a waiting add goes by its newest name
 			e.Name = d.Name

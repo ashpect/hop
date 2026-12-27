@@ -763,3 +763,22 @@ func TestMCP_AsksAURLServerWhatItsToolsNeed(t *testing.T) {
 		t.Error("a run of Claude Code started, or the draft was sent")
 	}
 }
+
+// Two drafts the server never got, and the one it has is approved: the chain keeps it.
+func TestMCP_TwoTriesWhileTheServerIsAway(t *testing.T) {
+	m := newMCPTest(t, true)
+	first := notConfirmed(t, m)
+	cfg, _ := LoadConfig(m.s.Home)
+	down := cfg
+	down.Server = "http://127.0.0.1:1"
+	SaveConfig(m.s.Home, down)
+	if text, _ := m.propose(replacing(calendarDraft, "Calendar", "Find the free times, version three.")); !strings.HasPrefix(text, "hop could not confirm") {
+		t.Fatal(text)
+	}
+	SaveConfig(m.s.Home, cfg)
+	m.f.set(func() { m.f.proposals[first.ID] = "approved" })
+	m.tool("hop_device_resources", map[string]any{})
+	if e := m.store().Resources[0]; e.Live == nil || e.Live.ProposalID != first.ID {
+		t.Fatalf("the approved one is not live: %+v", e)
+	}
+}
