@@ -351,18 +351,37 @@ func hasAction(actions []wire.Action, name string) bool {
 	return false
 }
 
-// uniqueName runs write with the name, and while the name is taken among the
-// owner's live resources with " (<device name>)", then " (<device name>) 2",
-// and so on (02 open point 8). It returns the name written.
+// nameAt is the name a resource gets when the i forms before it are taken:
+// the name, then " (<device name>)", then " (<device name>) 2", and so on (02
+// open point 8).
+func nameAt(name, deviceName string, i int) string {
+	switch i {
+	case 0:
+		return name
+	case 1:
+		return name + " (" + deviceName + ")"
+	}
+	return name + " (" + deviceName + ") " + strconv.Itoa(i)
+}
+
+// FreeName is the name uniqueName will give among the live resources given,
+// for the owner to read before the device registers it.
+// ponytail: it folds case only. MySQL also reads é as e, and then nothing is
+// said.
+func FreeName(name, deviceName string, live []*Resource) string {
+	for i := 0; ; i++ {
+		try := nameAt(name, deviceName, i)
+		if !slices.ContainsFunc(live, func(x *Resource) bool { return strings.EqualFold(x.Name, try) }) {
+			return try
+		}
+	}
+}
+
+// uniqueName runs write with the name, and while it is taken among the owner's
+// live resources with the next form of it. It returns the name written.
 func uniqueName(name, deviceName string, write func(string) error) (string, error) {
 	for i := 0; ; i++ {
-		try := name
-		switch {
-		case i == 1:
-			try = name + " (" + deviceName + ")"
-		case i > 1:
-			try = name + " (" + deviceName + ") " + strconv.Itoa(i)
-		}
+		try := nameAt(name, deviceName, i)
 		err := write(try)
 		if isDuplicate(err, "uniq_resources_live_name") && i < 1000 {
 			continue

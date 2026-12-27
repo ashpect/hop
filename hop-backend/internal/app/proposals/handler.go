@@ -98,7 +98,8 @@ func Defines(p *repository.Proposal, x *repository.Resource) bool {
 
 // OutOf is a proposal as the owner reads it. live is the owner's resources;
 // runs, for a change, is the proposal the live resource runs, or nil. The
-// notes of a change are said while it waits on a live resource.
+// notes are said while it waits: of a change of a live resource, and of an add
+// whose name is taken.
 func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository.Proposal) Out {
 	b := bodyOf(p)
 	shown := *p
@@ -107,6 +108,10 @@ func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository
 		Server: words.ShownServer(b.Server), Actions: ActionsOut(b.Server, b.Actions), Notes: []string{},
 		TriedWords: words.TriedWords(p.DeviceName)}
 	x := requests.LiveOf(p, live)
+	name := repository.FreeName(p.Name, p.DeviceName, slices.DeleteFunc(slices.Clone(live), func(y *repository.Resource) bool { return y == x }))
+	if x == nil && p.State == "waiting" && name != p.Name {
+		out.Notes = append(out.Notes, words.NameTaken(p.Name, name))
+	}
 	if p.Kind != "change" || x == nil {
 		return out
 	}
@@ -120,7 +125,7 @@ func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository
 	}
 	out.Notes = append(out.Notes, words.KeepsWorking(x.Name))
 	if p.Name != ran {
-		out.Notes = append(out.Notes, words.Renamed(p.Name))
+		out.Notes = append(out.Notes, words.Renamed(name))
 	}
 	// What Sync will do once the device registers it, by the same comparison.
 	other := repository.OtherCalls(known, p.Body)

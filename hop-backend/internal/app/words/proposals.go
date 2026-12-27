@@ -138,6 +138,11 @@ func TriedWords(device string) string {
 func KeepsWorking(name string) string { return name + " keeps working as it is until you approve." }
 func Renamed(name string) string      { return "It will be called " + name + "." }
 
+// NameTaken is the note of an add when another resource has its name.
+func NameTaken(name, as string) string {
+	return "You already have " + name + ", so this one will be called " + as + "."
+}
+
 // Stays names the actions whose call is the same: what was given on them holds.
 func Stays(actions []string) string {
 	return "Every grant and rule on " + listWith(actions, " and ") + " stays."

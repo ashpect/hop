@@ -586,6 +586,30 @@ func TestProposals_ChangeNotes(t *testing.T) {
 	check(t, "Requests names the live resource", []any{len(list), list[0]["name"]}, []any{1, "Work calendar"})
 }
 
+// The page says the name a resource will really get when another live one has
+// it, for an add and for a change, and that is the name it then gets.
+func TestProposals_TheNoteSaysTheNameItWillGet(t *testing.T) {
+	w := newWorld(t, nil)
+	add := draft("add", ".custom-aaaaaaaaaaaa", "calendar") // the world has a Calendar on the MacBook
+	w.propose(w.home, add)
+	notes := func(id string) any { return w.as("maya").get("/api/v1/proposals/detail?id=" + id).body["notes"] }
+	check(t, "taken on another device", notes(add.ID), []any{"You already have calendar, so this one will be called calendar (Home server)."})
+	w.decideProposal(w.as("maya"), add.ID, "approve")
+	check(t, "answered", notes(add.ID), []any{})
+	w.sync(w.home, folder("project-atlas"), []wire.ClientResource{registered(add)})
+	check(t, "the name it got", w.resourceNamed("calendar (Home server)")["name"], "calendar (Home server)")
+
+	free := draft("add", ".custom-bbbbbbbbbbbb", "Diary")
+	freeNotes, _ := w.approved(free)
+	check(t, "a free name", freeNotes, []any{})
+	w.register(registered(free))
+	change := draft("change", free.Key, "Calendar")
+	changeNotes, _ := w.approved(change)
+	check(t, "a change to a taken name", changeNotes.([]any)[1], "It will be called Calendar (MacBook).")
+	w.register(registered(change))
+	check(t, "the name it got", w.resourceNamed("Calendar (MacBook)")["name"], "Calendar (MacBook)")
+}
+
 // The owner's picks go with approve: what they cannot be is refused and
 // answers nothing, and a second answer never changes them. The resource gets
 // its switches from them when its device registers it, new or changed, once,
