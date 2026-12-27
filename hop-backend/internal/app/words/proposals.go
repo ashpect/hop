@@ -152,6 +152,12 @@ func TriedWords(device string) string {
 func KeepsWorking(name string) string { return name + " keeps working as it is until you approve." }
 func Renamed(name string) string      { return "It will be called " + name + "." }
 
+// OneBeforeNotTaken takes the place of KeepsWorking while the device has not
+// registered the change the owner approved before this one.
+func OneBeforeNotTaken(device string) string {
+	return device + " has not taken the change you approved before this one yet. What that one changes does not run until it does."
+}
+
 // NameTaken is the note of an add when another resource has its name.
 func NameTaken(name, as string) string {
 	return "You already have " + name + ", so this one will be called " + as + "."

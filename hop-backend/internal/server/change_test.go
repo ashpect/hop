@@ -16,6 +16,8 @@ import (
 const (
 	dinnerKey     = ".custom-5f2c9a1b7e30"
 	actionChanged = "This action has changed since you asked. Look at hop_offers again, then send a new request."
+	// Said while hop_offers still lists the old action: the device has not the change yet.
+	actionChanging = "The owner has changed this action, and their device does not have the change yet. Try again later."
 )
 
 // dinner is an action that needs nothing.
@@ -160,7 +162,7 @@ func TestChange_FromTheApprovalOnTheOldCallDoesNotGoOut(t *testing.T) {
 	w.taskGet("sana", dropped)
 	for who, action := range map[string]string{"ashish": "book dinner", "maya": "book dinner", "sana": "book a slot"} {
 		got := w.ask(who, "maya", "Dinner", action, nil)
-		check(t, who+" asks now", []any{got.text, got.out.State}, []any{actionChanged, "denied"})
+		check(t, who+" asks now", []any{got.text, got.out.State, w.row(got.out.RequestID)}, []any{actionChanging, "denied", "denied changing told -"})
 	}
 	for _, id := range []string{same, ""} {
 		if id == "" {
@@ -206,23 +208,22 @@ func TestChange_ThatNeverRegisters(t *testing.T) {
 	w.approved(add)
 	w.register(registered(add))
 	w.post(w.mac, w.allowed("dev", "Dinner", "book dinner", map[string]any{"period": "7d"}), answer(w.claim(w.mac)))
-	asks := func(what, want string) {
+	asks := func(what string) {
 		t.Helper()
 		id := w.ask("dev", "maya", "Dinner", "book dinner", nil).out.RequestID
-		got := w.ended(id)
-		check(t, what, []any{got[0], got[1], got[4]}, []any{"denied", want, "MacBook had not taken the change you approved yet."})
+		check(t, what, w.ended(id), []any{"denied", "changing", actionChanging, false, "MacBook had not taken the change you approved yet."})
 	}
 	w.ask("dev", "maya", "Dinner", "book dinner", nil) // picks the result up
 	boss := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "boss"}`))
 	w.approved(boss)
-	asks("approved", "changed")
+	asks("approved")
 	w.register(registered(add))
-	asks("the device names the old one again", "changed")
+	asks("the device names the old one again")
 
 	dad := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "dad"}`))
 	w.propose(w.mac, dad)
 	w.decideProposal(w.as("maya"), dad.ID, "deny")
-	asks("a newer one that was denied", "changed")
+	asks("a newer one that was denied")
 	back := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
 	w.approved(back)
 	id := w.taskOf("dev", "maya", "Dinner", "book dinner", nil)
@@ -234,7 +235,7 @@ func TestChange_ThatNeverRegisters(t *testing.T) {
 	w.approved(boss)
 	w.approved(dad)
 	w.register(registered(boss))
-	asks("the device took one that is not the newest", "changed")
+	asks("the device took one that is not the newest")
 	w.register(registered(dad))
 	check(t, "the newest is there", w.ask("dev", "maya", "Dinner", "book dinner", nil).out.State, "waiting")
 
@@ -243,6 +244,57 @@ func TestChange_ThatNeverRegisters(t *testing.T) {
 	w.as("maya").post("/api/v1/devices/remove", map[string]any{"id": w.mac.id})
 	w.ask("dev", "maya", "Dinner", "book dinner", nil) // tells the one that waited
 	check(t, "its device was removed", w.ask("dev", "maya", "Dinner", "book dinner", nil).text, w.ask("dev", "maya", "No such thing", "book dinner", nil).text)
+}
+
+// While an approved change is on its way, the page of the next one does not say
+// that the resource keeps working: what the first one changes is off.
+func TestChange_ThePageWhileTheOneBeforeIsOnItsWay(t *testing.T) {
+	w := newWorld(t, nil)
+	add := draft("add", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+	w.approved(add)
+	w.register(registered(add))
+	boss := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "boss"}`))
+	w.approved(boss)
+	back := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+	w.propose(w.mac, back)
+	first := func() any { return w.as("maya").get("/api/v1/proposals/detail?id=" + back.ID).body["notes"].([]any)[0] }
+	check(t, "on its way", first(), "MacBook has not taken the change you approved before this one yet. What that one changes does not run until it does.")
+	w.register(registered(boss))
+	check(t, "taken", first(), "Dinner keeps working as it is until you approve.")
+}
+
+// From the approval of a change the old call is over, so an allow rule made
+// after it is for the new call and stays when the device registers the change.
+// One made before ends, and so does each when the device goes back.
+func TestChange_ARuleMadeAfterTheApprovalStays(t *testing.T) {
+	w := newWorld(t, nil)
+	change := func(kind, to string, hoursAgo int) wire.ProposalIn {
+		in := draft(kind, dinnerKey, "Dinner", dinner("create_event", `{"to": "`+to+`"}`))
+		w.approved(in)
+		w.exec(`UPDATE proposals SET decided_at = NOW() - INTERVAL ? HOUR WHERE id = ?`, hoursAgo, in.ID)
+		return in
+	}
+	rule := func(who string, hoursAgo int) int64 {
+		id := w.rule(who, "Dinner", "book dinner", "allow", -60, nil)
+		w.exec(`UPDATE rules SET created_at = NOW() - INTERVAL ? HOUR WHERE id = ?`, hoursAgo, id)
+		return id
+	}
+	mom := change("add", "mom", 9)
+	w.register(registered(mom))
+	before := rule("dev", 8)
+	boss := change("change", "boss", 7)
+	between := rule("sana", 6)
+	dad := change("change", "dad", 5)
+	after := rule("priya", 4)
+	states := func() []any { return []any{w.ruleState(before)[0], w.ruleState(between)[0], w.ruleState(after)[0]} }
+
+	w.register(registered(boss))
+	check(t, "the first change is there", states(), []any{"revoked", "active", "active"})
+	w.register(registered(dad))
+	check(t, "the second too", states(), []any{"revoked", "revoked", "active"})
+	check(t, "the rule answers", w.taskAsk("priya", "maya", "Dinner", "book dinner", nil)["statusMessage"], waitingForTurn)
+	w.register(registered(boss))
+	check(t, "the device goes back to the first", states(), []any{"revoked", "revoked", "revoked"})
 }
 
 // A request in the moment a change registers waits for it and is not let

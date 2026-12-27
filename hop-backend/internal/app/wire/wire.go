@@ -283,7 +283,7 @@ type RequestArgs struct {
 type RequestOutcome struct {
 	RequestID string       `json:"request_id"`       // "" when nothing was stored
 	State     string       `json:"state"`            // ran | waiting | running | denied | failed | lapsed
-	Said      string       `json:"said"`             // the sentence told; for ran, "" or when it ran, if that was before this call
+	Said      string       `json:"said"`             // the sentence told; for ran, "", or when it ran, if that was before this call, and that it gave back no words
 	Result    *AskerResult `json:"result,omitempty"` // ran only
 }
 

@@ -123,7 +123,11 @@ func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository
 	if runs != nil {
 		ran, before, known = runs.Name, bodyOf(runs), runs.Body
 	}
-	out.Notes = append(out.Notes, words.KeepsWorking(x.Name))
+	first := words.KeepsWorking(x.Name)
+	if x.NextProposal != "" {
+		first = words.OneBeforeNotTaken(x.DeviceName)
+	}
+	out.Notes = append(out.Notes, first)
 	if p.Name != ran {
 		out.Notes = append(out.Notes, words.Renamed(name))
 	}

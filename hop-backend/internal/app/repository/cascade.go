@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"slices"
 )
 
 // The cascades of docs/internals.md, part 2, "Events that change
@@ -131,18 +132,18 @@ func actionsGone(ctx context.Context, ex execer, ownerID, resourceID string, nam
 }
 
 // endGiven ends what was given on actions of a resource: the active rules that
-// name one and match which, their requests that have not run, denied with
-// reason, and their grants. A rule with no action stays. The order is that of
-// every cascade that touches rules: rules, requests, grants. The owner's id is
-// for the index on rules.
-func endGiven(ctx context.Context, ex execer, reason, ownerID, resourceID string, names []string, which string) error {
+// name one and match which, whose values are more, their requests that have not
+// run, denied with reason, and their grants. A rule with no action stays. The
+// order is that of every cascade that touches rules: rules, requests, grants.
+// The owner's id is for the index on rules.
+func endGiven(ctx context.Context, ex execer, reason, ownerID, resourceID string, names []string, which string, more ...any) error {
 	if len(names) == 0 {
 		return nil
 	}
 	in := `IN (` + placeholders(len(names)) + `)`
 	args := append([]any{resourceID}, anys(names)...)
 	if _, err := ex.ExecContext(ctx, `UPDATE rules SET status = 'revoked', revoked_at = NOW()
-		 WHERE owner_id = ? AND resource_id = ? AND action `+in+` AND status = 'active' AND `+which+`;`, append([]any{ownerID}, args...)...); err != nil {
+		 WHERE owner_id = ? AND resource_id = ? AND action `+in+` AND status = 'active' AND `+which+`;`, slices.Concat([]any{ownerID}, args, more)...); err != nil {
 		return fmt.Errorf("end given: rules: %w", err)
 	}
 	if err := deny(ctx, ex, reason, `r.resource_id = ? AND r.action `+in, args...); err != nil {

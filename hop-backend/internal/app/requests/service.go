@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -330,8 +331,9 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 		}
 		r := s.tell(same)
 		if r.Outcome.State == "ran" && s.now().Sub(*same.DoneAt) > justRan {
-			r.Outcome.Said = words.FromBefore(*same.DoneAt)
-			r.Text = r.Outcome.Said + "\n" + r.Text
+			before := words.FromBefore(*same.DoneAt)
+			r.Outcome.Said = strings.TrimSpace(before + " " + r.Outcome.Said)
+			r.Text = before + "\n" + r.Text
 		}
 		return r, nil
 	case !errors.Is(err, repository.ErrNotFound):
@@ -386,8 +388,11 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 			return err
 		}
 		switch {
+		case detail != "": // hop_offers still lists the old action: the asker is told to wait, not to look there
+			q.State, q.Reason, q.Detail = "denied", "changing", detail
+			return t.Save(q)
 		case !same:
-			q.State, q.Reason, q.Detail = "denied", "changed", detail
+			q.State, q.Reason = "denied", "changed"
 			return t.Save(q)
 		case own:
 			q.State, q.Basis, q.DeviceID = "allowed", "own", x.DeviceID
@@ -608,11 +613,14 @@ func (s *Service) hand(q *repository.Request) (reply Reply, withheld *repository
 		}
 	}
 	res := &wire.AskerResult{Kind: q.ResultKind}
-	text, hash := q.ResultText, ""
+	text, hash, note := q.ResultText, "", ""
 	switch q.ResultKind {
 	case "fields":
 		if err := json.Unmarshal([]byte(q.ResultText), &res.Fields); err != nil {
 			return Reply{}, nil, err
+		}
+		if strings.TrimSpace(strings.Join(slices.Collect(maps.Values(res.Fields)), "")) == "" {
+			text, note = words.NoWordsBack, words.NoWordsBack
 		}
 	case "version":
 		res.Name, text = q.ResultName, words.NewVersionSaved(q.ResultName)
@@ -640,7 +648,7 @@ func (s *Service) hand(q *repository.Request) (reply Reply, withheld *repository
 		}
 		res.ExpiresAt = h.At.Add(time.Hour).UTC().Format(time.RFC3339)
 	}
-	return Reply{Text: text, Outcome: wire.RequestOutcome{RequestID: q.ID, State: "ran", Result: res}}, nil, nil
+	return Reply{Text: text, Outcome: wire.RequestOutcome{RequestID: q.ID, State: "ran", Said: note, Result: res}}, nil, nil
 }
 
 // linkToken is a read's download token: the same at every fetch, made from
