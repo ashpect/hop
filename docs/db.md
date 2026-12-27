@@ -87,7 +87,7 @@ Decline, withdraw and remove delete the row.
 | `about` | `VARCHAR(100)` | Such as `File · 14 KB` |
 | `created_at`, `gone_at` | `TIMESTAMP` | A resource that left the device's list keeps its row with `gone_at` |
 | `live_name`, `live_key` | generated, unique | `owner/name` and `device/key` while not gone, NULL after. They make the two "unique among live" rules: `live_name` with case and accents ignored, `live_key` exactly (`utf8mb4_0900_bin`) |
-| `proposal_id` | `CHAR(36)`, NULL | A custom resource Claude Code set up: the proposal whose definition the device says it runs, as the device registered it. NULL for the rest. Added through `ensureColumn` |
+| `proposal_id` | `CHAR(36)`, NULL | A custom resource Claude Code set up: the proposal whose definition the device says it runs, as the device registered it. A run handed to the device names it, and the limits of the action's params are read from it. NULL for the rest. Added through `ensureColumn` |
 
 A database made before keys were compared exactly has the default collation on `client_key` and `live_key`, which refused `résumé.md` beside `resume.md`. `exactKeys` changes the two columns at the next start; every resource keeps its id, key and name.
 
@@ -112,10 +112,10 @@ A custom resource that an agent on a device drafted (`docs/internals.md`, 3.14 a
 | `id` | `CHAR(36)` | Made by the device: a UUID in lower case |
 | `owner_id`, `device_id` | `CHAR(36)` | Whose, and the device whose client took the draft |
 | `agent` | `VARCHAR(100)` | `Claude Code` |
-| `kind` | `add` or `change` | A new resource, or a change of a live one |
+| `kind` | `add` or `change` | A new resource, or a change of a live one, as the device sent it. A waiting `add` whose key is live by now is read as a change; the row stays |
 | `client_key` | `VARCHAR(255)` | The device's key of the resource, `.custom-<12 hex>`, kept through every change |
 | `name` | `VARCHAR(180)` | The draft's name as the device sent it |
-| `body` | `MEDIUMTEXT` | JSON `{"server": ..., "actions": [...]}`: each action's prompt, tool, argument template, needs, limits and gives |
+| `body` | `MEDIUMTEXT` | JSON `{"server": ..., "actions": [...], "on": [...]}`: each action's prompt, tool, argument template, needs, limits and gives, and in `on` the actions the owner picked when approving. Of a url server it holds the scheme, the host and the port, and a mark of the whole address behind a `#` (`https://mcp.example.com#3f9a1c2b`), which tells two addresses on one host apart. The owner's API leaves the mark out |
 | `state` | `waiting`, `approved`, `denied`, `replaced` or `gone` | `replaced`: a newer draft of the same key came; `gone`: its device was removed |
 | `created_at`, `decided_at` | `TIMESTAMP` | `decided_at` once it left `waiting` |
 
@@ -128,7 +128,7 @@ Indexes: `(owner_id, state, created_at)` for what waits on the owner, `(device_i
 | `id` | `BIGINT` auto | Also the order: a bigger id was accepted later, and the newest rule that covers the moment answers |
 | `owner_id`, `sender_id` | `CHAR(36)` | Whose rule, and the one person it is about |
 | `resource_id` | `CHAR(36)` | The resource, by id. When the resource goes, the rule stays and answers nothing |
-| `action` | `VARCHAR(64)`, NULL | NULL: every action of the resource |
+| `action` | `VARCHAR(64)`, NULL | NULL: every action of the resource. A rule that names an action is revoked when a change of the resource takes the action away, and an allow rule also when the action starts anew (its call becomes another one). A rule with NULL stays |
 | `access` | `allow` or `deny` | |
 | `starts_at` | `TIMESTAMP` | Written with `FROM_UNIXTIME` |
 | `ends_at` | `TIMESTAMP`, NULL | NULL: no end |
@@ -148,12 +148,12 @@ Indexes: `(owner_id, state, created_at)` for what waits on the owner, `(device_i
 | `action` | `VARCHAR(64)` | One grant per action (decision 33) |
 | `period` | `once`, `span` or `forever` | What the asker named |
 | `ends_at` | `TIMESTAMP`, NULL | NULL: no end. A rule's end or a deny rule's start caps it |
-| `used_at` | `TIMESTAMP`, NULL | Once: set when a request is allowed on it. Set back to NULL when that run ends with nothing handed to the asker and nothing changed in the hop folder (`docs/internals.md`, part 2) |
+| `used_at` | `TIMESTAMP`, NULL | Once: set when a request is allowed on it. Set back to NULL when that run ends with nothing handed to the asker and nothing changed in the hop folder, but never while `may_have_run` is set on the request: a custom action's call may have gone out (`docs/internals.md`, part 2) |
 | `made_by` | `owner` or `rule` | |
 | `rule_id` | `BIGINT`, NULL | The rule that made it |
-| `request_id` | `CHAR(36)`, NULL | The request it was made for |
+| `request_id` | `CHAR(36)`, NULL | The request it was made for. A once grant lets only that request through, or the same one sent again (its `same_key`) |
 | `created_at`, `ended_at` | `TIMESTAMP` | |
-| `end_reason` | `ran_out`, `revoked`, `rule_revoked`, `deny_rule`, `connection_removed` or `gone` | |
+| `end_reason` | `ran_out`, `revoked`, `rule_revoked`, `deny_rule`, `connection_removed` or `gone` | `gone`: the resource or the action went, or the action started anew. `ran_out` also closes a once grant whose run came back, when a new grant takes its place |
 | `open_key` | generated, unique | `holder/resource/action` while not ended: at most one open grant per person, resource and action |
 
 A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahead.
@@ -169,17 +169,20 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `resource_name` | `VARCHAR(255)` | The name as the asker sent it |
 | `action` | `VARCHAR(64)` | |
 | `inputs` | `TEXT` | JSON: the question, the instruction or the params |
-| `same_key` | `CHAR(64)` | SHA-256 of resource, action and inputs: finds "the same request sent again" |
+| `same_key` | `CHAR(64)` | SHA-256 of resource, action and inputs: finds "the same request sent again", and the requests a once grant serves |
 | `period`, `period_seconds` | | What the asker wants, for a grant |
 | `state` | `waiting`, `allowed`, `denied`, `lapsed`, `ran`, `failed` | |
-| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `revoked`, `screen`, `budget`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. Also set on `ran` when the result was never handed to the asker: `taken_back` or `not_delivered`. Where each is written: below |
+| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `changed`, `revoked`, `screen`, `budget`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. Also set on `ran` when the result was never handed to the asker: `taken_back` or `not_delivered`. Where each is written: below |
 | `basis` | `own`, `grant`, `rule`, `owner`, NULL | What let it through, or answered it |
 | `rule_id`, `grant_id` | | The rule that answered, the grant it ran on |
 | `device_id` | `CHAR(36)` | The device it was handed to |
 | `question_no` | `INT` | For an ask: its number this week |
 | `result_kind`, `result_text`, `result_name` | | The stored result: `text`, `fields` (JSON), `version` (a name), `file` (a name; the bytes are in `result_files`) |
+| `may_have_run` | `TINYINT(1)`, default 0 | 1 once a device took the run of a custom action: its call may have gone out, so a once grant stays used. 0 again when the device says that no call did (`no_call`, `refused` or `halted`). It stays 1 on a run that ended well. Added through `ensureColumn`, as the next two |
+| `gives` | `TEXT`, NULL | Of a custom action: what it gave when the device took the run, as `actions.gives`. The result is checked against this, also when the action changed meanwhile |
+| `detail` | `VARCHAR(500)`, NULL | The device's own reason for a failed run. Only the owner reads it, in Activity |
 | `told_at` | `TIMESTAMP` | When the ending was handed over: the first answer to the asker's agent that carried it (a fetch), or the moment a take back or the fetch limit closed it |
-| `created_at`, `decided_at`, `sent_at`, `done_at`, `updated_at` | `TIMESTAMP` | Asked, answered, handed to the device, finished |
+| `created_at`, `decided_at`, `sent_at`, `done_at`, `updated_at` | `TIMESTAMP` | Asked, answered, handed to the device, finished. `sent_at` is NULL again when the device answers `halted`: nothing ran, as when it was never sent |
 
 | State | Meaning |
 |---|---|
@@ -195,13 +198,14 @@ Where each `reason` is written:
 | `reason` | On | Written by |
 |---|---|---|
 | `owner`, `rule`, `action_off`, `gone`, `revoked`, `screen`, `budget`, `not_connected`, `connection_removed`, `screen_error` | `denied` (`screen_error`: `failed`) | The checks of a request, the owner's Deny, a rule, and the events that end waiting requests |
-| `unreachable` | `failed` | The hand-off and the janitor, for a run no device took; the janitor also for a run whose device was not seen for 60 seconds after it took it; the device's `halted` |
+| `changed` | `denied` | A change of a custom resource, for the requests on an action that starts anew and have not run; and the last step of a request, when the device registered a change of the resource, or took it off its list, while the request was being decided |
+| `unreachable` | `failed` | The hand-off and the janitor, for a run no device took; the janitor also for a run whose device was not seen for 60 seconds after it took it, but not for a custom action, whose result is taken until 150 seconds; the device's `halted` |
 | `run` | `failed` | The device's `refused` and `run_failed` |
 | `timeout` | `failed` | The janitor, 150 seconds after the device took the run; the device's own `timeout` |
 | `taken_back` | `failed` or `ran` | The asker's take back (`tasks/cancel`). On `ran`: the result came in and was never handed over |
 | `not_delivered` | `ran` | The janitor's fetch limit: the result waited 24 hours and nobody fetched it |
 
-A `ran` row with a reason keeps `result_text` and `result_name`, so the owner's Activity keeps the answer; its `result_files` row is deleted. No column, index or value of an ENUM was added for this.
+A `ran` row with a reason keeps `result_text` and `result_name`, so the owner's Activity keeps the answer; its `result_files` row is deleted.
 
 ### `result_files`
 
@@ -228,7 +232,7 @@ A `ran` row with a reason keeps `result_text` and `result_name`, so the owner's 
 | `user_id` | `CHAR(36)` | Whose key |
 | `key_hash` | `CHAR(64)` unique | SHA-256 of the key `hop_...` |
 | `prefix` | `VARCHAR(16)` | The start of the key, to tell keys apart |
-| `label` | `VARCHAR(100)` | Such as `Claude Code on MacBook` |
+| `label` | `VARCHAR(100)` | Such as `Claude Code on MacBook`. A new key made with a device's credential revokes that device's older key with the same label; one with no label revokes none |
 | `device_id` | `CHAR(36)`, NULL | The device whose credential made it. Removing the device, or signing out on it, revokes it. NULL for a key made with a web session |
 | `created_at`, `last_used_at`, `revoked_at` | `TIMESTAMP` | |
 

@@ -315,7 +315,7 @@ curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -
 # {"resources":[{"key":"calendar","id":"<uuid>","name":"Calendar","actions":[{"name":"find a free slot","on":false}]}]}
 ```
 
-One call carries the whole list: a new key is a new resource, every action on (decision 37); a file or folder has read, ask and write, or read and ask alone (a linked folder: one that stays where it is on the device; the server holds no path and nothing else about it); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name. A name is unique among the owner's resources; a taken name gets the device's name after it, as `Calendar (Studio Mac)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
+One call carries the whole list: a new key is a new resource, every action on (decision 37); a file or folder has read, ask and write, or read and ask alone (a linked folder: one that stays where it is on the device; the server holds no path and nothing else about it); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name, and what was given on it while its call stays the same (below, "A custom resource that Claude Code set up"). An action that is missing now goes, with its grants, its rules and its waiting requests. A name is unique among the owner's resources; a taken name gets the device's name after it, as `Calendar (Studio Mac)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
 
 | Part | Rule |
 |---|---|
@@ -350,9 +350,9 @@ curl -s "$HOP/api/v1/client/work?wait=0&max=0&running=no-such-run" -H "Authoriza
 # {"device":{"answer_requests":true},"runs":[],"stop":["no-such-run"],"taken":[],"now":"2026-12-20T10:00:01Z"}
 ```
 
-A run, when there is one, is shown further down. It carries only what the client needs: the request's id, the resource's key, name and kind, the action with its switch, the inputs, and a deadline 150 seconds ahead. Never who asked, a grant or a rule. With "Answer requests" off, `runs` is empty; `stop` and `taken` are still answered.
+A run, when there is one, is shown further down. It carries only what the client needs: the request's id, the resource's key, name and kind (and of a custom resource its `proposal`, the definition the request was let through for), the action with its switch, the inputs, and a deadline 150 seconds ahead. Never who asked, a grant or a rule. With "Answer requests" off, `runs` is empty; `stop` and `taken` are still answered.
 
-Each id in `running` that this device was handed: still `allowed`, nothing (keep going); `ran`, in `taken` (the server holds its result: a write's new version can be put in place); `failed` or `denied`, or no such run on this device, in `stop` (kill it, delete its box, post nothing). `stop` and `taken` are always arrays, `[]` when empty. `now` is the server's clock as it answered: with a run's `deadline` it gives the time left, whatever the device's own clock says. A take back wakes the poll at once; a run past its limit, or whose device was not heard from for 60 seconds, is in `stop` within about 2 seconds of the janitor's sweep. A client that names nothing (Hop 1.0.141 and older) never gets a stop, and ignores the new fields.
+Each id in `running` that this device was handed: still `allowed`, nothing (keep going); `ran`, in `taken` (the server holds its result: a write's new version can be put in place); `failed` or `denied`, or no such run on this device, in `stop` (kill it, delete its box, post nothing). `stop` and `taken` are always arrays, `[]` when empty. `now` is the server's clock as it answered: with a run's `deadline` it gives the time left, whatever the device's own clock says. A take back wakes the poll at once; a run past its limit, or a run of a file whose device was not heard from for 60 seconds, is in `stop` within about 2 seconds of the janitor's sweep. A client that names nothing (Hop 1.0.141 and older) never gets a stop, and ignores the new fields.
 
 ### `POST /api/v1/client/results/{request_id}`
 
@@ -421,7 +421,7 @@ curl -s $HOP/api/v1/keys -H "Authorization: Bearer $DEV"
 # {"keys":[{"id":"<uuid>","prefix":"hop_xxxxxxxx","label":"Dev laptop","created_at":"...","revoked":false}]}
 ```
 
-The key is shown once; the server keeps its hash. `POST /api/v1/keys/revoke` with `{"id"}` is at the end of this file. A key made with a device credential belongs to that device, and removing the device revokes it.
+The key is shown once; the server keeps its hash. `POST /api/v1/keys/revoke` with `{"id"}` is at the end of this file. A key made with a device credential belongs to that device, and removing the device revokes it. A new one with the same label ends the device's older one.
 
 ## `/mcp`: the asker's agent
 
@@ -465,7 +465,7 @@ curl -s -X POST $HOP/mcp -H "Authorization: Bearer $DEV_KEY" -H "Content-Type: a
 
 ### `hop_offers`: what a connection offers
 
-Input `{"person": "<username or name>"}`. Every resource of that person with an action on, with only those actions, and what each needs and gives. Never the device, the kind, a size or a path (decision 30).
+Input `{"person": "<username or name>"}`. Every resource of that person with an action on, with only those actions, and what each needs and gives. `needs_words` also says the limits the owner approved for a custom resource, as `day: a date, from today to 60 days ahead. length: one of 15, 30 or 60. Dates are in the owner's time zone`; one registered by hand, as Studio's Calendar here, has none. Never the device, the kind, a size or a path (decision 30).
 
 ```bash
 mcp $DEV_KEY hop_offers '{"person": "maya"}' | jq .
@@ -504,7 +504,7 @@ The person is an exact username first, then the connections whose name, or one w
 | `params` | For an action that needs params: an object of strings |
 | `period` | How long access is wanted, in case it must be asked for: `once` (the default), `forever`, or a number and `m`, `h` or `d`, from 1 minute to 365 days |
 
-The reply is one sentence, or the result. The order of checks: the daily limit (300), who, the connection, the same request sent before, the resource and the action are on, the inputs fit, the free-text screen (only a question or an instruction), the question budget, a live grant, a rule, then the owner (`docs/internals.md` 5.4).
+The reply is one sentence, or the result. The order of checks: who, the connection, the same request sent before, the daily limit (300), the resource and the action are on, the inputs fit what the action needs and the owner's limits, the free-text screen (only a question or an instruction), the question budget, a live grant, a rule, then the owner (`docs/internals.md` 5.4).
 
 | When | The agent is told |
 |---|---|
@@ -515,20 +515,23 @@ The reply is one sentence, or the result. The order of checks: the daily limit (
 | Past the budget | `No questions left this week.` |
 | The device cannot be reached | `The owner's device cannot be reached right now.` |
 | A run that failed | `The request could not be completed.` |
+| The action started anew in a change before the request ran | `This action has changed since you asked. Look at hop_offers again, then send a new request.` |
 | The run outlasts the call (45 seconds after the call began) | `The request is still running. Send the same request again to get the result.` |
 | The run ran out of time on the device | `The request ran out of time on the owner's device. Nothing was sent.` |
 | The agent took it back (newer protocol) | `Taken back by the asker.` |
+| A run of a custom resource failed, ran out of time or was taken back, and its call may have gone out | The sentence of the row, without `Nothing was sent.`, and then `It may have gone through, so check before you send it again.` |
 | The result was not fetched within 24 hours | `The result was not picked up within 24 hours.` |
 | The owner did not answer in 24 hours (newer protocol; on the older one the same request is then a new one) | `The owner did not answer in time. Nothing was shared.` |
 | A read ran | `Here is <name>. Download it within 1 hour: <link>` |
 | A write ran | `A new version was saved as <name>.` |
 | An ask ran | the answer |
 | A custom action ran | its fields, as one JSON object |
+| A result fetched more than a minute after it ran, by the same request sent again | `This ran on 20 Dec 2026, 10:00 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again.`, then the result on the next line |
 | 300 requests in 24 hours | `You have sent too many requests in the last 24 hours. Try again later.` |
 
-A request that waits is kept. When the owner allows it, the server makes the grant and hands the request to the device at once. An agent that takes MCP tasks gets a task, and is told the result by itself (below). Any other agent gets the result the next time it sends the same request (same person, resource, action and inputs; the period does not count), and nothing runs twice. A request waits 24 hours, then lapses; a result waits 24 hours to be fetched. Every fetch gives the same answer, and for a read the same link.
+A request that waits is kept. When the owner allows it, the server makes the grant and hands the request to the device at once. An agent that takes MCP tasks gets a task, and is told the result by itself (below). Any other agent gets the result the next time it sends the same request (same person, resource, action and inputs; the period does not count), and nothing runs twice. After `The owner's device cannot be reached right now.`, when nothing ran, the same request is a new one. A request waits 24 hours, then lapses; a result waits 24 hours to be fetched. Every fetch gives the same answer, and for a read the same link.
 
-A call that cannot be read is an error result (`isError: true`), and nothing is kept: `person is required`, `period must be once, forever, or a number with m, h or d, such as 1h`, `ask needs a question`, and the like.
+A call that cannot be read is an error result (`isError: true`), and nothing is kept: `person is required`, `period must be once, forever, or a number with m, h or d, such as 1h`, `ask needs a question`, `count must be a number such as 12 or 2.5, with at most 15 digits and at most 4 after the point`, and the like. A value outside the owner's limits is one too, before the owner is asked: `day must be a date, from today to 60 days ahead, in the owner's time zone`, `count must be a number from 1 to 3`.
 
 ```bash
 mcp $DEV_KEY hop_request '{"person": "maya", "resource": "project-atlas", "action": "read", "period": "fortnight"}'
@@ -695,11 +698,11 @@ A result is one of:
 | `outcome` | Body |
 |---|---|
 | `ran` | `{"kind": "text", "text"}`, `{"kind": "fields", "fields": {...}}` (every field named, strings), `{"kind": "version", "name"}`, or `{"kind": "file", "name", "data_base64"}` (at most 50 MB). The kind must fit what the action gives |
-| `failed` | `{"reason", "detail"}`. `reason`: `halted` (the switch is off: the asker is told the device cannot be reached), `refused` (a check before the run failed), `timeout` (the run ran out of time: the asker is told `The request ran out of time on the owner's device. Nothing was sent.`), or `run_failed`. `detail` is a plain sentence the server logs and does not keep |
+| `failed` | `{"reason", "detail"}`. `reason`: `halted` (the switch is off, or Claude Code is not connected: the asker is told the device cannot be reached), `refused` (a check before the run failed), `timeout` (the run ran out of time: the asker is told `The request ran out of time on the owner's device. Nothing was sent.`), or `run_failed`. `detail` is a plain sentence that the owner reads in Activity, at most 500 characters; the asker never gets it. `"no_call": true` on a custom run whose call did not go out |
 
-Every `failed` gives a once grant its run back, since nothing went to the asker. `halted` also takes the question out of the week's count; after `refused`, `timeout` or `run_failed` the question counts, since the device took the run.
+A `failed` gives a once grant its run back, since nothing went to the asker. A run of a custom resource is the exception: from the moment its device took it, its call may have gone out, so the once grant stays used, and the asker is told so, unless the device says `halted`, `refused` or `no_call`. A run that came back is for the same request sent again, and for no other. `halted` also takes the question out of the week's count; after `refused`, `timeout` or `run_failed` the question counts, since the device took the run.
 
-Errors: 400 `outcome must be ran or failed`, 400 `kind does not fit what <action> gives`, 400 `data_base64 is not valid base64`, 404 `no such run on this device` (also one the device was never handed), 409 `this run already has its result` (also a result that comes after the request ended: taken back, past its limit, or its device lost; nothing is stored), 413 `the file is bigger than 50 MB`.
+Errors: 400 `outcome must be ran or failed`, 400 `kind does not fit what <action> gives`, 400 `data_base64 is not valid base64`, 404 `no such run on this device` (also one the device was never handed, and a second result after `halted`), 409 `this run already has its result` (also a result that comes after the request ended: taken back, past its limit, or, for a file, its device lost; nothing is stored), 413 `the file is bigger than 50 MB`.
 
 ### A custom resource that Claude Code set up: the agents' requests
 
@@ -725,6 +728,8 @@ curl -s -X POST $HOP/api/v1/client/proposals -H "Authorization: Bearer $STUDIO" 
 curl -s -X POST $HOP/api/v1/client/proposals -H "Authorization: Bearer $STUDIO" -H "Content-Type: application/json" -d @/tmp/hop-try/draft.json
 # a proposal with this id exists      (409)
 ```
+
+Of a server at an address (`"server": {"kind": "url", "url": "https://mcp.example.com#3f9a1c2b"}`) Hop's client sends only the scheme, the host and the port, and after `#` a mark of the whole address, which tells the server that a change goes to another address on the same host. The owner's API never shows the mark.
 
 `replaced` is 1 when it took the place of a waiting draft of the same key, which becomes `replaced`. The checks and their answers are in `docs/internals.md`, 4.12: among them 400 `id must be a UUID in lower case`, 400 `agent must be Claude Code`, a resource the server would refuse (as for the whole list), a limit that does not fit its param, 400 `there is no custom resource with this key on this device to change`, 400 `this device already has a resource with this key`, 409 `this device has 5 proposals waiting already. Answer them first.`
 
@@ -771,7 +776,16 @@ curl -s "$HOP/api/v1/proposals/detail?id=nope" -H "Authorization: Bearer $MAYA"
 # proposal not found      (404)
 ```
 
-The whole shape, the notes of a change and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. With approve, `on` names the actions the owner picked: those start on and the others off; without it every action starts on. It answers the proposal as detail does; it touches no resource.
+In a change that waits, each action that differs from the one of its name that runs now also has `changed`, a line for each thing, and `anew: true` when its call is another one: another server, tool or arguments, or other params, choices or limits. Once the device registers the change, such an action starts anew: its grants end, the rules that allow it are revoked, and its requests that have not run are refused (`changed`); a rule that blocks it stays. Everything given on an action whose call is the same stays. `notes` says all of it first:
+
+```json
+{ "notes": ["Work calendar keeps working as it is until you approve.",
+    "find a free slot does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays."],
+  "actions": [ { "name": "find a free slot", "anew": true,
+    "changed": ["Calls list_events in Google Calendar. Before: suggest_time in Google Calendar."], ... } ] }
+```
+
+An add whose name another resource has gets a note too: `You already have Calendar, so this one will be called Calendar (Studio Mac).` The whole shape, every note and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. With approve, `on` names the actions the owner picked: those start on and the others off; without it every action starts on. It answers the proposal as detail does; it touches no resource.
 
 ```bash
 curl -s -X POST $HOP/api/v1/proposals/decide -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
@@ -798,14 +812,14 @@ curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -
      "needs": {"kind": "params", "params": [{"name": "day", "type": "date"}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}]},
      "gives": {"kind": "fields", "fields": [{"name": "slots", "about": "a list of start and end times"}]}}]}]}'
 # {"resources":[{"key":"calendar","id":"<uuid>","name":"Calendar","actions":[{"name":"find a free slot","on":true}]},
-#   {"key":".custom-5f2c9a1b7e30","id":"<uuid>","name":"Work calendar","actions":[{"name":"find a free slot","on":false}]}]}
+#   {"key":".custom-5f2c9a1b7e30","id":"<uuid>","name":"Work calendar","actions":[{"name":"find a free slot","on":true}]}]}
 curl -s $HOP/api/v1/resources -H "Authorization: Bearer $MAYA" \
   | jq -c '.resources[] | select(.setup != null) | {name, about, setup: (.setup | {proposal_id, agent, server_words, approved_at, waiting})}'
 # {"name":"Work calendar","about":"Set up by Claude Code","setup":{"proposal_id":"c2a7f1d4-77a3-4c0b-8f0e-9d0c6b1e2a55",
 #   "agent":"Claude Code","server_words":"Google Calendar","approved_at":"...","waiting":null}}
 ```
 
-The list is the device's whole list, so Studio's Calendar is in it beside the new one (a real device's list holds its files too). A connection never sees any of it: `hop_offers` shows the action's name, needs and gives as for any resource, never the prompt, the tool, the arguments, the server, the agent or the device.
+The list is the device's whole list, so Studio's Calendar is in it beside the new one (a real device's list holds its files too). A connection never sees any of it: `hop_offers` shows the action's name, needs (with the owner's limits in words) and gives as for any resource, never the prompt, the tool, the arguments, the server, the agent or the device.
 
 ## `/mcp` on the newer protocol: tasks
 
@@ -848,7 +862,7 @@ Claude Code follows the task with `tasks/get` by itself, and tells its model the
 | Waits for the owner | `working` | `Access request not approved yet.` | 5000 |
 | Allowed, not yet taken by the device | `working` | `Allowed. Waiting for its turn on the owner's device.` | 2000 |
 | Allowed, running on the device | `working` | `Allowed. Running on the owner's device.` | 2000 |
-| Taken back by the asker | `cancelled` | `Taken back by the asker.` | 2000 |
+| Taken back by the asker | `cancelled` | `Taken back by the asker.`, and of a custom run that may have made its call `Taken back by the asker. It may have gone through, so check before you send it again.` | 2000 |
 | Every other ending | `completed`, with `result` | | 2000 |
 
 A `completed` task's `result` is a whole tool result: one text item with the result or the sentence, and `structuredContent` with `request_id`, `state` and `said`, and `result` for a run. A lapse is `state` `lapsed` with `The owner did not answer in time. Nothing was shared.`; a result that was not fetched within 24 hours is `state` `failed` with `The result was not picked up within 24 hours.` Never `failed` as a status, and never `isError`. `ttlMs` is always `null`: a task is kept as long as its request.
@@ -910,7 +924,7 @@ curl -s -X POST $HOP/mcp -H "Authorization: Bearer $DEV_KEY" -H "Content-Type: a
 | A task id that is unknown or not the caller's | 200 | -32602 `Failed to retrieve task: Task not found` |
 | A fault on hop's side | 200 | -32603 `Internal error` |
 
-Arguments of the wrong type are a tool result with `isError: true` and `hop error: the arguments could not be read.` A `hop_request` with no tasks extension gets the older protocol's answers, framed as a direct result.
+Arguments of the wrong type are a tool result with `isError: true` and `hop error: the arguments could not be read.`, for `hop_request` with ` Every one is a string, and params is an object of strings, such as {"count": "10"}.` after it. A `hop_request` with no tasks extension gets the older protocol's answers, framed as a direct result.
 
 ## Grants
 
@@ -956,7 +970,7 @@ curl -s "$HOP/api/v1/activity?resource=$ATLAS" -H "Authorization: Bearer $MAYA" 
 #   "grant": {"id": 1, "period": "span", "made_by": "owner", "ends_at": "...", "live": false},
 #   "device": {"id": "<uuid>", "name": "MacBook"},
 #   "question_no": null, "budget": 10,
-#   "result": {"kind": "file", "name": "project-atlas.zip"}, "told": null,
+#   "result": {"kind": "file", "name": "project-atlas.zip"}, "told": null, "may_have_run": false,
 #   "line": "You allowed Dev Mehta to read project-atlas",
 #   "created_at": "...", "decided_at": "...", "done_at": "..."
 # }
@@ -966,9 +980,9 @@ curl -s "$HOP/api/v1/activity?state=denied" -H "Authorization: Bearer $MAYA" | j
 # screen: Dev Mehta's agent asked to ask about your client-notes.md. Told: The question was refused.
 ```
 
-An item has `id`, `side`, `person`, `agent`, `resource`, `action`, `act_phrase`, `inputs`, `period`, `period_seconds`, `time_words`, `state`, `reason`, `basis`, `rule`, `grant`, `device`, `question_no` and `budget` (for an ask: "4th of 10 questions this week"), `result` (`{"kind": "text", "text"}`, `{"kind": "fields", "fields"}`, `{"kind": "version", "name"}`, `{"kind": "file", "name"}`), `told` (what the asker was told when it did not go through), `line`, `created_at`, `decided_at`, `done_at`.
+An item has `id`, `side`, `person`, `agent`, `resource`, `action`, `act_phrase`, `inputs`, `period`, `period_seconds`, `time_words`, `state`, `reason`, `basis`, `rule`, `grant`, `device`, `question_no` and `budget` (for an ask: "4th of 10 questions this week"), `result` (`{"kind": "text", "text"}`, `{"kind": "fields", "fields"}`, `{"kind": "version", "name"}`, `{"kind": "file", "name"}`), `told` (what the asker was told when it did not go through), `may_have_run` (a run of a custom resource that its device took, unless the device said that no call went out: when no answer came, hop cannot tell whether it ran), `detail` (only on `side=in`, and only when the device gave one: its own reason for a run that failed), `line`, `created_at`, `decided_at`, `done_at`.
 
-On the asker's side (`side=out`), `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are null, `result` stays null until the asker's agent was handed it, and the resource is named as the asker sent it:
+On the asker's side (`side=out`), `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are null, there is no `detail`, `result` stays null until the asker's agent was handed it, and the resource is named as the asker sent it:
 
 ```bash
 curl -s "$HOP/api/v1/activity?side=out" -H "Authorization: Bearer $DEV" | jq -c '.items[] | select(.action == "find a free slot") | {person: .person.username, resource: .resource.name, state, reason, basis, device, result}'
@@ -1060,7 +1074,7 @@ curl -s "$HOP/api/v1/rules/detail?id=$RULE" -H "Authorization: Bearer $MAYA" | j
 # {"id":1,"access":"allow","status":"active"}
 ```
 
-`action` null is every action. `ended` is true once `ends_at` passed. `answered`, `refused` and `grants_made` count what the rule did. Errors: 400 `id is required`, 404 for a rule that is not the caller's.
+`action` null is every action. `sentence` names the resource as it is called now. A rule is also revoked when the action it names goes, and an allow when that action starts anew in a change. `ended` is true once `ends_at` passed. `answered`, `refused` and `grants_made` count what the rule did. Errors: 400 `id is required`, 404 for a rule that is not the caller's.
 
 The rule now answers Dev's read for Maya: a grant, capped at the rule's end, and a run on the MacBook, in the same call.
 
