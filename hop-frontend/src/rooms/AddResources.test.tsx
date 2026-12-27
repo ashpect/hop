@@ -128,9 +128,10 @@ describe("a card of Import", () => {
   });
   it("Setting up, then Added with what is on and its page", () => {
     expect(card("Google Drive", { apps: app("google-drive", { state: "adding" }) }).words).toBe("D Google Drive About half a minute. You can leave this page. Setting up…");
-    const added = card("Google Calendar", { apps: app("google-calendar", { state: "added", resource_id: "res-calendar" }), resources });
-    expect(added.words).toBe("C Google Calendar Read event titles, find a free slot Added Open");
-    expect(added.html).toContain('<a class="link" aria-label="Open Google Calendar" href="/resources/res-calendar"');
+    // under the name the resource has
+    const added = card("Calendar", { apps: app("google-calendar", { state: "added", resource_id: "res-calendar" }), resources });
+    expect(added.words).toBe("C Calendar Read event titles, find a free slot Added Open");
+    expect(added.html).toContain('<a class="link" aria-label="Open Calendar" href="/resources/res-calendar"');
   });
   it("one that could not be set up says why, and keeps its picks to try again", () => {
     const problem = "hop could not set up Google Drive. Check that it is connected in Claude Code, then try again.";

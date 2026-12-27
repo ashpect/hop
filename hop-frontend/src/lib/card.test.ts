@@ -38,7 +38,12 @@ describe("an app of Claude Code", () => {
     const r = resources.find((x) => x.id === "res-uber")!; // get ride status on, book a cab off
     expect(fromApp({ ...cal, state: "added" }, r)).toMatchObject({ state: "added", sub: "Get ride status", open: "/resources/res-uber" });
     expect(fromApp({ ...cal, state: "added" }, { ...r, actions: r.actions.map((a) => ({ ...a, on: false })) }).sub).toBe("Every action is off");
-    expect(fromApp({ ...cal, state: "added" })).toMatchObject({ sub: "", open: undefined });
+    expect(fromApp({ ...cal, state: "added" })).toMatchObject({ name: "Google Calendar", sub: "", open: undefined });
+  });
+  it("added: by the name its resource really has", () => {
+    const r = { ...resources.find((x) => x.id === "res-calendar")!, name: "Google Calendar (Home server)" };
+    expect(fromApp({ ...cal, state: "added" }, r).name).toBe("Google Calendar (Home server)");
+    expect(fromApp(cal, r).name).toBe("Google Calendar");
   });
   it("takes what is picked at first from the door: nothing that changes something, nor one that waits for an empty field", () => {
     expect(cardNow(fromApp(cal), {}, null).on).toEqual(["find a free slot", "read event titles"]);

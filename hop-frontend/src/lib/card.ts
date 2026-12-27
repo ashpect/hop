@@ -55,7 +55,8 @@ export function fromApp(i: Integration, r?: Resource): Card {
     case "looking": return { ...c, state: "looking", sub: LOOKING };
     case "adding": return { ...c, state: "adding", sub: ADDING };
     case "waiting": return { ...c, state: "waits", sub: "It waits on Home." };
-    case "added": return { ...c, state: "added", sub: i.problem ?? onNames(r), open: pageOf(r) };
+    // by the name its resource has: another device may have had the app's name first
+    case "added": return { ...c, name: r?.name ?? i.name, state: "added", sub: i.problem ?? onNames(r), open: pageOf(r) };
     default: return { ...c, state: "pick", sub: i.problem ?? (i.by === "claude" ? "Suggested by your Claude Code" : "Ready to add") };
   }
 }
