@@ -787,7 +787,7 @@ button.folder:enabled:hover { border-color: var(--control); }
 .acard-note span { display: block; font-size: 13.5px; color: var(--meta); }
 .acard-note .btn, .acard .btn { min-height: 40px; font-size: 14px; }
 .acard-note strong, .acard strong { font-weight: 600; }
-.acard .amber { color: var(--amber-text); }
+.acard .amber, .req .amber { color: var(--amber-text); }
 .acard .meta { font-weight: 600; color: var(--meta); }
 .acard .link, .acard .btn-quiet { min-height: 40px; padding: 0; font-size: 13.5px; white-space: nowrap; }
 .acard-top { display: flex; align-items: center; gap: 14px; }

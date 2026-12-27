@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeWorld } from "../api/fixtures";
-import type { ActivityItem, ConnectionRow, Device, Grant, LocalStatus, ProposalCard, Resource, WaitingRequest, WaitingResponse } from "../api/types";
+import type { ActivityItem, ConnectionRow, Device, Grant, LocalStatus, Proposal, ProposalCard, Resource, WaitingRequest, WaitingResponse } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { openTab } from "../lib/queries";
 import { renderPage } from "../lib/testPage";
@@ -52,14 +52,14 @@ const details = await Promise.all((await world.waiting()).proposals!.map((p) => 
 const LATELY = { side: "all", state: "allowed,denied,lapsed,ran,failed", limit: 4 };
 
 function home(o: { mode?: Mode; local?: LocalStatus; waiting?: WaitingRequest[]; proposals?: ProposalCard[]; grants?: Grant[]; lately?: ActivityItem[];
-  people?: ConnectionRow[]; resources?: Resource[]; devices?: Device[]; at?: Parameters<typeof renderPage>[3] } = {}) {
+  people?: ConnectionRow[]; resources?: Resource[]; devices?: Device[]; full?: Proposal[]; at?: Parameters<typeof renderPage>[3] } = {}) {
   const mode = o.mode ?? { kind: "client", status: o.local ?? local };
   return renderPage(<Home />, mode, [
     [["me"], me], ...(mode.kind === "standalone" ? [] : [[["local"], o.local ?? local] as [unknown[], unknown]]), [["requests"], { requests: o.waiting ?? [], connections: [], proposals: o.proposals }],
     [["grants", {}], { grants: o.grants ?? [] }], [["activity", LATELY], { items: o.lately ?? [] }],
     [["connections"], { connections: o.people ?? [] }], [["resources"], { resources: o.resources ?? [] }],
     [["devices"], { devices: o.devices ?? [mac([{ name: "Claude Code", state: "connected" }])] }],
-    ...details.map((p): [unknown[], unknown] => [["proposal", p.id], p]),
+    ...(o.full ?? details).map((p): [unknown[], unknown] => [["proposal", p.id], p]),
   ], o.at);
 }
 
@@ -127,8 +127,12 @@ const codex: ProposalCard = { ...agents[1], id: "p-codex-linear", agent: "Codex"
 const live = (await world.grants()).grants.find((g) => g.ends_at && Date.parse(g.ends_at) > Date.now())!;
 const DEV = "D Dev Mehta ’s agent is requesting to read project-atlas for 1 hour Home server · asked 2m ago Allow 1 hour Deny Set a rule";
 const SANA = "S Sana Kapoor ’s agent is requesting to get ride status on Uber for 2 hours MacBook · asked 14m ago Allow 2 hours Deny Set a rule";
-const CLAUDE = "C Claude Code is requesting to add Notion MacBook · 2h ago Approve Review";
-const HERMES = "H Hermes is requesting to change Uber MacBook · 4 days ago Approve Review";
+const CLAUDE = "C Claude Code is requesting to add Notion MacBook · 2h ago Read my project page Returns a short summary of the project page. Approve Review";
+const HERMES = "H Hermes is requesting to change Uber MacBook · 4 days ago Get ride status Returns the status of the current ride, and how far it is. " +
+  "Book a cab Books a ride between two of the owner’s places. Off until you switch it on. In the call, stop_at is &quot;confirmation&quot;. Before: not there. " +
+  "Gone from the prompt: “Report the fare and driver.” New in the prompt: “Stop at the confirmation screen and report the fare and driver.” " +
+  "Uber keeps working as it is until you approve. Every grant and rule on get ride status stays. " +
+  "book a cab does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays. Approve Review";
 /** Waiting on you, from its label to the next section */
 const waitingPart = (words: string) => words.slice(words.indexOf("Waiting on you ·"), words.indexOf("Live grants ·")).trim();
 const tab = (k: string, label: string, n: number, on: boolean) =>
@@ -206,6 +210,14 @@ describe("Waiting on you", () => {
     expect(waitingPart(picked.words)).toBe(`Waiting on you · 3 From people 1 From your agents 2 ${CLAUDE} ${HERMES}`);
     expect(waitingPart(home({ proposals: agents, at: "/?waiting=people" }).words)).toBe(`Waiting on you · 2 From people 0 From your agents 2 No one is waiting.`);
     expect(waitingPart(home({ waiting: reqs.slice(0, 1), at: "/?waiting=agents" }).words)).toBe(`Waiting on you · 1 From people 1 From your agents 0 Nothing from your agents.`);
+  });
+  it("an agent's card says what a change takes away, and warns of an action that changes something, before Approve", async () => {
+    const [uber] = (await world.resources()).resources.filter((r) => r.id === "res-uber");
+    const both = { ...uber, actions: uber.actions.map((a) => ({ ...a, on: true })) };
+    const p = details.find((d) => d.id === "p-hermes-uber")!;
+    const gone = "This change takes away share my ride, and every grant and rule on it.";
+    const { words } = home({ proposals: [agents[1]], resources: [both], full: [{ ...p, notes: [gone], actions: p.actions.map(({ changed: _, anew: __, ...a }) => a) }] });
+    expect(words).toContain(`Books a ride between two of the owner’s places. With “Book a cab”, people you allow can book a cab with your account. ${gone} Approve Review`);
   });
   it("a request card shows the typed values of a custom action, in the order sent", () => {
     const typed = { ...reqs[2], inputs: { params: { day: "2026-12-21", length: "30" } } };
