@@ -180,6 +180,12 @@ func TakesAway(actions []string) string {
 	return "This change takes away " + listWith(actions, " and ") + ", and every grant and rule on " + them + "."
 }
 
+// NotTakenYet tells the owner, of a request that was refused, why: the device
+// would still have made the call of before the change they approved.
+func NotTakenYet(device string) string {
+	return device + " had not taken the change you approved yet."
+}
+
 // WhatChanged is how an action of a change differs from the one of that name
 // that runs now, one line for each thing. ran and runs are their servers.
 func WhatChanged(ran, runs wire.ProposalServer, was, now wire.ProposalAction) []string {

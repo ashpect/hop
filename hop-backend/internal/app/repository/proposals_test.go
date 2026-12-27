@@ -266,15 +266,15 @@ func TestResourceSync_ThePicksSetTheSwitches(t *testing.T) {
 	want("the same proposal again keeps the switches, and a new action starts on", got, "a+ b+ c+")
 
 	grant := addGrant(t, database, owner, asker, id, "a", 0)
+	if err := resources.Switch(owner, id, "b", false); err != nil {
+		t.Fatal(err)
+	}
+	change := approved(device, key, `["b", "d"]`)
 	waits := &Request{ID: uuid.NewString(), AskerID: asker, OwnerID: owner, ResourceID: id, ResourceName: "Calendar", Action: "a",
 		SameKey: strings.Repeat("0", 64), Period: "once", State: "waiting"}
 	if err := NewRequestRepository(database).Tx(func(tx *RequestTx) error { return tx.Save(waits) }); err != nil {
 		t.Fatal(err)
 	}
-	if err := resources.Switch(owner, id, "b", false); err != nil {
-		t.Fatal(err)
-	}
-	change := approved(device, key, `["b", "d"]`)
 	_, got = sync(change, "a", "b", "d", "e")
 	want("a change", got, "a- b+ d+ e-")
 	if !isLive(t, conn, grant) {

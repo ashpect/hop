@@ -166,7 +166,7 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 					}
 				}
 				if p := proposalOf(c); p != h.proposal {
-					if _, err := tx.ExecContext(ctx, `UPDATE resources SET proposal_id = NULLIF(?, '') WHERE id = ?;`, p, h.id); err != nil {
+					if _, err := tx.ExecContext(ctx, `UPDATE resources SET proposal_id = NULLIF(?, ''), next_proposal = NULLIF(next_proposal, ?) WHERE id = ?;`, p, p, h.id); err != nil {
 						return fmt.Errorf("repository.ResourceRepository.Sync: proposal: %w", err)
 					}
 				}
@@ -515,19 +515,12 @@ func (r *resourceRepository) Switch(ownerID, resourceID, action string, on bool)
 // and this one is the owner's later word. It locks the resource first, as
 // Sync does.
 func laterPick(ctx context.Context, tx *sql.Tx, resourceID, action string, on bool) error {
-	var device, key, runs, id, body string
-	if err := tx.QueryRowContext(ctx, `SELECT device_id, client_key, COALESCE(proposal_id, '') FROM resources WHERE id = ? FOR UPDATE;`, resourceID).
-		Scan(&device, &key, &runs); err != nil {
+	var id, body string
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(next_proposal, '') FROM resources WHERE id = ? FOR UPDATE;`, resourceID).Scan(&id)
+	if err != nil || id == "" {
 		return err
 	}
-	err := tx.QueryRowContext(ctx,
-		`SELECT id, body FROM proposals WHERE device_id = ? AND client_key = ? AND state = 'approved' AND id <> ?
-		 AND (decided_at < (SELECT r.decided_at FROM proposals r WHERE r.id = ?)) IS NOT TRUE
-		 ORDER BY decided_at DESC LIMIT 1;`, device, key, runs, runs).Scan(&id, &body)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT body FROM proposals WHERE id = ?;`, id).Scan(&body); err != nil {
 		return err
 	}
 	var b map[string]json.RawMessage // the handler's shape would leave an empty "on" out, which means no picks

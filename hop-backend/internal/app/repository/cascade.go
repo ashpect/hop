@@ -56,6 +56,28 @@ func failUnreachable(ctx context.Context, ex execer, where string, args ...any) 
 	return nil
 }
 
+// denyForChange refuses the requests of a resource that have not run, but for
+// those of the actions in stays: the owner approved a change that makes another
+// call of theirs, or drops them, and until the device registers it they would
+// go out as the call of before. detail tells the owner so. Nothing is used up:
+// a once grant is live again, until the registration ends it.
+func denyForChange(ctx context.Context, ex execer, detail, resourceID string, stays []string) error {
+	where, args := `r.resource_id = ?`, []any{detail, resourceID}
+	if len(stays) > 0 {
+		where += ` AND r.action NOT IN (` + placeholders(len(stays)) + `)`
+		args = append(args, anys(stays)...)
+	}
+	_, err := ex.ExecContext(ctx,
+		`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
+		 SET r.state = 'denied', r.reason = 'changed', r.detail = ?, r.question_no = NULL,
+		     r.decided_at = COALESCE(r.decided_at, NOW()), g.used_at = NULL
+		 WHERE `+pending+` AND `+where+`;`, args...)
+	if err != nil {
+		return fmt.Errorf("deny requests for a change: %w", err)
+	}
+	return nil
+}
+
 // liveResourceIDs lists the live resources that match where.
 func liveResourceIDs(ctx context.Context, ex execer, where string, args ...any) ([]string, error) {
 	rows, err := ex.QueryContext(ctx, `SELECT id FROM resources WHERE gone_at IS NULL AND (`+where+`) FOR UPDATE;`, args...)

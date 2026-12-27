@@ -127,6 +127,121 @@ func TestChange_TheSameCallKeepsWhatWasGiven(t *testing.T) {
 	check(t, "the run is of the new definition", w.claim(w.mac).Resource.Proposal, change.ID)
 }
 
+// F-D: from the approval on, a call the change no longer makes does not go
+// out, though the device registers the change only later: not one let through
+// before and not taken yet, and not a new one, the owner's own neither.
+// Nothing is used up. A run the device took keeps its result, and an action
+// whose call is the same goes on.
+func TestChange_FromTheApprovalOnTheOldCallDoesNotGoOut(t *testing.T) {
+	w := newWorld(t, nil)
+	add := draft("add", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`), freeSlot(), bookSlot(true))
+	w.approved(add)
+	w.register(registered(add))
+	day := func(n int) map[string]any {
+		return map[string]any{"period": "7d", "params": map[string]string{"day": inDays(n), "length": "30"}}
+	}
+	taken := w.allowed("dev", "Dinner", "book dinner", map[string]any{"period": "7d"})
+	run := w.claim(w.mac)
+	once := w.allowed("ashish", "Dinner", "book dinner", nil)
+	dropped := w.allowed("sana", "Dinner", "book a slot", map[string]any{"period": "7d"})
+	same := w.allowed("ashish", "Dinner", "find a free slot", day(1))
+	waits := w.taskOf("priya", "maya", "Dinner", "book dinner", nil)
+
+	change := draft("change", dinnerKey, "Dinner", dinner("send_message", `{"to": "boss"}`), freeSlot())
+	w.approved(change)
+	check(t, "at the approval", []any{w.row(taken), w.row(once), w.row(dropped), w.row(same), w.row(waits)},
+		[]any{"allowed - untold -", "denied changed untold -", "denied changed untold -", "allowed - untold -", "denied changed untold -"})
+	check(t, "nothing is used up", []any{w.onceRun(once), len(w.grants("maya", ""))}, []any{"back", 4})
+	check(t, "the owner reads why", w.ended(once), []any{"denied", "changed", actionChanged, false, "MacBook had not taken the change you approved yet."})
+	text, _ := ending(t, w.taskGet("priya", waits))
+	check(t, "the one that waited is told", text, actionChanged)
+	w.taskGet("ashish", once)
+	w.taskGet("sana", dropped)
+	for who, action := range map[string]string{"ashish": "book dinner", "maya": "book dinner", "sana": "book a slot"} {
+		got := w.ask(who, "maya", "Dinner", action, nil)
+		check(t, who+" asks now", []any{got.text, got.out.State}, []any{actionChanged, "denied"})
+	}
+	more := w.taskOf("ashish", "maya", "Dinner", "find a free slot", day(2))
+	for _, id := range []string{same, more} {
+		got := w.claim(w.mac)
+		check(t, "the same call goes on", []any{got.RequestID, got.Resource.Proposal}, []any{id, add.ID})
+		w.post(w.mac, id, answer(got))
+	}
+	check(t, "and nothing else goes out", w.dev(w.mac).get("/api/v1/client/work?wait=0&max=4").body["runs"], []any{})
+	check(t, "the run it had taken", []any{w.post(w.mac, taken, answer(run)).status, w.row(taken)}, []any{200, "ran - untold -"})
+
+	w.register(registered(change))
+	check(t, "registered: the grants left", len(w.grants("maya", "")), 1)
+	w.taskGet("dev", taken)
+	check(t, "registered: Dev asks", w.ask("dev", "maya", "Dinner", "book dinner", nil).out.State, "waiting")
+}
+
+// F-D: a new prompt, name and description stop nothing on their way.
+func TestChange_AHarmlessChangeStopsNothingOnItsWay(t *testing.T) {
+	w := newWorld(t, nil)
+	add := draft("add", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+	w.approved(add)
+	w.register(registered(add))
+	id := w.allowed("dev", "Dinner", "book dinner", map[string]any{"period": "7d"})
+	waits := w.taskOf("priya", "maya", "Dinner", "book dinner", nil)
+	change := draft("change", dinnerKey, "Family dinner", dinner("create_event", `{"to": "mom"}`))
+	change.Actions[0].Prompt, change.Actions[0].Does = "Do it.", "Books dinner."
+	w.approved(change)
+	check(t, "let through before, and waiting", []any{w.row(id), w.row(waits)}, []any{"allowed - untold -", "waiting - untold -"})
+	w.post(w.mac, id, answer(w.claim(w.mac)))
+	w.taskGet("dev", id)
+	check(t, "a new one", w.taskAsk("dev", "maya", "Dinner", "book dinner", nil)["statusMessage"], waitingForTurn)
+	check(t, "it goes out", w.claim(w.mac).Resource.Proposal, add.ID)
+}
+
+// F-D: a change its device never registers. The old call stays off, the owner
+// reads why at each request, and the next change they approve decides: one
+// that makes the old call again lets it through, on what was given.
+func TestChange_ThatNeverRegisters(t *testing.T) {
+	w := newWorld(t, nil)
+	add := draft("add", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+	w.approved(add)
+	w.register(registered(add))
+	w.post(w.mac, w.allowed("dev", "Dinner", "book dinner", map[string]any{"period": "7d"}), answer(w.claim(w.mac)))
+	asks := func(what, want string) {
+		t.Helper()
+		id := w.ask("dev", "maya", "Dinner", "book dinner", nil).out.RequestID
+		got := w.ended(id)
+		check(t, what, []any{got[0], got[1], got[4]}, []any{"denied", want, "MacBook had not taken the change you approved yet."})
+	}
+	w.ask("dev", "maya", "Dinner", "book dinner", nil) // picks the result up
+	boss := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "boss"}`))
+	w.approved(boss)
+	asks("approved", "changed")
+	w.register(registered(add))
+	asks("the device names the old one again", "changed")
+
+	dad := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "dad"}`))
+	w.propose(w.mac, dad)
+	w.decideProposal(w.as("maya"), dad.ID, "deny")
+	asks("a newer one that was denied", "changed")
+	back := draft("change", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`))
+	w.approved(back)
+	id := w.taskOf("dev", "maya", "Dinner", "book dinner", nil)
+	check(t, "undone by a newer one", w.claim(w.mac).RequestID, id)
+	w.post(w.mac, id, wire.Result{Outcome: "failed", Reason: "refused"})
+	w.taskGet("dev", id)
+
+	boss.ID, dad.ID = draft("", "", "").ID, draft("", "", "").ID
+	w.approved(boss)
+	w.approved(dad)
+	w.register(registered(boss))
+	asks("the device took one that is not the newest", "changed")
+	w.register(registered(dad))
+	check(t, "the newest is there", w.ask("dev", "maya", "Dinner", "book dinner", nil).out.State, "waiting")
+
+	boss.ID = draft("", "", "").ID
+	w.approved(boss)
+	w.as("maya").post("/api/v1/devices/remove", map[string]any{"id": w.mac.id})
+	w.ask("dev", "maya", "Dinner", "book dinner", nil) // tells the one that waited
+	check(t, "its device was removed", w.ask("dev", "maya", "Dinner", "book dinner", nil).text, w.ask("dev", "maya", "No such thing", "book dinner", nil).text)
+}
+
 // A request in the moment a change registers waits for it and is not let
 // through on what was given for the old call.
 func TestChange_ARequestInTheMomentOfAChange(t *testing.T) {
@@ -187,7 +302,7 @@ func TestChange_ADroppedActionLosesItsRulesAndARenamedResourceKeepsThem(t *testi
 	w.register(registered(change))
 	check(t, "the rules", []any{w.ruleState(block)[0], w.ruleState(allow)[0], w.ruleState(kept), w.ruleState(every)[0]},
 		[]any{"revoked", "revoked", []any{"active", "Priya can find a free slot on your Family calendar, with no end."}, "active"})
-	check(t, "its request", w.row(waits), "denied gone untold -")
+	check(t, "its request, refused at the approval", w.row(waits), "denied changed untold -")
 	check(t, "the new name asks the owner", w.ask("dev", "maya", "Family calendar", "book a meeting", nil).out.State, "waiting")
 	slot := map[string]any{"params": map[string]string{"day": inDays(1), "length": "30"}}
 	id := w.taskOf("priya", "maya", "Family calendar", "find a free slot", slot)

@@ -216,7 +216,8 @@ func InitDB(dsn string) (database *DB, err error) {
 	// them, and "on", the actions the owner picked when approving. A row is
 	// kept after it is answered and never deleted.
 	// resources.proposal_id is the proposal whose definition the device says
-	// it runs.
+	// it runs; next_proposal is a newer one the owner approved and the device has
+	// not registered yet, or NULL.
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS proposals (
 			id CHAR(36) PRIMARY KEY,
 			owner_id CHAR(36) NOT NULL,
@@ -237,8 +238,10 @@ func InitDB(dsn string) (database *DB, err error) {
 		)`); err != nil {
 		return nil, err
 	}
-	if err = ensureColumn(conn, "resources", "proposal_id", "CHAR(36) NULL"); err != nil {
-		return nil, err
+	for _, c := range []string{"proposal_id", "next_proposal"} {
+		if err = ensureColumn(conn, "resources", c, "CHAR(36) NULL"); err != nil {
+			return nil, err
+		}
 	}
 
 	// rules --------
