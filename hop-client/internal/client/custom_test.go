@@ -834,6 +834,29 @@ func TestWaiting_Answered(t *testing.T) {
 	}
 }
 
+// hop runs for weeks, and the Mac travels: today is the day of where it is now.
+func TestLimits_FollowTheMacsTimeZone(t *testing.T) {
+	if _, set := os.LookupEnv("TZ"); set {
+		t.Skip("TZ is set, and it wins")
+	}
+	old := zoneFile
+	defer func() { zoneFile = old }()
+	for _, z := range []string{"Pacific/Kiritimati", "Pacific/Pago_Pago"} { // 25 hours apart: never the same day
+		zoneFile = "/usr/share/zoneinfo/" + z
+		want, err := time.LoadLocation(z)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := now().Format(time.DateOnly); got != time.Now().In(want).Format(time.DateOnly) {
+			t.Errorf("%s: today is %s", z, got)
+		}
+	}
+	zoneFile = "/nowhere"
+	if now().Location() != time.Local {
+		t.Error("with no zone file, it is not Go's own")
+	}
+}
+
 func TestWork_FirstLookHasTheCustomResources(t *testing.T) {
 	f := newFakeServer(t)
 	root := t.TempDir()

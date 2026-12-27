@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,7 +24,22 @@ import (
 )
 
 // now is this Mac's clock: a date param's limits count from its date. Tests set it.
-var now = time.Now
+var now = func() time.Time { return time.Now().In(zone()) }
+
+var zoneFile = "/etc/localtime" // tests move it
+
+// zone is the time zone this Mac is in now. Go reads it once, at the start,
+// and hop runs for weeks: a Mac that travels would keep the day of home.
+func zone() *time.Location {
+	if _, set := os.LookupEnv("TZ"); !set {
+		if data, err := os.ReadFile(zoneFile); err == nil {
+			if here, err := time.LoadLocationFromTZData("Local", data); err == nil {
+				return here
+			}
+		}
+	}
+	return time.Local
+}
 
 // bound is the one tool of a run, and its server, as the checks need them.
 type bound struct {
