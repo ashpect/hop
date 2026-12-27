@@ -243,7 +243,7 @@ const draftSchema = `{"type":"object","additionalProperties":false,"required":["
 	`"days_back":{"type":"integer"},"days_ahead":{"type":"integer"}}}},` +
 	`"arguments":{"type":"string","description":"the tool's arguments as one JSON object, written as text"},` +
 	`"fields":{"type":"array","minItems":1,"maxItems":4,"description":"what comes back","items":{"type":"object","additionalProperties":false,"required":["name","about"],"properties":{` +
-	`"name":{"type":"string","description":"one word, such as posts"},"about":{"type":"string","description":"what it is, such as a list of names and dates"}}}}}}}}}`
+	`"name":{"type":"string","description":"one word, such as posts"},"about":{"type":"string","description":"what it is, such as a list of names and dates; for times, say that each comes with its time zone"}}}}}}}}}`
 
 // draftWords is what a run that drafts actions gets on standard input.
 func draftWords(s Server) string {

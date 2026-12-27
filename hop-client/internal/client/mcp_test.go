@@ -265,7 +265,7 @@ The draft:
   - arguments: the tool's arguments as one JSON object, exactly as the call must carry them. Write fixed values as they are. Put a param's value inside a string with {name}; a date shifted by whole days with {name+1} or {name-1}; a number as a JSON number with a string that is only "{name:number}" (for a number param, or a one_of whose choices are all numbers). {{ and }} write a brace. Every param must be used. hop fills the arguments itself for each request: the model never chooses them.
   - fields: what comes back, 1 to 12, each {"name", "about"}, such as {"name": "slots", "about": "a list of start and end times"}. Each comes back as text.
 
-Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "does": "Returns available time slots for a given date and duration.", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times"}]}]}
+Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "does": "Returns available time slots for a given date and duration.", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time, in <the owner's time zone>. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times, <the owner's time zone>"}]}]}
 
 hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home and in Add resources, on every device and on the web.`
 	const listWords = `Lists the custom resources this Mac has on hop: each with its state (live, waiting for the owner, or live with a change waiting) and its whole draft as hop_propose_resource takes it. Call it before you change one: send the whole new draft with replaces set to its name.`
@@ -282,6 +282,12 @@ hop checks the draft, then tries each action on this Mac with sample values: the
 		fmt.Sprint(action["required"]) != "[name does prompt changes tool params arguments]" ||
 		action["properties"].(map[string]any)["name"].(map[string]any)["pattern"] != `^[a-z][a-z0-9 '-]{0,63}$` {
 		t.Errorf("the schema: %v", schema)
+	}
+	// A day and a time of the owner's are in the owner's time zone, and the asker reads which one it is.
+	for what, want := range map[string]string{"params": "in their time zone", "fields": "ends with their time zone"} {
+		if got := fmt.Sprint(action["properties"].(map[string]any)[what]); !strings.Contains(got, want) {
+			t.Errorf("%s do not say %q: %s", what, want, got)
+		}
 	}
 	if fmt.Sprint(list["inputSchema"]) != "map[additionalProperties:false properties:map[] type:object]" {
 		t.Errorf("hop_device_resources's schema: %v", list["inputSchema"])

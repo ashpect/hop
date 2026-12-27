@@ -72,7 +72,7 @@ const proposeSchema = `{
               "type": "object", "additionalProperties": false, "required": ["name", "type"],
               "properties": {
                 "name": {"type": "string", "pattern": "^[a-z0-9_]{1,40}$"},
-                "type": {"type": "string", "enum": ["date", "number", "one_of"]},
+                "type": {"type": "string", "enum": ["date", "number", "one_of"], "description": "A date is a day of the owner's, in their time zone: write the arguments so."},
                 "choices": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 60}},
                 "days_back": {"type": "integer", "minimum": 0, "maximum": 3650},
                 "days_ahead": {"type": "integer", "minimum": 0, "maximum": 3650},
@@ -88,7 +88,7 @@ const proposeSchema = `{
               "type": "object", "additionalProperties": false, "required": ["name", "about"],
               "properties": {
                 "name": {"type": "string", "pattern": "^[a-z0-9_]{1,40}$"},
-                "about": {"type": "string", "minLength": 1, "maxLength": 100}
+                "about": {"type": "string", "minLength": 1, "maxLength": 100, "description": "What it is, such as a list of names. One that holds times ends with their time zone, such as a list of start and end times, Asia/Kolkata, and the prompt asks for the times in that zone."}
               }
             }
           }
@@ -118,7 +118,7 @@ The draft:
   - arguments: the tool's arguments as one JSON object, exactly as the call must carry them. Write fixed values as they are. Put a param's value inside a string with {name}; a date shifted by whole days with {name+1} or {name-1}; a number as a JSON number with a string that is only "{name:number}" (for a number param, or a one_of whose choices are all numbers). {{ and }} write a brace. Every param must be used. hop fills the arguments itself for each request: the model never chooses them.
   - fields: what comes back, 1 to 12, each {"name", "about"}, such as {"name": "slots", "about": "a list of start and end times"}. Each comes back as text.
 
-Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "does": "Returns available time slots for a given date and duration.", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times"}]}]}
+Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "does": "Returns available time slots for a given date and duration.", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time, in <the owner's time zone>. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times, <the owner's time zone>"}]}]}
 
 hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home and in Add resources, on every device and on the web.`
 

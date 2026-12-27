@@ -245,6 +245,9 @@ func TestScopedCommand_Shapes(t *testing.T) {
 	}
 
 	// A run that drafts: that one connector, no call of it, no system words.
+	if !strings.Contains(draftSchema, "for times, say that each comes with its time zone") {
+		t.Error("a drafted field says nothing of a time zone")
+	}
 	draft := CustomJob{Dir: dir, Tmp: tmp, Mode: "draft", Server: Server{Kind: "connector", Name: "claude.ai Notion"}, Deny: []string{"claude.ai Gmail"}, Hook: "/opt/hop/bin/hop"}
 	if cmd, err = c.ScopedCommand(context.Background(), draft); err != nil {
 		t.Fatal(err)
