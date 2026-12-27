@@ -412,6 +412,28 @@ func depth(v any) int {
 	return 0
 }
 
+// whole says whether Claude Code sends f with every digit: it reads the numbers
+// of a call as JavaScript does, and past this one they lose digits.
+func whole(f float64) bool { return math.Abs(f) <= 1<<53-1 }
+
+// allWhole says whether every number of a template is.
+func allWhole(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		for _, c := range v {
+			if !allWhole(c) {
+				return false
+			}
+		}
+	case []any:
+		return !slices.ContainsFunc(v, func(c any) bool { return !allWhole(c) })
+	case json.Number:
+		f, _ := v.Float64() // one too big for a float64 is infinite
+		return whole(f)
+	}
+	return true
+}
+
 // walk visits every key and every string of a template, keys sorted.
 func walk(v any, key func(string), str func(string)) {
 	switch v := v.(type) {
@@ -442,6 +464,9 @@ func checkTemplate(a DraftAction) string {
 	sent, merr := json.Marshal(a.Arguments) // as the POST sends it: compact, with <, > and & as 6 bytes each
 	if err != nil || !isObj || merr != nil || len(sent) > maxArgs || depth(obj) > maxDepth {
 		return fmt.Sprintf("the arguments of %s must be a JSON object of at most %d bytes and %d levels.", a.Name, maxArgs, maxDepth)
+	}
+	if !allWhole(obj) {
+		return fmt.Sprintf("in the arguments of %s, a number is past 9007199254740991, and Claude Code would change its last digits. Write it in quotes if the tool takes text there.", a.Name)
 	}
 	types := map[string]DraftParam{}
 	var names []string
@@ -490,7 +515,7 @@ func checkTemplate(a DraftAction) string {
 			case h.text != h.name && h.shift == 0 && !h.num: // {p+0} or {p-0}
 				say(24, fmt.Sprintf("%s{%s} shifts a param that is not a date, or by more than 366 days.", in, h.text))
 			case h.num && !numeric(p):
-				say(25, fmt.Sprintf("%s{%s:number} is for a number param, or a one_of whose choices are all numbers.", in, h.name))
+				say(25, fmt.Sprintf("%s{%s:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991.", in, h.name))
 			case h.num && len(ps) != 1:
 				say(26, fmt.Sprintf(`%s"{%s:number}" must be the whole string.`, in, h.name))
 			}
@@ -512,9 +537,12 @@ func checkTemplate(a DraftAction) string {
 func numeric(p DraftParam) bool {
 	switch p.Type {
 	case "number":
-		return true
+		return whole(orDefault(p.Least, 0)) && whole(orDefault(p.Most, 1000000))
 	case "one_of":
-		return !slices.ContainsFunc(p.Choices, func(c string) bool { return !numberRule.MatchString(c) })
+		return !slices.ContainsFunc(p.Choices, func(c string) bool {
+			f, _ := strconv.ParseFloat(c, 64)
+			return !numberRule.MatchString(c) || !whole(f)
+		})
 	}
 	return false
 }
@@ -529,6 +557,9 @@ func fill(a DraftAction, values map[string]string) (json.RawMessage, error) {
 	filled, err := fillValue(v, values)
 	if err != nil {
 		return nil, err
+	}
+	if !allWhole(filled) { // a draft from before this was checked
+		return nil, errors.New("a number that Claude Code would change")
 	}
 	return json.Marshal(filled)
 }

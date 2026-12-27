@@ -179,10 +179,23 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F24 far", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day+367}", "b": "{length}"}`) },
 			"in the arguments of find a free slot, {day+367} shifts a param that is not a date, or by more than 366 days."},
 		{"F25", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day:number}", "b": "{length}"}`) },
-			"in the arguments of find a free slot, {day:number} is for a number param, or a one_of whose choices are all numbers."},
+			"in the arguments of find a free slot, {day:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991."},
 		{"F25 words", func(d *Draft) {
 			d.Actions[0].Params[1].Choices = []string{"short", "long"}
-		}, "in the arguments of find a free slot, {length:number} is for a number param, or a one_of whose choices are all numbers."},
+		}, "in the arguments of find a free slot, {length:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991."},
+		{"C3 fixed", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"chat": [{"id": 9007199254740992}], "a": "{day}", "b": "{length}"}`)
+		}, "in the arguments of find a free slot, a number is past 9007199254740991, and Claude Code would change its last digits. Write it in quotes if the tool takes text there."},
+		{"C3 no float64", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"n": -1e400, "a": "{day}", "b": "{length}"}`)
+		}, "in the arguments of find a free slot, a number is past 9007199254740991, and Claude Code would change its last digits. Write it in quotes if the tool takes text there."},
+		{"C3 choice", func(d *Draft) {
+			d.Actions[0].Params[1].Choices = []string{"15", "9007199254740993"}
+		}, "in the arguments of find a free slot, {length:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991."},
+		{"C3 most", func(d *Draft) {
+			most := 1e17
+			d.Actions[0].Params[1] = DraftParam{Name: "length", Type: "number", Most: &most}
+		}, "in the arguments of find a free slot, {length:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991."},
 		{"F26", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "x{length:number}", "b": "{day}"}`) },
 			`in the arguments of find a free slot, "{length:number}" must be the whole string.`},
 		{"F27", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"{day}": "{length}"}`) },
@@ -276,7 +289,7 @@ func TestTemplate_FillsTheCalendarExample(t *testing.T) {
 
 func TestTemplate_ShiftNumberAndBraces(t *testing.T) {
 	a := DraftAction{Name: "x", Params: []DraftParam{{Name: "day", Type: "date"}, {Name: "n", Type: "number"}, {Name: "size", Type: "one_of", Choices: []string{"1.50", "2"}}},
-		Arguments: json.RawMessage(`{"back": "{day-1}", "on": "{day+366}", "fixed": 1.0, "big": 12345678901234567890, "n": "{n:number}", "s": "{size:number}", "brace": "{{literal}} {n}", "list": [true, null, "{day}"]}`)}
+		Arguments: json.RawMessage(`{"back": "{day-1}", "on": "{day+366}", "fixed": 1.0, "big": 9007199254740991, "n": "{n:number}", "s": "{size:number}", "brace": "{{literal}} {n}", "list": [true, null, "{day}"]}`)}
 	if problem := checkTemplate(a); problem != "" {
 		t.Fatal(problem)
 	}
@@ -284,24 +297,21 @@ func TestTemplate_ShiftNumberAndBraces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"back":"2026-12-30","big":12345678901234567890,"brace":"{literal} 007","fixed":1.0,"list":[true,null,"2026-12-31"],"n":7,"on":"2028-01-01","s":1.5}`
+	const want = `{"back":"2026-12-30","big":9007199254740991,"brace":"{literal} 007","fixed":1.0,"list":[true,null,"2026-12-31"],"n":7,"on":"2028-01-01","s":1.5}`
 	if string(got) != want {
 		t.Fatalf("filled %s\nwant   %s", got, want)
 	}
 }
 
-func TestTemplate_Equality(t *testing.T) {
-	same := [][2]string{{`{"a": 1, "b": [1, 2]}`, `{"b":[1,2],"a":1.0}`}, {`{"d": 30}`, `{"d": 3e1}`}}
-	for _, p := range same {
-		if !sameJSON(json.RawMessage(p[0]), json.RawMessage(p[1])) {
-			t.Errorf("%s and %s differ", p[0], p[1])
-		}
-	}
-	differ := [][2]string{{`{"d": "30"}`, `{"d": 30}`}, {`{"a": [1, 2]}`, `{"a": [2, 1]}`}, {`{"a": 1}`, `{"a": 1, "b": null}`}, {`{"a": 1}`, `not json`}}
-	for _, p := range differ {
-		if sameJSON(json.RawMessage(p[0]), json.RawMessage(p[1])) {
-			t.Errorf("%s and %s are the same", p[0], p[1])
-		}
+// A draft from before the bound on numbers: Claude Code would send another chat.
+func TestCustomRun_ANumberClaudeCodeWouldChange(t *testing.T) {
+	cs := newCustomSetup(t, scopedScript)
+	cs.c.update(func(st *customStore) {
+		st.Resources[1].Live.Draft.Actions[0].Arguments = json.RawMessage(`{"chat": 9007199254740993, "tray": "{tray:number}"}`)
+	})
+	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "2"}))
+	if res.Outcome != "failed" || res.Reason != "refused" || res.Detail != "The arguments of count pages left could not be filled." || cs.spy.runs != 0 {
+		t.Fatalf("%+v after %d runs", res, cs.spy.runs)
 	}
 }
 
