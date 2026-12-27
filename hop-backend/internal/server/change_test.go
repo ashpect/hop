@@ -162,8 +162,10 @@ func TestChange_FromTheApprovalOnTheOldCallDoesNotGoOut(t *testing.T) {
 		got := w.ask(who, "maya", "Dinner", action, nil)
 		check(t, who+" asks now", []any{got.text, got.out.State}, []any{actionChanged, "denied"})
 	}
-	more := w.taskOf("ashish", "maya", "Dinner", "find a free slot", day(2))
-	for _, id := range []string{same, more} {
+	for _, id := range []string{same, ""} {
+		if id == "" {
+			id = w.taskOf("ashish", "maya", "Dinner", "find a free slot", day(2))
+		}
 		got := w.claim(w.mac)
 		check(t, "the same call goes on", []any{got.RequestID, got.Resource.Proposal}, []any{id, add.ID})
 		w.post(w.mac, id, answer(got))
