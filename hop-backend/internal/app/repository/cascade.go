@@ -30,10 +30,11 @@ func endAs(ctx context.Context, ex execer, reason, where string, args ...any) (i
 
 // deny refuses the requests r that match where and have not run: reason is
 // one of part 2's. A waiting one is decided now; an allowed one keeps its
-// basis and the moment it was allowed.
+// basis and the moment it was allowed. No device took it, so a question does
+// not count.
 func deny(ctx context.Context, ex execer, reason, where string, args ...any) error {
 	_, err := ex.ExecContext(ctx,
-		`UPDATE requests r SET r.state = 'denied', r.reason = ?, r.decided_at = COALESCE(r.decided_at, NOW())
+		`UPDATE requests r SET r.state = 'denied', r.reason = ?, r.question_no = NULL, r.decided_at = COALESCE(r.decided_at, NOW())
 		 WHERE `+pending+` AND (`+where+`);`, append([]any{reason}, args...)...)
 	if err != nil {
 		return fmt.Errorf("deny requests: %w", err)
