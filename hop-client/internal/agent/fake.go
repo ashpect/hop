@@ -136,6 +136,11 @@ func (f *Fake) Custom(ctx context.Context, j CustomJob) (Record, error) {
 			break
 		}
 	}
+	if j.Mode == "run" { // the call goes out first, as hop's check would leave it, and its tool takes the time
+		if err := os.WriteFile(filepath.Join(j.Tmp, "binding.json.used"), nil, 0o600); err != nil {
+			return Record{}, err
+		}
+	}
 	if err := sleep(ctx, fc.SleepSeconds); err != nil {
 		return Record{}, err
 	}

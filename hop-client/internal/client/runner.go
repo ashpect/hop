@@ -149,6 +149,7 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 		live, da, la, refusal = r.checkCustom(run)
 	}
 	if refusal != nil {
+		refusal.NoCall = custom
 		return *refusal
 	}
 	limit := r.limitOf(run)
@@ -161,23 +162,25 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 	} else {
 		res, err = r.do(runCtx, run.RequestID, it, run.Action.Name, run.Inputs)
 	}
+	noCall := res.NoCall
 	var no refusedError
 	switch {
 	case errors.Is(context.Cause(ctx), errStopped): // logged only, never posted
-		return failed("stopped", "The server stopped the run.")
+		res = failed("stopped", "The server stopped the run.")
 	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
-		return failed("timeout", "The run took more than "+durationWords(limit)+".")
+		res = failed("timeout", "The run took more than "+durationWords(limit)+".")
 	case runCtx.Err() != nil:
-		return failed("run_failed", "The run was stopped: hop run is ending.")
+		res = failed("run_failed", "The run was stopped: hop run is ending.")
 	case errors.As(err, &no):
-		return failed("refused", string(no))
+		res = failed("refused", string(no))
 	case err != nil:
 		detail := err.Error()
 		if it.Link != "" { // never a linked folder's path either
 			detail = strings.ReplaceAll(detail, it.Link, "the linked folder")
 		}
-		return failed("run_failed", r.scrub(detail))
+		res = failed("run_failed", r.scrub(detail))
 	}
+	res.NoCall = noCall && res.Outcome == "failed"
 	return res
 }
 

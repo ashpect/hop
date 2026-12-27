@@ -370,6 +370,9 @@ func TestCheckRun_EachMiss(t *testing.T) {
 			r.Calls[0].IsError, r.Calls[0].Text = true, `MCP server "claude.ai Google Calendar" needs to be connected in claude.ai (run /mcp to connect it)`
 		}, "Google Calendar needs to be connected at claude.ai."},
 		{"R9 no answer", func(r *agent.Record) { r.Calls[0].Answered = false }, "suggest_time gave back an error."},
+		{"R9 killed after the call", func(r *agent.Record) {
+			r.Calls, r.Done = []agent.Call{{Message: "1", Tool: r.Calls[0].Tool}}, nil
+		}, "The run did not end with an answer."},
 		{"R9 big", func(r *agent.Record) { r.Calls[0].Text = strings.Repeat("é", 50001) }, "suggest_time gave back more than the run can read."},
 		{"R9 saved", func(r *agent.Record) {
 			r.Calls[0].Text = "Error: result (116,963 characters) exceeds maximum allowed tokens. Failed to save output to file"

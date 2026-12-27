@@ -87,7 +87,11 @@ func (c *Claude) ScopedCommand(ctx context.Context, j CustomJob) (*exec.Cmd, err
 			args = append(args, "--disallowedTools", strings.Join(j.OtherTools, ","))
 		}
 		if j.Mode == "run" {
-			binding, _ := json.Marshal(map[string]any{"tool": j.Tool, "arguments": j.Arguments})
+			bound := map[string]any{"tool": j.Tool, "arguments": j.Arguments}
+			if end, ok := ctx.Deadline(); ok {
+				bound["until"] = end.Format(time.RFC3339Nano) // a clock that goes on while the Mac sleeps, as ctx's does not
+			}
+			binding, _ := json.Marshal(bound)
 			if err := os.WriteFile(filepath.Join(j.Tmp, "binding.json"), binding, 0o600); err != nil {
 				return nil, err
 			}
@@ -121,6 +125,13 @@ func (c *Claude) ScopedCommand(ctx context.Context, j CustomJob) (*exec.Cmd, err
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 3 * time.Second
 	return cmd, nil
+}
+
+// Called says whether hop's check let the call of a run out, by what it left
+// in the run's temp folder. The run has ended. What cannot be read counts as called.
+func Called(tmp string) bool {
+	left, err := os.ReadDir(tmp)
+	return err != nil || slices.ContainsFunc(left, func(e os.DirEntry) bool { return e.Name() == "binding.json.used" })
 }
 
 func markOf() string {

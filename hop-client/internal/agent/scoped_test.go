@@ -3,14 +3,18 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
@@ -228,6 +232,18 @@ func TestScopedCommand_Shapes(t *testing.T) {
 		t.Errorf("the question reached the call: %s", binding)
 	}
 
+	// The run's end, on this Mac's clock, goes to hop's check of the call.
+	end := time.Now().Add(time.Minute)
+	ctx, cancel := context.WithDeadline(context.Background(), end)
+	defer cancel()
+	if _, err := c.ScopedCommand(ctx, ask); err != nil {
+		t.Fatal(err)
+	}
+	var until struct{ Until time.Time }
+	if binding, _ := os.ReadFile(filepath.Join(tmp, "binding.json")); json.Unmarshal(binding, &until) != nil || !until.Until.Equal(end) {
+		t.Errorf("until: %s, want %s", binding, end)
+	}
+
 	// A run that drafts: that one connector, no call of it, no system words.
 	draft := CustomJob{Dir: dir, Tmp: tmp, Mode: "draft", Server: Server{Kind: "connector", Name: "claude.ai Notion"}, Deny: []string{"claude.ai Gmail"}, Hook: "/opt/hop/bin/hop"}
 	if cmd, err = c.ScopedCommand(context.Background(), draft); err != nil {
@@ -283,6 +299,42 @@ func TestScopedCommand_Shapes(t *testing.T) {
 func profileText() string { return profile }
 
 // The account is read from the CLI's own answer, in a run's environment.
+// When a run is out of time, Claude Code and what it started are dead before
+// anyone asks whether its call went out: no call can follow the answer.
+func TestCalled_AfterARunThatRanOutOfTime(t *testing.T) {
+	bin := filepath.Join(realDir(t), "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+echo '{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}'
+sleep 60 &
+echo $$ $! > "$TMPDIR/pids"
+: > "$TMPDIR/binding.json.used"
+wait
+`), 0o755)
+	tmp := realDir(t)
+	c := &Claude{Bin: bin, Environ: []string{"HOME=" + tmp, "USER=maya"}}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	started := time.Now()
+	rec, err := c.Custom(ctx, CustomJob{Dir: tmp, Tmp: tmp, Mode: "run", Hook: "/x/hop", Server: Server{Kind: "url", Name: "custom", URL: "https://printer.example.com/mcp"},
+		Tool: "mcp__custom__paper_status", Arguments: json.RawMessage(`{}`), Fields: []wire.Field{{Name: "pages"}}})
+	if took := time.Since(started); !errors.Is(err, context.DeadlineExceeded) || !rec.Started || !Called(tmp) || took > 10*time.Second {
+		t.Fatalf("%+v, %v, called %v, after %s", rec, err, Called(tmp), took)
+	}
+	pids, _ := os.ReadFile(filepath.Join(tmp, "pids"))
+	for _, f := range strings.Fields(string(pids)) {
+		pid, _ := strconv.Atoi(f)
+		for i := 0; syscall.Kill(pid, 0) == nil; i++ { // the child of a killed shell goes when launchd has waited for it
+			if i == 100 {
+				t.Fatalf("process %d is still there", pid)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if len(strings.Fields(string(pids))) != 2 {
+		t.Fatalf("pids %q", pids)
+	}
+}
+
 func TestClaudeAccount(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude")
 	os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1 $2\" = \"auth status\" ] && [ -z \"$OTHER\" ] && echo '{\"loggedIn\": true, \"email\": \"maya@example.com\"}'\n"), 0o755)

@@ -137,8 +137,20 @@ func sameShape(a, b any) bool {
 
 // handleCustom runs a custom action that passed its checks: the template
 // filled by code, the listing run for a connector, the scoped run, and the
-// checks of its record.
-func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la LiveAction, in wire.Inputs) (wire.Result, error) {
+// checks of its record. NoCall is set whatever the end: with an error too.
+func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la LiveAction, in wire.Inputs) (res wire.Result, err error) {
+	var b *box.Box
+	var rec agent.Record
+	bd := boundOf(live.Server, la.Tool)
+	defer func() { // Claude Code is dead by now, and its box is still there
+		if b == nil {
+			res.NoCall = true
+			return
+		}
+		// Claude Code says needsConnecting by itself, in place of the call it was let make.
+		res.NoCall = !agent.Called(b.Tmp) && !slices.ContainsFunc(rec.Calls, mayHaveGone) || res.Detail == needsConnecting(bd.label)
+		b.Remove()
+	}()
 	filled, err := fill(da, in.Params)
 	if err != nil {
 		return failed("refused", fmt.Sprintf("The arguments of %s could not be filled.", da.Name)), nil
@@ -146,13 +158,10 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 	if r.Scoped == nil {
 		return wire.Result{}, refusedError("This device has no agent that runs custom resources.")
 	}
-	b, err := box.New(r.TempRoot)
-	if err != nil {
+	if b, err = box.New(r.TempRoot); err != nil {
 		slog.Warn("a box could not be made", "err", err)
 		return wire.Result{}, errors.New("A box could not be made for the run.")
 	}
-	defer b.Remove()
-	bd := boundOf(live.Server, la.Tool)
 	var deny []string
 	if live.Server.Kind == "connector" {
 		states, err := r.Scoped.Servers(ctx, b.Dir, b.Tmp)
@@ -189,8 +198,7 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 	job := agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "run", Server: runServer(live.Server), Deny: deny, Tool: la.Tool,
 		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: asked, Question: in.Question,
 		Init: func(rec agent.Record) bool { return initRun(rec, bd) == "" }}
-	rec, err := r.Scoped.Custom(ctx, job)
-	if err != nil {
+	if rec, err = r.Scoped.Custom(ctx, job); err != nil {
 		return wire.Result{}, err
 	}
 	sent, problem := checkCall(rec, bd)
@@ -279,6 +287,13 @@ func leftOut(text string) bool {
 // maxField is the longest field of an answer, in characters.
 const maxField = 2000
 
+// mayHaveGone says whether a call of a run's record may have left this Mac
+// although hop's hook left no trace of it, as when Claude Code did not ask the
+// hook: only one that was refused, or could not be read, did not.
+func mayHaveGone(c agent.Call) bool {
+	return strings.HasPrefix(c.Tool, "mcp__") && (c.Decision == "accept" || !c.IsError)
+}
+
 // checkCall is R1 to R9 on a real run's whole record. It gives the one call
 // that was sent, or the sentence of the first miss. A model may try the call
 // again, or write one Claude Code cannot read: one that hop's check did not let
@@ -289,7 +304,7 @@ func checkCall(rec agent.Record, b bound) (agent.Call, string) {
 		return miss(problem)
 	}
 	var sent []agent.Call
-	tried := false
+	tried, cut := false, false
 	for _, c := range rec.Calls {
 		switch {
 		case c.Tool == "StructuredOutput":
@@ -297,11 +312,15 @@ func checkCall(rec agent.Record, b bound) (agent.Call, string) {
 			return miss("The run called another tool: " + c.Tool + ".")
 		case c.Decision == "accept" || c.Answered && !c.IsError:
 			sent = append(sent, c)
+		case !c.Answered: // the run ended first, and its record does not say who let the call through
+			cut = true
 		default:
 			tried = true
 		}
 	}
 	switch {
+	case len(sent) == 0 && cut:
+		return miss("The run did not end with an answer.")
 	case len(sent) == 0 && !tried:
 		return miss("The run did not call " + b.short + ".")
 	case len(sent) == 0 || sent[0].Decision != "accept" || sent[0].Source != "hook":
