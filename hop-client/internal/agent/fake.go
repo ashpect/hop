@@ -136,6 +136,11 @@ func (f *Fake) Custom(ctx context.Context, j CustomJob) (Record, error) {
 			break
 		}
 	}
+	if j.Mode == "run" { // the call goes out first, as hop's check would leave it, and its tool takes the time
+		if err := os.WriteFile(filepath.Join(j.Tmp, "binding.json.used"), nil, 0o600); err != nil {
+			return Record{}, err
+		}
+	}
 	if err := sleep(ctx, fc.SleepSeconds); err != nil {
 		return Record{}, err
 	}
@@ -176,7 +181,8 @@ func (f *Fake) Custom(ctx context.Context, j CustomJob) (Record, error) {
 	if fc.Error != "" {
 		result = fc.Error
 	}
-	rec.Calls = []Call{{Tool: j.Tool, Input: j.Arguments, Answered: true, IsError: fc.Error != "", Text: result, Decision: "accept", Source: "hook"}}
+	rec.Calls = []Call{{Tool: j.Tool, Input: j.Arguments, Answered: true, IsError: fc.Error != "", Text: result, Decision: "accept", Source: "hook", Message: "1"},
+		{Tool: "StructuredOutput", Input: structured, Answered: true, Message: "2"}}
 	rec.Done = &Done{Subtype: "success", Structured: structured}
 	return rec, nil
 }

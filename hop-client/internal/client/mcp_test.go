@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -176,11 +177,16 @@ func refusal(reason string) string {
 	return "hop did not take this draft: " + reason + " Fix it and call hop_propose_resource again."
 }
 
+// notTheDraft is a refusal that no change of the draft helps.
+func notTheDraft(reason string) string {
+	return "hop did not take this draft: " + reason + " Nothing is wrong with the draft: tell the owner."
+}
+
 const (
 	addedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to add Calendar" on Home and in Add resources, on every device and on the web, and approves or denies it there. Nothing is shared until they approve it. Once approved, the actions they pick are on: their connections can request them, and nothing is given until the owner allows it.
 The dry run tried each action on this Mac with sample values, and stopped each call before it was sent.
 Tell the owner it waits for them on Home and in Add resources.`
-	changedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to change Calendar" on Home and in Add resources, on every device and on the web. Calendar keeps working as it is until they approve; then the new one takes its place, whole. People who already hold an action keep it; an action you left out goes, with every grant on it.
+	changedCalendar = `Sent to hop. The owner sees "Claude Code is requesting to change Calendar" on Home and in Add resources, on every device and on the web. Calendar keeps working as it is until they approve; then the new one takes its place, whole. What people hold on an action stays while it makes the same call. An action that calls another server or tool, or with other arguments, params, choices or limits, starts anew: every grant on it ends, and every rule that allows it. An action you left out goes, with every grant and rule on it.
 The dry run tried each action on this Mac with sample values, and stopped each call before it was sent.
 Tell the owner it waits for them on Home and in Add resources.`
 	takesThePlace = " It takes the place of the one that was waiting."
@@ -249,26 +255,19 @@ func TestMCP_ToolsList(t *testing.T) {
 
 Before you call this, talk with the owner: what to share, which actions, and for each what the asker sends and what comes back. Prefer narrow actions ("find a free slot", not "read my calendar"). Then call this tool once with the whole draft.
 
-The draft:
+The draft (each field's own description has its rules):
 - name: what the owner calls the resource, such as "Calendar".
 - replaces: leave it out for a new resource. To change one, give its name (see hop_device_resources) and send the whole new draft. The old one keeps working until the owner approves; then the new one takes its place.
-- server: where the tools are. {"kind": "connector"} for a claude.ai connector of this Claude Code (its tools are named mcp__claude_ai_<connector>__<tool>), or {"kind": "url", "url": "https://..."} for an MCP server at an https address that needs no sign in. When the connector's tools are named with an id, as in the Claude desktop app (mcp__<id>__<tool>), give its name as the owner knows it too, {"kind": "connector", "name": "Google Calendar"}, and hop finds it by that. Servers from your own Claude Code settings are not taken yet.
-- actions: 1 to 8. Each action is exactly one call of one tool of that server, and nothing else:
-  - name: lower case words that start with a verb, such as "find a free slot".
-  - does: what it does, in one line of plain technical words of at most 160 characters, such as "Returns available time slots for a given date and duration." The owner reads it on the card.
-  - prompt: what the model that runs the action is told, in the owner's words: what to give back, and what never to give back. The owner can open it before approving.
-  - changes: true if the call changes anything (creates, sends, deletes, books), else false. The owner sees it, and such an action is not picked at first.
-  - effect: only with changes true: what people the owner allows can do, in at most 100 characters that complete "people you allow can ...", such as "put events in your calendar".
-  - question: true for an action that answers a question in the asker's own words, such as "ask about a file". The call is the same each time, the question goes only to the model that reads what comes back, and one text is given back: params is [] and fields is left out. Leave it out for any other action.
-  - tool: for a connector, the tool's full name as you see it, such as mcp__claude_ai_Google_Calendar__suggest_time; for a url server, the tool's own name.
-  - params: what the asker sends, [] for nothing. Each is {"name", "type"}: type date, number, or one_of with "choices" (1 to 20). No free text: a value could carry instructions, so words of the asker are only taken as a question. A date may have days_back and days_ahead (from today; default 0 and 60). A number may have least and most (default 0 and 1000000).
-  - arguments: the tool's arguments as one JSON object, exactly as the call must carry them. Write fixed values as they are. Put a param's value inside a string with {name}; a date shifted by whole days with {name+1} or {name-1}; a number as a JSON number with a string that is only "{name:number}" (for a number param, or a one_of whose choices are all numbers). {{ and }} write a brace. Every param must be used. hop fills the arguments itself for each request: the model never chooses them.
-  - fields: what comes back, 1 to 12, each {"name", "about"}, such as {"name": "slots", "about": "a list of start and end times"}. Each comes back as text.
+- server: where the tools are. {"kind": "connector"} for a claude.ai connector of this Claude Code (its tools are named mcp__claude_ai_<connector>__<tool>), or {"kind": "url", "url": "..."} for an MCP server that needs no sign in, at an https address or on this Mac (http://localhost:<port>/mcp). When the connector's tools are named with an id, as in the Claude desktop app (mcp__<id>__<tool>), give its name as the owner knows it too, {"kind": "connector", "name": "Google Calendar"}, and hop finds it by that. Servers from your own Claude Code settings are not taken yet.
+- actions: 1 to 8. Each is exactly one call of one tool of that server, and nothing else. hop fills the call's arguments itself for each request, from the values the asker sent: the model that runs it never chooses them.
 
-Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "does": "Returns available time slots for a given date and duration.", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times"}]}]}
+Example: {"name": "Calendar", "server": {"kind": "connector"}, "actions": [{"name": "find a free slot", "does": "Returns available time slots for a given date and duration.", "prompt": "Find the free times on the day asked that are at least as long as the length asked. Give back only the start and the end of each free time, in <the owner's time zone>. Never give back titles, people or places.", "changes": false, "tool": "mcp__claude_ai_Google_Calendar__suggest_time", "params": [{"name": "day", "type": "date", "days_ahead": 60}, {"name": "length", "type": "one_of", "choices": ["15", "30", "60"]}], "arguments": {"attendeeEmails": ["<the owner's address>"], "startTime": "{day}T00:00:00", "endTime": "{day+1}T00:00:00", "durationMinutes": "{length:number}"}, "fields": [{"name": "slots", "about": "a list of start and end times, <the owner's time zone>"}]}]}
 
-hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what; fix it and call again. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home and in Add resources, on every device and on the web.`
-	const listWords = `Lists the custom resources this Mac has on hop: each with its state (live, waiting for the owner, or live with a change waiting) and its whole draft as hop_propose_resource takes it. Call it before you change one: send the whole new draft with replaces set to its name.`
+hop checks the draft, then tries each action on this Mac with sample values: the run starts, the tool is there, the call is made and stopped before it is sent. Nothing is called. If something is wrong, the answer says what, and whether to fix the draft and call again or to tell the owner. If it is right, the owner sees "Claude Code is requesting to add <name>" on Home and in Add resources, on every device and on the web.`
+	const listWords = `Lists the custom resources this Mac has on hop: each with its state (live, waiting for the owner, or live with a change waiting) and its whole draft as hop_propose_resource takes it, and the drafts the owner denied lately: ask the owner before you propose one of those again. Call it before you change one: send the whole new draft with replaces set to its name.`
+	if len(proposeWords) >= 4096 { // Claude Code cuts a longer one that it loads at its start
+		t.Errorf("hop_propose_resource's description has %d characters", len(proposeWords))
+	}
 	if propose["description"] != proposeWords {
 		t.Errorf("hop_propose_resource's description differs")
 	}
@@ -282,6 +281,24 @@ hop checks the draft, then tries each action on this Mac with sample values: the
 		fmt.Sprint(action["required"]) != "[name does prompt changes tool params arguments]" ||
 		action["properties"].(map[string]any)["name"].(map[string]any)["pattern"] != `^[a-z][a-z0-9 '-]{0,63}$` {
 		t.Errorf("the schema: %v", schema)
+	}
+	// The rules an agent cannot guess. A day and a time of the owner's are in the
+	// owner's time zone, and the asker reads which one it is.
+	for what, wants := range map[string][]string{
+		"name":      {"as another person reads them"},
+		"prompt":    {"also told the date and the time of the run"},
+		"params":    {"in their time zone", "numbers too, such as \"30\""},
+		"arguments": {"every argument the tool's own schema requires", "at most 50000 characters", "{name:number} (for a number param, or a one_of whose choices are all numbers)"},
+		"fields":    {"ends with their time zone", "at most 2000 characters"},
+	} {
+		for _, want := range wants {
+			if got := fmt.Sprint(action["properties"].(map[string]any)[what]); !strings.Contains(got, want) {
+				t.Errorf("%s do not say %q: %s", what, want, got)
+			}
+		}
+	}
+	if got := fmt.Sprint(props["server"]); !strings.Contains(got, "http://localhost:<port>/...") || !strings.Contains(got, "told only the host and the port") {
+		t.Errorf("server: %s", got)
 	}
 	if fmt.Sprint(list["inputSchema"]) != "map[additionalProperties:false properties:map[] type:object]" {
 		t.Errorf("hop_device_resources's schema: %v", list["inputSchema"])
@@ -363,7 +380,7 @@ func TestMCP_ProposeRefusedAndAccepted(t *testing.T) {
 		m.f.proposalStatus, m.f.proposalText = 409, "this device has 5 proposals waiting already. Answer them first."
 	})
 	if text, isErr := m.propose(replacing(calendarDraft, "Calendar", "Find the free times, version four.")); !isErr ||
-		text != refusal("the hop server said: this device has 5 proposals waiting already. Answer them first.") {
+		text != notTheDraft("the hop server said: this device has 5 proposals waiting already. Answer them first.") {
 		t.Fatalf("409: %v %s", isErr, text)
 	}
 	if e := m.store().Resources[0]; e.Waiting.ProposalID != third.ID || e.Live.ProposalID != in.ID {
@@ -523,9 +540,11 @@ func TestMCP_RunsWithoutTheSessionsEnvironment(t *testing.T) {
 	writePrivate(filepath.Join(s.Home, "agents.json"), []byte(`{"claude-code":{"key_id":"key-1","name":"hop"}}`))
 	t.Setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:9/session")
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "a-session-token")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/the/sessions/own")
+	t.Setenv("HOP_CLAUDE_CONFIG_DIR", "/what/hop/run/has")
 	m := startMCP(t, f, s)
 	local := strings.Replace(printerDraft, "https://printer.example.com/mcp", "http://127.0.0.1:1/mcp", 1)
-	if text, isErr := m.propose(local); !isErr || text != refusal("the dry run of count pages left did not end: it gave no first line.") {
+	if text, isErr := m.propose(local); !isErr || text != notTheDraft("the dry run of count pages left did not end: it gave no first line.") {
 		t.Fatalf("%v %s", isErr, text)
 	}
 	env, err := os.ReadFile(envFile)
@@ -533,11 +552,11 @@ func TestMCP_RunsWithoutTheSessionsEnvironment(t *testing.T) {
 		t.Fatal("the dry run did not start:", err)
 	}
 	for _, line := range strings.Split(string(env), "\n") {
-		if strings.HasPrefix(line, "ANTHROPIC_") || strings.HasPrefix(line, "CLAUDE_CODE_OAUTH_TOKEN") {
+		if strings.HasPrefix(line, "ANTHROPIC_") || strings.HasPrefix(line, "CLAUDE_CODE_OAUTH_TOKEN") || strings.HasPrefix(line, "CLAUDE_CONFIG_DIR=/the") {
 			t.Errorf("the dry run got %s", line)
 		}
 	}
-	if !strings.Contains(string(env), "MCP_CONNECTION_NONBLOCKING=0") || !strings.Contains(string(env), "HOME=") {
+	if !strings.Contains(string(env), "CLAUDE_CONFIG_DIR=/what/hop/run/has\n") || !strings.Contains(string(env), "MCP_CONNECTION_NONBLOCKING=0") || !strings.Contains(string(env), "HOME=") {
 		t.Errorf("the dry run's environment: %s", env)
 	}
 }
@@ -584,11 +603,44 @@ func TestMCP_DeviceResources(t *testing.T) {
 	if r := read(); r[0].State != "live, with a change waiting for the owner" || r[0].Draft == nil || !strings.Contains(string(r[0].WaitingDraft), "version two") {
 		t.Fatalf("a change: %+v", r)
 	}
+	// The owner denies it: said until it is proposed again, whoever heard the answer first.
+	change := m.lastProposal()
+	m.f.set(func() { m.f.proposals[change.ID] = "denied" })
+	cfg, _ := LoadConfig(m.s.Home)
+	(&Customs{Home: m.s.Home, DeviceID: cfg.DeviceID, API: &API{Base: m.f.URL, Token: deviceToken}}).Answers(context.Background()) // the app's look
+	denied := regexp.MustCompile(`"denied": \[\s*\{\s*"name": "Calendar",\s*"kind": "change",\s*"at": "\d{4}-\d\d-\d\dT[0-9:]{8}Z"\s*\}\s*\]`)
+	if text, _ := m.tool("hop_device_resources", map[string]any{}); !denied.MatchString(text) || !strings.Contains(text, `"state": "live"`) {
+		t.Fatalf("denied: %s", text)
+	}
+	m.propose(replacing(calendarDraft, "calendar", "Find the free times, version three."))
+	if text, _ := m.tool("hop_device_resources", map[string]any{}); strings.Contains(text, `"denied"`) {
+		t.Fatalf("proposed again: %s", text)
+	}
+}
+
+// With nothing but a denied draft there is still something to say, and only the newest five are kept.
+func TestCustoms_DeniedAreKeptForTheAgent(t *testing.T) {
+	m := newMCPTest(t, true)
+	cfg, _ := LoadConfig(m.s.Home)
+	c := &Customs{Home: m.s.Home, DeviceID: cfg.DeviceID, API: &API{Base: m.f.URL, Token: deviceToken}}
+	c.update(func(st *customStore) {
+		for i := range 7 {
+			name := fmt.Sprint("Calendar ", i)
+			def := liveOf(t, calendarDraft, name)
+			def.Draft.Name = name
+			st.Resources = append(st.Resources, customEntry{Key: name, Name: name, Waiting: &Waiting{ProposalID: name, Kind: "add", Def: def}})
+			m.f.set(func() { m.f.proposals[name] = "denied" })
+		}
+	})
+	text, isErr := m.tool("hop_device_resources", map[string]any{})
+	if isErr || strings.Contains(text, "Calendar 1") || !strings.Contains(text, "Calendar 2") || !strings.Contains(text, "Calendar 6") || !strings.Contains(text, `"resources": []`) {
+		t.Fatalf("%s", text)
+	}
 }
 
 func TestMCP_NotSignedIn(t *testing.T) {
 	m := newMCPTest(t, false)
-	if text, isErr := m.propose(calendarDraft); !isErr || text != refusal("this Mac is not signed in to hop. Sign in in the hop app, then try again.") {
+	if text, isErr := m.propose(calendarDraft); !isErr || text != notTheDraft("this Mac is not signed in to hop. Sign in in the hop app, then try again.") {
 		t.Fatalf("propose: %v %s", isErr, text)
 	}
 	if text, isErr := m.tool("hop_device_resources", map[string]any{}); !isErr || text != "this Mac is not signed in to hop. Sign in in the hop app, then try again." {
@@ -599,11 +651,202 @@ func TestMCP_NotSignedIn(t *testing.T) {
 	s.FakeAgent = ""
 	SaveConfig(s.Home, Config{Server: m.f.URL, DeviceID: m.f.id, Token: deviceToken})
 	real := startMCP(t, m.f, s)
-	if text, _ := real.propose(calendarDraft); text != refusal("Claude Code is not connected to hop on this Mac. Connect it in the hop app, on this Mac's page in Devices, then try again.") {
+	if text, _ := real.propose(calendarDraft); text != notTheDraft("Claude Code is not connected to hop on this Mac. Connect it in the hop app, on this Mac's page in Devices, then try again.") {
 		t.Fatalf("M2: %s", text)
 	}
 	writePrivate(filepath.Join(s.Home, "agents.json"), []byte(`{"claude-code":{"key_id":"key-1","name":"hop"}}`))
-	if text, _ := real.propose(calendarDraft); text != refusal("Claude Code was not found on this Mac.") {
+	if text, _ := real.propose(calendarDraft); text != notTheDraft("Claude Code was not found on this Mac.") {
 		t.Fatalf("M3: %s", text)
+	}
+}
+
+// Each name an entry goes by finds it, in any case: the server's names have
+// none. And five drafts that wait are the most the server takes, said before
+// the dry runs.
+func TestDecide_NamesAndHowManyWait(t *testing.T) {
+	live := Live{Draft: Draft{Name: "Calendar"}}
+	waits := func(name string) *Waiting { return &Waiting{Def: Live{Draft: Draft{Name: name}}} }
+	st := customStore{Resources: []customEntry{{Key: "a", Name: "Calendar", Live: &live, Waiting: waits("Work calendar")}, {Key: "b", Name: "Printer", Live: &live}}}
+	const has = `this Mac already has a custom resource named "%s". To change it, call hop_propose_resource again with replaces set to "%s".`
+	for _, c := range []struct{ name, replaces, key, kind, no string }{
+		{"Work calendar", "", "", "", fmt.Sprintf(has, "Work calendar", "Work calendar")},
+		{"Work calendar", "Work calendar", "a", "change", ""}, // as that sentence says
+		{"calendar", "", "", "", fmt.Sprintf(has, "calendar", "calendar")},
+		{"Calendar", "calendar", "a", "change", ""},
+		{"printer", "Calendar", "", "", `this Mac already has another custom resource named "printer".`},
+		{"Diary", "Diary", "", "", `this Mac has no custom resource named "Diary". Call hop_device_resources to see the ones it has.`},
+		{"Diary", "", "", "add", ""},
+	} {
+		d, err := decide(st, c.name, c.replaces)
+		if said := fmt.Sprint(err); d.key != c.key || d.kind != c.kind || c.no != "" && said != c.no || c.no == "" && err != nil {
+			t.Errorf("%s for %q: %+v %v", c.name, c.replaces, d, err)
+		}
+	}
+	two := customStore{Resources: []customEntry{{Key: "a", Name: "Calendar", Live: &live}, {Key: "b", Name: "calendar", Live: &live}}} // from before
+	if d, err := decide(two, "My calendar", "calendar"); err != nil || d.key != "b" {
+		t.Errorf("two names that differ in case: %+v %v", d, err)
+	}
+	if err := full(st, "work CALENDAR", ""); err == nil {
+		t.Error("a click takes the name of another in other letters")
+	}
+	for i := range 4 {
+		st.Resources = append(st.Resources, customEntry{Key: fmt.Sprint(i), Name: fmt.Sprint("W", i), Waiting: waits(fmt.Sprint("W", i))})
+	}
+	var no notDraftError
+	if _, err := decide(st, "Diary", ""); !errors.As(err, &no) || err.Error() != "5 drafts of this Mac wait for the owner already. They answer one on Home first." {
+		t.Errorf("a sixth: %v", err)
+	}
+	if _, err := decide(st, "Printer", "Printer"); !errors.As(err, &no) {
+		t.Errorf("a sixth, a change: %v", err)
+	}
+	if _, err := decide(st, "W1", "W1"); err != nil {
+		t.Errorf("in the place of one of the five: %v", err)
+	}
+}
+
+// Two connectors whose tools have one name could be two accounts: hop picks none.
+func TestMCP_TwoConnectorsOfOneName(t *testing.T) {
+	m := newMCPTest(t, true)
+	os.WriteFile(m.s.FakeAgent, []byte(strings.Replace(mcpScript, `{"name": "claude.ai Gmail"`, `{"name": "claude.ai Google (Calendar)"`, 1)), 0o600)
+	m = startMCP(t, m.f, m.s)
+	if text, isErr := m.propose(calendarDraft); !isErr || text != notTheDraft("2 connectors of Claude Code have tools of this name: claude.ai Google Calendar and claude.ai Google (Calendar). Rename one at claude.ai, then try again.") || m.posts() != 0 {
+		t.Fatalf("%s", text)
+	}
+}
+
+// Of an address, hop's server is told the host, and a mark that is another for
+// another address: the rest can be a key. The device keeps all of it.
+func TestMCP_TellsOnlyTheHostOfAnAddress(t *testing.T) {
+	m := newMCPTest(t, true)
+	const secret = "https://maya:pass@printer.example.com:8443/s/SECRET/mcp?key=SECRET"
+	at := func(url, replaces string) wire.ProposalIn {
+		t.Helper()
+		if text, isErr := m.propose(replacing(strings.Replace(printerDraft, "https://printer.example.com/mcp", url, 1), replaces, "Give back how many pages.")); isErr {
+			t.Fatal(text)
+		}
+		return m.lastProposal()
+	}
+	first := at(secret, "")
+	if data, _ := json.Marshal(first); !regexp.MustCompile(`^https://printer\.example\.com:8443#[0-9a-f]{8}$`).MatchString(first.Server.URL) || strings.Contains(string(data), "SECRET") || strings.Contains(string(data), "maya") {
+		t.Fatalf("posted %s", data)
+	}
+	st := m.store()
+	if w := st.Resources[0].Waiting.Def; w.Server.URL != secret || w.Draft.Server.URL != secret || len(st.Salt) != 16 {
+		t.Fatalf("kept %+v, salt %x", w, st.Salt)
+	}
+	if same := at(secret, "Office printer"); same.Server.URL != first.Server.URL {
+		t.Errorf("the same address: %s, then %s", first.Server.URL, same.Server.URL)
+	}
+	if other := at(strings.Replace(secret, "/s/", "/t/", 1), "Office printer"); other.Server.URL == first.Server.URL || !strings.HasPrefix(other.Server.URL, "https://printer.example.com:8443#") {
+		t.Errorf("another address on the same host: %s, then %s", first.Server.URL, other.Server.URL)
+	}
+	if other := toldURL(secret, []byte("another device's")); other == first.Server.URL {
+		t.Error("the mark tells the address to whoever tries it without the salt")
+	}
+}
+
+// A url server says itself what its tools need: a draft that leaves an
+// argument out is refused before any run of Claude Code.
+func TestMCP_AsksAURLServerWhatItsToolsNeed(t *testing.T) {
+	m := newMCPTest(t, true)
+	ran := filepath.Join(t.TempDir(), "ran")
+	s := m.s
+	s.FakeAgent, s.ClaudeBin = "", filepath.Join(filepath.Dir(ran), "claude")
+	os.WriteFile(s.ClaudeBin, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755)
+	writePrivate(filepath.Join(s.Home, "agents.json"), []byte(`{"claude-code":{"key_id":"key-1","name":"hop"}}`))
+	printer := standServer(t, false)
+	real := startMCP(t, m.f, s)
+	if text, _ := real.propose(strings.Replace(printerDraft, "https://printer.example.com/mcp", printer.URL, 1)); text != refusal("paper_status needs site, which the arguments of count pages left leave out.") {
+		t.Errorf("%s", text)
+	}
+	if _, err := os.Stat(ran); err == nil || m.posts() != 0 {
+		t.Error("a run of Claude Code started, or the draft was sent")
+	}
+}
+
+// Two drafts the server never got, and the one it has is approved: the chain keeps it.
+func TestMCP_TwoTriesWhileTheServerIsAway(t *testing.T) {
+	m := newMCPTest(t, true)
+	first := notConfirmed(t, m)
+	cfg, _ := LoadConfig(m.s.Home)
+	down := cfg
+	down.Server = "http://127.0.0.1:1"
+	SaveConfig(m.s.Home, down)
+	if text, _ := m.propose(replacing(calendarDraft, "Calendar", "Find the free times, version three.")); !strings.HasPrefix(text, "hop could not confirm") {
+		t.Fatal(text)
+	}
+	SaveConfig(m.s.Home, cfg)
+	m.f.set(func() { m.f.proposals[first.ID] = "approved" })
+	m.tool("hop_device_resources", map[string]any{})
+	if e := m.store().Resources[0]; e.Live == nil || e.Live.ProposalID != first.ID {
+		t.Fatalf("the approved one is not live: %+v", e)
+	}
+}
+
+// A sign out and a sign in elsewhere during the dry run: nothing goes to the
+// server this Mac left, and nothing is kept for the new device.
+func TestMCP_ServerChangedDuringTheDryRun(t *testing.T) {
+	m := newMCPTest(t, true)
+	other := newFakeServer(t)
+	m.next++
+	data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.next, "method": "tools/call",
+		"params": map[string]any{"name": "hop_propose_resource", "arguments": json.RawMessage(replacing(calendarDraft, "", "Find the free times. take a moment"))}})
+	m.write(string(data))
+	time.Sleep(500 * time.Millisecond) // in the dry run, which takes a second
+	cfg, _ := LoadConfig(m.s.Home)
+	cfg.Server, cfg.DeviceID = other.URL, "another-device"
+	SaveConfig(m.s.Home, cfg)
+	text := m.reply(m.next)["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"]
+	if text != notTheDraft("this Mac's sign in to hop changed while the draft was tried.") || m.posts() != 0 || len(m.store().Resources) != 0 {
+		t.Fatalf("%s; the server it left got %d, the new device's store holds %d", text, m.posts(), len(m.store().Resources))
+	}
+}
+
+// The server ended this device's sign in: said before the dry run, which takes
+// a minute, and hop_device_resources never calls something live that is gone.
+func TestMCP_EndedSignInIsSaidFirst(t *testing.T) {
+	m := newMCPTest(t, true)
+	m.propose(calendarDraft)
+	m.f.set(func() { m.f.removed = true })
+	start := time.Now()
+	if text, _ := m.propose(replacing(calendarDraft, "Calendar", "Find the free times. take a moment")); text != notTheDraft(notSignedIn) || time.Since(start) > 900*time.Millisecond {
+		t.Errorf("after %s: %s", time.Since(start), text)
+	}
+	if text, isErr := m.tool("hop_device_resources", map[string]any{}); !isErr || text != notSignedIn {
+		t.Errorf("%v %s", isErr, text)
+	}
+}
+
+// A SIGTERM ends hop mcp although its stdin stays open, as Claude Code leaves it.
+func TestMCP_EndsOnASignal(t *testing.T) {
+	m := newMCPTest(t, true) // its settings, not its server
+	r, w, _ := os.Pipe()
+	defer w.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- MCP(ctx, m.s, r, io.Discard) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("hop mcp still runs 5 seconds after the signal")
+	}
+}
+
+// The draft keeps who Claude Code was signed in as when it was tried.
+func TestMCP_KeepsTheAccountOfTheDryRun(t *testing.T) {
+	m := newMCPTest(t, true)
+	os.WriteFile(m.s.FakeAgent, []byte(strings.Replace(mcpScript, `{"answers"`, `{"account": "maya@example.com", "answers"`, 1)), 0o600)
+	m = startMCP(t, m.f, m.s)
+	m.propose(calendarDraft)
+	if a := m.store().Resources[0].Waiting.Def.Account; a != "maya@example.com" {
+		t.Errorf("kept %q", a)
+	}
+	if data, _ := json.Marshal(m.lastProposal()); strings.Contains(string(data), `"account"`) {
+		t.Errorf("the server was told: %s", data)
 	}
 }

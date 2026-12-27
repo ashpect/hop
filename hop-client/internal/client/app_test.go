@@ -437,6 +437,56 @@ func TestAppWaitsForAnOlderHopRun(t *testing.T) {
 	startApp(t, s).next("state", "setup")
 }
 
+// Maya signs out, Nina uses this Mac for a while, Maya comes back: she has her
+// device again, with its linked folder, and Nina saw nothing of it.
+func TestAppGivesTheFirstAccountItsDeviceBack(t *testing.T) {
+	f := newFakeServer(t)
+	f.accounts["nina"] = "nina-password-1"
+	mayas := f.id
+	s := appSettings(t)
+	a := startApp(t, s)
+	a.next("state", "setup")
+	in := func(who string) {
+		t.Helper()
+		if code, body := a.call("POST", "/local/v1/setup", `{"server":"`+f.URL+`","username":"`+who+`","password":"`+who+`-password-1"}`); code != 200 {
+			t.Fatalf("%s: %d %s", who, code, body)
+		}
+		if _, body := a.call("GET", "/local/v1/status", ""); strings.Contains(body, `"step":"folder"`) {
+			a.call("POST", "/local/v1/setup/folder", "")
+		}
+		a.next("state", "running")
+	}
+	out := func() {
+		t.Helper()
+		if code, body := a.call("POST", "/local/v1/signout", ""); code != 200 {
+			t.Fatalf("sign out: %d %s", code, body)
+		}
+		a.next("state", "setup")
+	}
+	in("maya")
+	project, _ := filepath.EvalSymlinks(t.TempDir())
+	a.call("POST", "/local/v1/links", `{"folder":"`+project+`"}`)
+	out()
+	f.set(func() { f.id = "nina-device" })
+	in("nina")
+	if _, body := a.call("GET", "/local/v1/status", ""); strings.Contains(body, project) {
+		t.Errorf("nina sees something of maya's: %s", body)
+	}
+	out()
+	f.set(func() { f.id = mayas })
+	in("maya")
+	f.mu.Lock()
+	ids := slices.Clone(f.deviceIDs)
+	f.mu.Unlock()
+	cfg, _ := LoadConfig(s.Home)
+	if !slices.Equal(ids, []string{"", "", mayas}) || len(cfg.Links) != 1 || cfg.Links[0].Folder != project {
+		t.Errorf("the device ids sent %q, links %v", ids, cfg.Links)
+	}
+	if len(cfg.Others) != 1 || cfg.Others[0].Username != "nina" || cfg.Others[0].Token != "" {
+		t.Errorf("kept of others: %+v", cfg.Others)
+	}
+}
+
 // TestAppGivesAnotherAccountNothingOfTheOneBefore: the folder of before holds
 // that account's files, and its Claude Code entry was that owner's click.
 func TestAppGivesAnotherAccountNothingOfTheOneBefore(t *testing.T) {
@@ -490,6 +540,10 @@ func TestAppGivesAnotherAccountNothingOfTheOneBefore(t *testing.T) {
 	}
 	if said, _ := os.ReadFile(calls); string(said) != "mcp remove --scope user hop-2\n" {
 		t.Fatalf("the Claude Code CLI was asked: %q", said)
+	}
+	// maya's device is kept for her, and not the credential the server ended
+	if cfg, _ := LoadConfig(s.Home); len(cfg.Others) != 1 || cfg.Others[0].Username != "maya" || cfg.Others[0].DeviceID == "" || cfg.Others[0].Token != "" {
+		t.Fatalf("kept of others: %+v", cfg.Others)
 	}
 }
 

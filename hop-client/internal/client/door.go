@@ -255,7 +255,9 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 			return
 		}
-		if status, err := d.setup(r.Context(), body); err != nil {
+		ctx, cancel := toTheEnd(r)
+		defer cancel()
+		if status, err := d.setup(ctx, body); err != nil {
 			http.Error(w, err.Error(), status)
 			return
 		}
@@ -315,7 +317,9 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		if status, err := d.signOut(r.Context()); err != nil {
+		ctx, cancel := toTheEnd(r)
+		defer cancel()
+		if status, err := d.signOut(ctx); err != nil {
 			http.Error(w, err.Error(), status)
 			return
 		}
@@ -345,12 +349,14 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unknown agent", http.StatusBadRequest)
 			return
 		}
+		ctx, cancel := toTheEnd(r)
+		defer cancel()
 		var err error
 		d.agentMu.Lock()
 		if strings.HasSuffix(r.URL.Path, "/connect") {
-			err = d.connect(r.Context())
+			err = d.connect(ctx)
 		} else {
-			err = d.disconnect(r.Context())
+			err = d.disconnect(ctx)
 		}
 		d.agentMu.Unlock()
 		if err != nil {
@@ -487,6 +493,13 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// toTheEnd is the context of a call that changes Claude Code: neither a page
+// that goes away nor a quit stops the CLI in the middle, since an entry that
+// is there and nobody names is never removed.
+func toTheEnd(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 }
 
 // statusNow is GET /local/v1/status in hop app's state now. Each state's
@@ -636,9 +649,13 @@ func (d *Door) connect(ctx context.Context) error {
 		return err
 	}
 	if id, name := d.entry(); id != "" || name != "" { // connected already: one entry, one key
-		if err := d.disconnect(ctx); err != nil {
+		if err := d.disconnect(ctx); err != nil && d.keyID() != "" { // its key could not be stopped
 			return err
 		}
+	}
+	names := entryNames
+	if _, left := d.entry(); left != "" { // this client's own could not be taken out: never a second beside it
+		names = []string{left}
 	}
 	cfg, api := d.server()
 	var key struct {
@@ -649,7 +666,7 @@ func (d *Door) connect(ctx context.Context) error {
 		return fmt.Errorf("could not make a key for Claude Code: %w", err)
 	}
 	name := ""
-	for _, n := range entryNames {
+	for _, n := range names {
 		err = d.Exec(ctx, bin, "mcp", "add", "--transport", "http", "--scope", "user", n,
 			strings.TrimRight(cfg.Server, "/")+"/mcp", "--header", "Authorization: Bearer "+key.Key)
 		if err == nil {
@@ -694,22 +711,30 @@ func (d *Door) ensureDevice(ctx context.Context) {
 		slog.Warn("Claude Code could not add hop-device; custom resources cannot be set up from Claude Code", "err", err)
 		return
 	}
+	env := []string{"-e", "HOP_CLIENT_HOME=" + home, "-e", "HOP_FOLDER=" + folder}
+	own := d.ownSettings()
+	for _, kv := range own {
+		env = append(env, "-e", kv)
+	}
+	want := agentEntry{DeviceExe: exe, DeviceHome: home, DeviceFolder: folder, DeviceEnv: strings.Join(own, " ")}
 	e := d.agentEntry()
-	if e.DeviceName != "" && e.DeviceExe == exe && e.DeviceHome == home && e.DeviceFolder == folder {
+	if want.DeviceName = e.DeviceName; e.DeviceName != "" && want.device() == e.device() {
 		return
 	}
 	// A quit must not stop Claude Code between writing its entry and agents.json
 	// naming it: an entry nobody names is never removed. runCLI caps each call.
 	ctx = context.WithoutCancel(ctx)
-	if e.DeviceName != "" { // it moved: the entry this client added goes first
-		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", e.DeviceName)
-		d.saveDevice("", "", "", "")
+	d.removeDevice(ctx) // it moved: the entry this client added goes first
+	names := deviceNames
+	if left := d.agentEntry().DeviceName; left != "" { // as in connect
+		names = []string{left}
 	}
-	for _, n := range deviceNames {
-		err = d.Exec(ctx, bin, "mcp", "add", "--transport", "stdio", "--scope", "user", n,
-			"-e", "HOP_CLIENT_HOME="+home, "-e", "HOP_FOLDER="+folder, "--", exe, "mcp")
+	for _, n := range names {
+		args := append([]string{bin, "mcp", "add", "--transport", "stdio", "--scope", "user", n}, env...)
+		err = d.Exec(ctx, append(args, "--", exe, "mcp")...)
 		if err == nil {
-			if err = d.saveDevice(n, exe, home, folder); err == nil {
+			want.DeviceName = n
+			if err = d.saveDevice(want); err == nil {
 				slog.Info("Claude Code has hop-device", "as", n)
 				return
 			}
@@ -722,18 +747,65 @@ func (d *Door) ensureDevice(ctx context.Context) {
 	slog.Warn("Claude Code could not add hop-device; custom resources cannot be set up from Claude Code", "err", err)
 }
 
-// removeDevice takes hop-device out of Claude Code, when this client added it.
-func (d *Door) removeDevice(ctx context.Context) {
-	e := d.agentEntry()
-	if e.DeviceName == "" {
-		return
-	}
-	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil {
-		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", e.DeviceName)
-		if err := d.saveDevice("", "", "", ""); err != nil {
-			slog.Warn("agents.json could not be written", "err", err)
+// configDirKey hands this client's CLAUDE_CONFIG_DIR to hop mcp. It has a name
+// of hop's, since hop mcp must never take the one of the Claude Code session
+// that started it.
+const configDirKey = "HOP_CLAUDE_CONFIG_DIR"
+
+// ownSettings are the settings of a run that this client was started with
+// and that are not the defaults: hop mcp tries a draft as this client runs it.
+func (d *Door) ownSettings() []string {
+	s, usual := d.Settings, FromEnv(func(string) string { return "" })
+	var own []string
+	if s.ClaudeBin != usual.ClaudeBin {
+		bin, err := agent.FindClaude(s.ClaudeBin)
+		if abs, aerr := filepath.Abs(bin); err == nil && aerr == nil {
+			own = append(own, "HOP_CLAUDE_BIN="+abs)
 		}
 	}
+	if s.Model != "" && s.Model != usual.Model {
+		own = append(own, "HOP_CLAUDE_MODEL="+s.Model)
+	}
+	if !s.Sandbox {
+		own = append(own, "HOP_SANDBOX=off")
+	}
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" { // another sign in than ~/.claude's
+		own = append(own, configDirKey+"="+dir)
+	}
+	return own
+}
+
+// removeDevice takes hop-device out of Claude Code, when this client added it.
+// One that may still be there keeps its name, and no more: the next Connect or
+// start of hop makes it again.
+func (d *Door) removeDevice(ctx context.Context) error {
+	name := d.agentEntry().DeviceName
+	if name == "" {
+		return nil
+	}
+	err := d.takeOut(ctx, name)
+	if err != nil {
+		slog.Warn("hop-device could not be taken out of Claude Code", "err", err)
+		return errors.Join(err, d.saveDevice(agentEntry{DeviceName: name}))
+	}
+	return d.saveDevice(agentEntry{})
+}
+
+// takeOut removes an entry this client added from Claude Code. An error
+// means that it may be there still: its name is kept, to remove it later.
+func (d *Door) takeOut(ctx context.Context, name string) error {
+	if name == "" {
+		return nil
+	}
+	bin, err := agent.FindClaude(d.Settings.ClaudeBin)
+	if err != nil {
+		return err
+	}
+	err = d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
+	if err == nil || strings.HasPrefix(err.Error(), "No ") && strings.Contains(err.Error(), "MCP server") { // the owner removed it
+		return nil
+	}
+	return fmt.Errorf("Claude Code could not remove %s: %w", name, err)
 }
 
 // disconnect takes hop's own entry out of Claude Code and stops its key. An
@@ -746,15 +818,22 @@ func (d *Door) disconnect(ctx context.Context) error {
 			return fmt.Errorf("could not stop Claude Code's key: %w", err)
 		}
 	}
-	d.removeDevice(ctx) // before the http entry, which goes last
-	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil && name != "" {
-		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
+	left := d.removeDevice(ctx) // before the http entry, which goes last
+	if err := d.takeOut(ctx, name); err == nil {
 		name = ""
+	} else {
+		left = err
 	}
 	if err := d.saveEntry("", name); err != nil { // a name left: its entry is still to remove
 		return err
 	}
-	return d.report(ctx, "not connected")
+	if err := d.report(ctx, "not connected"); err != nil {
+		return err
+	}
+	if _, err := agent.FindClaude(d.Settings.ClaudeBin); err != nil {
+		return nil // no Claude Code that could hold them
+	}
+	return left
 }
 
 // report tells the server whether Claude Code is connected on this device (contract 4.5).
@@ -798,12 +877,28 @@ type agentEntry struct {
 	DeviceExe    string `json:"device_exe,omitempty"`
 	DeviceHome   string `json:"device_home,omitempty"`
 	DeviceFolder string `json:"device_folder,omitempty"`
+	DeviceEnv    string `json:"device_env,omitempty"` // ownSettings, joined with a space
 }
+
+// device is the hop-device part of an entry.
+func (e agentEntry) device() agentEntry {
+	e.KeyID, e.Name = "", ""
+	return e
+}
+
+var saidAgents sync.Once
 
 func readAgent(home string) agentEntry {
 	var m map[string]agentEntry
-	data, _ := os.ReadFile(filepath.Join(home, "agents.json"))
-	json.Unmarshal(data, &m)
+	data, err := os.ReadFile(filepath.Join(home, "agents.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &m)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		saidAgents.Do(func() { // it is read at each look of the app
+			slog.Warn("agents.json cannot be read: hop does not know its entries in Claude Code any more", "err", err)
+		})
+	}
 	return m["claude-code"]
 }
 
@@ -818,9 +913,9 @@ func (d *Door) saveEntry(id, name string) error {
 	return d.saveAgent(func(e *agentEntry) { e.KeyID, e.Name = id, name })
 }
 
-// saveDevice keeps hop-device's name and what it runs; "" for none.
-func (d *Door) saveDevice(name, exe, home, folder string) error {
-	return d.saveAgent(func(e *agentEntry) { e.DeviceName, e.DeviceExe, e.DeviceHome, e.DeviceFolder = name, exe, home, folder })
+// saveDevice keeps hop-device's name and what it runs; an empty entry for none.
+func (d *Door) saveDevice(dev agentEntry) error {
+	return d.saveAgent(func(e *agentEntry) { dev.KeyID, dev.Name = e.KeyID, e.Name; *e = dev })
 }
 
 func (d *Door) saveAgent(change func(*agentEntry)) error {

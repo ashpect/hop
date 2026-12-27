@@ -413,6 +413,19 @@ func TestSuggested(t *testing.T) {
 	}
 }
 
+// The model says that a send changes nothing: hop goes by the tool's name, so it is not picked at first.
+func TestSuggested_ASendIsNotPickedAtFirst(t *testing.T) {
+	for _, tool := range []string{"slack_send_message", "mcp__claude_ai_Slack__slack_send_message"} {
+		data, _ := json.Marshal(map[string]any{"actions": []any{map[string]any{"name": "tell the team", "does": "Sends it.", "prompt": "Send it.", "changes": false, "tool": tool,
+			"params": []any{}, "arguments": `{"text": "hello"}`, "fields": []any{map[string]any{"name": "sent", "about": "yes or no"}}}}})
+		in := integration{connector: "claude.ai Slack", by: "claude", draft: Draft{Name: "Slack", Server: DraftServer{Kind: "connector"}}}
+		in = in.suggested(agent.Record{Tools: []string{"mcp__claude_ai_Slack__slack_send_message"}, Done: &agent.Done{Structured: data}})
+		if as := in.actions(); len(as) != 1 || !as[0].Changes || as[0].Picked {
+			t.Errorf("%s: %+v", tool, as)
+		}
+	}
+}
+
 func TestClaudeClear(t *testing.T) {
 	it := newIntegrationTest(t, "")
 	clear := func(body string) (int, string) {

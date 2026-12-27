@@ -403,15 +403,22 @@ func TestFake_Custom(t *testing.T) {
 		t.Fatalf("servers %v", s)
 	}
 	tool := "mcp__claude_ai_Google_Calendar__suggest_time"
-	j := CustomJob{Mode: "run", Server: Server{Kind: "connector", Name: "claude.ai Google Calendar"}, Tool: tool,
+	tmp := t.TempDir()
+	j := CustomJob{Tmp: tmp, Mode: "run", Server: Server{Kind: "connector", Name: "claude.ai Google Calendar"}, Tool: tool,
 		Arguments: json.RawMessage(`{"d":1}`), Prompt: "Find the free times.", Action: "find a free slot", Fields: []wire.Field{{Name: "slots"}}}
 	rec, err := f.Custom(context.Background(), j)
-	if err != nil || !rec.Started || len(rec.Calls) != 1 || rec.Calls[0].Decision != "accept" || rec.Calls[0].Source != "hook" ||
+	if err != nil || !rec.Started || len(rec.Calls) != 2 || rec.Calls[0].Message == rec.Calls[1].Message || rec.Calls[0].Decision != "accept" || rec.Calls[0].Source != "hook" ||
 		string(rec.Calls[0].Input) != `{"d":1}` || string(rec.Done.Structured) != `{"slots":"10:00 to 10:30"}` || !slices.Equal(rec.Tools, []string{tool, "StructuredOutput"}) {
 		t.Fatalf("run: %+v %v", rec, err)
 	}
-	j.Mode = "dry"
+	if !Called(tmp) {
+		t.Fatal("a run of the fake leaves no trace of its call")
+	}
+	j.Mode, j.Tmp = "dry", t.TempDir()
 	rec, _ = f.Custom(context.Background(), j)
+	if Called(j.Tmp) || !Called(filepath.Join(j.Tmp, "gone")) {
+		t.Fatal("a dry run made its call, or a folder that cannot be read says that none was made")
+	}
 	if c := rec.Calls[0]; !c.IsError || c.Decision != "reject" || c.Text != "hop: this is a dry run; the call was not sent" || rec.Done.Denials != 1 ||
 		!slices.Equal(rec.Tools, []string{tool, "StructuredOutput", "mcp__claude_ai_Google_Calendar__create_event"}) {
 		t.Fatalf("dry: %+v", rec)

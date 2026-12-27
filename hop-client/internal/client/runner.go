@@ -43,6 +43,10 @@ var idRule = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 // postWait is the first wait before a result is handed in again; it doubles.
 var postWait = time.Second
 
+// postTry is how long one try to hand a result in may take: one that hangs
+// must not use up the time there is. A file has longer.
+var postTry = 20 * time.Second
+
 // Runner takes the runs the server hands this device, checks each against
 // this device's own list, and runs it: read hands back a copy, ask and write
 // run the agent in a fresh box.
@@ -68,11 +72,15 @@ type Runner struct {
 	waiting map[string]string                  // a write's hidden new version waiting for the server's word: request id to its name
 }
 
-// refusedError is a check the agent makes before it starts. The run fails as
-// refused, since nothing ran.
+// refusedError is a check the agent makes before it starts, never after: the
+// run fails as refused, which tells the server that nothing ran.
 type refusedError string
 
 func (r refusedError) Error() string { return string(r) }
+
+// noClaude: the owner disconnected Claude Code, or never connected it. A run
+// that needs it is answered as halted: this device cannot be reached for it now.
+const noClaude = refusedError("Claude Code is not connected on this device.")
 
 func failed(reason, detail string) wire.Result {
 	if r := []rune(detail); len(r) > 500 {
@@ -149,6 +157,7 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 		live, da, la, refusal = r.checkCustom(run)
 	}
 	if refusal != nil {
+		refusal.NoCall = custom
 		return *refusal
 	}
 	limit := r.limitOf(run)
@@ -161,23 +170,27 @@ func (r *Runner) Handle(ctx context.Context, answerRequests bool, run wire.Run) 
 	} else {
 		res, err = r.do(runCtx, run.RequestID, it, run.Action.Name, run.Inputs)
 	}
+	noCall := res.NoCall
 	var no refusedError
 	switch {
 	case errors.Is(context.Cause(ctx), errStopped): // logged only, never posted
-		return failed("stopped", "The server stopped the run.")
+		res = failed("stopped", "The server stopped the run.")
 	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
-		return failed("timeout", "The run took more than "+durationWords(limit)+".")
+		res = failed("timeout", "The run took more than "+durationWords(limit)+".")
 	case runCtx.Err() != nil:
-		return failed("run_failed", "The run was stopped: hop run is ending.")
+		res = failed("run_failed", "The run was stopped: hop run is ending.")
+	case errors.As(err, &no) && no == noClaude:
+		res = failed("halted", string(no))
 	case errors.As(err, &no):
-		return failed("refused", string(no))
+		res = failed("refused", string(no))
 	case err != nil:
 		detail := err.Error()
 		if it.Link != "" { // never a linked folder's path either
 			detail = strings.ReplaceAll(detail, it.Link, "the linked folder")
 		}
-		return failed("run_failed", r.scrub(detail))
+		res = failed("run_failed", r.scrub(detail))
 	}
+	res.NoCall = noCall && res.Outcome == "failed"
 	return res
 }
 
@@ -564,7 +577,7 @@ func (r *Runner) finish(ctx, runCtx context.Context, run wire.Run, res wire.Resu
 	if write && !version {
 		r.drop(id) // a timeout after the hide, or a failure
 	}
-	handed := r.post(ctx, id, res)
+	handed := r.post(ctx, run, res)
 	if !version {
 		return
 	}
@@ -582,15 +595,23 @@ func (r *Runner) finish(ctx, runCtx context.Context, run wire.Run, res wire.Resu
 
 // What became of a result handed in.
 const (
-	postUnknown = iota // 409, five failures, or the loop ended: it may have reached the server
+	postUnknown = iota // 409, no answer until the deadline, or the loop ended: it may have reached the server
 	postTaken          // 2xx
 	postRefused        // 400, 401, 404 or 413
 )
 
-// post hands a result in, trying again while the server cannot be reached.
-func (r *Runner) post(ctx context.Context, id string, res wire.Result) int {
-	for attempt, wait := 0, postWait; attempt < 5; attempt, wait = attempt+1, wait*2 {
-		postCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+// post hands a result in, trying again while the server cannot be reached:
+// until the run's deadline, when the server ends the request, and at least five
+// times. Only the result is sent again: the run is over.
+func (r *Runner) post(ctx context.Context, run wire.Run, res wire.Result) int {
+	id := run.RequestID
+	deadline, _ := time.Parse(time.RFC3339, run.Deadline) // an old server gives none
+	try := postTry
+	if res.Kind == "file" {
+		try = 5 * time.Minute // up to 50 MB
+	}
+	for attempt, wait := 0, postWait; attempt < 5 || time.Now().Before(deadline); attempt, wait = attempt+1, min(wait*2, 10*time.Second) {
+		postCtx, cancel := context.WithTimeout(ctx, try)
 		_, err := r.API.Call(postCtx, "POST", "/api/v1/client/results/"+url.PathEscape(id), res, nil)
 		cancel()
 		var he *HTTPError

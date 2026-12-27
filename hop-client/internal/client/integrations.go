@@ -374,7 +374,7 @@ func (d *Door) scoped() (agent.Scoped, Settings, error) {
 	s := d.Settings
 	d.mu.Unlock()
 	if s.FakeAgent == "" && readKeyID(s.Home) == "" {
-		return nil, s, refusedError("Claude Code is not connected on this device.")
+		return nil, s, noClaude
 	}
 	a, err := agentOf(s)
 	if err != nil {
@@ -494,6 +494,9 @@ func (d *Door) integrations(ctx context.Context) ([]localIntegration, int, error
 		}
 		if l.State == "added" && l.Problem == "" && unconnected(seen.servers, in.connector) {
 			l.Problem = needsConnecting(l.Name) // each request fails until then
+		}
+		if l.State == "added" && l.Problem == "" && in.entry(st).Live.another(seen.account) {
+			l.Problem = otherAccount // the same
 		}
 		list = append(list, l)
 	}
@@ -826,14 +829,7 @@ func quoted(action string) string {
 // (after the app's own: slack_read_channel), and nothing in it or in a value
 // says otherwise: get_or_create, {"action": "delete"}, {"confirm": true}.
 func reads(a DraftAction) bool {
-	app, short, _ := splitTool(a.Tool)
-	split := func(s string) []string {
-		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
-	}
-	words := split(short)
-	for own := split(app); len(words) > 1 && slices.Contains(own, words[0]); {
-		words = words[1:]
-	}
+	words := toolWords(a.Tool, wordsOf)
 	if len(words) == 0 || !slices.Contains(strings.Fields("get list read search fetch find query view show count lookup describe"), words[0]) {
 		return false
 	}
@@ -845,7 +841,7 @@ func reads(a DraftAction) bool {
 	values = func(v any) {
 		switch v := v.(type) {
 		case string:
-			words = append(words, split(v)...)
+			words = append(words, wordsOf(v)...)
 		case bool:
 			if v {
 				words = append(words, "confirm")
@@ -862,16 +858,43 @@ func reads(a DraftAction) bool {
 	}
 	values(args)
 	for _, p := range a.Params { // a choice becomes a value
-		words = append(words, split(strings.Join(p.Choices, " "))...)
+		words = append(words, wordsOf(strings.Join(p.Choices, " "))...)
 	}
 	return !slices.ContainsFunc(words, func(w string) bool { return slices.Contains(changing, w) })
 }
 
+func wordsOf(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
+}
+
+// toolWords are the words of a tool's own name, past the app's own.
+func toolWords(tool string, split func(string) []string) []string {
+	app, short, ok := splitTool(tool)
+	if !ok { // a url server's: the name alone
+		short = tool
+	}
+	words := split(short)
+	for own := wordsOf(app); len(words) > 1 && slices.Contains(own, words[0]); {
+		words = words[1:]
+	}
+	return words
+}
+
+// humpRule finds where the next word starts in createPage.
+var humpRule = regexp.MustCompile(`([a-z])([A-Z])`)
+
+// changesByName says whether a tool's own name starts with a word that changes
+// something: send_message, slack_create_canvas, createPage.
+func changesByName(tool string) bool {
+	words := toolWords(tool, func(s string) []string { return wordsOf(humpRule.ReplaceAllString(s, "$1 $2")) })
+	return len(words) > 0 && slices.Contains(changing, words[0]) && !slices.Contains([]string{"run", "execute", "order", "resolve"}, words[0]) // run_query, order_status
+}
+
 // changing are words of a call that may change something.
 var changing = strings.Fields(`accept add append apply approve archive assign book buy call cancel change clear close complete confirm copy create
-	decline delete disable drop edit enable execute forward import insert invite join leave mark merge move order patch pay post publish purchase put
-	remove rename replace reply reset resolve run save schedule send set share start stop submit subscribe toggle trash trigger unsubscribe update
-	upload write`)
+	decline delete disable drop edit enable execute forward import insert invite join label leave mark merge move order patch pay post publish purchase put
+	react remove rename replace reply reset resolve respond run save schedule send set share start stop submit subscribe toggle trash trigger unlabel unmark
+	unsubscribe untrash update upload write`)
 
 // full is why this Mac takes no resource named name, or no change of the one
 // named replaces, whatever its draft says. The error is for the owner.
@@ -881,7 +904,7 @@ func full(st customStore, name, replaces string) error {
 		if replaces != "" && e.Name == replaces {
 			continue
 		}
-		if slices.Contains(e.names(), name) {
+		if e.goesBy(name) {
 			return errors.New("This Mac already has another custom resource named " + name + ".")
 		}
 		if e.Waiting != nil {

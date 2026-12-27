@@ -25,8 +25,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/conscience-ai/netlayer/hop-client/internal/agent"
 )
 
 // defaultServer is the server the sign in offers when this Mac kept none.
@@ -512,11 +510,7 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 	if !ok {
 		return http.StatusBadRequest, errAddress
 	}
-	// The device, the folder and the Claude Code entry of before are this
-	// account's only when the same account signs in again on the same server.
-	// The server takes a name in any case.
 	kept, _ := LoadConfig(d.Settings.Home)
-	same := !in.New && kept.Server == server && strings.EqualFold(kept.Username, strings.TrimSpace(in.Username))
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	api := &API{Base: server}
@@ -536,7 +530,7 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 	if session.Token == "" {
 		return http.StatusBadGateway, errors.New(server + " did not answer as a hop server.")
 	}
-	if err := d.keep(ctx, server, session.Username, session.Token, kept, same); errors.Is(err, errKeep) {
+	if err := d.keep(ctx, server, session.Username, session.Token, kept, in.New); errors.Is(err, errKeep) {
 		return http.StatusInternalServerError, err
 	} else if err != nil {
 		return setupWords(server, err)
@@ -548,14 +542,16 @@ func (d *Door) setup(ctx context.Context, in setupRequest) (int, error) {
 var errKeep = errors.New("This Mac could not keep its sign in.")
 
 // keep adds this Mac as a device of the account that signed in, keeps it in
-// config.json, and goes on to the hop folder, or runs. same says the account
-// is the one config.json kept: it gets its device, hop folder and Claude Code
-// back. An error is the server's, or errKeep.
-func (d *Door) keep(ctx context.Context, server, username, jwt string, kept Config, same bool) error {
-	deviceID := ""
-	if same {
-		deviceID = kept.DeviceID
+// config.json, and goes on to the hop folder, or runs. An account that was
+// signed in here before on the same server (last is config.json's, others may
+// have come between) and was not made just now gets its device, hop folder and
+// Claude Code back. An error is the server's, or errKeep.
+func (d *Door) keep(ctx context.Context, server, username, jwt string, last Config, made bool) error {
+	kept, same := last.of(server, username)
+	if made {
+		kept, same = Config{}, false
 	}
+	deviceID := kept.DeviceID
 	cfg, err := addDevice(ctx, server, username, jwt, computerName(), deviceID)
 	if err != nil {
 		return err
@@ -564,9 +560,7 @@ func (d *Door) keep(ctx context.Context, server, username, jwt string, kept Conf
 	if same && kept.Folder != "" && (given == "" || given == kept.Folder) {
 		cfg.Folder = kept.Folder // never made here: a missing one is said by the watcher
 	}
-	if same {
-		cfg.Links = kept.Links
-	}
+	cfg.Links, cfg.Others = kept.Links, last.without(server, username)
 	if err := SaveConfig(d.Settings.Home, cfg); err != nil {
 		slog.Warn("the sign in could not be kept in config.json", "err", err)
 		return errKeep
@@ -580,17 +574,9 @@ func (d *Door) keep(ctx context.Context, server, username, jwt string, kept Conf
 	d.state, d.message = state, ""
 	d.mu.Unlock()
 	slog.Info("this Mac is signed in", "server", server, "device", cfg.Ident, "hop_folder", cfg.Folder)
-	switch id, name := d.entry(); {
-	case same && id != "": // Claude Code was connected for the device, which was removed since
-		d.moveAgent(ctx, &API{Base: kept.Server, Token: kept.Token})
-	case same && kept.Agent: // it was connected when the owner signed out
-		d.agentMu.Lock()
-		err := d.connect(ctx)
-		d.agentMu.Unlock()
-		if err != nil {
-			slog.Warn("Claude Code could not be connected again; connect it again in the app", "err", err)
-		}
-	case !same && (id != "" || name != ""): // it was another account's: this owner has connected nothing
+	id, name := d.entry()
+	left := id != "" || name != "" || d.agentEntry().DeviceName != ""
+	if left && (!same || kept.DeviceID != last.DeviceID) { // it was another account's, not this owner's
 		d.agentMu.Lock()
 		err := d.saveEntry("", name) // its key ended with its device
 		if err == nil {
@@ -599,6 +585,18 @@ func (d *Door) keep(ctx context.Context, server, username, jwt string, kept Conf
 		d.agentMu.Unlock()
 		if err != nil {
 			slog.Warn("the Claude Code entry of the account before could not be taken out", "err", err)
+		}
+		id = ""
+	}
+	switch {
+	case same && id != "": // Claude Code was connected for the device, which was removed since
+		d.moveAgent(ctx, &API{Base: kept.Server, Token: kept.Token})
+	case same && kept.Agent: // it was connected when the owner signed out
+		d.agentMu.Lock()
+		err := d.connect(ctx)
+		d.agentMu.Unlock()
+		if err != nil {
+			slog.Warn("Claude Code could not be connected again; connect it again in the app", "err", err)
 		}
 	}
 	if d.SignedIn != nil {
@@ -688,9 +686,10 @@ func (d *Door) signOut(ctx context.Context) (int, error) {
 	d.mu.Unlock()
 	// Its key ended at the server: only the entries this client added go, hop-device first.
 	d.removeDevice(ctx)
-	if bin, err := agent.FindClaude(d.Settings.ClaudeBin); err == nil && name != "" {
-		d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
+	if err := d.takeOut(ctx, name); err == nil {
 		name = ""
+	} else {
+		slog.Warn("hop could not be taken out of Claude Code", "err", err)
 	}
 	if err := d.saveEntry("", name); err != nil {
 		slog.Warn("agents.json could not be written", "err", err)

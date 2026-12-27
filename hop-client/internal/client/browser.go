@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -81,10 +80,9 @@ func (d *Door) followBrowser(wait context.Context, stop context.CancelFunc, serv
 		return
 	}
 	kept, _ := LoadConfig(d.Settings.Home)
-	same := kept.Server == server && strings.EqualFold(kept.Username, username)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if err := d.keep(ctx, server, username, jwt, kept, same); err != nil {
+	if err := d.keep(ctx, server, username, jwt, kept, false); err != nil {
 		d.endBrowser(serverChange{State: "failed", Server: server, Message: browserWords(server, err)})
 		return
 	}

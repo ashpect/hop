@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"time"
 )
 
 // The lines check-call writes on a refusal; Claude Code shows them in the run's record.
@@ -14,6 +15,7 @@ const (
 	callDry      = "hop: this is a dry run; the call was not sent"
 	callNotOurs  = "hop: this call is not the approved one; it was not sent"
 	callTwice    = "hop: the approved call was already made once in this run; this one was not sent"
+	callLate     = "hop: the time of this run is over; the call was not sent"
 	callUnread   = "hop: the call could not be checked; it was not sent"
 	callApproved = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"hop: the approved call","updatedInput":%s}}`
 )
@@ -43,6 +45,7 @@ func CheckCall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var binding struct {
 		Tool      string          `json:"tool"`
 		Arguments json.RawMessage `json:"arguments"`
+		Until     *time.Time      `json:"until"`
 	}
 	data, err := os.ReadFile(args[1])
 	if err != nil || json.Unmarshal(data, &binding) != nil || binding.Tool == "" || len(binding.Arguments) == 0 {
@@ -57,6 +60,9 @@ func CheckCall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if call.Tool != binding.Tool {
 		return refuse(callNotOurs)
+	}
+	if binding.Until != nil && time.Now().After(*binding.Until) { // the Mac slept, and the request ended meanwhile
+		return refuse(callLate)
 	}
 	f, err := os.OpenFile(args[1]+".used", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, fs.ErrExist) {

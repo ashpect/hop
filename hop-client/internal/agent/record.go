@@ -71,6 +71,7 @@ type streamLine struct {
 	IsError    bool              `json:"is_error"`
 	Denials    []json.RawMessage `json:"permission_denials"`
 	Structured json.RawMessage   `json:"structured_output"`
+	Result     json.RawMessage   `json:"result"`
 }
 
 type contentBlock struct {
@@ -99,14 +100,16 @@ func readLineInto(rec *Record, calls map[string]int, line []byte) (init bool) {
 		rec.Started, rec.Tools, rec.Servers = true, l.Tools, l.MCPServers
 		return true
 	case "assistant":
-		for _, b := range blocksOf(l.Message) {
+		id, bs := blocksOf(l.Message)
+		for _, b := range bs {
 			if b.Type == "tool_use" {
 				calls[b.ID] = len(rec.Calls)
-				rec.Calls = append(rec.Calls, Call{Tool: b.Name, Input: b.Input})
+				rec.Calls = append(rec.Calls, Call{Message: id, Tool: b.Name, Input: b.Input})
 			}
 		}
 	case "user":
-		for _, b := range blocksOf(l.Message) {
+		_, bs := blocksOf(l.Message)
+		for _, b := range bs {
 			i, ok := calls[b.ToolUseID]
 			if b.Type != "tool_result" || !ok {
 				continue
@@ -124,23 +127,29 @@ func readLineInto(rec *Record, calls map[string]int, line []byte) (init bool) {
 		if s := bytes.TrimSpace(l.Structured); len(s) > 0 && string(s) != "null" {
 			d.Structured = l.Structured
 		}
+		if l.IsError { // Claude Code's own words on why it stopped; else it is the model's answer
+			var said string
+			json.Unmarshal(l.Result, &said)
+			d.Problem = firstLine(said)
+		}
 		rec.Done = d
 	}
 	return false
 }
 
-// blocksOf is the content blocks of a message, read only when the message is
-// an object whose content is a list.
-func blocksOf(message json.RawMessage) []contentBlock {
+// blocksOf is a message's id and its content blocks, read only when the message
+// is an object whose content is a list.
+func blocksOf(message json.RawMessage) (string, []contentBlock) {
 	var m struct {
+		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
 	}
 	if json.Unmarshal(message, &m) != nil {
-		return nil
+		return "", nil
 	}
 	var bs []contentBlock
 	json.Unmarshal(m.Content, &bs)
-	return bs
+	return m.ID, bs
 }
 
 // resultText is a tool result's text: a string, or its text blocks joined.

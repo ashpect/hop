@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -75,8 +77,9 @@ func TestDraft_EachRefusal(t *testing.T) {
 	frame := func(s string) string { return s }
 	n1 := func(given string) string {
 		return "this version of hop takes two kinds of MCP server: a claude.ai connector, named by its tools (mcp__claude_ai_<connector>__<tool>), " +
-			"or a server at an https address that needs no sign in. " + given + " is neither. Servers from your own Claude Code settings come later."
+			"or a server that needs no sign in, at an https address or on this Mac (http://localhost:<port>). " + given + " is neither. Servers from your own Claude Code settings come later."
 	}
+	const f3 = "the url must be an https address of at most 500 characters, such as https://mcp.example.com/mcp, or a server on this Mac with its port, such as http://localhost:3000/mcp."
 	const byName = ` If it is a claude.ai connector, give its name as the owner knows it in server.name, such as "Google Calendar".`
 	cases := []struct {
 		name   string
@@ -104,8 +107,8 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F1 long", func(d *Draft) { d.Name = strings.Repeat("é", 61) }, `the name must be 1 to 60 characters, with no "/".`},
 		{"F1 control", func(d *Draft) { d.Name = "Cal\x07endar" }, `the name must be 1 to 60 characters, with no "/".`},
 		{"N1 kind", func(d *Draft) { d.Server.Kind = "stdio" }, n1(`The kind "stdio"`)},
-		{"F3", func(d *Draft) { d.Server = DraftServer{Kind: "url", URL: "http://example.com/mcp"} }, "the url must be an https address, such as https://mcp.example.com/mcp."},
-		{"F3 no url", func(d *Draft) { d.Server = DraftServer{Kind: "url"} }, "the url must be an https address, such as https://mcp.example.com/mcp."},
+		{"F3", func(d *Draft) { d.Server = DraftServer{Kind: "url", URL: "http://example.com/mcp"} }, f3},
+		{"F3 no url", func(d *Draft) { d.Server = DraftServer{Kind: "url"} }, f3},
 		{"F4", func(d *Draft) { d.Server.URL = "https://mcp.example.com/mcp" }, "give a url for kind url only."},
 		{"F5 none", func(d *Draft) { d.Actions = nil }, "a resource has 1 to 8 actions."},
 		{"F5 nine", func(d *Draft) {
@@ -139,9 +142,9 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F14", func(d *Draft) { d.Actions[0].Params[0].Name = "Day" }, `the param "Day" of find a free slot must be 1 to 40 characters of a-z, 0-9 and _, used once.`},
 		{"F14 twice", func(d *Draft) { d.Actions[0].Params[1].Name = "day" }, `the param "day" of find a free slot must be 1 to 40 characters of a-z, 0-9 and _, used once.`},
 		{"F15", func(d *Draft) { d.Actions[0].Params[0].Type = "text" }, `the param "day" of find a free slot must be of type date, number or one_of. Free text is not taken: a value could carry instructions.`},
-		{"F16", func(d *Draft) { d.Actions[0].Params[1].Choices = nil }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`},
-		{"F16 spaces", func(d *Draft) { d.Actions[0].Params[1].Choices = []string{" 15"} }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`},
-		{"F16 on a date", func(d *Draft) { d.Actions[0].Params[0].Choices = []string{"x"} }, `the param "day" of find a free slot needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`},
+		{"F16", func(d *Draft) { d.Actions[0].Params[1].Choices = nil }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters with no space at an end.`},
+		{"F16 spaces", func(d *Draft) { d.Actions[0].Params[1].Choices = []string{" 15"} }, `the param "length" of find a free slot needs 1 to 20 choices, each 1 to 60 characters with no space at an end.`},
+		{"F16 on a date", func(d *Draft) { d.Actions[0].Params[0].Choices = []string{"x"} }, `the param "day" of find a free slot has choices, and only a one_of has them.`},
 		{"F17", func(d *Draft) { d.Actions[0].Params[1].Least = ptr(1) }, "days_back and days_ahead are for a date param, least and most for a number param."},
 		{"F18", func(d *Draft) { d.Actions[0].Params[0].DaysAhead = ptr(4000) }, "days_back and days_ahead are whole numbers from 0 to 3650."},
 		{"F18 part of a day", func(d *Draft) { d.Actions[0].Params[0].DaysBack = ptr(1.5) }, "days_back and days_ahead are whole numbers from 0 to 3650."},
@@ -158,8 +161,8 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F21 big", func(d *Draft) {
 			d.Actions[0].Arguments = json.RawMessage(`{"a": "` + strings.Repeat("x", 8200) + `", "b": "{day}{length}"}`)
 		}, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
-		{"F21 big as sent, through &", func(d *Draft) { // the POST writes each & as 6 bytes, and the server counts those
-			d.Actions[0].Arguments = json.RawMessage(`{"a": "` + strings.Repeat("&", 1400) + `", "b": "{day}{length}"}`)
+		{"F21 big as sent, through &", func(d *Draft) { // one byte each, as the POST writes them and the server counts them
+			d.Actions[0].Arguments = json.RawMessage(`{"a": "` + strings.Repeat("&", 8193) + `", "b": "{day}{length}"}`)
 		}, "the arguments of find a free slot must be a JSON object of at most 8192 bytes and 8 levels."},
 		{"F21 deep", func(d *Draft) {
 			d.Actions[0].Arguments = json.RawMessage(`{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a": "{day}{length}"}}}}}}}}}`)
@@ -179,14 +182,38 @@ func TestDraft_EachRefusal(t *testing.T) {
 		{"F24 far", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day+367}", "b": "{length}"}`) },
 			"in the arguments of find a free slot, {day+367} shifts a param that is not a date, or by more than 366 days."},
 		{"F25", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day:number}", "b": "{length}"}`) },
-			"in the arguments of find a free slot, {day:number} is for a number param, or a one_of whose choices are all numbers."},
+			"in the arguments of find a free slot, {day:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991."},
 		{"F25 words", func(d *Draft) {
 			d.Actions[0].Params[1].Choices = []string{"short", "long"}
-		}, "in the arguments of find a free slot, {length:number} is for a number param, or a one_of whose choices are all numbers."},
+		}, "in the arguments of find a free slot, {length:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991."},
+		{"C3 fixed", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"chat": [{"id": 9007199254740992}], "a": "{day}", "b": "{length}"}`)
+		}, "in the arguments of find a free slot, a number is past 9007199254740991, and Claude Code would change its last digits. Write it in quotes if the tool takes text there."},
+		{"C3 no float64", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"n": -1e400, "a": "{day}", "b": "{length}"}`)
+		}, "in the arguments of find a free slot, a number is past 9007199254740991, and Claude Code would change its last digits. Write it in quotes if the tool takes text there."},
+		{"C3 choice", func(d *Draft) {
+			d.Actions[0].Params[1].Choices = []string{"15", "9007199254740993"}
+		}, "in the arguments of find a free slot, {length:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991."},
+		{"C3 most", func(d *Draft) {
+			most := 1e17
+			d.Actions[0].Params[1] = DraftParam{Name: "length", Type: "number", Most: &most}
+		}, "in the arguments of find a free slot, {length:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991."},
 		{"F26", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "x{length:number}", "b": "{day}"}`) },
 			`in the arguments of find a free slot, "{length:number}" must be the whole string.`},
 		{"F27", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"{day}": "{length}"}`) },
 			"in the arguments of find a free slot, placeholders go in values, not in names."},
+		{"a url Claude Code would fill in", func(d *Draft) {
+			d.Server, d.Actions[0].Tool = DraftServer{Kind: "url", URL: "https://mcp.example.com/${USER}/mcp"}, "suggest_time"
+		}, "the url must be the address as it is: Claude Code would fill in ${...} from this Mac's environment."},
+		{"hidden in the name", func(d *Draft) { d.Name = "Office\u200b" }, `the draft has a character nobody can see, U+200B, after "Office". Leave it out.`},
+		{"hidden in an argument", func(d *Draft) {
+			d.Actions[0].Arguments = json.RawMessage(`{"a": ["x \u202e y"], "b": "{day}{length}"}`)
+		}, `the draft has a character nobody can see, U+202E, after "x ". Leave it out.`},
+		{"hidden in a prompt", func(d *Draft) { d.Actions[0].Prompt = "Give back the free times.\U000e0049" },
+			`the draft has a character nobody can see, U+E0049, after "back the free times.". Leave it out.`},
+		{"changes by its name", func(d *Draft) { d.Actions[0].Tool = "mcp__claude_ai_Google_Calendar__create_event" },
+			"find a free slot calls mcp__claude_ai_Google_Calendar__create_event, which by its name changes something. Set changes to true, and say in effect what people the owner allows can do."},
 		{"F28", func(d *Draft) { d.Actions[0].Arguments = json.RawMessage(`{"a": "{day}"}`) },
 			"the param length of find a free slot is not used in its arguments. Every param must be used, or the asker's value would change nothing."},
 	}
@@ -207,6 +234,77 @@ func TestDraft_EachRefusal(t *testing.T) {
 	if _, problem := decodeDraft(json.RawMessage(`{"name": "x", "colour": "red"}`)); problem != `the draft is not the JSON this tool takes: json: unknown field "colour".` {
 		t.Errorf("an unknown key: %s", problem)
 	}
+	for _, changes := range []string{"", `"changes": null,`} {
+		if _, problem := decodeDraft(json.RawMessage(strings.Replace(calendarDraft, `"changes": false,`, changes, 1))); problem != "say of find a free slot whether its call changes anything: changes is true or false." {
+			t.Errorf("changes %q: %s", changes, problem)
+		}
+	}
+}
+
+// What is meant is clear, so hop takes it: spaces in a name, line ends of
+// another system, an address in capitals, a server on this Mac, a tool with a
+// dot, and a name in replaces that hop took before.
+func TestDraft_TakenAsMeant(t *testing.T) {
+	raw := strings.NewReplacer("count pages left", " count  pages\\tleft ", "tray asked can still print, ", "tray asked can still print,\\r\\n", "https://printer", "HTTPS://printer",
+		`"paper_status"`, `"paper.status"`, `"type": "number"`, `"type": "number", "choices": []`, `"name": "Office printer"`, `"name": "Office printer", "replaces": "Office\u200bprinter"`).Replace(printerDraft)
+	d := draftOf(t, raw)
+	if problem := checkDraft(&d); problem != "" {
+		t.Fatal(problem)
+	}
+	if a := d.Actions[0]; a.Name != "count pages left" || !strings.Contains(a.Prompt, "print,\nas a whole") || d.Server.URL != "https://printer.example.com/mcp" || a.Tool != "paper.status" {
+		t.Fatalf("%+v", d)
+	}
+	for _, url := range []string{"http://localhost:3000/mcp", "http://127.0.0.1:3000/mcp"} {
+		d := draftOf(t, strings.Replace(printerDraft, "https://printer.example.com/mcp", url, 1))
+		if problem := checkDraft(&d); problem != "" {
+			t.Errorf("%s: %s", url, problem)
+		}
+	}
+}
+
+// The checks of a new draft never judge one that is live: a live one hop
+// leaves out of its list goes from the server with every grant on it.
+func TestCustoms_NewChecksLeaveALiveOneAlone(t *testing.T) {
+	c := storeFor(t, nil)
+	cal, printer := liveOf(t, calendarDraft, "p-1"), liveOf(t, printerDraft, "p-2")
+	cal.Draft.Name, cal.Draft.Actions[0].Tool = "Cal\u200bendar", "mcp__claude_ai_Google_Calendar__create_event"
+	printer.Draft.Server.URL = "https://printer.example.com/${USER}/mcp"
+	printer.Draft.Actions[0].Arguments = json.RawMessage(`{"chat": 9007199254740993, "tray": "{tray:number}"}`)
+	for _, l := range []Live{cal, printer} {
+		if d := l.Draft; checkDraft(&d) == "" {
+			t.Fatalf("%s would be taken today", d.Name)
+		}
+	}
+	c.update(func(st *customStore) {
+		st.Resources = []customEntry{{Key: ".custom-1", Name: cal.Draft.Name, Live: &cal}, {Key: ".custom-2", Name: "Office printer", Live: &printer}}
+	})
+	if list, err := c.Sync(context.Background()); err != nil || !slices.Equal(keys(list), []string{".custom-1", ".custom-2"}) {
+		t.Fatalf("registered %v, %v", keys(list), err)
+	}
+}
+
+func TestChangesByName(t *testing.T) {
+	for tool, want := range map[string]bool{
+		"mcp__claude_ai_Slack__slack_send_message": true, "mcp__claude_ai_Gmail__create_draft": true, "mcp__claude_ai_Notion__notion-update-page": true,
+		"mcp__claude_ai_Gmail__label_thread": true, "mcp__claude_ai_Gmail__untrash_message": true, "mcp__claude_ai_Google_Calendar__respond_to_event": true,
+		"mcp__claude_ai_Atlassian__createJiraIssue": true, "send_message": true, "delete.page": true,
+		"mcp__claude_ai_Google_Calendar__suggest_time": false, "mcp__claude_ai_Google_Drive__search_files": false, "mcp__claude_ai_Notion__notion-query-data-sources": false,
+		"mcp__claude_ai_Atlassian__getJiraIssue": false, "run_query": false, "order_status": false, "paper_status": false, "resolve-library-id": false, "markdown_of": false,
+	} {
+		if changesByName(tool) != want {
+			t.Errorf("%s: %v", tool, !want)
+		}
+	}
+}
+
+// The server counts the bytes of a draft's arguments as it was sent them.
+func TestAPI_SendsAnAmpersandAsOneByte(t *testing.T) {
+	var got []byte
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got, _ = io.ReadAll(r.Body) }))
+	defer s.Close()
+	if _, err := (&API{Base: s.URL}).Call(context.Background(), "POST", "/", map[string]any{"a": json.RawMessage(`{"q":"<a>&b"}`)}, nil); err != nil || strings.TrimSpace(string(got)) != `{"a":{"q":"<a>&b"}}` {
+		t.Fatalf("sent %s, %v", got, err)
+	}
 }
 
 // The Claude desktop app names a connector's tools with an id: with the
@@ -215,7 +313,8 @@ func TestDraft_ToolsNamedWithAnID(t *testing.T) {
 	for given, want := range map[string]string{
 		"mcp__9d723843-d409-446e-99fa-89a437d36eed__suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
 		"suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
-		"mcp__claude_ai_Google_Calendar__suggest_time": "mcp__claude_ai_Google_Calendar__suggest_time",
+		"mcp__9d723843-d409-446e-99fa-89a437d36eed__free__times": "mcp__claude_ai_Google_Calendar__free__times",
+		"mcp__claude_ai_Google_Calendar__suggest_time":           "mcp__claude_ai_Google_Calendar__suggest_time",
 	} {
 		for _, name := range []string{"Google Calendar", " claude.ai Google Calendar "} {
 			raw := strings.Replace(calendarDraft, `{"kind": "connector"}`, `{"kind": "connector", "name": "`+name+`"}`, 1)
@@ -276,7 +375,7 @@ func TestTemplate_FillsTheCalendarExample(t *testing.T) {
 
 func TestTemplate_ShiftNumberAndBraces(t *testing.T) {
 	a := DraftAction{Name: "x", Params: []DraftParam{{Name: "day", Type: "date"}, {Name: "n", Type: "number"}, {Name: "size", Type: "one_of", Choices: []string{"1.50", "2"}}},
-		Arguments: json.RawMessage(`{"back": "{day-1}", "on": "{day+366}", "fixed": 1.0, "big": 12345678901234567890, "n": "{n:number}", "s": "{size:number}", "brace": "{{literal}} {n}", "list": [true, null, "{day}"]}`)}
+		Arguments: json.RawMessage(`{"back": "{day-1}", "on": "{day+366}", "fixed": 1.0, "big": 9007199254740991, "n": "{n:number}", "s": "{size:number}", "brace": "{{literal}} {n}", "list": [true, null, "{day}"]}`)}
 	if problem := checkTemplate(a); problem != "" {
 		t.Fatal(problem)
 	}
@@ -284,24 +383,21 @@ func TestTemplate_ShiftNumberAndBraces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"back":"2026-12-30","big":12345678901234567890,"brace":"{literal} 007","fixed":1.0,"list":[true,null,"2026-12-31"],"n":7,"on":"2028-01-01","s":1.5}`
+	const want = `{"back":"2026-12-30","big":9007199254740991,"brace":"{literal} 007","fixed":1.0,"list":[true,null,"2026-12-31"],"n":7,"on":"2028-01-01","s":1.5}`
 	if string(got) != want {
 		t.Fatalf("filled %s\nwant   %s", got, want)
 	}
 }
 
-func TestTemplate_Equality(t *testing.T) {
-	same := [][2]string{{`{"a": 1, "b": [1, 2]}`, `{"b":[1,2],"a":1.0}`}, {`{"d": 30}`, `{"d": 3e1}`}}
-	for _, p := range same {
-		if !sameJSON(json.RawMessage(p[0]), json.RawMessage(p[1])) {
-			t.Errorf("%s and %s differ", p[0], p[1])
-		}
-	}
-	differ := [][2]string{{`{"d": "30"}`, `{"d": 30}`}, {`{"a": [1, 2]}`, `{"a": [2, 1]}`}, {`{"a": 1}`, `{"a": 1, "b": null}`}, {`{"a": 1}`, `not json`}}
-	for _, p := range differ {
-		if sameJSON(json.RawMessage(p[0]), json.RawMessage(p[1])) {
-			t.Errorf("%s and %s are the same", p[0], p[1])
-		}
+// A draft from before the bound on numbers: Claude Code would send another chat.
+func TestCustomRun_ANumberClaudeCodeWouldChange(t *testing.T) {
+	cs := newCustomSetup(t, scopedScript)
+	cs.c.update(func(st *customStore) {
+		st.Resources[1].Live.Draft.Actions[0].Arguments = json.RawMessage(`{"chat": 9007199254740993, "tray": "{tray:number}"}`)
+	})
+	res := cs.r.Handle(context.Background(), true, customRun("r1", ".custom-printer", cs.printr, "count pages left", true, map[string]string{"tray": "2"}))
+	if res.Outcome != "failed" || res.Reason != "refused" || res.Detail != "The arguments of count pages left could not be filled." || cs.spy.runs != 0 {
+		t.Fatalf("%+v after %d runs", res, cs.spy.runs)
 	}
 }
 
@@ -433,6 +529,65 @@ func TestStore_StatesAndLock(t *testing.T) {
 	}
 }
 
+// A store that an older hop wrote is read whole and written back as it was: what
+// is new in it is left out while there is none. And an older hop, which passes
+// over keys it does not know, finds what it had in one with all of the new.
+func TestStore_WithAnOlderHop(t *testing.T) {
+	const old = `{
+  "device_id": "c4e8a2f6-1d3b-4f9a-a7c5-0e2d8b6f1a94",
+  "resources": [
+    {
+      "key": ".custom-1",
+      "name": "Office printer",
+      "agent": "Claude Code",
+      "live": {"proposal_id": "p-1", "draft": ` + printerDraft + `, "server": {"kind": "url", "url": "https://printer.example.com/mcp"},
+        "actions": [{"name": "count pages left", "tool": "mcp__custom__paper_status", "other_tools": []}]},
+      "waiting": {"proposal_id": "p-3", "kind": "change", "sent_at": "2026-12-20T10:00:00Z",
+        "def": {"proposal_id": "p-3", "draft": ` + printerDraft + `, "server": {"kind": "url", "url": "https://printer.example.com/mcp"}, "actions": []},
+        "replaced": {"proposal_id": "p-2", "kind": "change", "sent_at": "2026-12-20T09:00:00Z",
+          "def": {"proposal_id": "p-2", "draft": ` + printerDraft + `, "server": {"kind": "url", "url": "https://printer.example.com/mcp"}, "actions": []}}}
+    }
+  ]
+}`
+	c := storeFor(t, nil)
+	p, _ := c.path(".json")
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	os.WriteFile(p, []byte(old), 0o600)
+	if err := c.update(func(*customStore) {}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(p); !sameJSON(got, json.RawMessage(old)) {
+		t.Fatalf("written back as\n%s", got)
+	}
+	c.update(func(st *customStore) {
+		e := &st.Resources[0]
+		e.Live.Account, st.Salt, st.Denied = "maya@example.com", []byte("0123456789abcdef"), []denied{{"Printer", "add", "2026-12-20T09:00:00Z"}}
+		e.Waiting = &Waiting{ProposalID: "p-4", Kind: "change", SentAt: "2026-12-20T11:00:00Z", Def: e.Waiting.Def, Replaced: e.Waiting}
+	})
+	var was struct { // what an older hop reads of it
+		Resources []struct {
+			Live *struct {
+				ProposalID string `json:"proposal_id"`
+				Draft      Draft  `json:"draft"`
+			} `json:"live"`
+			Waiting *struct {
+				ProposalID string `json:"proposal_id"`
+				Replaced   *struct {
+					ProposalID string `json:"proposal_id"`
+				} `json:"replaced"`
+			} `json:"waiting"`
+		} `json:"resources"`
+	}
+	data, _ := os.ReadFile(p)
+	if err := json.Unmarshal(data, &was); err != nil || len(was.Resources) != 1 || was.Resources[0].Live.ProposalID != "p-1" || checkForm(&was.Resources[0].Live.Draft) != "" ||
+		was.Resources[0].Waiting.ProposalID != "p-4" || was.Resources[0].Waiting.Replaced.ProposalID != "p-3" {
+		t.Fatalf("an older hop reads %+v, %v", was, err)
+	}
+	if st, err := c.read(); err != nil || string(st.Salt) != "0123456789abcdef" || st.Resources[0].Waiting.Replaced.Replaced.ProposalID != "p-2" || st.Resources[0].Live.Account != "maya@example.com" {
+		t.Fatalf("this hop reads %+v, %v", st, err)
+	}
+}
+
 func TestCustoms_SyncApproveDenyGone(t *testing.T) {
 	f := newFakeServer(t)
 	c := storeFor(t, f)
@@ -559,6 +714,146 @@ func TestWatcher_StoreUnreadableSendsNothing(t *testing.T) {
 	w := watcherWith(f, hopFolder(t), c)
 	if err := w.Once(context.Background()); err == nil || f.syncCount() != 0 {
 		t.Fatalf("%d syncs, %v", f.syncCount(), err)
+	}
+	if _, ok := w.Item("notes.md"); !ok { // the runs of files go on
+		t.Fatal("notes.md is not in the device's own list")
+	}
+}
+
+// While the hop folder is away its files stay registered as they were, and
+// the rest goes on: an approved change is live, a new resource is registered.
+func TestWatcher_FolderMissingTheRestGoesOn(t *testing.T) {
+	f := newFakeServer(t)
+	c := storeFor(t, f)
+	folder := hopFolder(t)
+	w := watcherWith(f, folder, c)
+	old := liveOf(t, calendarDraft, "p-old")
+	c.update(func(st *customStore) { st.Resources = []customEntry{{Key: ".custom-a", Name: "Calendar", Live: &old}} })
+	if err := w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	os.Rename(folder, folder+"-away")
+	waits := func(id, draft string) *Waiting {
+		return &Waiting{ProposalID: id, Kind: "change", SentAt: time.Now().UTC().Format(time.RFC3339), Def: liveOf(t, draft, id)}
+	}
+	c.update(func(st *customStore) {
+		st.Resources[0].Waiting = waits("p-new", calendarDraft)
+		st.Resources = append(st.Resources, customEntry{Key: ".custom-b", Name: "Printer", Waiting: waits("p-b", printerDraft)})
+	})
+	f.set(func() { f.proposals["p-new"], f.proposals["p-b"] = "approved", "approved" })
+	err := w.Once(context.Background())
+	if l, _ := c.Live(".custom-a"); l.ProposalID != "p-new" || err != errNoFolder {
+		t.Errorf("live %s, %v", l.ProposalID, err)
+	}
+	if got := keys(f.lastSync()); !slices.Equal(got, []string{"atlas", "notes.md", ".custom-a", ".custom-b"}) {
+		t.Errorf("registered %v", got)
+	}
+	// hop starts while it is away, or cannot read which file has which key: nothing
+	// is sent, and what the owner answered is taken up all the same.
+	damaged := filepath.Join(t.TempDir(), "items.json")
+	os.WriteFile(damaged, []byte("{oh"), 0o600)
+	for id, start := range map[string]*Watcher{"p-3": watcherWith(f, folder, c), "p-4": watcherWith(f, folder+"-away", c)} {
+		if id == "p-4" {
+			start.Keys = damaged
+		}
+		c.update(func(st *customStore) { st.Resources[0].Waiting = waits(id, calendarDraft) })
+		f.set(func() { f.proposals[id] = "approved" })
+		n := f.syncCount()
+		err = start.Once(context.Background())
+		if l, _ := c.Live(".custom-a"); l.ProposalID != id || err == nil || f.syncCount() != n {
+			t.Errorf("%s: live %s, %v, %d syncs", id, l.ProposalID, err, f.syncCount()-n)
+		}
+	}
+}
+
+// Two drafts reach the server in the wrong order: the older one took the place
+// of the newer, and the owner approves it.
+func TestCustoms_TwoDraftsInTheWrongOrder(t *testing.T) {
+	for _, seenBetween := range []bool{false, true} {
+		f := newFakeServer(t)
+		c := storeFor(t, f)
+		sent := time.Now().UTC().Format(time.RFC3339)
+		older := &Waiting{ProposalID: "A", Kind: "add", SentAt: sent, Def: liveOf(t, calendarDraft, "A")}
+		c.update(func(st *customStore) {
+			st.Resources = []customEntry{{Key: ".custom-a", Name: "Calendar", Waiting: &Waiting{ProposalID: "B", Kind: "add", SentAt: sent, Def: liveOf(t, calendarDraft, "B"), Replaced: older}}}
+		})
+		if seenBetween { // B is there, A still on its way
+			f.set(func() { f.proposals["B"] = "waiting" })
+			c.Answers(context.Background())
+		}
+		f.set(func() { f.proposals["B"], f.proposals["A"] = "replaced", "waiting" })
+		c.Answers(context.Background())
+		f.set(func() { f.proposals["A"] = "approved" })
+		c.Answers(context.Background())
+		st, _ := c.read()
+		if e := st.Resources; len(e) != 1 || e[0].Live == nil || e[0].Live.ProposalID != "A" || e[0].Waiting != nil || len(st.Denied) != 0 {
+			t.Errorf("seen between %v: %+v", seenBetween, st)
+		}
+	}
+}
+
+// What each link of the chain comes to, newest first.
+func TestWaiting_Answered(t *testing.T) {
+	sent := time.Now().UTC().Format(time.RFC3339)
+	for _, c := range []struct{ states, left, approved, no string }{
+		{"waiting replaced replaced", "3", "", ""},
+		{"replaced waiting gone", "2 1", "", ""}, // 1 may be on its way still
+		{"denied waiting approved", "2", "1", "3"},
+		{"waiting approved denied", "3", "2", ""},
+		{"approved denied waiting", "", "3", ""},
+		{"denied denied denied", "", "", "1 2 3"},
+		{"- waiting -", "3 2 1", "", ""}, // not asked about
+	} {
+		var w *Waiting
+		state := map[string]string{}
+		for i, s := range strings.Fields(c.states) {
+			if id := fmt.Sprint(3 - i); s != "-" {
+				state[id] = s
+			}
+		}
+		for i := 1; i <= 3; i++ {
+			w = &Waiting{ProposalID: fmt.Sprint(i), SentAt: sent, Replaced: w}
+		}
+		left, approved, no := w.answered(state)
+		ids := func(ws ...*Waiting) string {
+			var out []string
+			for _, w := range ws {
+				if w != nil {
+					out = append(out, w.ProposalID)
+				}
+			}
+			return strings.Join(out, " ")
+		}
+		var chain []*Waiting
+		for l := left; l != nil; l = l.Replaced {
+			chain = append(chain, l)
+		}
+		if ids(chain...) != c.left || ids(approved) != c.approved || ids(no...) != c.no {
+			t.Errorf("%s: left %q, approved %q, denied %q", c.states, ids(chain...), ids(approved), ids(no...))
+		}
+	}
+}
+
+// hop runs for weeks, and the Mac travels: today is the day of where it is now.
+func TestLimits_FollowTheMacsTimeZone(t *testing.T) {
+	if _, set := os.LookupEnv("TZ"); set {
+		t.Skip("TZ is set, and it wins")
+	}
+	old := zoneFile
+	defer func() { zoneFile = old }()
+	for _, z := range []string{"Pacific/Kiritimati", "Pacific/Pago_Pago"} { // 25 hours apart: never the same day
+		zoneFile = "/usr/share/zoneinfo/" + z
+		want, err := time.LoadLocation(z)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := now().Format(time.DateOnly); got != time.Now().In(want).Format(time.DateOnly) {
+			t.Errorf("%s: today is %s", z, got)
+		}
+	}
+	zoneFile = "/nowhere"
+	if now().Location() != time.Local {
+		t.Error("with no zone file, it is not Go's own")
 	}
 }
 

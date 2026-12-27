@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
 )
@@ -64,6 +65,7 @@ type CustomJob struct {
 	Action     string          // the action's name
 	Fields     []wire.Field    // the stated fields
 	Question   string          // from another person, for the model that reads the result; "" when the action takes none
+	Now        time.Time       // this Mac's clock, for the model
 	Hook       string          // the real path of the hop binary, for check-call; "" only for the fake
 	// Init, when not nil, is called with the record once the first line (init)
 	// is read, before the model's first turn; false kills the run at once (its
@@ -96,6 +98,7 @@ type Record struct {
 
 // Call is one tool call and what came of it.
 type Call struct {
+	Message  string // the id of the model's message it is in
 	Tool     string
 	Input    json.RawMessage
 	Answered bool   // a tool_result came for it
@@ -109,6 +112,7 @@ type Call struct {
 type Done struct {
 	Subtype    string // "success" for a run that ended by itself
 	IsError    bool
+	Problem    string          // with IsError: the first line of what Claude Code said of it, or ""
 	Denials    int             // permission_denials
 	Structured json.RawMessage // structured_output; nil when none
 }

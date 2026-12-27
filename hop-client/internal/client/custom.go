@@ -86,7 +86,7 @@ var (
 	actionNameRule = regexp.MustCompile(`^[a-z][a-z0-9 '-]{0,63}$`)
 	fieldNameRule  = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
 	toolPartRule   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	ownToolRule    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	ownToolRule    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`) // Claude Code writes a dot as _
 	numberRule     = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 	dateRule       = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 	holeRule       = regexp.MustCompile(`^([a-z0-9_]{1,40})(?:([+-])([0-9]+)|(:number))?$`)
@@ -103,6 +103,23 @@ func decodeDraft(raw json.RawMessage) (Draft, string) {
 	}
 	// The server trims names; so does hop, so the store and the server agree.
 	d.Name, d.Replaces = strings.TrimSpace(d.Name), strings.TrimSpace(d.Replaces)
+	var said struct {
+		Actions []struct {
+			Changes *bool `json:"changes"`
+		} `json:"actions"`
+	}
+	json.NewDecoder(bytes.NewReader(raw)).Decode(&said)
+	for i := range d.Actions {
+		a := &d.Actions[i]
+		a.Name = strings.Join(strings.Fields(a.Name), " ")
+		a.Prompt = strings.ReplaceAll(a.Prompt, "\r\n", "\n")
+		if said.Actions[i].Changes == nil {
+			return d, fmt.Sprintf("say of %s whether its call changes anything: changes is true or false.", a.Name)
+		}
+	}
+	if scheme, rest, ok := strings.Cut(d.Server.URL, "://"); ok {
+		d.Server.URL = strings.ToLower(scheme) + "://" + rest
+	}
 	if d.Server.Name = strings.TrimSpace(d.Server.Name); d.Server.Name != "" {
 		for i := range d.Actions {
 			d.Actions[i].Tool = connectorTool(d.Server.Name, d.Actions[i].Tool)
@@ -119,8 +136,10 @@ func connectorTool(connector, tool string) string {
 	if strings.HasPrefix(tool, claudeTool) {
 		return tool
 	}
-	if i := strings.LastIndex(tool, "__"); i >= 0 {
-		tool = tool[i+2:]
+	if rest, ok := strings.CutPrefix(tool, "mcp__"); ok {
+		if _, own, ok := strings.Cut(rest, "__"); ok { // as splitTool: a tool's own name may have a __
+			tool = own
+		}
 	}
 	return "mcp__" + shownPart("claude.ai "+strings.TrimPrefix(connector, "claude.ai ")) + "__" + tool
 }
@@ -131,12 +150,44 @@ func checkDraft(d *Draft) string {
 	if problem := checkForm(d); problem != "" {
 		return problem
 	}
+	if strings.Contains(d.Server.URL, "${") {
+		return "the url must be the address as it is: Claude Code would fill in ${...} from this Mac's environment."
+	}
+	if problem := checkHidden(*d); problem != "" {
+		return problem
+	}
 	for _, a := range d.Actions {
+		if !a.Changes && changesByName(a.Tool) {
+			return fmt.Sprintf("%s calls %s, which by its name changes something. Set changes to true, and say in effect what people the owner allows can do.", a.Name, a.Tool)
+		}
 		if problem := checkTemplate(a); problem != "" {
 			return problem
 		}
 	}
 	return ""
+}
+
+// checkHidden refuses a character nobody can see in any text of the draft: the
+// owner reads the draft, so what it holds must be what it looks like. A name in
+// replaces is one hop took before.
+func checkHidden(d Draft) string {
+	d.Replaces = ""
+	data, _ := json.Marshal(d)
+	v, _ := decodeTemplate(data)
+	problem := ""
+	look := func(s string) {
+		if i := strings.IndexFunc(s, func(r rune) bool { return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Co) }); i >= 0 && problem == "" {
+			r, _ := utf8.DecodeRuneInString(s[i:])
+			problem = fmt.Sprintf("the draft has a character nobody can see, %U, after %q. Leave it out.", r, lastRunes(s[:i], 20))
+		}
+	}
+	walk(v, look, look)
+	return problem
+}
+
+func lastRunes(s string, n int) string {
+	r := []rune(s)
+	return string(r[max(0, len(r)-n):])
 }
 
 // nameIt ends the refusal of a tool that names no connector hop can find.
@@ -145,7 +196,7 @@ const nameIt = ` If it is a claude.ai connector, give its name as the owner know
 // neither is N1: a kind of MCP server this version does not take.
 func neither(given string) string {
 	return "this version of hop takes two kinds of MCP server: a claude.ai connector, named by its tools (mcp__claude_ai_<connector>__<tool>), " +
-		"or a server at an https address that needs no sign in. " + given + " is neither. Servers from your own Claude Code settings come later."
+		"or a server that needs no sign in, at an https address or on this Mac (http://localhost:<port>). " + given + " is neither. Servers from your own Claude Code settings come later."
 }
 
 // checkForm is F1 to F20 and N1: the client's copy of the server's rules
@@ -161,7 +212,7 @@ func checkForm(d *Draft) string {
 		return neither(fmt.Sprintf("The kind %q", d.Server.Kind))
 	}
 	if d.Server.Kind == "url" && !serverURL(d.Server.URL) {
-		return "the url must be an https address, such as https://mcp.example.com/mcp."
+		return "the url must be an https address of at most 500 characters, such as https://mcp.example.com/mcp, or a server on this Mac with its port, such as http://localhost:3000/mcp."
 	}
 	if (d.Server.Kind == "connector") == (d.Server.URL != "") {
 		return "give a url for kind url only."
@@ -246,9 +297,11 @@ func checkParam(action string, p DraftParam, seen map[string]bool) string {
 		n := utf8.RuneCountInString(c)
 		return n < 1 || n > 60 || strings.TrimSpace(c) != c
 	}
-	if (p.Type == "one_of" && (len(p.Choices) < 1 || len(p.Choices) > 20 || slices.ContainsFunc(p.Choices, badChoice))) ||
-		(p.Type != "one_of" && p.Choices != nil) {
-		return fmt.Sprintf(`the param "%s" of %s needs 1 to 20 choices, each 1 to 60 characters, and only a one_of has choices.`, p.Name, action)
+	if p.Type == "one_of" && (len(p.Choices) < 1 || len(p.Choices) > 20 || slices.ContainsFunc(p.Choices, badChoice)) {
+		return fmt.Sprintf(`the param "%s" of %s needs 1 to 20 choices, each 1 to 60 characters with no space at an end.`, p.Name, action)
+	}
+	if p.Type != "one_of" && len(p.Choices) > 0 {
+		return fmt.Sprintf(`the param "%s" of %s has choices, and only a one_of has them.`, p.Name, action)
 	}
 	days, bounds := p.DaysBack != nil || p.DaysAhead != nil, p.Least != nil || p.Most != nil
 	if (days && p.Type != "date") || (bounds && p.Type != "number") {
@@ -412,6 +465,28 @@ func depth(v any) int {
 	return 0
 }
 
+// whole says whether Claude Code sends f with every digit: it reads the numbers
+// of a call as JavaScript does, and past this one they lose digits.
+func whole(f float64) bool { return math.Abs(f) <= 1<<53-1 }
+
+// allWhole says whether every number of a template is.
+func allWhole(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		for _, c := range v {
+			if !allWhole(c) {
+				return false
+			}
+		}
+	case []any:
+		return !slices.ContainsFunc(v, func(c any) bool { return !allWhole(c) })
+	case json.Number:
+		f, _ := v.Float64() // one too big for a float64 is infinite
+		return whole(f)
+	}
+	return true
+}
+
 // walk visits every key and every string of a template, keys sorted.
 func walk(v any, key func(string), str func(string)) {
 	switch v := v.(type) {
@@ -439,9 +514,13 @@ func walk(v any, key func(string), str func(string)) {
 func checkTemplate(a DraftAction) string {
 	v, err := decodeTemplate(a.Arguments)
 	obj, isObj := v.(map[string]any)
-	sent, merr := json.Marshal(a.Arguments) // as the POST sends it: compact, with <, > and & as 6 bytes each
-	if err != nil || !isObj || merr != nil || len(sent) > maxArgs || depth(obj) > maxDepth {
+	var sent bytes.Buffer // as API.Call sends it, and the server counts it
+	cerr := json.Compact(&sent, a.Arguments)
+	if err != nil || !isObj || cerr != nil || sent.Len() > maxArgs || depth(obj) > maxDepth {
 		return fmt.Sprintf("the arguments of %s must be a JSON object of at most %d bytes and %d levels.", a.Name, maxArgs, maxDepth)
+	}
+	if !allWhole(obj) {
+		return fmt.Sprintf("in the arguments of %s, a number is past 9007199254740991, and Claude Code would change its last digits. Write it in quotes if the tool takes text there.", a.Name)
 	}
 	types := map[string]DraftParam{}
 	var names []string
@@ -490,7 +569,7 @@ func checkTemplate(a DraftAction) string {
 			case h.text != h.name && h.shift == 0 && !h.num: // {p+0} or {p-0}
 				say(24, fmt.Sprintf("%s{%s} shifts a param that is not a date, or by more than 366 days.", in, h.text))
 			case h.num && !numeric(p):
-				say(25, fmt.Sprintf("%s{%s:number} is for a number param, or a one_of whose choices are all numbers.", in, h.name))
+				say(25, fmt.Sprintf("%s{%s:number} is for a number param, or a one_of whose choices are all numbers, none past 9007199254740991.", in, h.name))
 			case h.num && len(ps) != 1:
 				say(26, fmt.Sprintf(`%s"{%s:number}" must be the whole string.`, in, h.name))
 			}
@@ -512,9 +591,12 @@ func checkTemplate(a DraftAction) string {
 func numeric(p DraftParam) bool {
 	switch p.Type {
 	case "number":
-		return true
+		return whole(orDefault(p.Least, 0)) && whole(orDefault(p.Most, 1000000))
 	case "one_of":
-		return !slices.ContainsFunc(p.Choices, func(c string) bool { return !numberRule.MatchString(c) })
+		return !slices.ContainsFunc(p.Choices, func(c string) bool {
+			f, _ := strconv.ParseFloat(c, 64)
+			return !numberRule.MatchString(c) || !whole(f)
+		})
 	}
 	return false
 }
@@ -529,6 +611,9 @@ func fill(a DraftAction, values map[string]string) (json.RawMessage, error) {
 	filled, err := fillValue(v, values)
 	if err != nil {
 		return nil, err
+	}
+	if !allWhole(filled) { // a draft from before this was checked
+		return nil, errors.New("a number that Claude Code would change")
 	}
 	return json.Marshal(filled)
 }
@@ -778,8 +863,18 @@ type Live struct {
 	ProposalID string              `json:"proposal_id"`
 	Draft      Draft               `json:"draft"`
 	Server     wire.ProposalServer `json:"server"`
+	Account    string              `json:"account,omitempty"` // connector: who Claude Code was signed in as at the dry run; "" when it did not say
 	Actions    []LiveAction        `json:"actions"`
 }
+
+// another says whether account, who Claude Code is signed in as now, is
+// known to be another than the one this was tried with: a connector of the
+// same name then opens somebody else's calendar.
+func (l Live) another(account string) bool {
+	return l.Account != "" && account != "" && !strings.EqualFold(l.Account, account)
+}
+
+const otherAccount = "Claude Code is signed in to another claude.ai account than when this was set up."
 
 // LiveAction is an action's tool as the run names it, and the server's other
 // tools, kept out of a real run.
@@ -796,10 +891,36 @@ type Waiting struct {
 	Kind       string `json:"kind"` // add | change
 	SentAt     string `json:"sent_at"`
 	Def        Live   `json:"def"`
-	// Replaced is the waiting draft this one took the place of, kept until the
-	// server answers about this one: when the server never got this one, the
-	// old one still waits there, and the owner may approve it.
+	// Replaced is the waiting draft this one took the place of, with the one
+	// that took the place of before it, and so on. Each is kept until the server
+	// has answered about it: the server may never have got this one, or got it
+	// first, and then the owner may still approve an old one.
 	Replaced *Waiting `json:"replaced,omitempty"`
+}
+
+// answered goes by the server's states over a draft and the ones it took the
+// place of, newest first. It gives those that may still be approved, the
+// newest approved one, and the denied ones: nothing older counts after an
+// approved one.
+func (w *Waiting) answered(state map[string]string) (left, approved *Waiting, no []*Waiting) {
+	if w == nil {
+		return nil, nil, nil
+	}
+	left, approved, no = w.Replaced.answered(state)
+	switch state[w.ProposalID] {
+	case "approved":
+		return nil, w, nil
+	case "denied":
+		return left, approved, append(no, w)
+	case "replaced":
+		return left, approved, no
+	case "gone": // it may be on its way to the server still
+		if sent, err := time.Parse(time.RFC3339, w.SentAt); err != nil || time.Since(sent) > 2*time.Minute {
+			return left, approved, no
+		}
+	}
+	w.Replaced = left
+	return w, approved, no
 }
 
 type customEntry struct {
@@ -813,7 +934,18 @@ type customEntry struct {
 type customStore struct {
 	DeviceID  string        `json:"device_id"`
 	Resources []customEntry `json:"resources"`
+	Denied    []denied      `json:"denied,omitempty"` // the newest maxDenied, until the same name is proposed again
+	Salt      []byte        `json:"salt,omitempty"`   // of the mark of a url server's address (toldURL)
 }
+
+// denied is a draft the owner said no to, for the agent that asks how it went.
+type denied struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"` // add | change
+	At   string `json:"at"`   // when this device learned it
+}
+
+const maxDenied = 5
 
 // names are the names an entry goes by: its own, and a waiting draft's.
 func (e customEntry) names() []string {
@@ -822,6 +954,11 @@ func (e customEntry) names() []string {
 		out = append(out, e.Waiting.Def.Draft.Name)
 	}
 	return out
+}
+
+// goesBy says whether name is one of them. The server's names have no case.
+func (e customEntry) goesBy(name string) bool {
+	return slices.ContainsFunc(e.names(), func(n string) bool { return strings.EqualFold(n, name) })
 }
 
 // action is a live definition's action by name.
@@ -939,11 +1076,8 @@ func (c *Customs) Answers(ctx context.Context) {
 	}
 	var ids []string
 	for _, e := range st.Resources {
-		if w := e.Waiting; w != nil {
+		for w := e.Waiting; w != nil; w = w.Replaced {
 			ids = append(ids, w.ProposalID)
-			if w.Replaced != nil {
-				ids = append(ids, w.Replaced.ProposalID)
-			}
 		}
 	}
 	if len(ids) == 0 || c.API == nil {
@@ -970,45 +1104,22 @@ func (c *Customs) Answers(ctx context.Context) {
 	for _, s := range states.Proposals {
 		state[s.ID] = s.State
 	}
-	live := func(e *customEntry, def Live) {
-		e.Live, e.Name = &def, def.Draft.Name
-		slog.Info("a custom resource is approved", "name", e.Name)
-	}
 	// Under the lock, each entry is acted on only for the ids it still holds.
 	err = c.update(func(st *customStore) {
 		for i := range st.Resources {
 			e := &st.Resources[i]
-			w := e.Waiting
-			if w == nil {
-				continue
+			left, approved, no := e.Waiting.answered(state)
+			for _, w := range no {
+				st.Denied = append(st.Denied, denied{w.Def.Draft.Name, w.Kind, time.Now().UTC().Format(time.RFC3339)})
 			}
-			if r := w.Replaced; r != nil {
-				switch state[r.ProposalID] {
-				case "approved": // before the server took the new one
-					live(e, r.Def)
-					w.Replaced = nil
-				case "denied", "replaced", "gone":
-					w.Replaced = nil
-				}
-			}
-			switch state[w.ProposalID] {
-			case "approved":
-				live(e, w.Def)
-				e.Waiting = nil
-			case "denied", "replaced":
-				e.Waiting = nil
-			case "waiting": // the server has it, and it took the place of the old one
-				w.Replaced = nil
-			case "gone":
-				// it may be on its way to the server still; when it never got
-				// there, the one it was to take the place of still waits
-				if sent, err := time.Parse(time.RFC3339, w.SentAt); err != nil || time.Since(sent) > 2*time.Minute {
-					if e.Waiting = w.Replaced; e.Waiting != nil && e.Live == nil {
-						e.Name = e.Waiting.Def.Draft.Name // a waiting add goes by its name
-					}
-				}
+			if e.Waiting = left; approved != nil {
+				e.Live, e.Name = &approved.Def, approved.Def.Draft.Name
+				slog.Info("a custom resource is approved", "name", e.Name)
+			} else if e.Live == nil && left != nil { // a waiting add goes by its name
+				e.Name = left.Def.Draft.Name
 			}
 		}
+		st.Denied = st.Denied[max(0, len(st.Denied)-maxDenied):]
 	})
 	if err != nil {
 		slog.Warn("the store of custom resources could not be written", "err", err)

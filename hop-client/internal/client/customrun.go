@@ -5,11 +5,14 @@ package client
 // checks of its record. Any miss: failed, and nothing of the run is sent.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -21,7 +24,22 @@ import (
 )
 
 // now is this Mac's clock: a date param's limits count from its date. Tests set it.
-var now = time.Now
+var now = func() time.Time { return time.Now().In(zone()) }
+
+var zoneFile = "/etc/localtime" // tests move it
+
+// zone is the time zone this Mac is in now. Go reads it once, at the start,
+// and hop runs for weeks: a Mac that travels would keep the day of home.
+func zone() *time.Location {
+	if _, set := os.LookupEnv("TZ"); !set {
+		if data, err := os.ReadFile(zoneFile); err == nil {
+			if here, err := time.LoadLocationFromTZData("Local", data); err == nil {
+				return here
+			}
+		}
+	}
+	return time.Local
+}
 
 // bound is the one tool of a run, and its server, as the checks need them.
 type bound struct {
@@ -94,7 +112,8 @@ func (r *Runner) checkCustom(run wire.Run) (Live, DraftAction, LiveAction, *wire
 	if !run.Action.On {
 		return refuse(fmt.Sprintf("The action %s is switched off.", name))
 	}
-	if !sameShape(run.Action.Needs, needsOf(da)) || !sameShape(run.Action.Gives, givesOf(da)) {
+	if !sameShape(run.Action.Needs, needsOf(da)) || !sameShape(run.Action.Gives, givesOf(da)) ||
+		run.Resource.Proposal != "" && run.Resource.Proposal != live.ProposalID { // an older server names none
 		return refuse(fmt.Sprintf("The action %s on this device is not the one the server holds yet. It runs once this device has registered it.", name))
 	}
 	in := run.Inputs
@@ -136,8 +155,20 @@ func sameShape(a, b any) bool {
 
 // handleCustom runs a custom action that passed its checks: the template
 // filled by code, the listing run for a connector, the scoped run, and the
-// checks of its record.
-func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la LiveAction, in wire.Inputs) (wire.Result, error) {
+// checks of its record. NoCall is set whatever the end: with an error too.
+func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la LiveAction, in wire.Inputs) (res wire.Result, err error) {
+	var b *box.Box
+	var rec agent.Record
+	bd := boundOf(live.Server, la.Tool)
+	defer func() { // Claude Code is dead by now, and its box is still there
+		if b == nil {
+			res.NoCall = true
+			return
+		}
+		// Claude Code says needsConnecting by itself, in place of the call it was let make.
+		res.NoCall = !agent.Called(b.Tmp) && !slices.ContainsFunc(rec.Calls, mayHaveGone) || res.Detail == needsConnecting(bd.label)
+		b.Remove()
+	}()
 	filled, err := fill(da, in.Params)
 	if err != nil {
 		return failed("refused", fmt.Sprintf("The arguments of %s could not be filled.", da.Name)), nil
@@ -145,13 +176,10 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 	if r.Scoped == nil {
 		return wire.Result{}, refusedError("This device has no agent that runs custom resources.")
 	}
-	b, err := box.New(r.TempRoot)
-	if err != nil {
+	if b, err = box.New(r.TempRoot); err != nil {
 		slog.Warn("a box could not be made", "err", err)
 		return wire.Result{}, errors.New("A box could not be made for the run.")
 	}
-	defer b.Remove()
-	bd := boundOf(live.Server, la.Tool)
 	var deny []string
 	if live.Server.Kind == "connector" {
 		states, err := r.Scoped.Servers(ctx, b.Dir, b.Tmp)
@@ -161,6 +189,11 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 		}
 		if err != nil {
 			return failed("run_failed", "Claude Code could not list its connectors."), nil
+		}
+		if live.Account != "" {
+			if account, _ := r.Scoped.Account(ctx, b.Tmp); live.another(account) {
+				return failed("refused", otherAccount), nil
+			}
 		}
 		connected := false
 		for _, s := range states {
@@ -182,17 +215,31 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 		asked, most = answerField, agent.MaxAnswer
 	}
 	stated := asked
-	if la.Answer != "" { // hop writes the field below; the model's words are not used, so they must not fail the run
+	if la.Answer != "" { // hop writes the field below; the model's words are not used
 		asked = []wire.Field{{Name: da.Fields[0].Name, About: "only the word done: hop writes the answer itself"}}
 	}
 	job := agent.CustomJob{Dir: b.Dir, Tmp: b.Tmp, Mode: "run", Server: runServer(live.Server), Deny: deny, Tool: la.Tool,
-		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: asked, Question: in.Question,
+		OtherTools: la.OtherTools, Arguments: filled, Prompt: da.Prompt, Action: da.Name, Fields: asked, Question: in.Question, Now: now(),
 		Init: func(rec agent.Record) bool { return initRun(rec, bd) == "" }}
-	rec, err := r.Scoped.Custom(ctx, job)
-	if err != nil {
+	if rec, err = r.Scoped.Custom(ctx, job); err != nil {
 		return wire.Result{}, err
 	}
-	fields, problem := checkRun(rec, bd, stated, most)
+	sent, problem := checkCall(rec, bd)
+	if problem != "" {
+		return failed("run_failed", problem), nil
+	}
+	if la.Answer != "" { // hop writes it from the tool's result: how the model ended says nothing about a call that was made
+		text, err := "", errors.New("no such answer")
+		if write := answers[la.Answer]; write != nil {
+			text, err = write(sent.Text)
+		}
+		if err != nil {
+			slog.Warn("an integration's result could not be read", "action", da.Name, "tool", bd.short)
+			return failed("run_failed", bd.short+" gave back something hop cannot read."), nil
+		}
+		return wire.Result{Outcome: "ran", Kind: "fields", Fields: map[string]string{da.Fields[0].Name: text}}, nil
+	}
+	fields, problem := checkAnswer(rec, bd, sent, stated, most)
 	if problem != "" {
 		return failed("run_failed", problem), nil
 	}
@@ -209,17 +256,12 @@ func (r *Runner) handleCustom(ctx context.Context, live Live, da DraftAction, la
 		}
 		return wire.Result{Outcome: "ran", Kind: "text", Text: text}, nil
 	}
-	if la.Answer != "" { // hop writes it from the tool's result; the model's words are not used
-		text, err := "", errors.New("no such answer")
-		if write := answers[la.Answer]; write != nil {
-			i := slices.IndexFunc(rec.Calls, func(c agent.Call) bool { return c.Tool == bd.tool }) // checkRun: there is one
-			text, err = write(rec.Calls[i].Text)
-		}
-		if err != nil {
-			slog.Warn("an integration's result could not be read", "action", da.Name, "tool", bd.short)
-			return failed("run_failed", bd.short+" gave back something hop cannot read."), nil
-		}
-		fields = map[string]string{da.Fields[0].Name: text}
+	blank := true
+	for _, v := range fields {
+		blank = blank && strings.TrimSpace(v) == ""
+	}
+	if blank && !da.Changes { // what changed something did happen: that is never said to have failed for want of words
+		return failed("run_failed", "The agent gave no answer."), nil
 	}
 	return wire.Result{Outcome: "ran", Kind: "fields", Fields: fields}, nil
 }
@@ -251,8 +293,10 @@ func otherTool(tools []string, b bound) string {
 	return ""
 }
 
-// bad is what the tool's result says when the CLI could not hand it over whole.
-var tooMuch = []string{"exceeds maximum allowed tokens", "Output has been saved to", "Failed to save output to file"}
+// notWhole is Claude Code's own text around or in place of a result it did not
+// hand over whole. It starts the result, or ends it: the same words elsewhere
+// are the owner's data, and anyone can write those.
+var notWhole = regexp.MustCompile(`^(?:<artifact-content-authored-by-others/>\n.*\n)?(?:<persisted-output>|<truncated-output>|Error: result \(.*\) exceeds maximum allowed tokens\. )|\n\n\[OUTPUT TRUNCATED - exceeded [0-9]+ token limit\]\n\n[^\n]*$`)
 
 // leftOut says whether Google Calendar's suggest_time left out a calendar it
 // could not read. It still gives times then, as if that person were free.
@@ -266,43 +310,79 @@ func leftOut(text string) bool {
 // maxField is the longest field of an answer, in characters.
 const maxField = 2000
 
-// checkRun is R1 to R15 on a real run's whole record; most is the longest
-// field, in characters. It gives the fields to send, or the sentence of the
-// first miss.
-func checkRun(rec agent.Record, b bound, stated []wire.Field, most int) (map[string]string, string) {
+// mayHaveGone says whether a call of a run's record may have left this Mac
+// although hop's hook left no trace of it, as when Claude Code did not ask the
+// hook: only one that was refused, or could not be read, did not.
+func mayHaveGone(c agent.Call) bool {
+	return strings.HasPrefix(c.Tool, "mcp__") && (c.Decision == "accept" || !c.IsError)
+}
+
+// checkCall is R1 to R9 on a real run's whole record. It gives the one call
+// that was sent, or the sentence of the first miss. A model may try the call
+// again, or write one Claude Code cannot read: one that hop's check did not let
+// through was never sent, so it does not fail the run.
+func checkCall(rec agent.Record, b bound) (agent.Call, string) {
+	miss := func(problem string) (agent.Call, string) { return agent.Call{}, problem }
 	if problem := initRun(rec, b); problem != "" {
-		return nil, problem
+		return miss(problem)
 	}
-	var calls []agent.Call
+	var sent []agent.Call
+	tried, cut := false, false
 	for _, c := range rec.Calls {
-		if c.Tool != b.tool && c.Tool != "StructuredOutput" {
-			return nil, "The run called another tool: " + c.Tool + "."
-		}
-		if c.Tool == b.tool {
-			calls = append(calls, c)
+		switch {
+		case c.Tool == "StructuredOutput":
+		case c.Tool != b.tool:
+			return miss("The run called another tool: " + c.Tool + ".")
+		case c.Decision == "accept" || c.Answered && !c.IsError:
+			sent = append(sent, c)
+		case !c.Answered: // the run ended first, and its record does not say who let the call through
+			cut = true
+		default:
+			tried = true
 		}
 	}
-	if len(calls) == 0 {
-		return nil, "The run did not call " + b.short + "."
-	}
-	c := calls[0]
 	switch {
-	case c.Decision != "accept" || c.Source != "hook":
-		return nil, "The call of " + b.short + " was not let through by hop’s check."
+	case len(sent) == 0 && cut:
+		return miss("The run did not end with an answer.")
+	case len(sent) == 0 && !tried && stoppedBy(rec) != "":
+		return miss("Claude Code stopped: " + strings.TrimSuffix(stoppedBy(rec), ".") + ".")
+	case len(sent) == 0 && !tried:
+		return miss("The run did not call " + b.short + ".")
+	case len(sent) == 0 || sent[0].Decision != "accept" || sent[0].Source != "hook":
+		return miss("The call of " + b.short + " was not let through by hop’s check.")
+	}
+	c := sent[0]
+	switch {
 	case c.IsError && strings.HasPrefix(c.Text, `MCP server "`+b.server+`" needs `) && b.server != "custom": // Claude Code's own words, not the tool's
-		return nil, needsConnecting(b.label)
+		return miss(needsConnecting(b.label))
 	case !c.Answered || c.IsError:
-		return nil, b.short + gaveError
-	case utf8.RuneCountInString(c.Text) > 50000 || slices.ContainsFunc(tooMuch, func(s string) bool { return strings.Contains(c.Text, s) }):
-		return nil, b.short + gaveTooMuch
+		return miss(b.short + gaveError)
+	case utf8.RuneCountInString(c.Text) > 50000 || notWhole.MatchString(c.Text):
+		return miss(b.short + gaveTooMuch)
 	case leftOut(c.Text):
-		return nil, b.short + leftOne
-	case len(calls) > 1: // after what the app said: a model may try again what the app refused
-		return nil, fmt.Sprintf("The run called %s %d times.", b.short, len(calls))
+		return miss(b.short + leftOne)
+	case len(sent) > 1:
+		return miss(fmt.Sprintf("The run called %s %d times.", b.short, len(sent)))
+	}
+	return c, ""
+}
+
+// checkAnswer is R10 to R15, after checkCall, which gave sent; most is the
+// longest field, in characters. It gives the fields to send, or the sentence of
+// the first miss.
+func checkAnswer(rec agent.Record, b bound, sent agent.Call, stated []wire.Field, most int) (map[string]string, string) {
+	last := sent // or the last answer that was taken after it; a refused try says nothing
+	for _, c := range rec.Calls {
+		if c.Tool == b.tool && c.Decision == "accept" || c.Tool == "StructuredOutput" && !c.IsError {
+			last = c
+		}
+	}
+	switch {
 	case rec.Done == nil || rec.Done.Subtype != "success" || rec.Done.IsError:
 		return nil, "The run did not end with an answer."
-	case rec.Done.Denials > 0:
-		return nil, "A call was refused in the run."
+	// The order of the lines does not tell: a result can come before the rest of the message that asked for it.
+	case last.Message == sent.Message:
+		return nil, "The run answered before " + b.short + " did."
 	}
 	var answer map[string]json.RawMessage
 	if json.Unmarshal(rec.Done.Structured, &answer) != nil || answer == nil {
@@ -334,6 +414,18 @@ func checkRun(rec agent.Record, b bound, stated []wire.Field, most int) (map[str
 	return fields, ""
 }
 
+// stoppedBy is why Claude Code itself ended a run (a usage limit, a sign in
+// that is over), or "".
+func stoppedBy(rec agent.Record) string {
+	switch {
+	case rec.Done == nil:
+		return "it gave no last line"
+	case rec.Done.IsError || rec.Done.Subtype != "success":
+		return cmp.Or(rec.Done.Problem, rec.Done.Subtype)
+	}
+	return ""
+}
+
 // stopped says whether every call of a dry run was stopped before it was sent.
 func stopped(rec agent.Record, b bound) bool {
 	return !slices.ContainsFunc(rec.Calls, func(c agent.Call) bool {
@@ -345,6 +437,8 @@ func stopped(rec agent.Record, b bound) bool {
 // initDry is DR2, DR3 and DR10: the first line of a dry run.
 func initDry(rec agent.Record, b bound, action string) string {
 	switch {
+	case b.server == "custom" && len(rec.Servers) == 1 && rec.Servers[0].Status == "needs-auth":
+		return b.label + " needs a sign in. hop takes only a server that needs none."
 	case !rec.Started || len(rec.Servers) != 1 || rec.Servers[0].Name != b.server || rec.Servers[0].Status != "connected":
 		return fmt.Sprintf("the dry run of %s did not connect to %s.", action, b.label)
 	case !slices.Contains(rec.Tools, b.tool):
@@ -364,9 +458,9 @@ func initDry(rec agent.Record, b bound, action string) string {
 
 // checkDry is DR2 to DR10 on a dry run's record. It gives the server's other
 // tools by full name, or the reason of a refusal.
-func checkDry(rec agent.Record, b bound, a DraftAction) ([]string, string) {
+func checkDry(rec agent.Record, b bound, a DraftAction) ([]string, error) {
 	if problem := initDry(rec, b, a.Name); problem != "" {
-		return nil, problem
+		return nil, refusedError(problem)
 	}
 	var calls []agent.Call
 	for _, c := range rec.Calls {
@@ -374,20 +468,23 @@ func checkDry(rec agent.Record, b bound, a DraftAction) ([]string, string) {
 			calls = append(calls, c)
 		}
 	}
+	if why := stoppedBy(rec); len(rec.Calls) == 0 && why != "" {
+		return nil, didNotEnd(a.Name, why)
+	}
 	if len(calls) == 0 {
-		return nil, fmt.Sprintf("the dry run of %s made no call of %s. Check that its prompt and arguments fit the tool.", a.Name, b.short)
+		return nil, refusedError(fmt.Sprintf("the dry run of %s made no call of %s. Check that its prompt and arguments fit the tool.", a.Name, b.short))
 	}
 	for _, c := range rec.Calls {
 		if c.Tool != b.tool && c.Tool != "StructuredOutput" {
-			return nil, fmt.Sprintf("the dry run of %s tried another tool: %s.", a.Name, c.Tool)
+			return nil, refusedError(fmt.Sprintf("the dry run of %s tried another tool: %s.", a.Name, c.Tool))
 		}
 	}
 	if !stopped(rec, b) {
-		return nil, fmt.Sprintf("the dry run of %s was not stopped before the call. hop takes nothing from this draft.", a.Name)
+		return nil, refusedError(fmt.Sprintf("the dry run of %s was not stopped before the call. hop takes nothing from this draft.", a.Name))
 	}
 	for _, c := range calls {
 		if !strings.Contains(c.Text, callDry) {
-			return nil, fmt.Sprintf("the dry run of %s could not start hop's check of the call.", a.Name)
+			return nil, notDraftError(fmt.Sprintf("the dry run of %s could not start hop's check of the call.", a.Name))
 		}
 	}
 	others := []string{}
@@ -396,5 +493,5 @@ func checkDry(rec agent.Record, b bound, a DraftAction) ([]string, string) {
 			others = append(others, t)
 		}
 	}
-	return others, ""
+	return others, nil
 }
