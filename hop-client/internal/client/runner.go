@@ -43,6 +43,10 @@ var idRule = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 // postWait is the first wait before a result is handed in again; it doubles.
 var postWait = time.Second
 
+// postTry is how long one try to hand a result in may take: one that hangs
+// must not use up the time there is. A file has longer.
+var postTry = 20 * time.Second
+
 // Runner takes the runs the server hands this device, checks each against
 // this device's own list, and runs it: read hands back a copy, ask and write
 // run the agent in a fresh box.
@@ -567,7 +571,7 @@ func (r *Runner) finish(ctx, runCtx context.Context, run wire.Run, res wire.Resu
 	if write && !version {
 		r.drop(id) // a timeout after the hide, or a failure
 	}
-	handed := r.post(ctx, id, res)
+	handed := r.post(ctx, run, res)
 	if !version {
 		return
 	}
@@ -585,15 +589,23 @@ func (r *Runner) finish(ctx, runCtx context.Context, run wire.Run, res wire.Resu
 
 // What became of a result handed in.
 const (
-	postUnknown = iota // 409, five failures, or the loop ended: it may have reached the server
+	postUnknown = iota // 409, no answer until the deadline, or the loop ended: it may have reached the server
 	postTaken          // 2xx
 	postRefused        // 400, 401, 404 or 413
 )
 
-// post hands a result in, trying again while the server cannot be reached.
-func (r *Runner) post(ctx context.Context, id string, res wire.Result) int {
-	for attempt, wait := 0, postWait; attempt < 5; attempt, wait = attempt+1, wait*2 {
-		postCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+// post hands a result in, trying again while the server cannot be reached:
+// until the run's deadline, when the server ends the request, and at least five
+// times. Only the result is sent again: the run is over.
+func (r *Runner) post(ctx context.Context, run wire.Run, res wire.Result) int {
+	id := run.RequestID
+	deadline, _ := time.Parse(time.RFC3339, run.Deadline) // an old server gives none
+	try := postTry
+	if res.Kind == "file" {
+		try = 5 * time.Minute // up to 50 MB
+	}
+	for attempt, wait := 0, postWait; attempt < 5 || time.Now().Before(deadline); attempt, wait = attempt+1, min(wait*2, 10*time.Second) {
+		postCtx, cancel := context.WithTimeout(ctx, try)
 		_, err := r.API.Call(postCtx, "POST", "/api/v1/client/results/"+url.PathEscape(id), res, nil)
 		cancel()
 		var he *HTTPError

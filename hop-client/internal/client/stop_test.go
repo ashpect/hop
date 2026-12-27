@@ -273,7 +273,11 @@ func TestVersionAppearsOnlyAfterTheServerTookIt(t *testing.T) {
 	write := func(id string, status int) {
 		t.Helper()
 		s.f.set(func() { s.f.resultStatus[id] = status })
-		s.f.push(runOf(id, "notes.md", "file", "write", true, wire.Inputs{Instruction: "add a line"}))
+		run := runOf(id, "notes.md", "file", "write", true, wire.Inputs{Instruction: "add a line"})
+		if id == "down" {
+			run.Deadline = "" // as an old server sends it: five tries and no more
+		}
+		s.f.push(run)
 		waitFor(t, "the post of "+id, func() bool {
 			s.f.mu.Lock()
 			defer s.f.mu.Unlock()
