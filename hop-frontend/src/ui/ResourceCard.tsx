@@ -17,6 +17,9 @@ import { Icon, Thing } from "./marks";
 import { MainButton, SecondButton } from "./parts";
 import { Words } from "./Sentence";
 
+/** where the owner connects an app of Claude Code */
+const CONNECTORS = "https://claude.ai/customize/connectors";
+
 export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest, onStop, onLook }: {
   c: Card;
   box: string; // whose text box it has (lib/claudeBox.ts), which keeps the chips the owner flipped too
@@ -92,8 +95,8 @@ export function ResourceCard({ c, box, draft, onAdd, onReject, onUndo, onSuggest
         <Thing r={{ kind: "custom", name: c.name }} mid />
         <div className="acard-who">
           <strong>{c.name}</strong>
-          {c.problem && !doing ? <span role="alert" className="amber"><Words text={c.sub} /></span>
-            : state === "missing" ? <span>Connect it at <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">claude.ai</a>, then look again.</span>
+          {c.problem && !doing ? <span role="alert" className="amber"><Words text={c.sub} />{c.sub.includes("claude.ai") && <> <a href={CONNECTORS} target="_blank" rel="noreferrer">Open claude.ai</a></>}</span>
+            : state === "missing" ? <span>Connect it at <a href={CONNECTORS} target="_blank" rel="noreferrer">claude.ai</a>, then look again.</span>
             : <span><Words text={sub} /></span>}
         </div>
         {state === "unknown" && <SecondButton data-focus aria-label={`Suggest actions for ${c.name}`} onClick={() => void press("looking", onSuggest)}>Suggest actions</SecondButton>}

@@ -141,6 +141,12 @@ describe("a card of Import", () => {
     expect(html).toContain(`<span role="alert" class="amber">${problem}</span>`);
     expect(html).toContain('value="https://drive.google.com/file/d/abc"');
   });
+  it("one nobody signed in to at claude.ai: the way there, on a card to add and on an added one", () => {
+    const problem = "Google Drive needs to be connected at claude.ai.";
+    for (const state of ["failed", "added"] as const)
+      expect(card("Google Drive", { apps: app("google-drive", { state, problem, resource_id: "res-drive" }) }).html)
+        .toContain(`<span role="alert" class="amber">${problem} <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Open claude.ai</a></span>`);
+  });
   it("one Claude Code does not have: where to connect it, and Look again", () => {
     const { words, html } = card("Google Drive", { apps: app("google-drive", { state: "not_connected" }) });
     expect(words).toBe("D Google Drive Connect it at claude.ai , then look again. Look again What it does");
