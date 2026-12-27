@@ -183,6 +183,7 @@ type Watcher struct {
 	items     map[string]Item
 	ids       map[string]string     // the server's id of each key it took, from its last answer
 	counts    map[string]counted    // each linked folder's about line, by key; only Once uses it
+	seen      []Item                // the hop folder's items at the last look that could read it, or nil; only Once uses it
 	held      []kept                // the hop folder's items, and those gone that the server may still have; only Once uses it
 	wrote     []byte                // held, as the file Keys has it
 	unwritten bool                  // the file could not be written, and that was said
@@ -216,15 +217,33 @@ func (w *Watcher) Run(ctx context.Context) {
 
 // Once looks at the hop folder and the linked folders now, and sends the
 // list when it changed.
+//
+// While the hop folder cannot be read, its resources stay as they were at the
+// last look that could, the rest of the list goes on, and the error says that
+// it is away. When hop does not know the folder's list, nothing is sent: only
+// what the owner answered of custom resources is taken up.
 func (w *Watcher) Once(ctx context.Context) error {
 	w.look.Lock()
 	defer w.look.Unlock()
-	items, err := Scan(w.Folder)
-	if err != nil {
-		return err
+	answers := func() {
+		if w.Extra != nil {
+			w.Extra(ctx)
+		}
+	}
+	items, away := Scan(w.Folder)
+	switch {
+	case away == nil:
+		w.seen = append([]Item{}, items...)
+	case w.seen != nil:
+		items = slices.Clone(w.seen)
+	default: // hop started without it
+		answers()
+		return away
 	}
 	there := len(items)
-	if items, err = w.keep(items); err != nil {
+	items, err := w.keep(items)
+	if err != nil {
+		answers()
 		return err
 	}
 	var linked []Item
@@ -239,6 +258,9 @@ func (w *Watcher) Once(ctx context.Context) error {
 	for _, it := range append(slices.Clip(items), linked...) {
 		byKey[it.key] = it
 	}
+	w.mu.Lock()
+	w.items = byKey // before the store of custom resources is read: one that is damaged stops no run of a file
+	w.mu.Unlock()
 	files := append(resources(items), resources(linked)...)
 	list := slices.Clip(files)
 	var extra []wire.ClientResource
@@ -251,12 +273,11 @@ func (w *Watcher) Once(ctx context.Context) error {
 	data, _ := json.Marshal(list)
 	full := data
 	w.mu.Lock()
-	w.items = byKey
 	same := bytes.Equal(data, w.sent) || bytes.Equal(data, w.refused)
 	taken, took := w.sent != nil, w.took
 	w.mu.Unlock()
 	if same {
-		return nil
+		return away
 	}
 	held, err := w.Sync(ctx, list)
 	// A server that refuses linked folders (one older than them) never stops
@@ -310,7 +331,7 @@ func (w *Watcher) Once(ctx context.Context) error {
 	w.mu.Unlock()
 	w.hold(w.held[:there]) // the server let go of what is gone
 	slog.Info("registered the hop folder", "resources", len(list))
-	return nil
+	return away
 }
 
 // refusedList says the server answered a list and refused it: a 4xx, but

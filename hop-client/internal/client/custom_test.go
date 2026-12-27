@@ -656,6 +656,55 @@ func TestWatcher_StoreUnreadableSendsNothing(t *testing.T) {
 	if err := w.Once(context.Background()); err == nil || f.syncCount() != 0 {
 		t.Fatalf("%d syncs, %v", f.syncCount(), err)
 	}
+	if _, ok := w.Item("notes.md"); !ok { // the runs of files go on
+		t.Fatal("notes.md is not in the device's own list")
+	}
+}
+
+// While the hop folder is away its files stay registered as they were, and
+// the rest goes on: an approved change is live, a new resource is registered.
+func TestWatcher_FolderMissingTheRestGoesOn(t *testing.T) {
+	f := newFakeServer(t)
+	c := storeFor(t, f)
+	folder := hopFolder(t)
+	w := watcherWith(f, folder, c)
+	old := liveOf(t, calendarDraft, "p-old")
+	c.update(func(st *customStore) { st.Resources = []customEntry{{Key: ".custom-a", Name: "Calendar", Live: &old}} })
+	if err := w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	os.Rename(folder, folder+"-away")
+	waits := func(id, draft string) *Waiting {
+		return &Waiting{ProposalID: id, Kind: "change", SentAt: time.Now().UTC().Format(time.RFC3339), Def: liveOf(t, draft, id)}
+	}
+	c.update(func(st *customStore) {
+		st.Resources[0].Waiting = waits("p-new", calendarDraft)
+		st.Resources = append(st.Resources, customEntry{Key: ".custom-b", Name: "Printer", Waiting: waits("p-b", printerDraft)})
+	})
+	f.set(func() { f.proposals["p-new"], f.proposals["p-b"] = "approved", "approved" })
+	err := w.Once(context.Background())
+	if l, _ := c.Live(".custom-a"); l.ProposalID != "p-new" || err != errNoFolder {
+		t.Errorf("live %s, %v", l.ProposalID, err)
+	}
+	if got := keys(f.lastSync()); !slices.Equal(got, []string{"atlas", "notes.md", ".custom-a", ".custom-b"}) {
+		t.Errorf("registered %v", got)
+	}
+	// hop starts while it is away, or cannot read which file has which key: nothing
+	// is sent, and what the owner answered is taken up all the same.
+	damaged := filepath.Join(t.TempDir(), "items.json")
+	os.WriteFile(damaged, []byte("{oh"), 0o600)
+	for id, start := range map[string]*Watcher{"p-3": watcherWith(f, folder, c), "p-4": watcherWith(f, folder+"-away", c)} {
+		if id == "p-4" {
+			start.Keys = damaged
+		}
+		c.update(func(st *customStore) { st.Resources[0].Waiting = waits(id, calendarDraft) })
+		f.set(func() { f.proposals[id] = "approved" })
+		n := f.syncCount()
+		err = start.Once(context.Background())
+		if l, _ := c.Live(".custom-a"); l.ProposalID != id || err == nil || f.syncCount() != n {
+			t.Errorf("%s: live %s, %v, %d syncs", id, l.ProposalID, err, f.syncCount()-n)
+		}
+	}
 }
 
 func TestWork_FirstLookHasTheCustomResources(t *testing.T) {
