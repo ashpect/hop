@@ -207,6 +207,13 @@ describe("the told sentences (words.Told)", () => {
     expect(told("not_delivered")).toBe("The result was not picked up within 24 hours.");
     expect(told("something new")).toBe("Denied by the owner.");
   });
+  it("never says that nothing happened when the call may have gone out", () => {
+    const check = "It may have gone through, so check before you send it again.";
+    expect(told("run", true)).toBe(`The request could not be completed. ${check}`);
+    expect(told("timeout", true)).toBe(`The request ran out of time on the owner's device. ${check}`);
+    expect(told("taken_back", true)).toBe(`Taken back by the asker. ${check}`);
+    expect(told("not_delivered", true)).toBe("The result was not picked up within 24 hours.");
+  });
 });
 
 describe("Allow (decision 2, contract 3.5)", () => {

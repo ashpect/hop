@@ -38,12 +38,16 @@ export function preview(i: ActivityItem): string {
   return i.told ?? "Denied by the owner.";
 }
 
-/** the foot of the owner's answer: what never left, that nothing ran, or why
-    a result that ran was not handed over ("Taken back by the asker.") */
+/** the foot of the owner's answer: what never left, that nothing ran (or that
+    hop cannot tell) with the device's reason, or why a result that ran was not
+    handed over ("Taken back by the asker.") */
 export function foot(i: ActivityItem): string {
   if (i.side === "out") return "";
   const o = outcome(i);
-  if (o === "stop" || o === "wait") return "Nothing ran and nothing went back.";
+  if (o === "stop" || o === "wait") {
+    if (i.may_have_run) return `hop cannot tell whether it ran. Nothing went back.${i.detail ? ` ${i.detail}` : ""}`;
+    return i.detail ? `Nothing went back. ${i.detail}` : "Nothing ran and nothing went back."; // with a reason, a box may have run and failed
+  }
   if (o !== "ok") return "";
   const never = i.action === "ask" ? "The file itself never left." : "";
   return [i.told ?? "", never].filter(Boolean).join(" ");
@@ -53,11 +57,12 @@ export function foot(i: ActivityItem): string {
 export const askedBy = (i: ActivityItem): string =>
   i.side === "out" ? `Your ${i.agent || "agent"} asked` : `${firstOf(i.person)}’s agent asked`;
 
-/** over the answer: "Your client-notes.md answered", "Ashish’s design-notes.md answered", "Did not go through" */
+/** over the answer: "Your client-notes.md answered", "Ashish’s design-notes.md answered", "Did not go through",
+    or "No answer came back" for a run that may have gone through */
 export function answeredBy(i: ActivityItem): string {
   const o = outcome(i);
   if (o === "run") return "Not answered yet";
-  if (o !== "ok") return "Did not go through";
+  if (o !== "ok") return i.may_have_run ? "No answer came back" : "Did not go through";
   return i.side === "out" ? `${firstOf(i.person)}’s ${i.resource.name} answered` : `Your ${i.resource.name} answered`;
 }
 
@@ -135,5 +140,5 @@ export function hopStatus(i: ActivityItem): [string, Outcome] {
   if (o === "ok") return ["answered", o];
   if (o === "run") return ["running", o];
   if (o === "wait") return [i.side === "in" ? "waiting on you" : `waiting on ${firstOf(i.person)}`, o];
-  return ["did not go through", o];
+  return [i.may_have_run ? "no answer" : "did not go through", o];
 }

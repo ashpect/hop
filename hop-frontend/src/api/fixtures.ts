@@ -34,6 +34,7 @@ interface FRequest {
   action: string; inputs: ActivityItem["inputs"]; period: Period; period_seconds: number | null;
   state: RequestState; reason: string | null; basis: Basis | null; rule: number | null; grant: number | null;
   question_no: number | null; result: StoredResult | null; created_at: string; decided_at: string | null; done_at: string | null;
+  may_have_run?: boolean; detail?: string;
 }
 
 const FILE: FAction[] = [
@@ -137,8 +138,11 @@ const CLEAR: Record<string, string> = {
 const TRIED = "Tried on MacBook with sample values. Each call was stopped before it was sent.";
 
 // What a told sentence is for each reason (contract part 2, words.Told).
-export function told(reason: string | null): string | null {
+// mayHaveRun: a custom run that its device took and that may have made its call.
+export function told(reason: string | null, mayHaveRun = false): string | null {
   if (!reason) return null;
+  if (mayHaveRun && ["run", "timeout", "taken_back"].includes(reason))
+    return `${told(reason)!.replace(" Nothing was sent.", "")} It may have gone through, so check before you send it again.`;
   if (reason === "screen") return "The question was refused.";
   if (reason === "budget") return "No questions left this week.";
   if (reason === "not_connected" || reason === "connection_removed") return "You are not connected to this person.";
@@ -283,6 +287,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
   ];
 
   const grants: FGrant[] = [
+    { id: 36, holder: "sana", resource: "res-uber", action: "book a cab", period: "once", created_at: at(-4 * D - 2 * H), ends_at: null, used: true, ended: false, made_by: "owner", rule: null },
     { id: 38, holder: "aditya", resource: "res-calendar", action: "read event titles", period: "span", created_at: at(-157), ends_at: at(47), used: false, ended: false, made_by: "rule", rule: 7 },
     { id: 41, holder: "priya", resource: "res-uber", action: "get ride status", period: "span", created_at: at(-60), ends_at: at(23 * H), used: false, ended: false, made_by: "owner", rule: null },
     { id: 30, holder: "ashish", resource: "res-notes", action: "ask", period: "span", created_at: at(-D + 30), ends_at: at(6 * D + 30), used: false, ended: false, made_by: "owner", rule: null },
@@ -323,6 +328,9 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       created_at: at(-50 * H), decided_at: at(-50 * H + 4), done_at: at(-50 * H + 4) }),
     req({ id: "t-dev-notes", person: "dev", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "What did we agree on pricing?" }, state: "ran", reason: "taken_back", basis: "owner", question_no: 1,
       created_at: at(-52 * H), decided_at: at(-52 * H + 1), done_at: at(-52 * H + 2), result: { kind: "text", text: "A fixed monthly fee, reviewed in June." } }),
+    // allowed once, and its call went out, but no answer came back: hop cannot tell whether the cab was booked
+    req({ id: "f-sana-cab", person: "sana", resource: "res-uber", resource_name: "Uber", action: "book a cab", inputs: { params: { pickup: "Home", drop: "Airport" } }, state: "failed", reason: "run", basis: "owner", grant: 36,
+      may_have_run: true, detail: "book_ride gave back an error.", created_at: at(-4 * D - 2 * H), decided_at: at(-4 * D - 2 * H + 3), done_at: at(-4 * D - 2 * H + 4) }),
     req({ id: "o-ashish-design", side: "out", person: "ashish", agent: "Claude Code", resource_name: "design-notes.md", action: "ask", inputs: { question: "Which fonts did we pick?" }, state: "ran",
       created_at: at(-90), decided_at: at(-90), done_at: at(-89), result: { kind: "text", text: "Newsreader for headings and Instrument Sans for the rest." } }),
     req({ id: "y-ashish-notes", person: "ashish", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "Who is the contact at client A?" }, state: "ran", basis: "grant", grant: 30, question_no: 3,
@@ -419,7 +427,8 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       rule: inSide && rule ? { id: rule.id, name: ruleNameOf(rule), sentence: ruleSentence(rule), created_at: rule.created_at } : null,
       grant: inSide && g ? { id: g.id, period: g.period, made_by: g.made_by, ends_at: g.ends_at, live: live(g) } : null,
       device: inSide && dev ? { id: dev.id, name: dev.name } : null,
-      question_no: inSide ? r.question_no : null, budget: 10, result: r.result, told: told(r.reason),
+      question_no: inSide ? r.question_no : null, budget: 10, result: r.result, told: told(r.reason, r.may_have_run),
+      may_have_run: !!r.may_have_run, ...(inSide && r.detail && { detail: r.detail }),
       line: lineFor({ side: r.side, state: r.state, basis: r.basis, agent: r.agent, person: people[r.person], action: r.action, resource: name, period: r.period, period_seconds: r.period_seconds }),
       created_at: r.created_at, decided_at: r.decided_at, done_at: r.done_at,
     };
