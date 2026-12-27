@@ -896,7 +896,8 @@ type LiveAction struct {
 // was. Until this device has registered l, which waits while its list cannot be
 // sent, the server goes on naming the proposal of was: such an action runs all
 // the same, with its new words. It is never looser than the server's own word on
-// what is another call.
+// what is another call. It goes by was alone: a call that was changed, and
+// changed back before any list was sent, is refused until this one is registered.
 func (l *Live) follow(was Live) {
 	call := func(a DraftAction) DraftAction {
 		a.Does, a.Prompt, a.Changes, a.Effect, a.Fields = "", "", false, "", nil

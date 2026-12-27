@@ -180,7 +180,17 @@ func integrationsOf(account string) []integration {
 
 // valueOf reads what the owner typed or pasted as the value the calls take.
 func (in integration) valueOf(typed string) (string, error) {
-	value, link := typed, linkOf(typed)
+	value := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unseen(r) { // a link copied from a chat can carry one
+			return -1
+		}
+		return r
+	}, typed))
+	link := linkOf(value)
+	// In a name it can belong there (a joined emoji, Persian): without it that is another name.
+	if value != strings.TrimSpace(typed) && !strings.Contains(link.Hostname(), ".") {
+		return "", errors.New("That has a character nobody can see, which hop cannot take. Type it without that character, or paste a link.")
+	}
 	parts := strings.Split(link.Path, "/")
 	switch host := link.Hostname(); in.connector {
 	case "claude.ai Google Calendar":
@@ -444,8 +454,10 @@ func (d *Door) look(ctx context.Context, any bool) (connectorLook, int, error) {
 	seen, err := d.connectors(ctx, any)
 	var no refusedError
 	switch {
-	case errors.As(err, &no), errors.Is(err, agent.ErrNotNative):
+	case errors.As(err, &no):
 		return seen, http.StatusConflict, err
+	case errors.Is(err, agent.ErrNotNative): // not a 409: the app reads that as not connected
+		return seen, http.StatusInternalServerError, err
 	case err != nil:
 		slog.Warn("Claude Code's connectors could not be listed", "err", err)
 		return seen, http.StatusBadGateway, errors.New("Claude Code could not list its connectors.")
@@ -642,12 +654,7 @@ func (d *Door) addIntegration(ctx context.Context, id string, on []string, value
 	if err != nil {
 		return status, err
 	}
-	value = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unseen(r) { // a link copied from a chat can carry one
-			return -1
-		}
-		return r
-	}, value))
+	value = strings.TrimSpace(value)
 	draft, on, err := in.drafted(on, value)
 	if err != nil {
 		return http.StatusBadRequest, err
@@ -893,11 +900,14 @@ var humpRule = regexp.MustCompile(`([a-z])([A-Z])`)
 // notion-calendar-create-events, issue_write, but not calendar_list_changes. A
 // noun can be taken for one (user_post_count): that is a warning too many.
 func changesByName(tool string) bool {
-	for _, w := range toolWords(tool, func(s string) []string { return wordsOf(humpRule.ReplaceAllString(s, "$1 $2")) }) {
+	_, _, connector := splitTool(tool)
+	words := toolWords(tool, func(s string) []string { return wordsOf(humpRule.ReplaceAllString(s, "$1 $2")) })
+	for i, w := range words {
 		switch {
-		case slices.Contains(reading, w):
-			return false
+		case slices.Contains(reading, w), slices.Contains([]string{"retrieve", "check", "download"}, w): // but not find_and_replace, get_or_create_page
+			return i+2 < len(words) && (words[i+1] == "and" || words[i+1] == "or") && slices.Contains(changing, words[i+2])
 		case slices.Contains([]string{"run", "execute", "order", "resolve"}, w): // run_query, order_status
+		case w == "convert" && !connector: // convert_time; Notion's convert-page-to-skill makes something
 		case slices.Contains(changing, w):
 			return true
 		}

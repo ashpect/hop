@@ -298,6 +298,9 @@ func TestChangesByName(t *testing.T) {
 		"mcp__claude_ai_Notion__notion-calendar-list-events": false, "mcp__claude_ai_Slack__slack_get_reactions": false, "list_post_labels": false,
 		"mcp__claude_ai_Google_Calendar__suggest_time": false, "mcp__claude_ai_Google_Drive__search_files": false, "mcp__claude_ai_Notion__notion-query-data-sources": false,
 		"mcp__claude_ai_Atlassian__getJiraIssue": false, "run_query": false, "order_status": false, "paper_status": false, "resolve-library-id": false, "markdown_of": false,
+		"find_and_replace_doc": true, "findAndReplace": true, "mcp__claude_ai_Notion__get_or_create_page": true, "retrieve_or_create_customer": true,
+		"mcp__claude_ai_Notion__notion-convert-page-to-skill": true, "convert_and_send": true, "search_and_filter": false, "calendar_list_changes": false,
+		"convert_time": false, "convert_to_markdown": false, "retrieve_post": false, "check_share_price": false, "download_book": false,
 	} {
 		if changesByName(tool) != want {
 			t.Errorf("%s: %v", tool, !want)

@@ -185,6 +185,7 @@ func TestPutOwner(t *testing.T) {
 // What the owner pastes, read by app.
 func TestValueOf(t *testing.T) {
 	const notDrive, notSlack = "That is not the link of a file in Google Drive.", "hop found no channel or canvas in that link."
+	const hidden = "That has a character nobody can see, which hop cannot take. Type it without that character, or paste a link."
 	const id = "1AbC_dEf-GhIjKlMn"
 	cases := []struct{ connector, typed, want, problem string }{
 		{"claude.ai Google Calendar", "maya+work@example.com", "maya+work@example.com", ""},
@@ -212,6 +213,12 @@ func TestValueOf(t *testing.T) {
 		{"claude.ai Notion", strings.Repeat("é", 500), strings.Repeat("é", 500), ""},
 		{"claude.ai Notion", strings.Repeat("é", 501), "", "Paste one line of at most 500 characters."},
 		{"claude.ai Notion", "a\nb", "", "Paste one line of at most 500 characters."},
+		{"claude.ai Notion", "\ufeff https://notion.so/x\u200b", "https://notion.so/x", ""},
+		{"claude.ai Google Drive", "docs.google.com/document/d/" + id + "\u200b", id, ""},
+		{"claude.ai Google Calendar", "maya@example.com\u200b", "maya@example.com", ""},
+		{"claude.ai Notion", "👩\u200d💻 Engineering", "", hidden},
+		{"claude.ai Notion", "می\u200cخواهم", "", hidden},
+		{"claude.ai Notion", "❤\ufe0f Launch", "❤\ufe0f Launch", ""},
 	}
 	for _, c := range cases {
 		in := integration{connector: c.connector, field: integrationsOf("")[0].field}
@@ -802,7 +809,7 @@ func TestIntegration_Refusals(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/sandbox-exec"); err == nil { // connected, but the test's claude is a script
 		writePrivate(filepath.Join(it.d.Settings.Home, "agents.json"), []byte(`{"claude-code": {"key_id": "key-1", "name": "hop"}}`))
 		it.d.looked = connectorLook{}
-		if code, body, _ := it.call(t, "GET", "/local/v1/integrations", "", nil); code != 409 || strings.TrimSpace(body) != agent.ErrNotNative.Error() {
+		if code, body, _ := it.call(t, "GET", "/local/v1/integrations", "", nil); code != 500 || strings.TrimSpace(body) != agent.ErrNotNative.Error() {
 			t.Errorf("not the native install: %d %s", code, body)
 		}
 	}

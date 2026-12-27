@@ -435,6 +435,9 @@ func TestSuggest_APastedLinkWithSomethingHidden(t *testing.T) {
 	it.appScript(t, `, "draft": {"claude.ai Notion": {"answer": `+notionAnswer+`}}`)
 	it.suggest(t, "", `{"id": "notion"}`)
 	it.looked(t, "notion")
+	if code, said := it.add(t, `{"id": "notion", "on": ["read shared page"], "value": "👩\u200d💻 Engineering"}`); code != 400 || !strings.HasPrefix(said, "That has a character nobody can see") {
+		t.Fatalf("a name with a joined emoji: %d %s", code, said)
+	}
 	it.add(t, `{"id": "notion", "on": ["read shared page"], "value": "\ufeff https://notion.so/x\u200b"}`)
 	if l := it.settled(t, "notion"); l.State != "added" || !strings.Contains(string(it.f.proposalIns[0].Actions[0].Arguments), `"https://notion.so/x"`) {
 		t.Fatalf("%+v", l)
