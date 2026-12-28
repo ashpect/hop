@@ -8,6 +8,7 @@ import { api } from "../api";
 import { ApiError } from "../api/http";
 import type { LocalStatus } from "../api/types";
 import { renderPage } from "../lib/testPage";
+import { noQuestion } from "../lib/webAgents";
 import { Allow } from "./Allow";
 import { SignIn } from "./SignIn";
 
@@ -63,6 +64,20 @@ describe("Allow", () => {
     expect(ask(new ApiError("this request has expired", 410)).words).toBe(ENDED);
     expect(ask(claude, "/allow").words).toBe(ENDED);
     expect(ask(new ApiError("hop cannot reach the server right now.", 0)).words).toBe("hop . That did not work. hop cannot reach the server right now.");
+  });
+  it("keeps its question when a later read fails, and ends when Allow finds the request over", () => {
+    const there = { data: claude, error: null }, off = new ApiError("hop cannot reach the server right now.", 0);
+    const FAILED = { title: "That did not work.", line: "hop cannot reach the server right now." };
+    const OVER = { title: "This request has ended.", line: "Go back to your agent and connect again." };
+    expect(noQuestion("r1", there, there, null)).toBeNull();
+    expect(noQuestion("r1", { ...there, error: off }, { ...there, error: off }, off)).toBeNull();
+    expect(noQuestion("r1", { error: null }, { error: null }, null)).toBeNull(); // nothing read yet
+    expect(noQuestion("r1", { error: off }, there, null)).toEqual(FAILED);
+    expect(noQuestion("r1", there, { error: off }, null)).toEqual(FAILED);
+    for (const status of [404, 410]) {
+      expect(noQuestion("r1", there, there, new ApiError("over", status))).toEqual(OVER);
+      expect(noQuestion("r1", { ...there, error: new ApiError("over", status) }, there, null)).toEqual(OVER);
+    }
   });
   it("is not used through the client's door", () => {
     const status: LocalStatus = { server: "https://hop.ashpect.me", username: "maya", device: { id: "d1", ident: "hop@maya-macbook", name: "MacBook" }, hop_folder: "/h", agents: [] };

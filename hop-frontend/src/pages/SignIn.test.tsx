@@ -6,6 +6,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalStatus, ServerChange, SetupStatus } from "../api/types";
+import { getSession, setSession } from "../lib/auth";
 import type { Mode } from "../lib/mode";
 import { renderPage } from "../lib/testPage";
 import { FolderCard, pickFolder, SignIn } from "./SignIn";
@@ -113,6 +114,22 @@ describe("sign in on its own", () => {
     expect(html).toContain('class="or"');
     expect(words).not.toContain("Step");
     expect(words).not.toContain("Another server");
+  });
+  it("goes to Google; for someone else than who is signed in, Google asks which account, and they are signed out first", () => {
+    const assign = vi.fn();
+    vi.stubGlobal("window", { location: { assign } });
+    vi.stubGlobal("localStorage", { setItem: () => {}, removeItem: () => {} });
+    const press = () => pressed.get([...pressed.keys()].find((k) => k.endsWith("Continue with Google"))!)!();
+    renderPage(<SignIn />, { kind: "standalone" }, [google("", true)]);
+    press();
+    expect(assign).toHaveBeenLastCalledWith("/api/v1/auth/google/start");
+    setSession({ id: "u-maya", username: "maya", name: "Maya Iyer", email: "", token: "t" });
+    renderPage(<SignIn instead={{ line: "Then you choose.", of: "Maya", back: () => {} }} />, { kind: "standalone" }, [google("", true)]);
+    expect(getSession()?.username).toBe("maya");
+    press();
+    expect(assign).toHaveBeenLastCalledWith("/api/v1/auth/google/start?pick=1");
+    expect(getSession()).toBeNull();
+    vi.unstubAllGlobals();
   });
   it("is today's card when Google is off", () => {
     for (const data of [[google("", false)], []]) {

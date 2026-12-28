@@ -9,7 +9,7 @@ import { api } from "../api";
 import type { WebAgent } from "../api/types";
 import { useMe, useServer, useWebAgents } from "../lib/queries";
 import { firstOf } from "../lib/words";
-import { cameSince, cameWords } from "../lib/webAgents";
+import { cameSince, cameWords, thereBefore } from "../lib/webAgents";
 import { INSTALL } from "../pages/Landing";
 import { CopyButton } from "../ui/CopyButton";
 import { Dot } from "../ui/marks";
@@ -84,12 +84,13 @@ export function DeviceCard({ server, first = "macOS" }: { server: string; first?
   );
 }
 
-function WebAgentCard({ server }: { server: string }) {
-  const [copied, setCopied] = useState(false);
+/** was: the prompt was copied already, for the tests */
+export function WebAgentCard({ server, was = false }: { server: string; was?: boolean }) {
+  const [copied, setCopied] = useState(was);
   const q = useWebAgents(copied ? 3000 : undefined);
-  // The agents that were there when the page opened: the first answer since, not one kept from another page.
   const [before, setBefore] = useState<string[] | null>(null);
-  if (!before && q.isFetchedAfterMount && q.data) setBefore(q.data.map((a) => a.id));
+  const there = thereBefore(before, q.isFetchedAfterMount, q.data);
+  if (there !== before) setBefore(there);
   // the prompt, as it shows and in one line as it is copied
   const from = "Set up hop for me. Follow the instructions at ";
   const then = " to add the hop MCP server, so you can send requests to other people's agents on my behalf. ";

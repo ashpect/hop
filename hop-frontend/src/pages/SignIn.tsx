@@ -31,8 +31,9 @@ import { BrowserWait, GooglePassword, GoogleUsername } from "./GoogleSteps";
 // Back from Google: the hand-over, in memory only, and where the swap is.
 type Google = { h: string } & ({ step: "swapping" } | GoogleStep);
 
-/** instead: on /allow, to sign in as someone else than who is signed in now,
-    who stays signed in until then: the card's line, their name, and the way back */
+/** instead: on /allow, to sign in as someone else than who is signed in now:
+    the card's line, their name, and the way back. With a password they stay
+    signed in until someone else is; with Google until the browser leaves */
 export function SignIn({ instead }: { instead?: { line: string; of: string; back: () => void } }) {
   const mode = useMode();
   const session = useSession();
@@ -121,7 +122,7 @@ export function SignIn({ instead }: { instead?: { line: string; of: string; back
     setErr("");
     // who is signed in leaves first: back from Google, the hand-over is read only signed out
     if (instead) clearSession();
-    if (!setup) return window.location.assign(GOOGLE_START);
+    if (!setup) return window.location.assign(GOOGLE_START + (instead ? "?pick=1" : ""));
     try {
       took(await api.setUpBrowser(server.trim()));
     } catch (e) {
@@ -187,7 +188,7 @@ export function SignIn({ instead }: { instead?: { line: string; of: string; back
 
       <form className="step-form" onSubmit={submit}>
         <div className="step-fields">
-          {field("si-user", "Username", "username", { autoComplete: "username" })}
+          {field("si-user", "Username", "username", { autoComplete: "username", "data-focus": instead && true })}
           {isNew && (
             <div className="step-pair">
               {field("si-name", "Name", "name", { autoComplete: "name" })}

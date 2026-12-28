@@ -654,7 +654,8 @@ body:has(.update) :is(.page, .auth main) { padding-bottom: 132px; }
 .addc-give { display: flex; flex-direction: column; gap: 6px; }
 .addc-give .addc-acts { gap: 4px 20px; }
 .addc-give .link { padding: 0; font-size: 14.5px; white-space: nowrap; }
-.came { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; min-height: 44px; font-size: 13.5px; color: var(--meta); }
+.came { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; min-height: 44px; font-size: 13.5px; color: var(--meta); overflow-wrap: anywhere; }
+.came > span { min-width: 0; }
 .came .link { font-size: 13.5px; }
 .came strong, .came-wait { display: inline-flex; align-items: center; gap: 9px; color: var(--body); }
 .came strong { font-weight: 600; color: var(--green-text); }
@@ -674,7 +675,7 @@ body:has(.update) :is(.page, .auth main) { padding-bottom: 132px; }
 .step-card .say-red, .step-card .say-amber { margin: 0; }
 .step-card .input + .say-amber { margin-top: 10px; }
 .step-card .or { margin: 18px 0 0; }
-.step-top { display: flex; flex-direction: column; gap: 6px; }
+.step-top { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; } /* an agent's name can be one long word */
 .step-top .label { padding-bottom: 6px; }
 .step-top .h1 { font-size: 32px; }
 .step-top .mono { font-family: var(--mono); letter-spacing: 0.06em; color: var(--ink); white-space: nowrap; }

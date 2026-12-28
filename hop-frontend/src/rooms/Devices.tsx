@@ -107,7 +107,8 @@ export function WebAgentRow({ a, now, asks = false }: { a: WebAgent; now: number
           <div role="group" aria-label={`Disconnect ${a.name}?`} className="wrow-ask">
             <span>Disconnect {a.name}? It cannot ask as you any more.</span>
             <span>
-              <StopButton disabled={cut.isPending} onClick={() => cut.mutate()}>Disconnect</StopButton>
+              {/* never disabled: that would drop the focus, which the list takes when the row goes */}
+              <StopButton onClick={() => cut.isPending || cut.mutate()}>Disconnect</StopButton>
               <SecondButton data-focus onClick={() => setAsking(false)}>Keep</SecondButton>
             </span>
           </div>

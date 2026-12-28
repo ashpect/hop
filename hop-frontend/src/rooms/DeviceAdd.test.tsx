@@ -8,10 +8,16 @@ import { api } from "../api";
 import type { LocalStatus, WebAgent } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { renderPage } from "../lib/testPage";
-import { cameSince } from "../lib/webAgents";
-import { CameLine, DeviceAdd, DeviceCard } from "./DeviceAdd";
+import { ApiError } from "../api/http";
+import { useWebAgents } from "../lib/queries";
+import { cameSince, thereBefore } from "../lib/webAgents";
+import { CameLine, DeviceAdd, DeviceCard, WebAgentCard } from "./DeviceAdd";
 
 const pressed = vi.hoisted(() => ({ said: [] as string[], on: new Map<string, () => void>() }));
+vi.mock("../lib/queries", async (orig) => {
+  const q = await orig<typeof import("../lib/queries")>();
+  return { ...q, useWebAgents: vi.fn(q.useWebAgents) };
+});
 vi.mock("../components/Toast", () => ({ toast: (msg: string) => pressed.said.push(msg) }));
 vi.mock("../ui/parts", async (orig) => {
   const parts = await orig<typeof import("../ui/parts")>();
@@ -113,11 +119,29 @@ describe("the line under the prompt", () => {
     expect(line([agent("Claude"), agent("ChatGPT"), agent("Codex")]).words).toBe("3 agents are connected. See them in Devices");
     expect(line([agent("Claude", "1"), agent("Claude", "2")]).words).toBe("2 agents are connected. See them in Devices");
   });
+  it("waits from the copy on, looking every 3 seconds, and not on an older server, which has no list", () => {
+    const card = (was: boolean, list: unknown) => renderPage(<WebAgentCard server={SERVER} was={was} />, client, [[["web-agents"], list]]).words;
+    expect(card(false, { agents: [] })).toContain("Give it to Claude, ChatGPT or any other agent.");
+    expect(useWebAgents).toHaveBeenLastCalledWith(undefined);
+    expect(card(true, { agents: [] })).toContain("Waiting for your agent to connect.");
+    expect(useWebAgents).toHaveBeenLastCalledWith(3000);
+    expect(card(true, new ApiError("404 page not found", 404))).toContain("Give it to Claude, ChatGPT or any other agent.");
+  });
   it("counts only who came since the page opened", () => {
-    const now = [agent("Claude"), agent("ChatGPT")];
-    expect(cameSince(["Claude"], now).map((a) => a.name)).toEqual(["ChatGPT"]);
+    const claude = agent("Claude"), now = [claude, agent("ChatGPT")];
+    const before = thereBefore(null, true, [claude]);
+    expect(cameSince(before, now).map((a) => a.name)).toEqual(["ChatGPT"]);
+    expect(thereBefore(before, true, now)).toBe(before); // only the first list says who was there
     expect(cameSince([], now)).toHaveLength(2);
-    expect(cameSince(null, now)).toEqual([]); // not known yet who was there
-    expect(cameSince([], undefined)).toEqual([]); // an older server, with no list
+    // a list kept from another page is not one: whoever came since would be taken for someone who was there
+    expect(thereBefore(null, false, now)).toBeNull();
+    expect(thereBefore(null, true, undefined)).toBeNull(); // an older server, with no list
+    expect(cameSince(null, now)).toEqual([]);
+    expect(cameSince([], undefined)).toEqual([]);
+  });
+  it("counts one that was disconnected and connected again: the same id, since a later moment", () => {
+    const before = thereBefore(null, true, [agent("Codex")]);
+    expect(cameSince(before, [agent("Codex")])).toEqual([]);
+    expect(cameSince(before, [{ ...agent("Codex"), created_at: "2026-12-28T09:05:00Z" }])).toHaveLength(1);
   });
 });

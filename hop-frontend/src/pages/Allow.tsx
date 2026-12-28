@@ -8,10 +8,12 @@ import { useState } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api";
-import { ApiError, errorText } from "../api/http";
+import { errorText } from "../api/http";
 import { StepCard } from "../components/AuthLayout";
 import { useMode } from "../lib/mode";
 import { useMe } from "../lib/queries";
+import { useFocusKept } from "../lib/useFocusKept";
+import { noQuestion } from "../lib/webAgents";
 import { firstOf, nameOf } from "../lib/words";
 import { Avatar } from "../ui/marks";
 import { MainButton, StopButton } from "../ui/parts";
@@ -21,10 +23,16 @@ export function Allow() {
   const door = useMode().kind === "client";
   const id = useSearchParams()[0].get("request") ?? "";
   const [other, setOther] = useState<{ agent: string; me: string } | null>(null);
+  const ref = useFocusKept<HTMLDivElement>(!!other);
   if (door) return <Navigate to="/" replace />;
-  return other
-    ? <SignIn instead={{ line: `Then you choose if ${other.agent} may ask as you.`, of: other.me, back: () => setOther(null) }} />
-    : <Question id={id} onOther={(agent, me) => setOther({ agent, me })} />;
+  return (
+    // it holds the focus between two cards: no ring around the whole page
+    <div ref={ref} tabIndex={-1} style={{ outline: "none" }}>
+      {other
+        ? <SignIn instead={{ line: `Then you choose if ${other.agent} may ask as you.`, of: other.me, back: () => setOther(null) }} />
+        : <Question id={id} onOther={(agent, me) => setOther({ agent, me })} />}
+    </div>
+  );
 }
 
 function Question({ id, onOther }: { id: string; onOther: (agent: string, me: string) => void }) {
@@ -38,10 +46,8 @@ function Question({ id, onOther }: { id: string; onOther: (agent: string, me: st
       window.location.assign(redirect);
     },
   });
-  const over = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 410);
-  if (!id || over(q.error) || over(decide.error)) return <StepCard title="This request has ended." line="Go back to your agent and connect again.">{null}</StepCard>;
-  const failed = q.error ?? me.error;
-  if (failed) return <StepCard title="That did not work." line={errorText(failed)}>{null}</StepCard>;
+  const says = noQuestion(id, q, me, decide.error);
+  if (says) return <StepCard {...says}>{null}</StepCard>;
   if (!q.data || !me.data) return null;
 
   const { name, host, local } = q.data;
@@ -50,7 +56,7 @@ function Question({ id, onOther }: { id: string; onOther: (agent: string, me: st
     <StepCard title={`Let ${name} ask as you?`}>
       <div className="allow-who">
         <div><Avatar p={me.data} /><span><span>Signed in as</span><strong>{nameOf(me.data)}</strong></span></div>
-        <button type="button" className="btn-quiet" style={{ visibility: said ? "hidden" : undefined }} onClick={() => onOther(name, firstOf(me.data))}>Not you? Sign in as someone else</button>
+        <button data-focus type="button" className="btn-quiet" style={{ visibility: said ? "hidden" : undefined }} onClick={() => onOther(name, firstOf(me.data))}>Not you? Sign in as someone else</button>
       </div>
       <dl className="allow-can">
         <div><dt>It can</dt><dd>See what your connections offer, and send them requests as you.</dd></div>
