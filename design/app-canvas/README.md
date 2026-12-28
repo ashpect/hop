@@ -1,6 +1,6 @@
 # The app canvas, as files
 
-A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifact/JPBQWWHPnQssSsbvXT6dwg), taken on 2026-12-27. One file per screen. Each file is the screen's markup with its styles inline, and a small script at the end that holds the sample data.
+A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifact/JPBQWWHPnQssSsbvXT6dwg), taken on 2026-12-28. One file per screen. Each file is the screen's markup with its styles inline, and a small script at the end that holds the sample data.
 
 | File | Screen |
 |---|---|
@@ -23,6 +23,10 @@ A copy of the Main page of the canvas "hop · the app" (https://claude.ai/artifa
 | People.dc.html, Person.dc.html | People, and a person opened |
 | Rules.dc.html, RulesTalking.dc.html, RulesAll.dc.html | Rules, in its three states |
 | Activity.dc.html, ActivityExchange.dc.html | Activity, and one exchange opened |
-| Devices.dc.html, Device.dc.html, DeviceAdd.dc.html, DevicesJoin.dc.html | Devices |
+| Devices.dc.html, Device.dc.html, DevicesJoin.dc.html | Devices, with the web agents under them; a device opened; a device waiting to join |
+| DeviceAdd.dc.html, DeviceAddWindows.dc.html, DeviceAddPhone.dc.html | Add a device or an agent: macOS, Windows, phone |
+| DeviceAddWaiting.dc.html, DeviceAddConnected.dc.html, DeviceAddTwo.dc.html | The same page once the prompt is copied, with one web agent connected, and with two |
+| ConnectText.dc.html | What a web agent reads, `/connect.txt` |
+| AllowAgent.dc.html | The page you press Allow on when a web agent connects |
 
 The words and rules behind the screens are in `hop-design.md`. Where a screen and the notes 00 to 06 disagree, the notes win. Four known places: the screens where a device waits to join (decision 40 says signing in is enough), Undo, "It passes by you first" on the Ask switch (decision 39), and Add resources (`hop-design.md`, section 11, item 10).
