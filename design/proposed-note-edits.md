@@ -92,7 +92,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PHR1 to PHR5 | Proposed lines from the build that put Requests into Home | see each |
 | PIN1, PIN2 | Proposed lines from the integrations build | see each |
 | PCF1, PCF2 | Proposed lines from the custom resource fixes | no |
-| WA1 to WA3 | Proposed lines from the web agents build | no |
+| WA1 to WA5 | Proposed lines from the web agents build | see each |
 
 ## 1. Assumptions
 
@@ -1525,13 +1525,7 @@ You approved the screens ("lgtm"). An agent can be connected straight to the ser
 - The build: as proposed. The web agent hears "You are not connected to this person". The agent on a device, and an agent with a key, still can.
 - Why: the page you approved says "It cannot: Allow, deny, or change anything of yours." By line 52 alone one click on Allow gave ChatGPT every file, folder and action that is on, on all of your devices, with nobody asked: it could write a new version of a file. If you want your own things from ChatGPT, this goes back and the page's words change instead.
 
-**WA5. ChatGPT needs two more steps in the text an agent reads.**
-- Not a note: `/connect.txt` (`hop-backend/internal/app/oauth/connect.txt`, design: ConnectText), step 3, ChatGPT. The words are yours, so the build left them.
-- As it is: "Open https://chatgpt.com/plugins, press +, then "Add custom MCP server". Paste https://hop.ashpect.me/mcp, finish there, then press Allow."
-- Proposed: "Open https://chatgpt.com/plugins, press +, then "Add custom MCP server". Paste https://hop.ashpect.me/mcp, press "Create as a plugin", and press Allow when hop's page opens. Then install the plugin, and in a new chat type @ and pick hop."
-- Why: by OpenAI's own pages (read on 2026-12-28) hop is not in a chat until the plugin is installed and picked with @. Nobody has tried it in a real ChatGPT account yet.
-
-**WA6. The privacy page does not name web agents.**
+**WA5. The privacy page does not name web agents.**
 - Not a note: `hop-frontend/public/privacy.html`. It is a public promise, so the build left it. It should change before the server with web agents goes live, with a new date in both places.
 - Proposed, under "What hop keeps about you", after "Your devices": "**Your web agents,** such as Claude or ChatGPT: each one's name, where it goes back to, when you connected it, and when it last called and last asked. Each time one signs in is recorded too."
 - Proposed, under "How long, and how to leave", after "Remove a device": "**Disconnect a web agent:** it cannot ask as you any more, at once. The record stays."

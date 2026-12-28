@@ -64,6 +64,7 @@ func TestAgentName(t *testing.T) {
 	for registered, want := range map[string]string{
 		"Claude":                          "Claude",
 		"  Claude \t Code\r\n":            "Claude Code",
+		"Claude Code (hop)":               "Claude Code", // as the real one registers
 		"Cla\x00u\u200bd\u202ee\ufe0f":    "Claude",
 		"\u3164\u2800\u00ad\u034f \u2028": "",
 		"\U0001D159":                      "", // shows as nothing, and is in no list of such characters

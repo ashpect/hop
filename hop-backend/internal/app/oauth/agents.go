@@ -82,7 +82,7 @@ func (h *Handler) ConnectText(w http.ResponseWriter, r *http.Request) {
 
 // AgentName is an app's registered name as hop shows it, or "": anyone may
 // register, so it loses control and unseen characters, its spaces are joined,
-// and it is cut at 60 characters. One with no letter or digit left is none:
+// it is cut at 60 characters, and "Claude Code (hop)" is Claude Code. One with no letter or digit left is none:
 // some characters show as nothing and no list has them all.
 func AgentName(registered string) string {
 	seen := strings.Map(func(r rune) rune {
@@ -96,6 +96,7 @@ func AgentName(registered string) string {
 	}, registered)
 	runes := []rune(strings.Join(strings.Fields(seen), " "))
 	name := strings.TrimSpace(string(runes[:min(len(runes), 60)]))
+	name = strings.TrimSuffix(name, " (hop)") // Claude Code adds the name it gave the server
 	if !strings.ContainsFunc(name, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
 		return ""
 	}

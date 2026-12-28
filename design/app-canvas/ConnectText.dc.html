@@ -28,12 +28,16 @@ What to add
   Address:  https://hop.ashpect.me/mcp
   Type:     HTTP. Your person signs in once, in their browser.
 
-1. If hop is already one of your MCP servers, do not add it again. Go to 4.
+1. If hop is already one of your MCP servers, do not add it again. If it is
+   not signed in, only do the sign in of 2. If it is, go to 4.
 
 2. If you can run commands or change your own settings, add it for your
    person everywhere, not only for this folder.
      Claude Code:  claude mcp add --transport http --scope user hop https://hop.ashpect.me/mcp
-                   claude mcp login hop
+                   script -q /dev/null claude mcp login hop
+                   (script gives the sign in the terminal it needs, and it
+                   waits for your person: run it in the background. On Linux:
+                   script -qec "claude mcp login hop" /dev/null)
      Codex:        codex mcp add hop --url https://hop.ashpect.me/mcp
      Any other:    add the name and the address above the way you add an
                    HTTP MCP server.
@@ -47,7 +51,9 @@ What to add
        Press Add, then Connect, then Allow.
      ChatGPT:
        Open https://chatgpt.com/plugins, press +, then "Add custom MCP server".
-       Paste https://hop.ashpect.me/mcp, finish there, then press Allow.
+       Paste https://hop.ashpect.me/mcp, press "Create as a plugin", then
+       press Allow. Then install the plugin, and in a new chat type @ and
+       pick hop.
      Any other app:
        Add https://hop.ashpect.me/mcp where it takes an MCP server, then
        press Allow.
@@ -63,11 +69,10 @@ Do not
   - change any other setting or MCP server.
   - ask anyone for anything on hop until your person tells you to.
 
-If something fails, say what failed and the one thing to do about it.
-</pre>
+If something fails, say what failed and the one thing to do about it.</pre>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1069}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1189}}'>
 class Component extends DCLogic {
   renderVals() { return {}; }
 }
