@@ -6,7 +6,7 @@ For Ashish, to read after the overnight build. The notes `00` to `06` and `hop-d
 2. **Gaps** (G): where the build does less than a note says.
 3. **Proposed line changes** (P): a line of a note, and the line the build proposes in its place.
 
-Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews; `T` the ping-back build of 2026-12-20 (the asker told by itself, the time limits on the server, the take back), whose entries give line numbers as of 2026-12-20; `CR` the custom resources build of 2026-12-20 (Claude Code sets a custom resource up, the owner approves it anywhere, each action one call of one tool), line numbers as of that day too; `U` the update button build of 2026-12-22 (Update Hop in the Mac app), line numbers as of that day; `FS` the folder step build of 2026-12-23 (step 2 of the Hop app's first run), line numbers as of that day; `CF` the custom resource fixes of 2026-12-27 (what one Allow is worth, a change that calls something else, the limits), line numbers as of that day.
+Each entry has an id that stays the same, the note and its line (line numbers as of 2026-12-15), the text as it is, the text proposed, and why. "Changes the code" marks an entry where your answer decides what the code does. Say yes or no to each. An id names its source: `A<note>-<open point>`; `G` and `P` alone for the contract; `-S` the server; `C` the client; `A` (after G or P) the app; `J` the join; `F` the fixes; `R` the reviews; `T` the ping-back build of 2026-12-20 (the asker told by itself, the time limits on the server, the take back), whose entries give line numbers as of 2026-12-20; `CR` the custom resources build of 2026-12-20 (Claude Code sets a custom resource up, the owner approves it anywhere, each action one call of one tool), line numbers as of that day too; `U` the update button build of 2026-12-22 (Update Hop in the Mac app), line numbers as of that day; `FS` the folder step build of 2026-12-23 (step 2 of the Hop app's first run), line numbers as of that day; `CF` the custom resource fixes of 2026-12-27 (what one Allow is worth, a change that calls something else, the limits), line numbers as of that day; `WA` the web agents build of 2026-12-28 ("Add a device or an agent"), line numbers as of that day.
 
 The build followed the proposed answer of most open points. Where it did not, or did less, the assumption says so and names the gap.
 
@@ -92,6 +92,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PHR1 to PHR5 | Proposed lines from the build that put Requests into Home | see each |
 | PIN1, PIN2 | Proposed lines from the integrations build | see each |
 | PCF1, PCF2 | Proposed lines from the custom resource fixes | no |
+| WA1 to WA3 | Proposed lines from the web agents build | no |
 
 ## 1. Assumptions
 
@@ -274,6 +275,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: everyone who shares installs the client. An asker with an agent alone also works: an API key from the API (`POST /api/v1/keys`) and `claude mcp add`, as before.
 - Proposed: "In Version 1 everyone who shares installs the app. An agent alone can send requests with an API key."
 - Why: the server kept the API key path, and the end to end run uses it for every asker.
+- Since 2026-12-28: overtaken by WA1.
 
 **A05-4. Where the other person accepts a connection.** Changes the code.
 - Note: `05-onboarding.md` line 117, open point 4.
@@ -751,6 +753,7 @@ Line numbers as of 2026-12-27.
 - The build: step 1 says "On the other computer. Then run:" with `hop init --server <the server's address>` and Copy. Step 2: "Sign in as Maya. The same account. Nothing to copy, no code to type." There is no step 3 (decision 40).
 - Proposed: "1. **Install Hop there,** and run `hop init`." until there is an installer.
 - Why: Version 1 has no installer and no download page.
+- Since 2026-12-28: overtaken by WA2. The page has the download again, with "Copy the link".
 
 **GA5. Activity holds the newest 200 of each side.**
 - Note: `hop-design.md` line 100, "9. Lists must scale."
@@ -776,6 +779,7 @@ Line numbers as of 2026-12-27.
 - The build: an account made with Google is told there "This account signs in with Google." It can still connect Claude Code with Hop.app.
 - Proposed: keep it so, or add "Continue with Google" to that page later.
 - Why: this build was for the app and Hop.app.
+- Since 2026-12-28: done another way. The page to press Allow on is a page of the app now (`/allow`), so a Google account can connect claude.ai or ChatGPT, and who is signed in already only clicks Allow.
 
 ### From the reviews, not fixed
 
@@ -1203,7 +1207,7 @@ Line numbers as of 2026-12-27. None of these is built. Each has the facts, the c
 
 **PA9. Lines of `hop-design.md` the notes overrule, to fold in when you next edit it.**
 - Note: `hop-design.md` line 168 (3.2 "Revoke, then "Revoked" with "Undo""), line 335 (5.6 "After Revoke the line dims and reads "Revoked" with "Undo"."), line 499 (6.5 "...with a green strip saying what hop will now do, and Undo."), lines 614 and 616 (8 "Revoke is reversible for a moment." and "...and offers "Undo"."). The build has no Undo. Proposed: drop the Undo from each.
-- Note: `hop-design.md` line 544 (6.7 "Add a device: three steps (install hop there, sign in with the same account, say yes here).") and line 545 ("A device asking to join is a request: an amber row on top of the list with Allow and Deny, and a row in the menu bar notification."). Decision 40 overrules both. Proposed: "Add a device: two steps (install hop there, sign in with the same account). Signing in sets it up."
+- Note: `hop-design.md` line 544 (6.7 "Add a device: three steps (install hop there, sign in with the same account, say yes here).") and line 545 ("A device asking to join is a request: an amber row on top of the list with Allow and Deny, and a row in the menu bar notification."). Decision 40 overrules both. Proposed: "Add a device: two steps (install hop there, sign in with the same account). Signing in sets it up." Since 2026-12-28 the first of the two reads as the new page does; the second is as it was.
 - Note: `hop-design.md` line 484 (6.4 "Under a rule the unlimited case reads "forever"."). The build shows "forever" under a rule and keeps "with no end" inside the fixed sentence. No change proposed, only noted.
 
 **PA10. Edit on a saved rule replaces it, and the card says so first.**
@@ -1485,3 +1489,31 @@ Line numbers as of 2026-12-27.
 - Note: lines 923 and 924 (section 11, "Custom takes an app connected at claude.ai, or an MCP server at an https address that needs no sign in."). Proposed: "Custom takes an app connected at claude.ai, or an MCP server that needs no sign in, at an https address or on this Mac."
 - Note: line 850 (section 9, "**Waiting, 6:**") and lines 457 to 459 (6.1, "6 requests wait on you." and "From your agents 2"). The app's sample world has 7: Claude Code also asks to add a second Calendar, from the Home server. Proposed: 7 and 3, with that request in the list.
 - Why: the owner approves on Home too, so the card there has to say what Approve does (`02-resources.md` line 227).
+
+### From the web agents build (2026-12-28)
+
+You approved the screens ("lgtm"). An agent can be connected straight to the server, with no device: a "web agent". It only asks. "Add a device" is "Add a device or an agent". `hop-design.md` 6.7 says so already; these lines of the notes do not yet.
+
+**WA1. A person who only sends requests does not need the app.**
+- Note: `05-onboarding.md` line 116 (open point 3), and line 91.
+- As it is, line 116: "3. **Does a person who only sends requests need the app?** In your drawing the asker is only an agent that talks to the server over MCP. But the app is what connects an agent, and where a connection is accepted. Proposed: in Version 1 everyone installs the app. A way to take part with an agent alone comes later."
+- Proposed, line 116: "3. **Does a person who only sends requests need the app?** No. They make an account on the website, and connect their agent as a web agent: they copy one prompt from Devices, give it to the agent, and click Allow on Hop's page. A web agent sends requests as them and serves nothing. A connection is accepted on the website. Whoever shares something installs the app."
+- As it is, line 91: "Whether they need the app is open point 3."
+- Proposed, line 91: "They do not need the app. Their agent is connected as a web agent (open point 3)."
+- Why: the build does this. A05-3 is overtaken: no API key is needed for it.
+
+**WA2. Adding a device or an agent.**
+- Note: `05-onboarding.md` lines 59 to 69, "Adding another device".
+- As it is, lines 59 to 64: "## Adding another device", "The Devices room has "Add a device. Install hop and sign in."", "1. **Install Hop there.** On the other computer." and "2. **Sign in.** The same account. "Nothing to copy, no code to type.""
+- Proposed, lines 59 to 64: "## Adding a device or an agent", "The Devices room has "Add a device or an agent. A device with Hop, or a web agent that only asks."", "**A device:**", "1. **Get Hop on it.** On a Mac, from the download page, whose link can be copied, or with one line in Terminal. Windows and phones come later." and "2. **Sign in.** The same account. "Nothing to copy, no code to type.""
+- Lines 66 to 68 stay as they are.
+- As it is, line 69: "- The canvas still has a third step, "Say yes here", and a question in the Devices room and in the notification for a device that wants to join. Those no longer apply (`00-overview.md`, decision 40)."
+- Proposed, line 69: "- The canvas still has a question in the Devices room and in the notification for a device that wants to join. It no longer applies (`00-overview.md`, decision 40)."
+- Proposed, after line 69: "**A web agent,** such as Claude on the web or ChatGPT, is connected straight to the server, with no device. The owner copies one prompt and gives it to the agent. What the agent has to do is written at the server's `/connect.txt`. Hop's page then asks "Let Claude ask as you?", and the owner clicks Allow. It can see what the owner's connections offer and send them requests. It cannot allow, deny or change anything, and it holds no resource. Devices lists it under "Web agents", with Disconnect, which ends it at once."
+- Why: the page as approved. GA4 is overtaken: there is a download page now.
+
+**WA3. Which agents Version 1 has.**
+- Note: `00-overview.md` line 31.
+- As it is: "| The Mac app, with Claude Code as the agent | Other systems. The other agents. A phone, first as a place to allow and deny |"
+- Proposed: "| The Mac app, with Claude Code as the agent that asks and answers. Any agent that takes an MCP server, as a web agent that only asks | Other systems. The other agents on a device. A phone, first as a place to allow and deny |"
+- Why: a web agent is in Version 1, and only asks. Which agents answer does not change.
