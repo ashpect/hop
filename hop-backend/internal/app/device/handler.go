@@ -48,7 +48,8 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 }
 
 // Approve handles POST /api/v1/device/approve (JWT-gated): bind the caller's
-// account to a pending code.
+// account to a pending code. A web session only: the poll then gives one, and
+// a device's credential, which a program holds, must not make itself one.
 func (h *Handler) Approve(w http.ResponseWriter, r *http.Request) {
 	h.decide(w, r, "approved")
 }
@@ -63,6 +64,10 @@ func (h *Handler) decide(w http.ResponseWriter, r *http.Request, status string) 
 	id, ok := auth.IdentityFromContext(r.Context())
 	if !ok || id.UserID == "" {
 		http.Error(w, "internal error: unauthenticated request reached a protected handler", http.StatusInternalServerError)
+		return
+	}
+	if id.DeviceID != "" && status == "approved" {
+		http.Error(w, "sign in with a web session to approve a device", http.StatusForbidden)
 		return
 	}
 	var req decideRequest

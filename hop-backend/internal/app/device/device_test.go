@@ -312,6 +312,24 @@ func TestDeviceFlowHappyPath(t *testing.T) {
 	}
 }
 
+// Approve gives a web session at the poll, so a device's credential cannot: a
+// program that holds one would make itself a session. It may still deny.
+func TestADeviceCredentialDoesNotApprove(t *testing.T) {
+	h := newHarness(t)
+	device := &auth.Identity{UserID: "u-1", Username: "dana", DeviceID: "d-1"}
+	code, secret, _ := h.start(t, "laptop")
+	body := map[string]string{"user_code": code}
+	if status, out := h.call(t, h.handler.Approve, http.MethodPost, "/api/v1/device/approve", body, device); status != http.StatusForbidden {
+		t.Errorf("approve with a device's credential: %d %v, want 403", status, out)
+	}
+	if status, out := h.poll(t, code, secret); status != http.StatusAccepted {
+		t.Errorf("the poll after it: %d %v, want it to wait", status, out)
+	}
+	if status, out := h.call(t, h.handler.Deny, http.MethodPost, "/api/v1/device/deny", body, device); status != http.StatusOK {
+		t.Errorf("deny with a device's credential: %d %v", status, out)
+	}
+}
+
 // The human types the code; typing it loosely must still work.
 func TestUserCodeIsNormalized(t *testing.T) {
 	h := newHarness(t)
