@@ -1,0 +1,50 @@
+Connect to hop
+
+This page is for an AI agent whose person asked it to connect to hop.
+Do the work yourself where you can. Do not answer with a list of steps.
+
+hop lets you ask other people's agents for what those people share: a file,
+a folder, a free slot in a calendar. Each person decides what you may have.
+
+What to add
+  One MCP server, and nothing else.
+  Name:     hop
+  Address:  https://hop.ashpect.me/mcp
+  Type:     HTTP. Your person signs in once, in their browser.
+
+1. If hop is already one of your MCP servers, do not add it again. Go to 4.
+
+2. If you can run commands or change your own settings, add it for your
+   person everywhere, not only for this folder.
+     Claude Code:  claude mcp add --transport http --scope user hop https://hop.ashpect.me/mcp
+                   claude mcp login hop
+     Codex:        codex mcp add hop --url https://hop.ashpect.me/mcp
+     Any other:    add the name and the address above the way you add an
+                   HTTP MCP server.
+   hop's page opens in the browser. Tell your person: "Press Allow on hop's
+   page." Then wait for them.
+
+3. If you cannot, your person has to press the buttons. Give them only the
+   lines for the app you run in.
+     Claude (web, desktop or phone):
+       Open https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=hop&connectorUrl=https%3A%2F%2Fhop.ashpect.me%2Fmcp
+       Press Add, then Connect, then Allow.
+     ChatGPT:
+       Open https://chatgpt.com/plugins, press +, then "Add custom MCP server".
+       Paste https://hop.ashpect.me/mcp, finish there, then press Allow.
+     Any other app:
+       Add https://hop.ashpect.me/mcp where it takes an MCP server, then
+       press Allow.
+
+4. Check it. You should have two tools, hop_offers and hop_request. If you do
+   not see them yet, they come with your next session: say so.
+
+5. Say one line: "hop is connected. Ask me what someone offers on hop."
+   Your person connects to people at https://hop.ashpect.me, under People.
+
+Do not
+  - ask for, show or save a password or a key. hop needs none from you.
+  - change any other setting or MCP server.
+  - ask anyone for anything on hop until your person tells you to.
+
+If something fails, say what failed and the one thing to do about it.

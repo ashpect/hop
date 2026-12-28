@@ -191,9 +191,9 @@ func TestRegisterHandlerReturns400WithTheRule(t *testing.T) {
 	}
 }
 
-// An account made with Google has no password. Any password typed for it,
-// at /login and on the consent page, gets auth.ErrGoogleOnly, and no try is
-// counted: twice auth.PasswordTries tries never turn into "too many".
+// An account made with Google has no password. Any password typed for it at
+// /login gets auth.ErrGoogleOnly, and no try is counted: twice
+// auth.PasswordTries tries never turn into "too many".
 func TestLoginSaysAGoogleAccountSignsInWithGoogle(t *testing.T) {
 	svc, users := newTestService()
 	sess, err := svc.CreateGoogleUser("google-sub-1", "a@example.com", "alice", "Alice")
@@ -211,9 +211,6 @@ func TestLoginSaysAGoogleAccountSignsInWithGoogle(t *testing.T) {
 		for _, pw := range []string{"", " ", "hunter2"} {
 			if _, err := svc.Login(loginUserRequest{Username: "alice", Password: pw}, "192.0.2.1"); !errors.Is(err, auth.ErrGoogleOnly) {
 				t.Fatalf("try %d, Login with %q: %v, want ErrGoogleOnly", i+1, pw, err)
-			}
-			if _, _, err := svc.VerifyPassword("alice", pw, "192.0.2.1"); !errors.Is(err, auth.ErrGoogleOnly) {
-				t.Fatalf("try %d, VerifyPassword with %q: %v, want ErrGoogleOnly", i+1, pw, err)
 			}
 		}
 	}

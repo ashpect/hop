@@ -12,11 +12,12 @@ import (
 // serverPath reports whether p is under one of the server's own routes, the
 // list of the front door of deploy/prod (its Caddyfile): an unknown path there
 // stays the server's 404, never the app's page. /connect/ is the removed
-// guide route, which answers 404 (docs/internals.md, 3.13).
+// guide route, which answers 404 (docs/internals.md, 3.13), and /connect.txt
+// what an agent reads to connect.
 func serverPath(p string) bool {
 	first, _, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
 	switch first {
-	case "api", "mcp", "oauth", ".well-known", "health", "connect":
+	case "api", "mcp", "oauth", ".well-known", "health", "connect", "connect.txt":
 		return true
 	}
 	return false

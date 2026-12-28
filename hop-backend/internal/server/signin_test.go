@@ -19,38 +19,23 @@ import (
 // Sign-in, OAuth and the length of a caller's text, over HTTP on the whole
 // server and the test database, like the gate tests. Gated on TEST_DSN.
 
-// words is s with every run of white space made one space, to read a page.
-func words(s string) string { return strings.Join(strings.Fields(s), " ") }
-
 // After auth.PasswordTries wrong passwords for one account from one address,
-// /login answers 429 with the one sentence and the OAuth consent page refuses
-// the same way, the right password too. The two share one count. security-1:
-// the count is per address too. Behind the front door the address is the last
-// one in X-Forwarded-For, so from another the right password still gets in,
-// and the shut address stays shut.
-func TestTooManyWrongPasswordsAreRefusedAtLoginAndConsent(t *testing.T) {
+// /login answers 429 with the one sentence, the right password too.
+// security-1: the count is per address too. Behind the front door the address
+// is the last one in X-Forwarded-For, so from another the right password still
+// gets in, and the shut address stays shut.
+func TestTooManyWrongPasswordsAreRefusedAtLogin(t *testing.T) {
 	e := newServerEnv(t, func(c *config.Config) { c.TrustForwardedFor = true }) // behind the front door
 	a := e.register()
-	clientID := e.client(gateRedirect)
-	verifier := uuid.NewString() + uuid.NewString()
-
 	for i := 0; i < auth.PasswordTries; i++ {
-		if i%2 == 0 {
-			if r := e.post("/api/v1/login", map[string]string{"username": a.username, "password": "a wrong guess"}); r.status != http.StatusUnauthorized {
-				t.Fatalf("wrong password %d at login: %d %q", i+1, r.status, r.text)
-			}
-		} else if r := e.consent(clientID, gateRedirect, a.username, "a wrong guess", verifier); r.status != http.StatusUnauthorized {
-			t.Fatalf("wrong password %d at consent: %d", i+1, r.status)
+		if r := e.post("/api/v1/login", map[string]string{"username": a.username, "password": "a wrong guess"}); r.status != http.StatusUnauthorized {
+			t.Fatalf("wrong password %d at login: %d %q", i+1, r.status, r.text)
 		}
 	}
 
-	// The messages print no body or Location: a success would carry a token or a code.
+	// The messages print no body: a success would carry a token.
 	if r := e.post("/api/v1/login", map[string]string{"username": a.username, "password": gatePassword}); r.status != http.StatusTooManyRequests || r.text != auth.TooManyPasswords {
 		t.Errorf("login with the right password: status %d, want 429 %q", r.status, auth.TooManyPasswords)
-	}
-	r := e.consent(clientID, gateRedirect, a.username, gatePassword, verifier)
-	if r.status != http.StatusTooManyRequests || !strings.Contains(r.text, auth.TooManyPasswords) || r.header.Get("Location") != "" {
-		t.Errorf("consent with the right password: status %d, redirected %v; want 429 and the sentence on the page", r.status, r.header.Get("Location") != "")
 	}
 
 	// The test's requests come from this computer, as the front door's do.
@@ -58,9 +43,6 @@ func TestTooManyWrongPasswordsAreRefusedAtLoginAndConsent(t *testing.T) {
 	elsewhere := []string{"X-Forwarded-For", "127.0.0.1, 203.0.113.7"}
 	if r := e.post("/api/v1/login", map[string]string{"username": a.username, "password": gatePassword}, elsewhere...); r.status != http.StatusOK {
 		t.Errorf("login with the right password from another address: status %d", r.status)
-	}
-	if r := e.consent(clientID, gateRedirect, a.username, gatePassword, verifier, elsewhere...); r.status != http.StatusFound || r.header.Get("Location") == "" {
-		t.Errorf("consent with the right password from another address: status %d", r.status)
 	}
 	if r := e.post("/api/v1/login", map[string]string{"username": a.username, "password": gatePassword}); r.status != http.StatusTooManyRequests {
 		t.Errorf("login from the shut address after the other got in: status %d, want 429", r.status)
@@ -89,8 +71,7 @@ func TestNoFrontDoor_ACallerCannotPickTheAddressItsPasswordsCountAgainst(t *test
 
 // Registration takes a redirect to this computer, over http or https, or one
 // over https to a host of OAUTH_REDIRECT_HOSTS. Anything else is refused, so a
-// stranger's client named "Claude" cannot receive someone's code. The consent
-// page says where Approve sends the person, and how long the access lasts.
+// stranger's client named "Claude" cannot receive someone's code.
 func TestOAuthSendsSignInsOnlyToKnownPlaces(t *testing.T) {
 	e := newGateEnv(t, false)
 	register := func(name string, uris ...string) reply {
@@ -127,46 +108,21 @@ func TestOAuthSendsSignInsOnlyToKnownPlaces(t *testing.T) {
 		}
 	}
 
-	authorizePage := func(clientID, redirect string) reply {
-		return e.send(http.MethodGet, "/oauth/authorize?"+url.Values{
-			"response_type": {"code"}, "code_challenge_method": {"S256"}, "code_challenge": {"abc"},
-			"client_id": {clientID}, "redirect_uri": {redirect},
-		}.Encode(), nil)
-	}
-
-	// The page says where the sign-in goes, and how long the access lasts.
-	for redirect, where := range map[string]string{
-		"https://claude.ai/api/mcp/auth_callback": "claude.ai",
-		gateRedirect: "an app on this computer",
-	} {
-		page := authorizePage(e.client(redirect), redirect)
-		for _, want := range []string{
-			"After you approve, hop sends you back to " + where + ".",
-			"If you approve, this app can act as you on hop for as long as it renews its access at least once every 30 days. " +
-				"Hop has no way to take the access back, so approve only an app you trust.",
-		} {
-			if page.status != http.StatusOK || !strings.Contains(words(page.text), want) {
-				t.Errorf("consent page for %s: %d, no %q", redirect, page.status, want)
-			}
-		}
-		noFrame(t, "the consent page", page)
-	}
-
-	// A client stored before the check is refused at the consent page too.
+	// A client stored before the check is refused at the sign in too, on a page
+	// of the server's own: nothing goes back to such an address.
 	old := uuid.NewString()
 	if _, err := e.conn.Exec(`INSERT INTO oauth_clients (client_id, redirect_uris, client_name) VALUES (?, '["https://evil.example/cb"]', 'Claude')`, old); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { e.conn.Exec(`DELETE FROM oauth_clients WHERE client_id = ?`, old) })
-	page := authorizePage(old, "https://evil.example/cb")
+	page := e.signIn(old, "https://evil.example/cb", "v")
 	if page.status != http.StatusBadRequest || page.header.Get("Location") != "" {
 		t.Errorf("an old client with a stranger's redirect: %d, Location %q; want the 400 page", page.status, page.header.Get("Location"))
 	}
-	noFrame(t, "the consent page's error", page)
+	noFrame(t, "the sign in's error page", page)
 }
 
-// noFrame checks a page that takes a password never opens inside another
-// site's frame: a server of your own has no front door that says so for it.
+// noFrame checks a page never opens inside another site's frame: a server of your own has no front door that says so for it.
 func noFrame(t *testing.T, what string, r reply) {
 	t.Helper()
 	if r.header.Get("X-Frame-Options") != "DENY" || r.header.Get("Content-Security-Policy") != "frame-ancestors 'none'" {
@@ -195,9 +151,9 @@ func TestTextLongerThanItsColumnIsRefusedPlainly(t *testing.T) {
 		t.Errorf("a client name of 256 characters: %d %q", r.status, r.text)
 	}
 
-	// A sign-in's code keeps its redirect, PKCE challenge, scope and resource.
-	// Longer ones are refused before the password is asked, not by the database
-	// after it, and ones that just fit still get a code.
+	// A sign-in's request keeps its redirect, PKCE challenge, scope, resource and
+	// state. Longer ones are refused before the person is asked, not by the
+	// database, and ones that just fit still get a code.
 	redirect := gateRedirect + "/" + long(2048-len(gateRedirect)-1) // 2048 characters
 	if r := e.post("/oauth/register", map[string]any{"redirect_uris": []string{redirect + "x"}}); r.status != http.StatusBadRequest ||
 		r.body["error"] != "invalid_redirect_uri" || r.body["error_description"] != "each redirect_uri must be at most 2048 characters" {
@@ -219,21 +175,19 @@ func TestTextLongerThanItsColumnIsRefusedPlainly(t *testing.T) {
 	}
 	clientID := e.client(redirect)
 	approve := func(field string, n int) url.Values {
-		form := url.Values{
-			"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {redirect},
-			"code_challenge": {"abc"}, "code_challenge_method": {"S256"},
-			"action": {"approve"}, "username": {a.username}, "password": {gatePassword},
+		r := e.signIn(clientID, redirect, "v", field, long(n))
+		to := r.header.Get("Location")
+		if strings.HasPrefix(to, gateBase+"/allow") {
+			to = e.post("/api/v1/oauth/allow", map[string]string{"id": r.requestID()}, session...).str("redirect")
 		}
-		form.Set(field, long(n))
-		r := e.post("/oauth/authorize", form)
-		to, _ := url.Parse(r.header.Get("Location"))
-		if r.status != http.StatusFound {
-			t.Errorf("approve with a %s of %d characters: status %d, want a redirect", field, n, r.status)
+		back, _ := url.Parse(to)
+		if r.status != http.StatusFound || !strings.HasPrefix(to, gateRedirect) {
+			t.Errorf("a %s of %d characters: status %d, want a way back to the client", field, n, r.status)
 		}
-		return to.Query()
+		return back.Query()
 	}
-	for field, max := range map[string]int{"code_challenge": 255, "scope": 255, "resource": 2048} {
-		if got := approve(field, max); got.Get("code") == "" {
+	for field, max := range map[string]int{"code_challenge": 255, "scope": 255, "resource": 2048, "state": 16000} {
+		if got := approve(field, max); got.Get("code") == "" || (field == "state" && got.Get("state") != long(max)) {
 			t.Errorf("a %s of %d characters: no code, error %q", field, max, got.Get("error_description"))
 		}
 		want := fmt.Sprintf("%s must be at most %d characters", field, max)
@@ -256,7 +210,7 @@ func TestTextLongerThanItsColumnIsRefusedPlainly(t *testing.T) {
 }
 
 // With the database gone, sign-up, login, /me, the dashboard's lists, client
-// registration and the consent page answer 500 with no database text, and
+// registration and an agent's sign in answer 500 with no database text, and
 // none of them says the account or the client is missing. /me and the lists
 // say so only for an account that does not exist.
 func TestNoDatabaseTextLeavesTheServer(t *testing.T) {
@@ -285,7 +239,7 @@ func TestNoDatabaseTextLeavesTheServer(t *testing.T) {
 	page := e.send(http.MethodGet, "/oauth/authorize?"+url.Values{"client_id": {uuid.NewString()}, "redirect_uri": {gateRedirect}}.Encode(), nil)
 	if text := html.UnescapeString(page.text); page.status != http.StatusInternalServerError ||
 		!strings.Contains(text, "Something went wrong on hop's side. Try again.") || strings.Contains(text, "unknown client_id") {
-		t.Errorf("the consent page with the database gone: %d, want 500 and the sentence for hop's fault", page.status)
+		t.Errorf("an agent's sign in with the database gone: %d, want 500 and the sentence for hop's fault", page.status)
 	}
 	for _, c := range []struct {
 		path string

@@ -214,6 +214,7 @@ func (s *Server) modern(w http.ResponseWriter, r *http.Request) {
 			ok(toolResult("hop error: "+why, wire.RequestOutcome{Said: why}, true))
 			return
 		}
+		s.asked(who)
 		if !c.tasks() {
 			reply := s.deps.Requests.Ask(r.Context(), who, in)
 			ok(toolResult(reply.Text, reply.Outcome, reply.Bad))

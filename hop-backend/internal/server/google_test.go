@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -693,10 +692,9 @@ func TestGoogleSignUpPicksAUsernameAndHasNoPassword(t *testing.T) {
 	for _, pw := range []string{"", "a guess", gatePassword} {
 		refused(t, "login with "+pw, e.post("/api/v1/login", map[string]string{"username": suggestion, "password": pw}), http.StatusForbidden, auth.GoogleOnly)
 	}
-	clientID := e.client(gateRedirect)
-	c := e.consent(clientID, gateRedirect, suggestion, "a guess", uuid.NewString()+uuid.NewString())
-	if c.status != http.StatusForbidden || !strings.Contains(html.UnescapeString(c.text), auth.GoogleOnly) || c.header.Get("Location") != "" {
-		t.Errorf("the consent page: %d, sentence shown %v", c.status, strings.Contains(html.UnescapeString(c.text), auth.GoogleOnly))
+	// It has no password, and lets an agent ask as it all the same.
+	if _, access, _ := e.authorize(account{jwt: token}); e.caller("Authorization", "Bearer "+access) != r.body["id"] {
+		t.Errorf("an agent the Google account allowed does not ask as it")
 	}
 
 	code := e.post("/api/v1/device/start", map[string]string{"hostname": "gs-mac"}).str("user_code")

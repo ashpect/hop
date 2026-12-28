@@ -48,12 +48,12 @@ type Config struct {
 	// off". main.go logs at boot whether rules are on, at any LOG_LEVEL.
 	RulesEnabled bool
 	// PublicBaseURL (PUBLIC_BASE_URL) is how the outside world reaches THIS
-	// server: the OAuth issuer and endpoints, and the asker's download links
-	// (/api/v1/results/{token}). Defaults to http://127.0.0.1:<port>.
+	// server: the OAuth issuer and endpoints, the address in /connect.txt, and
+	// the asker's download links (/api/v1/results/{token}). Defaults to http://127.0.0.1:<port>.
 	PublicBaseURL string
 	// AppBaseURL (APP_BASE_URL) is where the app runs, for the device
-	// sign-in's verify_url (<APP_BASE_URL>/device?code=...). Defaults to
-	// PublicBaseURL.
+	// sign-in's verify_url (<APP_BASE_URL>/device?code=...) and an agent's
+	// sign-in (<APP_BASE_URL>/allow?request=...). Defaults to PublicBaseURL.
 	AppBaseURL string
 	// AppDir (APP_DIR) is the built app (hop-frontend/dist), served on every
 	// path that is not the server's own. Unset: the folder app next to the
@@ -207,7 +207,7 @@ func LoadConfig() (*Config, error) {
 		publicBaseURL = "http://127.0.0.1:" + portStr
 	}
 
-	// APP_BASE_URL: where the app runs, for the device sign-in's verify_url.
+	// APP_BASE_URL: where the app runs (see Config field).
 	appBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("APP_BASE_URL")), "/")
 	if appBaseURL == "" {
 		appBaseURL = publicBaseURL

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,7 +157,8 @@ func TestHopInitOpensTheDevicePageOnTheServer(t *testing.T) {
 }
 
 // serverPath knows every path routes.go registers, so an unknown path under
-// one stays a 404 and never becomes the app's page. No database.
+// one stays a 404 and never becomes the app's page, and so does the front door
+// of deploy/prod, which serves the app itself. No database.
 func TestServerPathKnowsEveryRoute(t *testing.T) {
 	src, err := os.ReadFile("routes.go")
 	if err != nil {
@@ -166,9 +168,27 @@ func TestServerPathKnowsEveryRoute(t *testing.T) {
 	if len(routes) < 40 {
 		t.Fatalf("found %d routes in routes.go: the pattern no longer reads it", len(routes))
 	}
+	caddy, err := os.ReadFile("../../../deploy/prod/Caddyfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := regexp.MustCompile(`@server path (.*)`).FindStringSubmatch(string(caddy))
+	if front == nil {
+		t.Fatal("no @server path in the Caddyfile")
+	}
 	for _, m := range routes {
-		if p := m[1]; p != "/" && !serverPath(p) {
+		p := m[1]
+		if p == "/" {
+			continue
+		}
+		if !serverPath(p) {
 			t.Errorf("routes.go registers %s, which serverPath does not know", p)
+		}
+		if !slices.ContainsFunc(strings.Fields(front[1]), func(own string) bool {
+			under, all := strings.CutSuffix(own, "*")
+			return p == own || all && strings.HasPrefix(p, under)
+		}) {
+			t.Errorf("routes.go registers %s, which the Caddyfile gives to the app", p)
 		}
 	}
 	for _, p := range []string{"/", "/device", "/people/dev", "/assets/index-B2x9Qk.js", "/favicon.svg", "/healthz", "/mcpx", "/apis"} {

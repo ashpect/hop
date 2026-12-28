@@ -15,10 +15,12 @@ import (
 
 // Lifetimes. Access tokens are short (a browser re-auth or a refresh renews
 // them); auth codes are very short and single-use; refresh tokens are long but
-// rotate on every use.
+// rotate on every use. A request waits on the Allow page while its person signs
+// in there.
 const (
 	accessTTL  = time.Hour
 	codeTTL    = 2 * time.Minute
+	requestTTL = 10 * time.Minute
 	refreshTTL = 30 * 24 * time.Hour
 )
 
@@ -56,7 +58,8 @@ func mintAccessToken(signingKey, issuer, resource, userID, clientID, scope strin
 
 // Verifier is the RESOURCE-SERVER side used by the /mcp auth path: it
 // validates an access token's signature (HS256 pinned), audience, and expiry
-// (a token with none is refused), and returns the subject (hop user id).
+// (a token with none is refused), and returns the subject (hop user id) and
+// the client it was issued to.
 // Constructed in the composition root.
 type Verifier struct {
 	signingKey string
@@ -68,8 +71,9 @@ func NewVerifier(signingKey, resource string) *Verifier {
 	return &Verifier{signingKey: signingKey, resource: resource}
 }
 
-// Verify returns the hop user id for a valid access token, else an error.
-func (v *Verifier) Verify(token string) (userID string, err error) {
+// Verify returns the hop user id and the client id of a valid access token,
+// else an error.
+func (v *Verifier) Verify(token string) (userID, clientID string, err error) {
 	var claims accessClaims
 	_, err = jwt.ParseWithClaims(token, &claims, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -78,12 +82,12 @@ func (v *Verifier) Verify(token string) (userID string, err error) {
 		return []byte(v.signingKey), nil
 	}, jwt.WithAudience(v.resource), jwt.WithExpirationRequired())
 	if err != nil {
-		return "", fmt.Errorf("oauth.Verify: %w", err)
+		return "", "", fmt.Errorf("oauth.Verify: %w", err)
 	}
 	if claims.Subject == "" {
-		return "", errors.New("oauth.Verify: token missing subject")
+		return "", "", errors.New("oauth.Verify: token missing subject")
 	}
-	return claims.Subject, nil
+	return claims.Subject, claims.ClientID, nil
 }
 
 // --- opaque tokens (auth codes, refresh tokens) -----------------------------

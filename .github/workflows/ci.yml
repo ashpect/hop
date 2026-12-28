@@ -76,22 +76,27 @@ jobs:
           fi
 
           # Every MySQL-backed test of the Version 1 decisions and examples
-          # (docs/internals.md, part 9) and of Google sign in, read from the
-          # source so the list cannot drift, and the other MySQL-backed tests
-          # named below. This catches an empty or ignored TEST_DSN even if go
+          # (docs/internals.md, part 9), of Google sign in and of web agents,
+          # read from the source so the list cannot drift, and the other
+          # MySQL-backed tests named below. This catches an empty or ignored TEST_DSN even if go
           # test exits 0.
-          required=($(grep -ho '^func Test\(D[0-9]\|Ex[0-9]\|Google\)[0-9A-Za-z_]*' internal/server/*_test.go | sed 's/^func //'))
+          required=($(grep -ho '^func Test\(D[0-9]\|Ex[0-9]\|Google\|WebAgents\)[0-9A-Za-z_]*' internal/server/*_test.go | sed 's/^func //'))
           required+=(
             TestAccountsWithNoEmailFitTheUniqueKey
             TestConcurrentInitDBSerializesSchemaMigrations
             TestConnectionRequestAcceptAndDecline
             TestDenyFrom
             TestDeviceInfoNeedsASignedInAccount
+            TestDisconnectAtOnceWithARefreshAndACode
             TestGoogleSubAndEmailLookups
+            TestInitDBKeepsConnectedAgents
             TestMCPGateAnswers401ForACredentialThatIsNoGood
             TestMCPGateAnswers500WhenItCannotCheck
             TestMCPGateTakesTheDevHeaderWhenSwitchedOn
             TestNoDatabaseTextLeavesTheServer
+            TestOAuthCodeOfAnotherCallerOpensNothing
+            TestOAuthRefreshNeedsAnOpenAgent
+            TestOAuthRequestIsAnsweredOnce
             TestOAuthSendsSignInsOnlyToKnownPlaces
             TestRemoveConnectionAndARuleRevokeAtOnceBothSucceed
             TestRemoveConnectionAndAnAllowAtOnceBothSucceed
@@ -111,7 +116,7 @@ jobs:
             TestRuleListDetailAndRevoke
             TestServerCutsABodyOverTheCap
             TestTextLongerThanItsColumnIsRefusedPlainly
-            TestTooManyWrongPasswordsAreRefusedAtLoginAndConsent
+            TestTooManyWrongPasswordsAreRefusedAtLogin
           )
           if [ "${#required[@]}" -lt 80 ]; then
             echo "::error::the list of required tests is too short: ${#required[@]}"

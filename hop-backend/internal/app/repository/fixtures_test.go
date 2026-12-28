@@ -82,6 +82,9 @@ func deleteUser(conn *sql.DB, id string) {
 		`DELETE FROM resources WHERE owner_id = ? OR owner_id = ?;`,
 		`DELETE FROM proposals WHERE owner_id = ? OR owner_id = ?;`,
 		`DELETE FROM devices WHERE owner_id = ? OR owner_id = ?;`,
+		`DELETE FROM web_agents WHERE user_id = ? OR user_id = ?;`,
+		`DELETE FROM oauth_refresh_tokens WHERE user_id = ? OR user_id = ?;`,
+		`DELETE FROM oauth_codes WHERE user_id = ? OR user_id = ?;`,
 	} {
 		conn.ExecContext(ctx, q, id, id)
 	}

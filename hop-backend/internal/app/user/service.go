@@ -44,8 +44,8 @@ type UserService struct {
 	jwtSecret string
 	jwtTTL    time.Duration
 	// passwordFails counts password tries per account and client address, and
-	// accountFails per account alone, for /login and the OAuth consent page
-	// alike; a right password clears both.
+	// accountFails per account alone, for /login and the link of a Google
+	// account alike; a right password clears both.
 	passwordFails *auth.Attempts
 	accountFails  *auth.Attempts
 }
@@ -316,8 +316,8 @@ func (s *UserService) Login(req loginUserRequest, addr string) (*loginUserRespon
 	return s.sessionFor(user)
 }
 
-// checkPassword is the one password check, behind /login and the OAuth
-// consent page. The username is trimmed, as sign-up trims it. It answers
+// checkPassword is the one password check, behind /login and the link of a
+// Google account. The username is trimmed, as sign-up trims it. It answers
 // auth.ErrUnknownUser only when no account has the username, and
 // auth.ErrGoogleOnly, counting nothing, for an account with no password; a
 // lookup that fails is wrapped, for a 500. Tries are counted before bcrypt runs, per
@@ -361,18 +361,6 @@ func (s *UserService) checkPassword(username, password, addr string) (*db.User, 
 // HasPassword reports whether the account has a password. Empty (or white
 // space) is an account made with Google, which signs in only with Google.
 func HasPassword(u *db.User) bool { return strings.TrimSpace(u.Password) != "" }
-
-// VerifyPassword checks a username/password pair from the client address addr
-// and returns the user's id + username on success. Backs the OAuth consent
-// step (oauth.Authenticator) — no token is minted here; the OAuth service
-// issues its own. Its errors are checkPassword's.
-func (s *UserService) VerifyPassword(username, password, addr string) (userID, uname string, err error) {
-	user, err := s.checkPassword(username, password, addr)
-	if err != nil {
-		return "", "", err
-	}
-	return user.ID, user.Username, nil
-}
 
 // GetUserByUsername retrieves a user by username
 func (s *UserService) GetUserByUsername(username string) (*getUserResponse, error) {

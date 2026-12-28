@@ -502,6 +502,27 @@ func InitDB(dsn string) (database *DB, err error) {
 		return nil, err
 	}
 
+	// oauth_requests --------
+	// An agent's sign in that waits for its person on the app's page /allow: the
+	// checked request of /oauth/authorize, under the SHA-256 of the id in the
+	// page's address. It lasts 10 minutes and is answered once (used_at). state
+	// is the agent's own text, kept byte for byte.
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS oauth_requests (
+			id_hash CHAR(64) PRIMARY KEY,
+			client_id CHAR(36) NOT NULL,
+			redirect_uri VARCHAR(2048) NOT NULL,
+			code_challenge VARCHAR(255) NOT NULL,
+			scope VARCHAR(255) NOT NULL DEFAULT '',
+			resource VARCHAR(2048) NOT NULL DEFAULT '',
+			state BLOB NOT NULL,
+			expires_at TIMESTAMP NOT NULL,
+			used_at TIMESTAMP NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY (client_id) REFERENCES oauth_clients(client_id)
+		)`); err != nil {
+		return nil, err
+	}
+
 	// oauth_refresh_tokens --------
 	// Long-lived refresh tokens (opaque, SHA-256-hashed). Rotated on use
 	// (revoked flag) so a stolen refresh token is single-use.
@@ -521,6 +542,35 @@ func InitDB(dsn string) (database *DB, err error) {
 		)`,
 	)
 	if err != nil {
+		return nil, err
+	}
+
+	// web_agents --------
+	// An agent connected straight to the server over OAuth, with no device: one
+	// row per person and OAuth client. The code exchange opens it, Disconnect
+	// ends it (ended_at), and /mcp takes the client's tokens only while it is
+	// open. A row is never deleted.
+	if err = create(conn, `CREATE TABLE IF NOT EXISTS web_agents (
+			id CHAR(36) PRIMARY KEY,
+			user_id CHAR(36) NOT NULL,
+			client_id CHAR(36) NOT NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			last_used_at TIMESTAMP NULL,
+			last_asked_at TIMESTAMP NULL,
+			ended_at TIMESTAMP NULL,
+			UNIQUE KEY uniq_web_agents (user_id, client_id),
+			FOREIGN KEY (user_id) REFERENCES users(id),
+			FOREIGN KEY (client_id) REFERENCES oauth_clients(client_id)
+		)`); err != nil {
+		return nil, err
+	}
+	// The agents connected before this table was there stay connected: each has a
+	// live refresh token, and its oldest one says since when. Only while the
+	// table is empty, which it is once: every token made since comes with a row.
+	if _, err = conn.ExecContext(context.Background(), `INSERT INTO web_agents (id, user_id, client_id, created_at)
+		SELECT UUID(), user_id, client_id, MIN(created_at) FROM oauth_refresh_tokens
+		WHERE NOT EXISTS (SELECT 1 FROM web_agents)
+		GROUP BY user_id, client_id HAVING SUM(revoked = 0 AND expires_at > NOW()) > 0`); err != nil {
 		return nil, err
 	}
 

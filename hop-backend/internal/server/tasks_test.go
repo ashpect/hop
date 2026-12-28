@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"math/rand/v2"
 	"net/http"
@@ -261,10 +262,30 @@ func TestModernDiscoverAndTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var oldTools any
-	json.Unmarshal([]byte(mustJSON(old.Tools)), &oldTools)
+	// The go-sdk path's own JSON: its client would drop a hint that is false.
+	req, _ := http.NewRequest(http.MethodPost, w.e.url+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	for k, v := range map[string]string{"Authorization": "Bearer " + w.p["dev"].key, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"} {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	stream, _ := io.ReadAll(resp.Body)
+	_, data, _ := strings.Cut(string(stream), "data: ")
+	var sdk struct{ Result struct{ Tools []any } }
+	if err := json.NewDecoder(strings.NewReader(data)).Decode(&sdk); err != nil {
+		t.Fatalf("tools/list on the go-sdk path: %v in %q", err, stream)
+	}
 	listed := w.result(w.modern("dev", "tools/list", nil))
-	check(t, "tools/list", listed["tools"], oldTools)
+	check(t, "tools/list", listed["tools"], sdk.Result.Tools)
+	hints := map[string]any{}
+	for _, tool := range sdk.Result.Tools {
+		hints[tool.(map[string]any)["name"].(string)] = tool.(map[string]any)["annotations"]
+	}
+	check(t, "the tools' annotations", hints, map[string]any{
+		"hop_offers": map[string]any{"readOnlyHint": true}, "hop_request": map[string]any{"readOnlyHint": false}})
 	check(t, "tools/list's resultType", listed["resultType"], "complete")
 	for _, tool := range old.Tools {
 		if tool.Name == "hop_request" && !strings.HasSuffix(tool.Description,

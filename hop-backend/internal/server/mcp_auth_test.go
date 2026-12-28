@@ -39,6 +39,7 @@ const (
 	whyNoCredential = "authentication required: connect with a hop API key or authorize via OAuth"
 	whyBadKey       = "invalid or revoked API key"
 	whyBadToken     = "invalid credential: present a hop API key (hop_...) or a valid OAuth access token"
+	whyDisconnected = "this agent is not connected: authorize via OAuth again"
 )
 
 // mcpInitialize is the first request of every MCP client.
@@ -202,46 +203,72 @@ func (e *gateEnv) client(redirect string) string {
 		"redirect_uris": []string{redirect}, "client_name": "Gate Test",
 	}).str("client_id")
 	e.t.Cleanup(func() {
-		for _, table := range []string{"oauth_refresh_tokens", "oauth_codes", "oauth_clients"} {
+		for _, table := range []string{"web_agents", "oauth_refresh_tokens", "oauth_codes", "oauth_requests", "oauth_clients"} {
 			e.conn.Exec(`DELETE FROM `+table+` WHERE client_id = ?`, clientID)
 		}
 	})
 	return clientID
 }
 
-// consent posts the consent page's form: Approve with the username and the
-// password, for the client and its redirect, with the headers. verifier is
-// the PKCE secret.
-func (e *gateEnv) consent(clientID, redirect, username, password, verifier string, headers ...string) reply {
+// signIn sends the browser to /oauth/authorize, as an MCP client does, with
+// verifier the PKCE secret and more parameters given as name, value pairs.
+func (e *gateEnv) signIn(clientID, redirect, verifier string, more ...string) reply {
 	e.t.Helper()
 	challenge := sha256.Sum256([]byte(verifier))
-	return e.post("/oauth/authorize", url.Values{
+	q := url.Values{
 		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {redirect},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challenge[:])},
 		"code_challenge_method": {"S256"},
-		"action":                {"approve"}, "username": {username}, "password": {password},
-	}, headers...)
+	}
+	for i := 0; i < len(more); i += 2 {
+		q.Set(more[i], more[i+1])
+	}
+	return e.send(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
 }
 
-// authorize walks the OAuth flow as an MCP client does: it registers a client,
-// approves on the consent page with the account's password, and swaps the code
-// for the tokens.
-func (e *gateEnv) authorize(a account) (clientID, access, refresh string) {
-	e.t.Helper()
-	const redirect = gateRedirect
-	clientID = e.client(redirect)
-	verifier := uuid.NewString() + uuid.NewString()
-	consent := e.consent(clientID, redirect, a.username, gatePassword, verifier)
-	to, _ := url.Parse(consent.header.Get("Location"))
-	code := to.Query().Get("code")
-	if consent.status != http.StatusFound || code == "" {
-		e.t.Fatalf("consent: status %d, redirect %q", consent.status, to)
+// requestID is the id in the address of the app's page /allow, where signIn's
+// answer sends the browser.
+func (r reply) requestID() string {
+	r.t.Helper()
+	id, ok := strings.CutPrefix(r.header.Get("Location"), gateBase+"/allow?request=")
+	if r.status != http.StatusFound || !ok || len(id) != 64 {
+		r.t.Fatalf("authorize: status %d, Location %q, %s", r.status, r.header.Get("Location"), r.text)
 	}
-	tokens := e.post("/oauth/token", url.Values{
+	return id
+}
+
+// swap posts an authorization code to the token endpoint.
+func (e *gateEnv) swap(clientID, redirect, verifier, code string) reply {
+	e.t.Helper()
+	return e.post("/oauth/token", url.Values{
 		"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code},
 		"redirect_uri": {redirect}, "code_verifier": {verifier},
 	})
-	return clientID, tokens.str("access_token"), tokens.str("refresh_token")
+}
+
+// codeIn is the code in the address that an answer sends the browser back to.
+func codeIn(redirect string) string {
+	u, _ := url.Parse(redirect)
+	return u.Query().Get("code")
+}
+
+// authorize walks the OAuth flow as an MCP client does: it registers a client,
+// the account allows it on the app's page, and it swaps the code for the tokens.
+func (e *gateEnv) authorize(a account) (clientID, access, refresh string) {
+	e.t.Helper()
+	clientID = e.client(gateRedirect)
+	access, refresh = e.connect(a, clientID)
+	return clientID, access, refresh
+}
+
+// connect is authorize for a client that is registered with gateRedirect.
+func (e *gateEnv) connect(a account, clientID string) (access, refresh string) {
+	e.t.Helper()
+	verifier := uuid.NewString() + uuid.NewString()
+	id := e.signIn(clientID, gateRedirect, verifier).requestID()
+	to := e.post("/api/v1/oauth/allow", map[string]string{"id": id}, "Authorization", "Bearer "+a.jwt).str("redirect")
+	tokens := e.swap(clientID, gateRedirect, verifier, codeIn(to))
+	return tokens.str("access_token"), tokens.str("refresh_token")
 }
 
 // accessToken signs an access token the way the server does, with the expiry
@@ -350,6 +377,8 @@ func TestMCPGateAnswers401ForACredentialThatIsNoGood(t *testing.T) {
 		{"a web session token", whyBadToken, session},
 		{"a token of an account that does not exist", "token subject not found", []string{"Authorization",
 			"Bearer " + accessToken(t, uuid.NewString(), clientID, time.Now().Add(time.Hour))}},
+		{"a token of an agent nobody allowed", whyDisconnected, []string{"Authorization",
+			"Bearer " + accessToken(t, a.id, e.client(gateRedirect), time.Now().Add(time.Hour))}},
 		{"the dev header with DEV_TRUST_HEADER off", whyNoCredential, []string{"X-Hop-Sender", a.username}},
 	} {
 		e.refused(tc.name, tc.why, tc.headers...)

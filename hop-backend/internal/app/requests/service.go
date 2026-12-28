@@ -63,10 +63,11 @@ var (
 	ErrTakenBack = errors.New(words.WasTakenBack)
 )
 
-// Caller is the asker's agent: its account and the label of the API key it
-// used ("" with OAuth or the dev header).
+// Caller is the asker's agent: its account, and the label of the API key it
+// used or the name of its web agent ("" with neither). WebAgent is that web
+// agent's id, "" for any other caller.
 type Caller struct {
-	ID, Username, Agent string
+	ID, Username, Agent, WebAgent string
 }
 
 // Reply is what the asker's agent is told: one text block, and the

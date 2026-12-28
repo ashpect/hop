@@ -123,9 +123,7 @@ func TestLoginSaysUserNotFoundOnlyForAMissingUser(t *testing.T) {
 
 // After auth.PasswordTries wrong passwords from one address, the account's
 // password sign-in from that address is refused, the right password too,
-// before bcrypt runs: /login answers 429 with the one sentence, and the
-// consent page's check refuses the same way. Login and the consent page share
-// the count. security-1: the count is per account and address, so a stranger
+// before bcrypt runs: /login answers 429 with the one sentence. security-1: the count is per account and address, so a stranger
 // who knows the username, and keeps trying, shuts out only their own address.
 // The owner gets in from another, and that does not open the stranger's.
 func TestTooManyWrongPasswordsAreRefused(t *testing.T) {
@@ -135,13 +133,8 @@ func TestTooManyWrongPasswordsAreRefused(t *testing.T) {
 	h := NewUserHandler(svc)
 
 	for i := 0; i < auth.PasswordTries; i++ {
-		var err error
-		if i%2 == 0 {
-			_, err = svc.Login(loginUserRequest{Username: "dana", Password: "wrong guess"}, stranger)
-		} else {
-			_, _, err = svc.VerifyPassword("DANA", "wrong guess", stranger) // the consent page, any case
-		}
-		if !errors.Is(err, auth.ErrWrongPassword) {
+		name := []string{"dana", "DANA"}[i%2] // one account, in any case
+		if _, err := svc.Login(loginUserRequest{Username: name, Password: "wrong guess"}, stranger); !errors.Is(err, auth.ErrWrongPassword) {
 			t.Fatalf("wrong password %d: %v", i+1, err)
 		}
 	}
@@ -156,14 +149,8 @@ func TestTooManyWrongPasswordsAreRefused(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests || strings.TrimSpace(rec.Body.String()) != auth.TooManyPasswords {
 		t.Errorf("the right password after %d wrong ones: status %d, want 429 %q", auth.PasswordTries, rec.Code, auth.TooManyPasswords)
 	}
-	if _, _, err := svc.VerifyPassword("dana", "dana's password", stranger); !errors.Is(err, auth.ErrTooManyPasswords) {
-		t.Errorf("the consent page's check: %v, want ErrTooManyPasswords", err)
-	}
 	if rec := loginFrom(h, owner, "dana", "dana's password"); rec.Code != http.StatusOK {
 		t.Errorf("the right password from another address: status %d", rec.Code)
-	}
-	if _, _, err := svc.VerifyPassword("dana", "dana's password", owner); err != nil {
-		t.Errorf("the consent page from another address: %v", err)
 	}
 	if rec := login(h, "dana", "dana's password"); rec.Code != http.StatusTooManyRequests {
 		t.Errorf("the stranger's address after the owner got in: status %d, want 429", rec.Code)
@@ -189,9 +176,6 @@ func TestWrongPasswordsFromManyAddressesShutTheAccount(t *testing.T) {
 	}
 	if _, err := svc.Login(loginUserRequest{Username: "dana", Password: "dana's password"}, owner); !errors.Is(err, auth.ErrTooManyPasswords) {
 		t.Errorf("the right password from a new address: %v, want ErrTooManyPasswords", err)
-	}
-	if _, _, err := svc.VerifyPassword("dana", "dana's password", owner); !errors.Is(err, auth.ErrTooManyPasswords) {
-		t.Errorf("the consent page from a new address: %v, want ErrTooManyPasswords", err)
 	}
 	if _, err := svc.Login(loginUserRequest{Username: "sam", Password: "sam's password"}, "203.0.113.0"); err != nil {
 		t.Errorf("another account: %v", err)

@@ -97,8 +97,9 @@ func (s *Server) registerRoutes() {
 	deviceCodeHandler := device.NewHandler(device.NewService(repository.NewDeviceCodeRepository(s.DB), userService, s.cfg.AppBaseURL))
 
 	// OAuth 2.1 for /mcp: hop is both the authorization server and the
-	// resource server.
-	oauthService := oauth.NewService(repository.NewOAuthRepository(s.DB), userService, s.cfg.PublicBaseURL, s.cfg.OAuthSigningKey, s.cfg.OAuthRedirectHosts)
+	// resource server. An agent that signs in with it is a web agent.
+	webAgentRepo := repository.NewWebAgentRepository(s.DB)
+	oauthService := oauth.NewService(repository.NewOAuthRepository(s.DB), webAgentRepo, s.cfg.PublicBaseURL, s.cfg.AppBaseURL, s.cfg.OAuthSigningKey, s.cfg.OAuthRedirectHosts)
 	oauthHandler := oauth.NewHandler(oauthService)
 	oauthVerifier := oauth.NewVerifier(s.cfg.OAuthSigningKey, oauthService.Resource())
 
@@ -111,6 +112,7 @@ func (s *Server) registerRoutes() {
 		Requests:       requestService,
 		DevTrustHeader: s.cfg.DevTrustHeader,
 		OAuth:          oauthVerifier,
+		WebAgents:      webAgentRepo,
 	})
 
 	mux := s.mux
@@ -186,6 +188,8 @@ func (s *Server) registerRoutes() {
 	mux.HandleFunc("/api/v1/rules/conversation/close", protected(post, rulesHandler.Close))
 	mux.HandleFunc("/api/v1/keys", protected([]string{http.MethodGet, http.MethodPost}, apiKeyHandler.Keys))
 	mux.HandleFunc("/api/v1/keys/revoke", protected(post, apiKeyHandler.Revoke))
+	mux.HandleFunc("/api/v1/web-agents", protected(get, oauthHandler.WebAgents))
+	mux.HandleFunc("/api/v1/web-agents/disconnect", protected(post, oauthHandler.Disconnect))
 	mux.HandleFunc("/api/v1/proposals/detail", protected(get, proposalHandler.Detail))
 	mux.HandleFunc("/api/v1/proposals/decide", protected(post, proposalHandler.Decide))
 
@@ -196,6 +200,12 @@ func (s *Server) registerRoutes() {
 	mux.HandleFunc("/api/v1/device/info", protected(get, deviceCodeHandler.Info))
 	mux.HandleFunc("/api/v1/device/approve", protected(post, deviceCodeHandler.Approve))
 	mux.HandleFunc("/api/v1/device/deny", protected(post, deviceCodeHandler.Deny))
+
+	// The app's page /allow, where /oauth/authorize sends the browser. Allow
+	// and Deny take a web session only (the handler refuses a device).
+	mux.HandleFunc("/api/v1/oauth/request", protected(get, oauthHandler.RequestInfo))
+	mux.HandleFunc("/api/v1/oauth/allow", protected(post, oauthHandler.Allow))
+	mux.HandleFunc("/api/v1/oauth/deny", protected(post, oauthHandler.Deny))
 
 	// The asker's download (3.11): the token is the credential. No CORS.
 	mux.HandleFunc("GET /api/v1/results/{token}", requestHandler.Download)
@@ -215,15 +225,18 @@ func (s *Server) registerRoutes() {
 	mux.HandleFunc("POST /api/v1/client/proposals", device(post, proposalHandler.Propose))
 
 	// OAuth 2.1 for /mcp. Metadata, register and token are CORS-wrapped
-	// (browser MCP clients fetch them cross-origin); authorize is a top-level
-	// browser page, so no CORS.
+	// (browser MCP clients fetch them cross-origin); authorize is where a
+	// client sends the browser itself, so no CORS.
 	mux.HandleFunc("/.well-known/oauth-protected-resource", CORSHandler(MethodHandler(get, oauthHandler.ProtectedResourceMetadata)))
 	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", CORSHandler(MethodHandler(get, oauthHandler.ProtectedResourceMetadata)))
 	mux.HandleFunc("/.well-known/oauth-authorization-server", CORSHandler(MethodHandler(get, oauthHandler.AuthServerMetadata)))
 	mux.HandleFunc("/.well-known/oauth-authorization-server/mcp", CORSHandler(MethodHandler(get, oauthHandler.AuthServerMetadata)))
 	mux.HandleFunc("/oauth/register", CORSHandler(MethodHandler(post, oauthHandler.Register)))
 	mux.HandleFunc("/oauth/token", CORSHandler(MethodHandler(post, oauthHandler.Token)))
-	mux.HandleFunc("/oauth/authorize", MethodHandler([]string{http.MethodGet, http.MethodPost}, oauthHandler.Authorize))
+	mux.HandleFunc("/oauth/authorize", MethodHandler(get, oauthHandler.Authorize))
+
+	// What a person's agent reads to connect itself.
+	mux.HandleFunc("/connect.txt", CORSHandler(MethodHandler([]string{http.MethodGet, http.MethodHead}, oauthHandler.ConnectText)))
 
 	// MCP: the asker's agent connects here over Streamable HTTP. No CORS. The
 	// gate answers a request with no good credential 401 with a

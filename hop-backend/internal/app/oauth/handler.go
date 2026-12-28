@@ -6,17 +6,17 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/conscience-ai/netlayer/internal/app/auth"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
 )
 
 // Handler serves the OAuth AS endpoints. Metadata/register/token are meant to
 // be CORS-wrapped (browser clients fetch them cross-origin); authorize is a
-// top-level browser navigation and renders HTML.
+// top-level browser navigation that goes on to the app's page /allow, or
+// renders an error as HTML. The page's own calls and the web agents of Devices
+// are in agents.go.
 type Handler struct {
 	service *Service
 }
@@ -88,15 +88,9 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// authParams are the authorize-request params echoed through the consent form.
-var authParamKeys = []string{
-	"response_type", "client_id", "redirect_uri", "scope",
-	"resource", "state", "code_challenge", "code_challenge_method",
-}
-
-// Authorize is the authorization endpoint. GET validates the request and
-// renders the login+consent page; POST verifies credentials and issues a code
-// (or an error redirect).
+// Authorize is the authorization endpoint: it validates the request, keeps
+// it, and sends the browser on to the app's page /allow, where the person signs
+// in and answers.
 func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		renderError(w, http.StatusBadRequest, "malformed request.")
@@ -133,17 +127,7 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 
 	// From here, parameter errors can be safely redirected back to the client.
 	redirectErr := func(code, desc string) {
-		u, _ := url.Parse(redirectURI)
-		q := u.Query()
-		q.Set("error", code)
-		if desc != "" {
-			q.Set("error_description", desc)
-		}
-		if st := get("state"); st != "" {
-			q.Set("state", st)
-		}
-		u.RawQuery = q.Encode()
-		http.Redirect(w, r, u.String(), http.StatusFound)
+		http.Redirect(w, r, back(redirectURI, get("state"), "error", code, "error_description", desc), http.StatusFound)
 	}
 
 	if get("response_type") != "code" {
@@ -154,78 +138,26 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 		redirectErr("invalid_request", "PKCE with code_challenge_method=S256 is required")
 		return
 	}
-	// The code's row keeps these, so text longer than its column is refused
-	// here, before the password, not by the database after it.
+	// The request's row keeps these, so text longer than its column is refused
+	// here, not by the database.
 	for _, f := range []struct {
 		name string
 		max  int
-	}{{"code_challenge", 255}, {"scope", 255}, {"resource", 2048}} {
+	}{{"code_challenge", 255}, {"scope", 255}, {"resource", 2048}, {"state", 16000}} {
 		if utf8.RuneCountInString(get(f.name)) > f.max {
 			redirectErr("invalid_request", fmt.Sprintf("%s must be at most %d characters", f.name, f.max))
 			return
 		}
 	}
 
-	fields := map[string]string{}
-	for _, k := range authParamKeys {
-		fields[k] = get(k)
-	}
-	appName := client.ClientName
-	if appName == "" {
-		appName = "An application"
-	}
-	page := consentData{AppName: appName, Destination: destination(redirectURI), Fields: fields}
-
-	if r.Method == http.MethodGet {
-		renderConsent(w, http.StatusOK, page)
+	page, err := h.service.StartRequest(&repository.OAuthRequest{ClientID: clientID, RedirectURI: redirectURI,
+		CodeChallenge: get("code_challenge"), Scope: get("scope"), Resource: get("resource"), State: get("state")})
+	if err != nil {
+		slog.Error("oauth authorize", "err", err)
+		redirectErr("server_error", "could not start the sign in")
 		return
 	}
-
-	// POST: consent submitted.
-	switch get("action") {
-	case "deny":
-		redirectErr("access_denied", "the user denied the request")
-		return
-	case "approve":
-		userID, verr := h.service.VerifyUser(get("username"), r.Form.Get("password"), auth.ClientAddr(r))
-		switch {
-		case errors.Is(verr, auth.ErrTooManyPasswords):
-			page.Error = auth.TooManyPasswords
-			renderConsent(w, http.StatusTooManyRequests, page)
-			return
-		case errors.Is(verr, auth.ErrGoogleOnly):
-			page.Error = auth.GoogleOnly
-			renderConsent(w, http.StatusForbidden, page)
-			return
-		case errors.Is(verr, auth.ErrUnknownUser), errors.Is(verr, auth.ErrWrongPassword):
-			page.Error = "That username or password didn't match. Try again."
-			renderConsent(w, http.StatusUnauthorized, page)
-			return
-		case verr != nil:
-			slog.Error("oauth consent", "err", verr)
-			page.Error = "Something went wrong on hop's side. Try again."
-			renderConsent(w, http.StatusInternalServerError, page)
-			return
-		}
-		code, cerr := h.service.IssueCode(clientID, userID, redirectURI, get("code_challenge"), get("scope"), get("resource"))
-		if cerr != nil {
-			slog.Error("oauth issue code", "err", cerr)
-			redirectErr("server_error", "could not issue an authorization code")
-			return
-		}
-		u, _ := url.Parse(redirectURI)
-		q := u.Query()
-		q.Set("code", code)
-		if st := get("state"); st != "" {
-			q.Set("state", st)
-		}
-		u.RawQuery = q.Encode()
-		slog.Info("oauth code issued", "client_id", clientID, "user_id", userID)
-		http.Redirect(w, r, u.String(), http.StatusFound)
-		return
-	default:
-		renderConsent(w, http.StatusOK, page)
-	}
+	http.Redirect(w, r, page, http.StatusFound)
 }
 
 // Token is the token endpoint (application/x-www-form-urlencoded).

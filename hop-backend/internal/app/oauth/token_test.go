@@ -23,22 +23,22 @@ func TestAccessTokenRoundTrip(t *testing.T) {
 	if ttl <= 0 {
 		t.Fatalf("expires_in should be positive, got %d", ttl)
 	}
-	uid, err := NewVerifier(testKey, testRsrc).Verify(tok)
+	uid, client, err := NewVerifier(testKey, testRsrc).Verify(tok)
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
-	if uid != "user-123" {
-		t.Fatalf("subject: got %q want user-123", uid)
+	if uid != "user-123" || client != "client-abc" {
+		t.Fatalf("got subject %q and client %q, want user-123 and client-abc", uid, client)
 	}
 }
 
 func TestVerifyRejectsWrongKeyAudienceAndAlg(t *testing.T) {
 	tok, _, _ := mintAccessToken(testKey, testIss, testRsrc, "u", "c", "hop")
 
-	if _, err := NewVerifier("different-key", testRsrc).Verify(tok); err == nil {
+	if _, _, err := NewVerifier("different-key", testRsrc).Verify(tok); err == nil {
 		t.Fatal("wrong signing key accepted")
 	}
-	if _, err := NewVerifier(testKey, "https://hop.test/other").Verify(tok); err == nil {
+	if _, _, err := NewVerifier(testKey, "https://hop.test/other").Verify(tok); err == nil {
 		t.Fatal("wrong audience accepted")
 	}
 
@@ -50,7 +50,7 @@ func TestVerifyRejectsWrongKeyAudienceAndAlg(t *testing.T) {
 	if err != nil {
 		t.Fatalf("web token: %v", err)
 	}
-	if _, err := NewVerifier(testKey, testRsrc).Verify(webToken); err == nil {
+	if _, _, err := NewVerifier(testKey, testRsrc).Verify(webToken); err == nil {
 		t.Fatal("a foreign JWT validated as an access token")
 	}
 }
@@ -68,10 +68,10 @@ func TestVerifyRefusesATokenWithNoEnd(t *testing.T) {
 		return tok
 	}
 	v := NewVerifier(testKey, testRsrc)
-	if uid, err := v.Verify(sign(nil)); err == nil {
+	if uid, _, err := v.Verify(sign(nil)); err == nil {
 		t.Fatalf("a token with no expiry was accepted for %q", uid)
 	}
-	if uid, err := v.Verify(sign(jwt.NewNumericDate(time.Now().Add(time.Hour)))); err != nil || uid != "u" {
+	if uid, _, err := v.Verify(sign(jwt.NewNumericDate(time.Now().Add(time.Hour)))); err != nil || uid != "u" {
 		t.Fatalf("the same token with an expiry: %q, %v", uid, err)
 	}
 }

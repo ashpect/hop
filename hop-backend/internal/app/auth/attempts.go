@@ -7,10 +7,10 @@ import (
 )
 
 // Wrong passwords: after PasswordTries for one account from one client address
-// within PasswordWindow, /login and the OAuth consent page refuse that
+// within PasswordWindow, /login and the link of a Google account refuse that
 // account's password from that address for a whole PasswordWindow from the
 // last of them, and after AccountPasswordTries from any addresses, from every
-// address. Both pages share the counts.
+// address. Both share the counts.
 const (
 	PasswordTries        = 10
 	AccountPasswordTries = 100

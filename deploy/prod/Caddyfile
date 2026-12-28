@@ -12,7 +12,7 @@
 	}
 
 	# The server's own paths. The rest is the web app.
-	@server path /api/* /mcp /mcp/* /oauth/* /connect/* /health /.well-known/*
+	@server path /api/* /mcp /mcp/* /oauth/* /connect/* /connect.txt /health /.well-known/*
 	handle @server {
 		reverse_proxy server:3000
 	}

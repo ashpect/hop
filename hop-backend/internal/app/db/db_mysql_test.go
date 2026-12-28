@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -93,8 +94,8 @@ func TestConcurrentInitDBSerializesSchemaMigrations(t *testing.T) {
 	).Scan(&tables); err != nil {
 		t.Fatalf("count initialized tables: %v", err)
 	}
-	if tables != 17 {
-		t.Fatalf("concurrent initialization made %d tables, want the 17 of docs/internals.md, part 2", tables)
+	if tables != 19 {
+		t.Fatalf("concurrent initialization made %d tables, want the 19 of docs/internals.md, part 2", tables)
 	}
 }
 
@@ -296,5 +297,79 @@ func TestInitDBLetsOnceGrantsStandSideBySide(t *testing.T) {
 	}
 	if want := "ask once open,ask once open,ask forever open,read forever open"; got != want {
 		t.Errorf("the grants: %s, want %s", got, want)
+	}
+}
+
+// A database from before web_agents was there keeps its connected agents: the
+// next start gives each person and client with a live refresh token one open
+// row, connected since the first token. One with only revoked or old tokens
+// gets none, and a later start changes nothing, not one the person ended.
+func TestInitDBKeepsConnectedAgents(t *testing.T) {
+	baseDSN := os.Getenv("TEST_DSN")
+	if baseDSN == "" {
+		t.Skip("TEST_DSN not set")
+	}
+	config, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminConfig := config.Clone()
+	adminConfig.DBName = ""
+	admin, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	name := fmt.Sprintf("%s_agents_%d", config.DBName, time.Now().UnixNano())
+	if _, err := admin.Exec("CREATE DATABASE `" + name + "`"); err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Exec("DROP DATABASE IF EXISTS `" + name + "`")
+	testConfig := config.Clone()
+	testConfig.DBName = name
+	start := func() *sql.DB {
+		t.Helper()
+		database, err := InitDB(testConfig.FormatDSN())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { database.Close() })
+		return database.Conn()
+	}
+	conn := start()
+	for _, q := range []string{
+		`DROP TABLE web_agents`, `DROP TABLE oauth_requests`, // as before this build
+		`INSERT INTO users (id, username, name, password) VALUES ('maya', 'maya', 'Maya', ''), ('dev', 'dev', 'Dev', '')`,
+		`INSERT INTO oauth_clients (client_id, redirect_uris) VALUES ('claude', '[]'), ('chatgpt', '[]'), ('codex', '[]')`,
+		`INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, revoked, expires_at, created_at) VALUES
+			('1', 'claude', 'maya', 1, NOW() + INTERVAL 1 DAY, '2026-12-01 09:00:00'),
+			('2', 'claude', 'maya', 0, NOW() + INTERVAL 30 DAY, '2026-12-20 09:00:00'),
+			('3', 'claude', 'dev', 0, NOW() + INTERVAL 30 DAY, '2026-12-21 09:00:00'),
+			('4', 'chatgpt', 'maya', 0, NOW() + INTERVAL 30 DAY, '2026-12-22 09:00:00'),
+			('5', 'chatgpt', 'maya', 0, NOW() + INTERVAL 30 DAY, '2026-12-23 09:00:00'),
+			('6', 'codex', 'maya', 1, NOW() + INTERVAL 30 DAY, '2026-12-22 09:00:00'),
+			('7', 'codex', 'dev', 0, NOW() - INTERVAL 1 DAY, '2026-11-22 09:00:00')`,
+	} {
+		if _, err := conn.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agents := func(conn *sql.DB) (got string) {
+		t.Helper()
+		if err := conn.QueryRow(`SELECT GROUP_CONCAT(user_id, ' ', client_id, ' ', created_at, ' ', ended_at IS NULL ORDER BY user_id, client_id SEPARATOR ', ')
+			FROM web_agents WHERE LENGTH(id) = 36`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	want := "dev claude 2026-12-21 09:00:00 1, maya chatgpt 2026-12-22 09:00:00 1, maya claude 2026-12-01 09:00:00 1"
+	if got := agents(start()); got != want {
+		t.Errorf("after the first start: %s, want %s", got, want)
+	}
+	if _, err := conn.Exec(`UPDATE web_agents SET ended_at = NOW() WHERE user_id = 'dev'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := agents(start()), strings.Replace(want, "00 1", "00 0", 1); got != want {
+		t.Errorf("after the next start: %s, want %s", got, want)
 	}
 }

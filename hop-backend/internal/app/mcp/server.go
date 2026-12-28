@@ -7,6 +7,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,8 +44,10 @@ type Deps struct {
 	// DevTrustHeader mirrors config.DevTrustHeader: the bare X-Hop-Sender
 	// username is taken with no credential (local testing only).
 	DevTrustHeader bool
-	// OAuth validates OAuth access tokens; nil leaves only hop_ keys.
-	OAuth *oauth.Verifier
+	// OAuth validates OAuth access tokens; nil leaves only hop_ keys. WebAgents
+	// says whether the agent that holds one is still connected.
+	OAuth     *oauth.Verifier
+	WebAgents repository.WebAgentRepository
 }
 
 // New builds the server with its two tools.
@@ -55,6 +58,7 @@ func New(deps Deps) *Server {
 		Name: "hop_offers",
 		Description: "See what a connection offers you: the resources they share and the actions you may request on each, " +
 			"with what each action needs. Name the person by username or by name.",
+		Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: true},
 	}, s.offers)
 	mcpsdk.AddTool(m, &mcpsdk.Tool{
 		Name: "hop_request",
@@ -62,14 +66,30 @@ func New(deps Deps) *Server {
 			"what the action needs, and for how long you want access in case it has to be asked for (once, a time span " +
 			"such as 1h, or forever). If the reply says to wait, send the same request again later to get the answer. " +
 			"If the request continues as a background task, do not send it again: its result comes by itself.",
+		Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: false}, // said below: go-sdk leaves a false out
 	}, s.request)
 	s.mcp = m
 	tools, err := listTools(m)
 	if err != nil {
 		panic(fmt.Errorf("mcp.New: %w", err)) // the two tools are fixed: this fails only on a broken build
 	}
-	s.tools = tools
+	s.tools = bytes.Replace(tools, []byte(`"annotations":{}`), []byte(`"annotations":{"readOnlyHint":false}`), 1)
+	m.AddReceivingMiddleware(func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+		return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
+			res, err := next(ctx, method, req)
+			if list, ok := res.(*mcpsdk.ListToolsResult); ok && err == nil {
+				return listed{list, s.tools}, nil
+			}
+			return res, err
+		}
+	})
 	return s
+}
+
+// listed is go-sdk's tools/list with the tools as s.tools has them.
+type listed struct {
+	*mcpsdk.ListToolsResult
+	Tools json.RawMessage `json:"tools"`
 }
 
 // listTools is tools/list of the go-sdk server, through a client on an
@@ -195,6 +215,13 @@ func (s *Server) offersFor(c requests.Caller, in wire.OffersArgs) (*mcpsdk.CallT
 	return textResult(string(b)), out
 }
 
+// asked keeps when a web agent last sent a hop_request, for Devices.
+func (s *Server) asked(c requests.Caller) {
+	if c.WebAgent != "" {
+		_ = s.deps.WebAgents.TouchLastAsked(c.WebAgent) // best effort, as last_used_at
+	}
+}
+
 // request is hop_request (5.3): the order of checks of 5.4 runs in the
 // requests service, and its reply is told as it is.
 func (s *Server) request(ctx context.Context, req *mcpsdk.CallToolRequest, in wire.RequestArgs) (*mcpsdk.CallToolResult, wire.RequestOutcome, error) {
@@ -205,6 +232,7 @@ func (s *Server) request(ctx context.Context, req *mcpsdk.CallToolRequest, in wi
 	if call, ok := ctx.Value(callKey{}).(context.Context); ok {
 		ctx = call // it ends when the agent closes the call
 	}
+	s.asked(c)
 	r := s.deps.Requests.Ask(ctx, c, in)
 	res := textResult(r.Text)
 	res.IsError = r.Bad

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/conscience-ai/netlayer/internal/app/apikey"
+	"github.com/conscience-ai/netlayer/internal/app/oauth"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
 	"github.com/conscience-ai/netlayer/internal/app/requests"
 )
@@ -44,8 +45,9 @@ func (s *Server) Authenticate(hdr http.Header) (id, username string, err error) 
 }
 
 // caller is Authenticate with the asker's agent: the label of the API key it
-// used. A device credential (hopd_) is not taken here (docs/internals.md,
-// 4.2): it is neither a key nor an OAuth token.
+// used, or the name and id of the web agent whose OAuth token it is. A device
+// credential (hopd_) is not taken here (docs/internals.md, 4.2): it is neither
+// a key nor an OAuth token.
 func (s *Server) caller(hdr http.Header) (requests.Caller, error) {
 	// Primary: Authorization: Bearer <credential>. Two credential families:
 	// a static hop_ API key, or an OAuth access token. The hop_ prefix tells
@@ -68,12 +70,18 @@ func (s *Server) caller(hdr http.Header) (requests.Caller, error) {
 			return requests.Caller{ID: user.ID, Username: user.Username, Agent: key.Label}, nil
 		}
 		if s.deps.OAuth != nil {
-			if uid, err := s.deps.OAuth.Verify(token); err == nil {
+			if uid, clientID, err := s.deps.OAuth.Verify(token); err == nil {
 				user, uerr := s.deps.Users.GetUserByID(uid)
 				if uerr != nil {
 					return requests.Caller{}, notFoundOr(uerr, "token subject not found")
 				}
-				return requests.Caller{ID: user.ID, Username: user.Username}, nil
+				// The token alone is not enough: Disconnect works at once.
+				id, name, aerr := s.deps.WebAgents.Open(uid, clientID)
+				if aerr != nil {
+					return requests.Caller{}, notFoundOr(aerr, "this agent is not connected: authorize via OAuth again")
+				}
+				_ = s.deps.WebAgents.TouchLastUsed(id) // best-effort liveness
+				return requests.Caller{ID: user.ID, Username: user.Username, Agent: oauth.AgentName(name), WebAgent: id}, nil
 			}
 		}
 		return requests.Caller{}, Unauthenticated("invalid credential: present a hop API key (hop_...) or a valid OAuth access token")
