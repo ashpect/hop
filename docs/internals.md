@@ -13,7 +13,7 @@ As built: when the three parts were joined (branch `build/join`), the difference
 - "Owner" as a caller means `Authorization: Bearer <jwt>` (a web session from `/api/v1/login`) or `Authorization: Bearer hopd_<64 hex>` (a device credential, part 4). Both act as the account they belong to. The caller always comes from the credential, never from the body or the query.
 - The server writes sentences with the straight apostrophe `'`, as the notes do. The app shows `'` as `’` when it renders a server sentence (`hop-design.md` 3.3). A moment inside a sentence is the token `[[2026-12-10T12:30:00Z]]`, which the app shows in the viewer's own time.
 - A person on the wire is `{"username": "dev", "name": "Dev Mehta"}`. `name` is `user.DisplayName` of the stored name and may be `""`; then the username stands in for it everywhere.
-- No em dashes in any string, as in the notes. Kept routes the build did not rewrite still carry their old texts, with an em dash in three of them: the OAuth consent page, the text of an expired device code, and the text of a reserved username.
+- No em dashes in any string, as in the notes. Kept routes the build did not rewrite still carry their old texts, with an em dash in three of them: the OAuth error page, the text of an expired device code, and the text of a reserved username.
 - Every moment on the wire is read from the database with `UNIX_TIMESTAMP`, so a server whose MySQL session is not UTC still writes the right moment. `created_at` columns are `TIMESTAMP` with no fraction: lists ordered newest first (the activity log, what waits, devices) order rows made in the same second by their id, which is random.
 - The examples use the sample world of `hop-design.md` section 9. Maya (`maya`) owns two devices: MacBook (`hop@maya-macbook`) and Home server (`hop@maya-home-server`). Her connections are Dev Mehta (`dev`), Sana Kapoor (`sana`), Aditya Rao (`aditya`), Priya Nair (`priya`) and Ashish Gupta (`ashish`). The clock is 2026-12-10T11:43:00Z (5:13 PM in India).
 
@@ -42,7 +42,7 @@ As built: when the three parts were joined (branch `build/join`), the difference
 | `internal/app/dispatch` | REMOVE: the server no longer calls receivers. Devices poll |
 | `internal/app/llm` | CHANGE: drop `AnthropicSampler`; keep `AnthropicRuleModel`; add the screen's Claude call. Still the only package that imports a vendor SDK |
 | `internal/app/mcp` | CHANGE: keep the server, `Authenticate` (API key, OAuth token, dev header) and the 401 gate; replace the four tools with `hop_offers` and `hop_request` (part 5); `modern.go` answers the protocol of 2026-07-28 with MCP tasks on the same route (5.7) |
-| `internal/app/oauth` | KEEP |
+| `internal/app/oauth` | CHANGE, with the web agents build: the sign in and its Allow are the app's page `/allow`; web agents, their list and Disconnect; `/connect.txt` (3.15) |
 | `internal/app/pairing` | REMOVE: nothing in Version 1 calls it |
 | `internal/app/repository` | CHANGE: drop the repos for capability, daemon, hop, request, grant, resource and pairing; add repos for devices, resources and actions, grants, requests, result files and proposals; change the rule repo (resource id, action); keep user, connection (changed remove), apikey, oauth, device codes and rule conversations |
 | `internal/app/resource` | REMOVE: custom resource types. The new package `resources` replaces it |
@@ -98,6 +98,7 @@ New packages, names suggested (the server builder may name them otherwise):
 | `pairing_codes` | REMOVE |
 | `device_codes` | KEEP, unchanged |
 | `oauth_clients`, `oauth_codes`, `oauth_refresh_tokens` | KEEP, unchanged |
+| `oauth_requests`, `web_agents` | NEW, with the web agents build (3.15) |
 | `devices`, `actions`, `grants`, `requests`, `result_files` | NEW |
 | `proposals` | NEW, with the custom resources build: an agent's draft of a custom resource, kept for the owner |
 
@@ -107,7 +108,7 @@ New packages, names suggested (the server builder may name them otherwise):
 
 ### How `db.InitDB` gets there
 
-- On a fresh database `InitDB` runs `CREATE TABLE IF NOT EXISTS` for the 17 tables below, in this order: `users`, `connections`, `devices`, `resources`, `actions`, `proposals`, `rules`, `grants`, `requests`, `result_files`, `rule_conversations`, `rule_messages`, `api_keys`, `device_codes`, `oauth_clients`, `oauth_codes`, `oauth_refresh_tokens`. It keeps the named lock it takes today. It creates none of the removed tables and drops nothing.
+- On a fresh database `InitDB` runs `CREATE TABLE IF NOT EXISTS` for the 19 tables below, in this order: `users`, `connections`, `devices`, `resources`, `actions`, `proposals`, `rules`, `grants`, `requests`, `result_files`, `rule_conversations`, `rule_messages`, `api_keys`, `device_codes`, `oauth_clients`, `oauth_codes`, `oauth_requests`, `oauth_refresh_tokens`, `web_agents`. It keeps the named lock it takes today. It creates none of the removed tables and drops nothing.
 - Before creating anything it checks for the old schema: when `resources` exists without the column `client_key`, or `rules` exists without `resource_id`, it returns the error `db.InitDB: this database has the schema from before Version 1; drop it and create it again (docs/db.md, "Full reset")`. The server then does not start.
 - No seed runs at boot. A new account has no resources until a device registers some.
 - Moving the live production database to this schema is out of scope for this build.
@@ -246,7 +247,7 @@ CREATE TABLE IF NOT EXISTS requests (
   id CHAR(36) PRIMARY KEY,
   asker_id CHAR(36) NOT NULL,
   owner_id CHAR(36) NOT NULL,
-  agent VARCHAR(100) NOT NULL DEFAULT '',   -- the asker's agent: the label of the API key it used, or ''
+  agent VARCHAR(100) NOT NULL DEFAULT '',   -- the asker's agent: the label of the API key it used, the name of its web agent, or ''
   resource_id CHAR(36) NULL,                -- NULL when the name matched no live resource
   resource_name VARCHAR(255) NOT NULL,      -- the name as the asker sent it
   action VARCHAR(64) NOT NULL,
@@ -529,7 +530,7 @@ These keep their path, body, reply and errors exactly as `docs/contract.md` desc
 | `GET /api/v1/keys`, `POST /api/v1/keys`, `POST /api/v1/keys/revoke` | owner | The client makes Claude Code's key with its device credential. A key made with a device credential keeps that device, and removing the device revokes it (3.8). One with a label ends the device's older key with the same label, in the same transaction, so a connect whose key the client lost sight of leaves no second one |
 | `POST /api/v1/device/start`, `POST /api/v1/device/poll` | anyone | Part 4.1 |
 | `GET /api/v1/device/info`, `POST /api/v1/device/approve`, `POST /api/v1/device/deny` | owner | The app's page `/device?code=HOP-XXXXXX` |
-| The OAuth routes and the two `.well-known` documents | as today | For MCP clients that use OAuth |
+| The OAuth routes and the two `.well-known` documents | as today | For MCP clients that use OAuth. `/oauth/authorize` goes on to the app's page `/allow` (3.15) |
 
 Example (unchanged): `POST /api/v1/connections/accept` with `{"username": "dev"}` answers `{"username": "dev", "name": "Dev Mehta", "state": "connected"}`.
 
@@ -749,7 +750,7 @@ Newest first. An item:
 - `detail` (`side: "in"` only, left out when empty): the device's own reason for a run that failed (4.7), as `book_ride gave back an error.`; or, on a request refused because an approved change was on its way (3.14), `MacBook had not taken the change you approved yet.` The asker never gets it.
 - `line` of a request that was let through and then refused before it ran (`denied`, with a `reason` that is not its `basis`) is that of a request, `Ashish Gupta's agent asked to book dinner on your Dinner`, never `You denied ...`. Its `basis` stays what let it through.
 - `rule` when a rule answered: `{"id": 7, "name": "sana-project-atlas-read-deny-7", "sentence": <Sentence>, "created_at": "2026-12-08T10:00:00Z"}`. The words "Your rule" in the line open it (decision 20).
-- On `side: "out"`: `person` is the owner who was asked, `agent` is the label of the owner's own agent that asked, and `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are `null`, because an asker never learns who answered or where it ran. `resource.name` is the name as the asker sent it, never the owner's spelling of it, so a refused request does not tell which names the owner has (decision 30). On the owner's own requests and on `side: "in"` it is the owner's name of the resource.
+- On `side: "out"`: `person` is the owner who was asked, `agent` is the label of the owner's own agent that asked (a web agent's name), and `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are `null`, because an asker never learns who answered or where it ran. `resource.name` is the name as the asker sent it, never the owner's spelling of it, so a refused request does not tell which names the owner has (decision 30). On the owner's own requests and on `side: "in"` it is the owner's name of the resource.
 - Rules' "Lately" is `basis=rule`. A person's "Hops" is `side=all&person=<username>`. A resource's "Lately" is `resource=<id>`. The exchange page is `id=<id>`.
 - The app shows `line` everywhere but in the "Lately" of Home and of a resource. There it makes a shorter one itself, with no agent and no device (`hop-frontend/src/lib/lately.ts`): `Priya Nair got ride status on your Uber`, `You asked about Ashish Gupta's design-notes.md`. Only `ran` reads as done, any other state reads `tried to`, as does a read whose file nobody was handed (a `reason`, or no `result` yet), and with `basis` `owner` or `rule` it stays `line`.
 
@@ -896,6 +897,17 @@ Owner (a web session or a device credential), with CORS, as every route of part 
 The errors of decide, in this order: 400 `Invalid JSON payload`, 400 `proposal_id is required`, 400 `answer must be approve or deny`, 400 `on goes with approve`, 400 `pick at least one action`, 404 `proposal not found`, 400 `on names an action this proposal does not have`, 400 `on names an action twice`, 409 `this proposal is no longer waiting` (answered on another device, replaced by a newer draft, or its device removed).
 
 The states: `waiting`; `approved` and `denied` (the owner's answer); `replaced` (the device sent a newer draft for the same key: the newer one waits instead); `gone` (its device was removed).
+
+### 3.15 Web agents: `/connect.txt`, the page `/allow`, and `/api/v1/web-agents`
+
+A web agent is an agent connected straight to the server over OAuth, with no device (Claude on the web, ChatGPT, Codex). It only asks. The routes, with their shapes, replies and errors, are in `docs/contract.md`, "OAuth, for MCP clients that cannot send a key"; this is how they fit (`internal/app/oauth`: `service.go`, `agents.go`, `connect.txt`; `internal/app/repository`: `oauth.go`, `webagents.go`).
+
+- **`GET /connect.txt`** is the file `connect.txt` of the package, written for the live server, with `https://hop.ashpect.me` (the %-encoded one too) made `PUBLIC_BASE_URL`. A server that `public` says no to (not https, no dot in the name, `.local`, `.localhost`, `.internal`, `.home.arpa`, or an address that is not a public one) gets one line in place of those for Claude on the web and ChatGPT. It is in the front door's list of the server's own paths (`deploy/prod/Caddyfile`; `TestServerPathKnowsEveryRoute` reads it). The client's door does not serve it: the app links to it on the server's own address.
+- **The sign in.** `GET /oauth/authorize` checks the request, keeps it in `oauth_requests` under the hash of a random id, and goes on to `<APP_BASE_URL>/allow?request=<id>`. Allow and Deny answer it in one transaction that locks the row, so of many answers one counts; Allow stores the code in the same one. They take a web session only: a credential a program holds must not make another. The person is whoever is signed in then, so an account made with Google can allow.
+- **The redirect** must be registered to the letter, but for the port of `http://127.0.0.1`, `http://[::1]` and `http://localhost` (`ValidRedirect`).
+- **The row** of `web_agents` is made, or opened again, in the transaction that uses the code up and stores the first refresh token. `mcp.Server.caller` looks for the open row at every call with an OAuth token, twice as for a key (the gate and the tool), and with none it is the gate's 401. It does not look at refresh tokens: between two of them there is none. A refresh needs the open row too.
+- **Disconnect** ends the unused codes, then the refresh tokens, then the row, in one transaction, in the order in which the other two take their locks. So a swap or a refresh at the same moment either came first and is ended with the rest, or finds its code or token gone. A deadlock is tried again (`inTx`). What the agent asked before stays: a request that waits still waits, as with a revoked key.
+- **The name** (`AgentName`) is the registered one with no control or unseen characters, its spaces joined, at most 60 characters. Anyone can register any name, so the page and Devices show where the agent goes back to beside it: the host of the newest code that was swapped. With no name they say `An agent`, and `requests.agent` stays empty, so Activity reads "Your agent asked to ...".
 
 ---
 
@@ -1462,13 +1474,15 @@ Claude Code sends `updatedInput` in place of what the model wrote. So the argume
 
 ### 5.1 The connection
 
-`/mcp` stays as today: Streamable HTTP, stateless, server name `hop`, the 401 gate with `WWW-Authenticate`, and the caller from `Authorization: Bearer hop_...` (an API key), an OAuth access token, or `X-Hop-Sender` with `DEV_TRUST_HEADER=true`. An asker with an agent alone works with an API key, as today (05 open point 3 as assumed). The tools `hop`, `hop_status`, `hop_setup` and `hop_sync_capabilities` go. There are two tools. "Get the answer" (03, "The asker's side") is the reply of `hop_request`; an agent that takes MCP tasks is then told a later answer by itself (5.7), and any other agent gets it with the same request sent again (5.6).
+`/mcp` stays as today: Streamable HTTP, stateless, server name `hop`, the 401 gate with `WWW-Authenticate`, and the caller from `Authorization: Bearer hop_...` (an API key), an OAuth access token of a connected web agent (3.15), or `X-Hop-Sender` with `DEV_TRUST_HEADER=true`. An asker with an agent alone works with an API key, as today (05 open point 3 as assumed), or as a web agent. The tools `hop`, `hop_status`, `hop_setup` and `hop_sync_capabilities` go. There are two tools. "Get the answer" (03, "The asker's side") is the reply of `hop_request`; an agent that takes MCP tasks is then told a later answer by itself (5.7), and any other agent gets it with the same request sent again (5.6).
 
 **Two paths on one route.** `routes.go` keeps `mux.Handle("/mcp", mcpAuthChallenge(base, mcpServer.Authenticate, mcpServer.HTTPHandler()))`, so the same 401 gate, the same keys, OAuth tokens and `X-Hop-Sender`, the same 401 texts and `WWW-Authenticate` header run on every call of both paths, every `tasks/get` and `tasks/cancel` too. `mcp.Server.HTTPHandler()` is a router: a `POST` whose header `MCP-Protocol-Version` is there and is not one of go-sdk's own versions (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, written out in `modern.go`) goes to hop's own handler for the protocol of 2026-07-28 (`internal/app/mcp/modern.go`, part 5.7). Everything else (no header, one of those four, `GET`, `DELETE`) goes to the go-sdk handler as before. The own handler answers any version other than `2026-07-28` with an error that names `2026-07-28`, so a client of a later revision tries that one instead of falling back. For `tools/call` and `tasks/*` it reads the caller again with `s.caller(r.Header)`, as each tool does; `server/discover`, `ping` and `tools/list` use no caller and rely on the gate. `Unauthenticated` there (a revoke in the instant after the gate) answers 401 with its text, any other error JSON-RPC `-32603`. It passes the request's own context, `r.Context()`, to the service. Both paths call the same code for the tools, with the same `requests.Caller`.
 
 A product answer (any sentence of 5.5, or a result) is a normal tool result. A call that cannot be read (5.3, "Bad calls") or a fault on the server is a result with `isError: true` and the text after `hop error: `. Each result has one text block, and `structuredContent` with the shape of part 6.1. The MCP SDK always sends `structuredContent` once a tool has an output shape, so a bad call carries `{"request_id": "", "state": "", "said": "<the error text, without hop error: >"}`. The daily limit and "nobody by that name" are product answers: `{"request_id": "", "state": "denied", "said": "<the sentence>"}`.
 
-The 401 texts have a colon where today's had an em dash: `authentication required: connect with a hop API key or authorize via OAuth` and `invalid credential: present a hop API key (hop_...) or a valid OAuth access token`.
+The 401 texts have a colon where today's had an em dash: `authentication required: connect with a hop API key or authorize via OAuth` and `invalid credential: present a hop API key (hop_...) or a valid OAuth access token`. A token whose web agent is not connected gets `this agent is not connected: authorize via OAuth again`.
+
+`hop_offers` carries the annotation `readOnlyHint` true, and `hop_request` `readOnlyHint` false, on both paths. go-sdk leaves a false hint out of its JSON, so `mcp.New` writes it into the kept list (5.7) and a middleware answers `tools/list` of the old path with that list.
 
 ### 5.2 `hop_offers`
 
@@ -1651,7 +1665,7 @@ Missing `Mcp-Method` or `Mcp-Name` headers are accepted: hop reads only the body
 
 - `server/discover`: `{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{},"extensions":{"io.modelcontextprotocol/tasks":{}}},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"hop","version":"1.0.0"}}}`.
 - `ping`: `{"resultType":"complete"}`.
-- `tools/list`: `{"resultType":"complete","tools":[<hop_offers>,<hop_request>]}`, each tool exactly as the go-sdk path lists it (name, description, inputSchema, outputSchema). To keep them the same with no new dependency, `mcp.New` connects the go-sdk server to one end of `mcpsdk.NewInMemoryTransports()` and a client to the other, calls `ListTools` once, and keeps the JSON. A test compares the two paths.
+- `tools/list`: `{"resultType":"complete","tools":[<hop_offers>,<hop_request>]}`, each tool exactly as the go-sdk path lists it (name, description, inputSchema, outputSchema, annotations). To keep them the same with no new dependency, `mcp.New` connects the go-sdk server to one end of `mcpsdk.NewInMemoryTransports()` and a client to the other, calls `ListTools` once, and keeps the JSON. A test compares the two paths.
 - `tools/call` of `hop_offers`: never a task. `{"resultType":"complete","content":[{"type":"text","text":"..."}],"structuredContent":<wire.Offers>}`, plus `"isError":true` for a bad call, with the texts and shapes of 5.2.
 - `tools/call` of `hop_request`: with the tasks extension (any value), the task flow below; without it, the answers of 5.3 to 5.6 with the call's own context, framed as a direct answer.
 - `tasks/get`: the task object below with `"resultType":"complete"`, plus `result` when it is completed.
@@ -2963,7 +2977,7 @@ Its sentences are not in `words`, since only sign in shows them. The server's (`
 | `Google sign in is off on this server.` | 404, start, callback and swap with Google off |
 | `That Google sign in has ended. Start again with Google.` | 410, the swap |
 | `The hop account with this email cannot be linked to this Google account.` | 409, the swap |
-| `This account signs in with Google.` | 403, `/api/v1/login` and the OAuth page, for an account made with Google |
+| `This account signs in with Google.` | 403, `/api/v1/login`, for an account made with Google |
 | `Invalid password`, `Too many wrong passwords. Try again in 15 minutes.`, `This username is already taken`, `This email is already registered`, `Invalid JSON payload`, the username rule | the swap, as at login and register |
 
 The app's own (`src/lib/google.ts`, `src/pages/SignIn.tsx`, `src/pages/GoogleSteps.tsx`), never text from the address:
@@ -3302,7 +3316,7 @@ Besides the `TestD` and `TestEx` tests above, in `hop-backend/internal/server` (
 
 | Test | Proves |
 |---|---|
-| `TestModernDiscoverAndTools` | `server/discover` as in 5.7; `tools/list` the same JSON as the go-sdk path, and `hop_request`'s description ends with the new sentence; `hop_offers` the same on both paths |
+| `TestModernDiscoverAndTools` | `server/discover` as in 5.7; `tools/list` the same JSON as the go-sdk path, and `hop_request`'s description ends with the new sentence; each tool's `readOnlyHint`; `hop_offers` the same on both paths |
 | `TestModernPathNeedsTheSameCredential` | No key, a wrong key, a revoked key: 401, `WWW-Authenticate`, the same texts, on discover, `tools/call`, `tasks/get` and `tasks/cancel`; an OAuth token works |
 | `TestModernPathErrors` | Each error of the table in 5.7; the header `2025-11-25` still reaches go-sdk; arguments of the wrong type; a notification gets 202 |
 | `TestModernWithoutTasksGetsTheOldAnswers` | No tasks extension: `Access request not approved yet.` as a direct answer, never a task |
@@ -3352,7 +3366,7 @@ The server (`hop-backend`, MySQL with `TEST_DSN` where it says so):
 | `TestCardsNameARenamedResource` (`internal/app/rules`) | the cards that remove or replace a rule name its resource as it is called now |
 | `TestFit` (`internal/app/requests`), `TestAsker_...` (`internal/server/asker_test.go`) | the limits said and checked before the owner is asked; a number's digits; an old result says when it ran; a run with every field blank says that it ran, in a task and in a direct answer (`TestAsker_ARunWithNoWordsBack`); a closed call is told nothing; after `unreachable` the next send tries again; the daily limit still gives what is ready; an action in capitals |
 
-`TestConcurrentInitDBSerializesSchemaMigrations` counts 17 tables.
+`TestConcurrentInitDBSerializesSchemaMigrations` counts the 19 tables.
 
 The client (`hop-client`, no MySQL):
 
@@ -3456,6 +3470,19 @@ The update itself is tried by hand: `install.sh` in a scratch folder with stand-
 | `TestValueOf` (`hop-client/internal/client`) | what is read out of a pasted link, address or name, for each app, and each refusal |
 | `card`, `claudeBox`, `answered`, `AddResources`, `Welcome`, `Home`, `Proposal` (`hop-frontend`, vitest) | the card's rules and both adapters, the box's steps and what ends a wait, Undo and leaving the page, each state, the first Home and the six lines |
 
+### 9.9 The tests of web agents, server
+
+| Test | Proves |
+|---|---|
+| `TestWebAgents_TheAllowPageAnswersOnce` | who asks, with a host, on this computer and with no name; Allow with the code and the state, Deny with `access_denied`; no session, a device credential and an API key are refused; answered and expired: 410; unknown: 404; `POST /oauth/authorize`: 405 |
+| `TestWebAgents_AuthorizeGoesToTheApp` | the page is on `APP_BASE_URL` |
+| `TestWebAgents_ListAndDisconnect` | the list through a session and a device; newest first; allowed twice is one agent; Disconnect: 401 at the next call, no refresh, no unused code, 404 for another person's; allowed again: the same row, connected from now |
+| `TestWebAgents_AskAsTheirOwner` | "Your Claude asked to ..." on both paths, "Your agent" with no name; `last_asked_at` only at `hop_request`; `last_used_at` at most once a minute |
+| `TestWebAgents_AnyPortOnThisComputer`, `TestARedirectToThisComputerMatchesWithAnyPort` (`internal/app/oauth`) | any port of a loopback http redirect, and nothing else about it |
+| `TestWebAgents_ConnectText`, `TestConnectText`, `TestAgentName` (`internal/app/oauth`) | the server's own address everywhere, no hosted apps on a server the internet cannot reach; the live server's text is the file's own; names |
+| `TestInitDBKeepsConnectedAgents` (`internal/app/db`) | the fill of a database from before `web_agents`, and that a later start changes nothing |
+| `TestOAuthRequestIsAnsweredOnce`, `TestOAuthCodeOfAnotherCallerOpensNothing`, `TestOAuthRefreshNeedsAnOpenAgent`, `TestDisconnectAtOnceWithARefreshAndACode` (`internal/app/repository`) | one answer of twenty at once; a refused code; a refresh of an ended agent; Disconnect at the same moment as a refresh and a swap leaves no live token of an ended agent |
+
 ## 10. Ports and names
 
 | What | Value |
@@ -3480,7 +3507,7 @@ The server's settings:
 | `HOP_FAKE_MODEL` | unset | Part 8 |
 | `ASK_BUDGET_PER_WEEK` | 10 | Part 2 |
 | `PUBLIC_BASE_URL` | `http://127.0.0.1:<PORT>` | OAuth, and the asker's download links |
-| `APP_BASE_URL` | `PUBLIC_BASE_URL` | Only for the device sign-in's `verify_url` (`<APP_BASE_URL>/device?code=...`). Unset when the server serves the app: the page is then on the server itself. `http://127.0.0.1:5191` for the dev server's |
+| `APP_BASE_URL` | `PUBLIC_BASE_URL` | For the two pages of the app the server sends a browser to: the device sign-in's `verify_url` (`<APP_BASE_URL>/device?code=...`) and an agent's sign in (`<APP_BASE_URL>/allow?request=...`). Unset when the server serves the app: the page is then on the server itself. `http://127.0.0.1:5191` for the dev server's |
 | `APP_DIR` | the folder `app` next to the binary, when it holds `index.html` | The built app, served on every `GET` outside the server's own paths, with `index.html` for a path that is no file (`docs/contract.md`, "`GET /`, the app"). Set with no `index.html`: the server does not start. No app: as before |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Google sign in, on only when both are set (one alone: off, and a warning at start). The client is made at Google with the redirect address `PUBLIC_BASE_URL` + `/api/v1/auth/google/callback` |
 | `HOP_FAKE_GOOGLE` | unset | Tests and the end to end run only: a stand-in Google on this computer (`http://127.0.0.1:<port>`, `[::1]` or `localhost`, no path); anything else stops the start. It does not turn Google on |

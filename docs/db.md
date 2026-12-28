@@ -4,7 +4,7 @@ The server's MySQL schema, as built in `hop-backend/internal/app/db/db.go`. Why 
 
 ## How the schema is made
 
-- `db.InitDB` runs at every start. It takes a named lock (so two servers starting at once do not race), then runs `CREATE TABLE IF NOT EXISTS` for the 17 tables below. A column or index added later goes through `ensureColumn` or `ensureIndex`, which look in `information_schema` first. Three steps change columns of a table that is there, each once: `emptyToNull` (`users.email`), `exactKeys` (`resources.client_key` and `live_key`) and `onceOutOfOpenKey` (`grants.open_key`). One more `UPDATE`, at every start, sets `may_have_run` on the custom runs from before that column. Nothing is ever dropped. There is no migration tool and no seed: a new account holds nothing until a device registers resources.
+- `db.InitDB` runs at every start. It takes a named lock (so two servers starting at once do not race), then runs `CREATE TABLE IF NOT EXISTS` for the 19 tables below. A column or index added later goes through `ensureColumn` or `ensureIndex`, which look in `information_schema` first. Three steps change columns of a table that is there, each once: `emptyToNull` (`users.email`), `exactKeys` (`resources.client_key` and `live_key`) and `onceOutOfOpenKey` (`grants.open_key`). One more `UPDATE`, at every start, sets `may_have_run` on the custom runs from before that column, and one `INSERT` fills `web_agents` while it is empty (below). Nothing is ever dropped. There is no migration tool and no seed: a new account holds nothing until a device registers resources.
 - **An old database is refused.** When `resources` exists without the column `client_key`, or `rules` without `resource_id`, the server stops at start with: `db.InitDB: this database has the schema from before Version 1; drop it and create it again (docs/db.md, "Full reset")`. The old tables (`resource_types`, `resource_permissions`, `access_grants`, `access_requests`, `hops`, `daemons`, `daemon_capabilities`, `pairing_codes`) are not made, read or dropped.
 - The database itself must exist: `CREATE DATABASE <name>`.
 
@@ -32,7 +32,8 @@ The server's MySQL schema, as built in `hop-backend/internal/app/db/db.go`. Why 
 | `rule_messages` | Line of a rule conversation |
 | `api_keys` | API key for `/mcp` |
 | `device_codes` | Device sign in that is under way |
-| `oauth_clients`, `oauth_codes`, `oauth_refresh_tokens` | OAuth for `/mcp` |
+| `oauth_clients`, `oauth_requests`, `oauth_codes`, `oauth_refresh_tokens` | OAuth for `/mcp` |
+| `web_agents` | Person and OAuth client: an agent connected straight to the server, with no device |
 
 ### `users`
 
@@ -165,7 +166,7 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 |---|---|---|
 | `id` | `CHAR(36)` | |
 | `asker_id`, `owner_id` | `CHAR(36)` | Who asked, and whose resource |
-| `agent` | `VARCHAR(100)` | The label of the asker's API key |
+| `agent` | `VARCHAR(100)` | The label of the asker's API key, or the name of its web agent |
 | `resource_id` | `CHAR(36)`, NULL | NULL when no resource of that name was found |
 | `resource_name` | `VARCHAR(255)` | The name as the asker sent it |
 | `action` | `VARCHAR(64)` | |
@@ -242,9 +243,22 @@ A `ran` row with a reason keeps `result_text` and `result_name`, so the owner's 
 
 A device sign in under way: `id`, `user_code_hash` and `device_secret_hash` (SHA-256 of the code `HOP-XXXXXX` and of its secret), `status` (`pending`, `approved`, `denied`, `claimed`; the column also lists `expired`, which is never written: expiry is read from `expires_at`), `user_id` (set by Approve), `hostname`, `created_at`, `expires_at` (10 minutes), `approved_at`.
 
-### `oauth_clients`, `oauth_codes`, `oauth_refresh_tokens`
+### `oauth_clients`, `oauth_requests`, `oauth_codes`, `oauth_refresh_tokens`
 
-For MCP clients that sign in with OAuth. `oauth_clients`: `client_id`, `redirect_uris` (JSON), `client_name`, `created_at`. `oauth_codes`: the SHA-256 of a code, its client, user, redirect, PKCE challenge, scope, resource, `consumed`, `expires_at`, `created_at`. `oauth_refresh_tokens`: the SHA-256 of a token, its client, user, scope, resource, `revoked` (a token works once), `expires_at`, `created_at`.
+For MCP clients that sign in with OAuth. `oauth_clients`: `client_id`, `redirect_uris` (JSON), `client_name`, `created_at`. `oauth_requests`, a sign in that waits on the page `/allow`: the SHA-256 of its id, its client, redirect, PKCE challenge, scope, resource, `state` (the client's own text, byte for byte), `expires_at` (10 minutes), `used_at` (it is answered once), `created_at`. `oauth_codes`: the SHA-256 of a code, its client, user, redirect, PKCE challenge, scope, resource, `consumed`, `expires_at`, `created_at`. `oauth_refresh_tokens`: the SHA-256 of a token, its client, user, scope, resource, `revoked` (a token works once), `expires_at`, `created_at`.
+
+### `web_agents`
+
+| Column | Type | What |
+|---|---|---|
+| `id` | `CHAR(36)` | |
+| `user_id`, `client_id` | `CHAR(36)` | The person, and the row of `oauth_clients`. Unique as a pair |
+| `created_at` | `TIMESTAMP` | Connected since. The code exchange makes the row; one that had ended is opened again, from then |
+| `last_used_at` | `TIMESTAMP`, NULL | The last call of `/mcp`, written at most once a minute |
+| `last_asked_at` | `TIMESTAMP`, NULL | The last `hop_request` |
+| `ended_at` | `TIMESTAMP`, NULL | Disconnect. `/mcp` and a refresh take the client's tokens only while it is NULL |
+
+A row is never deleted. On a database from before this table, the start that makes it gives each person and client with a live refresh token a row, connected since their first token, so an agent connected before the update stays connected. The `INSERT` runs only while the table is empty: every token made since comes with a row.
 
 ## Full reset
 

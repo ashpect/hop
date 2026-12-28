@@ -16,9 +16,9 @@ MAYA=$(curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 | Caller | Credential | Routes |
 |---|---|---|
 | The owner: the app on its own, or a script | `Authorization: Bearer <JWT>` from `/api/v1/login` | The owner's routes |
-| The owner's device: a client, and the app through its door | `Authorization: Bearer hopd_<64 hex>`, the device credential from `POST /api/v1/devices` | The owner's routes, as the device's owner, except `POST /api/v1/devices`. And the client's routes `/api/v1/client/*`, which take nothing else (among them the drafts of custom resources, `/api/v1/client/proposals`) |
-| An asker's agent | `Authorization: Bearer hop_...` (an API key) or an OAuth access token | `/mcp` |
-| Anyone | none | `/` and the app, `/health`, register, login, the Google sign in, `device/start`, `device/poll`, the OAuth routes, and a download link (the token in the address is the credential) |
+| The owner's device: a client, and the app through its door | `Authorization: Bearer hopd_<64 hex>`, the device credential from `POST /api/v1/devices` | The owner's routes, as the device's owner, except `POST /api/v1/devices` and the answers of the page `/allow` (`POST /api/v1/oauth/allow` and `/deny`). And the client's routes `/api/v1/client/*`, which take nothing else (among them the drafts of custom resources, `/api/v1/client/proposals`) |
+| An asker's agent | `Authorization: Bearer hop_...` (an API key), or an OAuth access token of a web agent its owner has not disconnected | `/mcp` |
+| Anyone | none | `/` and the app, `/health`, register, login, the Google sign in, `device/start`, `device/poll`, the OAuth routes, `/connect.txt`, and a download link (the token in the address is the credential) |
 
 ### What every route shares
 
@@ -27,13 +27,13 @@ MAYA=$(curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 - A JWT lasts `JWT_EXPIRATION` hours (default 2). There is no refresh: sign in again.
 - Errors are plain text ending in a newline. Only `/oauth/register` and `/oauth/token` answer errors as JSON.
 - A wrong method: 405 `Method not allowed`. On an owner route the credential is checked first.
-- CORS: the owner's routes, register, login, `GET /api/v1/auth/google` (not the other three Google routes, which only the server's own page calls), the device sign in, `/health` and the OAuth metadata, register and token routes send `Access-Control-Allow-Origin: *` and answer `OPTIONS` with 200. `/` and the app, `/mcp`, `/oauth/authorize`, the download and the client's routes have none.
+- CORS: the owner's routes, register, login, `GET /api/v1/auth/google` (not the other three Google routes, which only the server's own page calls), the device sign in, `/health`, `/connect.txt` and the OAuth metadata, register and token routes send `Access-Control-Allow-Origin: *` and answer `OPTIONS` with 200. `/` and the app, `/mcp`, `/oauth/authorize`, the download and the client's routes have none.
 - The server reads at most 1 MB of a body, except `PUT /api/v1/client/resources` (4 MB) and `POST /api/v1/client/results/{id}` (70 MB).
 - Times are UTC, in RFC 3339.
 
 ## `GET /`, the app, and `GET /health`
 
-The server serves the built app from `APP_DIR`, by default the folder `app` next to its binary (`docs/startup.md`). Every `GET` outside the server's own paths then answers from the app: a file of the build as it is, and any other path with the app's page, `index.html`, sent with `Cache-Control: no-cache`. So the app's own pages, such as `/signin` and `/device?code=...`, open on the server's address. The app's answers carry `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. The server's own paths are `/api/`, `/mcp`, `/oauth/`, `/.well-known/`, `/health` and `/connect/`: an unknown one is a 404, never the page. Other methods answer as before. With no app, `GET /` answers `Hello, World!` and every other unknown path 404.
+The server serves the built app from `APP_DIR`, by default the folder `app` next to its binary (`docs/startup.md`). Every `GET` outside the server's own paths then answers from the app: a file of the build as it is, and any other path with the app's page, `index.html`, sent with `Cache-Control: no-cache`. So the app's own pages, such as `/signin`, `/device?code=...` and `/allow?request=...`, open on the server's address. The app's answers carry `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. The server's own paths are `/api/`, `/mcp`, `/oauth/`, `/.well-known/`, `/health`, `/connect.txt` and `/connect/`: an unknown one is a 404, never the page. Other methods answer as before. With no app, `GET /` answers `Hello, World!` and every other unknown path 404.
 
 The privacy page is one such file of the build: `GET /privacy.html`, from `hop-frontend/public/privacy.html`, a static page with no script that loads nothing from another site. Caddy (`deploy/prod`) and the client's door serve the same file. The sign in card and the landing page (`/`, signed out) link to it.
 
@@ -141,7 +141,7 @@ The swap takes `{"handover": "<H>"}`, plus `"username"` on the username step or 
 | 410 | `That Google sign in has ended. Start again with Google.` | No cookie, another browser's cookie, two cookies of the name, a hand-over that does not match, or one that gave a session already; also the username step of the same hand-over sent twice at once, to the one that did not make the account |
 | 429 | `Too many wrong passwords. Try again in 15 minutes.` | The password step |
 
-A hand-over gives one session: the server keeps the spent ones in memory until the cookie would end, so a restart forgets them. An account made with Google has no password: `/api/v1/login` and the OAuth page answer it `This account signs in with Google.` (403). Its email is Google's, and its name Google's, tidied by the name rule.
+A hand-over gives one session: the server keeps the spent ones in memory until the cookie would end, so a restart forgets them. An account made with Google has no password: `/api/v1/login` answers it `This account signs in with Google.` (403). Its email is Google's, and its name Google's, tidied by the name rule.
 
 Hop.app's step 1 signs in with Google in the browser through two routes of its own door, `POST /local/v1/setup/browser` and `POST /local/v1/setup/browser/stop`, which start and stop the device sign in below (`device/start`, then `device/poll`) with `&with=google` on the page it opens (`docs/client.md`, "`hop app`").
 
@@ -452,7 +452,7 @@ curl -s -i -X POST $HOP/mcp -H "Content-Type: application/json" -d '{}' | grep -
 # authentication required: connect with a hop API key or authorize via OAuth
 ```
 
-A bad key gets 401 `invalid credential: present a hop API key (hop_...) or a valid OAuth access token`. A device credential is not taken here.
+A bad key gets 401 `invalid credential: present a hop API key (hop_...) or a valid OAuth access token`. A web agent its owner disconnected, or never allowed, gets 401 `this agent is not connected: authorize via OAuth again`. A device credential is not taken here.
 
 The raw reply of one call, the list of tools:
 
@@ -462,6 +462,8 @@ curl -s -X POST $HOP/mcp -H "Authorization: Bearer $DEV_KEY" -H "Content-Type: a
   | sed -n 's/^data: //p' | jq -c '[.result.tools[].name]'
 # ["hop_offers","hop_request"]
 ```
+
+`hop_offers` says of itself that it only reads (`"annotations":{"readOnlyHint":true}`), so an agent that asks its person before every change need not ask before a look; `hop_request` says `"readOnlyHint":false`.
 
 ### `hop_offers`: what a connection offers
 
@@ -1097,7 +1099,17 @@ curl -s -X POST $HOP/api/v1/rules/revoke -H "Authorization: Bearer $MAYA" \
 
 ## OAuth, for MCP clients that cannot send a key
 
-Hosted MCP clients (claude.ai, ChatGPT) sign in with OAuth 2.1 and PKCE in place of a key. Hop is both the authorization server and the resource.
+Hosted MCP clients (claude.ai, ChatGPT), and any other agent with no device and no key, sign in with OAuth 2.1 and PKCE. Hop is both the authorization server and the resource. An agent connected this way is a **web agent**: it only asks, and its owner sees it in Devices and disconnects it there.
+
+`GET /connect.txt` is what such an agent reads to connect itself: plain text for anyone, never kept by a cache, with this server's own address (`PUBLIC_BASE_URL`) in it. When that address is not public https (http, this computer, a private address, a name of a home network), the lines for Claude on the web and ChatGPT, which call from the internet, give way to one that says they cannot reach this server:
+
+```bash
+curl -s $HOP/connect.txt | head -1
+# Connect to hop
+curl -s $HOP/connect.txt | grep -e 'claude mcp add' -e 'cannot reach'
+#      Claude Code:  claude mcp add --transport http --scope user hop http://127.0.0.1:3931/mcp
+#      Claude (web, desktop or phone) and ChatGPT cannot reach this server.
+```
 
 ```bash
 curl -s $HOP/.well-known/oauth-protected-resource | jq -c .
@@ -1120,26 +1132,47 @@ curl -s -X POST $HOP/oauth/register -H "Content-Type: application/json" \
 CLIENT=$(jq -r .client_id $OUT)
 ```
 
-`/oauth/authorize` is a page in the browser: GET shows the sign in and consent, POST with the username and password gives a code back to the redirect. A wrong password shows the page again with 401, too many with 429, and an account made with Google, which has no password, with 403 and `This account signs in with Google.` The page, and its error page, carry `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. With curl:
+At sign in the redirect must be one the client registered, to the letter. Only the port of an http address on this computer (`127.0.0.1`, `[::1]` or `localhost`) may differ: an app there listens on the port it gets (RFC 8252, 7.3).
+
+`GET /oauth/authorize` is where the client sends the browser. It checks the request, keeps it for 10 minutes, and answers 302 to the app's page `<APP_BASE_URL>/allow?request=<id>`, where the person signs in, with a password or with Google, and presses Allow or Deny. An unknown client, or a redirect that does not fit, is a 400 page with `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, and nothing goes back to the redirect; any other fault goes back to it as `error` and `error_description` with the client's `state`. A server with no app (`APP_DIR`) and no `APP_BASE_URL` has no such page. With curl:
 
 ```bash
 VERIFIER=$(openssl rand -hex 32)
 CHALLENGE=$(printf %s "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')
-AUTH="response_type=code&client_id=$CLIENT&redirect_uri=http://127.0.0.1:8976/callback&code_challenge=$CHALLENGE&code_challenge_method=S256&state=xyz&resource=$HOP/mcp"
-curl -s -o /dev/null -w '%{http_code}\n' "$HOP/oauth/authorize?$AUTH"
-# 200
-LOCATION=$(curl -s -o /dev/null -w '%{redirect_url}' -X POST $HOP/oauth/authorize \
-  --data "$AUTH&action=approve&username=dev&password=dev-password-1")
-echo "$LOCATION" | sed 's/code=[^&]*/code=<code>/'
-# http://127.0.0.1:8976/callback?code=<code>&state=xyz
+AUTH="response_type=code&client_id=$CLIENT&redirect_uri=http://127.0.0.1:50123/callback&code_challenge=$CHALLENGE&code_challenge_method=S256&state=xyz&resource=$HOP/mcp"
+PAGE=$(curl -s -o /dev/null -w '%{redirect_url}' "$HOP/oauth/authorize?$AUTH")
+echo "$PAGE" | sed 's/request=.*/request=<id>/'
+# http://127.0.0.1:3931/allow?request=<id>
+REQUEST=${PAGE##*request=}
 ```
+
+The page asks who it is about, and answers once:
+
+```bash
+curl -s "$HOP/api/v1/oauth/request?id=$REQUEST" -H "Authorization: Bearer $DEV"
+# {"name":"Test client","host":"","local":true}
+LOCATION=$(curl -s -X POST $HOP/api/v1/oauth/allow -H "Authorization: Bearer $DEV" \
+  -H "Content-Type: application/json" -d "{\"id\": \"$REQUEST\"}" | jq -r .redirect)
+echo "$LOCATION" | sed 's/code=[^&]*/code=<code>/'
+# http://127.0.0.1:50123/callback?code=<code>&state=xyz
+curl -s -X POST $HOP/api/v1/oauth/deny -H "Authorization: Bearer $DEV" \
+  -H "Content-Type: application/json" -d "{\"id\": \"$REQUEST\"}"
+# this sign in has ended: go back to your agent and connect again      (410)
+```
+
+`name` is the name the client registered with no unseen characters, its spaces joined, at most 60 characters, or `An agent`. `host` is where it goes back to, such as `claude.ai`; for an app on this computer it is `""` and `local` is true. `allow` and `deny` answer `{"redirect"}`, where the page then sends the browser: with `code` and `state`, or with `error=access_denied` and `state`.
+
+| Route | Errors |
+|---|---|
+| all three | 401 with no session, 404 `sign in request not found`, 410 `this sign in has ended: go back to your agent and connect again` (10 minutes went by, or it was answered) |
+| `allow`, `deny` | 400 `Invalid JSON payload`, 403 `sign in with a web session to answer an agent` (a device credential) |
 
 `POST /oauth/token` swaps the code for an access token and a refresh token:
 
 ```bash
 curl -s -X POST $HOP/oauth/token -d grant_type=authorization_code -d client_id=$CLIENT \
   -d "code=$(echo "$LOCATION" | sed 's/.*code=\([^&]*\).*/\1/')" \
-  -d redirect_uri=http://127.0.0.1:8976/callback -d code_verifier=$VERIFIER \
+  -d redirect_uri=http://127.0.0.1:50123/callback -d code_verifier=$VERIFIER \
   | tee $OUT | jq -c '{token_type, expires_in, access_token: "<token>", refresh_token: "<token>"}'
 # {"token_type":"Bearer","expires_in":3600,"access_token":"<token>","refresh_token":"<token>"}
 mcp $(jq -r .access_token $OUT) hop_offers '{"person": "maya"}' | jq -c '[.people[0].resources[].name]'
@@ -1149,7 +1182,21 @@ curl -s -X POST $HOP/oauth/token -d grant_type=refresh_token -d client_id=$CLIEN
 # {"token_type":"Bearer","expires_in":3600}
 ```
 
-Errors are JSON: `{"error": "invalid_grant", "error_description": "the grant is invalid, expired, or already used"}`, `invalid_client`, `invalid_redirect_uri`, `unsupported_grant_type`. A refresh token works once.
+Errors are JSON: `{"error": "invalid_grant", "error_description": "the grant is invalid, expired, or already used"}`, `invalid_client`, `invalid_redirect_uri`, `unsupported_grant_type`. A refresh token works once, and only while its agent is connected.
+
+### `GET /api/v1/web-agents` and `POST /api/v1/web-agents/disconnect`
+
+The swap of the code makes the client a web agent of the person, or opens it again. The list has the connected ones, newest first; `last_asked_at` is its newest `hop_request`, or `null`. Both routes take any of the owner's credentials, so the Mac app uses them through its door.
+
+```bash
+curl -s $HOP/api/v1/web-agents -H "Authorization: Bearer $DEV" | tee $OUT
+# {"agents":[{"id":"<uuid>","name":"Test client","host":"","local":true,"created_at":"...","last_asked_at":null}]}
+curl -s -X POST $HOP/api/v1/web-agents/disconnect -H "Authorization: Bearer $DEV" \
+  -H "Content-Type: application/json" -d "{\"id\": \"$(jq -r '.agents[0].id' $OUT)\"}"
+# {"status":"disconnected"}
+```
+
+Disconnect works at once: every call of `/mcp` with an OAuth token looks the agent up, so its next one is a 401, and its refresh tokens and unused codes end too. One that had ended answers the same. Errors: 400 `Invalid JSON payload`, 404 `agent not found` (an unknown one, or another person's). A request it sent before stays, and in the owner's Activity its requests carry its name ("Your Claude asked to ...").
 
 ## Ending things
 
@@ -1218,7 +1265,7 @@ curl -s -X POST $HOP/api/v1/connections/remove -H "Authorization: Bearer $MAYA" 
 
 ## Removed routes
 
-The old server's routes answer 404: `GET /api/v1/access/check`, `POST /api/v1/resources/types`, `GET /api/v1/hops`, `GET` and `POST /api/v1/daemon`, `GET /api/v1/daemon/jobs` and the daemon's result and decide routes, `POST /api/v1/hops/{id}/response`, the pairing routes `/api/v1/pair/*`, `GET /connect/{agent}`, and the Clerk routes of the old Google sign in, `POST /api/v1/auth/clerk` and `/api/v1/auth/clerk/complete`. The MCP tools `hop`, `hop_status`, `hop_setup` and `hop_sync_capabilities` are gone.
+The old server's routes answer 404: `GET /api/v1/access/check`, `POST /api/v1/resources/types`, `GET /api/v1/hops`, `GET` and `POST /api/v1/daemon`, `GET /api/v1/daemon/jobs` and the daemon's result and decide routes, `POST /api/v1/hops/{id}/response`, the pairing routes `/api/v1/pair/*`, `GET /connect/{agent}`, and the Clerk routes of the old Google sign in, `POST /api/v1/auth/clerk` and `/api/v1/auth/clerk/complete`. The password page of `POST /oauth/authorize` is gone (405): the app's page `/allow` took its place. The MCP tools `hop`, `hop_status`, `hop_setup` and `hop_sync_capabilities` are gone.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' $HOP/api/v1/daemon -H "Authorization: Bearer $MAYA"
