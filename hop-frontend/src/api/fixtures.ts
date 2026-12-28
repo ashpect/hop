@@ -14,7 +14,7 @@ import type { ActivityQuery, Api, GrantsQuery } from "./index";
 import { ApiError } from "./http";
 import type {
   ActionDraft, ActivityItem, Agent, Basis, Card, Conversation, ConnectionRow, Gives, Grant, Integration, IntegrationField, LocalStatus, Me, Needs, Param, Period, Person,
-  PersonState, Proposal, ProposalAction, ProposalServer, RequestState, Resource, Rule, ServerChange, Setup, StoredResult,
+  PersonState, Proposal, ProposalAction, ProposalServer, RequestState, Resource, Rule, ServerChange, Setup, StoredResult, WebAgent,
 } from "./types";
 import { isLinked } from "../lib/resources";
 import { folderName } from "../lib/server";
@@ -185,6 +185,12 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
     { id: "dev-iphone", ident: "hop@maya-iphone", name: "iPhone", online: true, seen: at(0), answer_requests: true,
       agents: [], created_at: at(-2 * D), removed: false },
   ];
+
+  // Her web agents, and the ones that connect, one for each copy of the prompt, the first that is not there.
+  const AGENTS: [string, string][] = [["Claude", "claude.ai"], ["ChatGPT", "chatgpt.com"], ["Codex", ""], ["Claude Code", ""], ["Hermes", ""]];
+  const webAgent = (i: number, created_at: string, last_asked_at: string | null = null): WebAgent =>
+    ({ id: `web-${AGENTS[i][0]}`, name: AGENTS[i][0], host: AGENTS[i][1], local: !AGENTS[i][1], created_at, last_asked_at });
+  const webAgents: WebAgent[] = [webAgent(0, at(-3 * D), at(-2 * H)), webAgent(1, at(0))];
 
   const file = (id: string, name: string, about: string, device: string, on: string[] = []): FResource => ({
     id, name, about, device, kind: about.startsWith("Folder") ? "folder" : "file", created_at: at(-8 * D), gone: false,
@@ -533,7 +539,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
 
   /** Maya's first day: her Mac, two files of the hop folder, and nothing else yet */
   function firstDay() {
-    for (const list of [requests, grants, rules, held, connections, proposals]) list.length = 0;
+    for (const list of [requests, grants, rules, held, connections, proposals, webAgents]) list.length = 0;
     devices.splice(1);
     devices[0].agents = [{ name: "Claude Code", state: "connected" }];
     resources.splice(0, resources.length, ...["res-notes", "res-drafts"].map((id) => {
@@ -809,6 +815,18 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       for (const p of proposals) if (p.device.id === id && p.state === "waiting") Object.assign(p, { state: "gone", decided_at: now() });
       return { status: "removed" as const };
     },
+
+    webAgents: async () => ({ agents: structuredClone(webAgents).reverse() }), // newest first
+    disconnectWebAgent: async (id) => {
+      const i = webAgents.findIndex((a) => a.id === id);
+      if (i < 0) throw notFound("agent not found");
+      webAgents.splice(i, 1);
+      return { status: "disconnected" as const };
+    },
+    promptCopied: () => later(4000, () => {
+      const i = AGENTS.findIndex(([name]) => !webAgents.some((a) => a.name === name));
+      if (i >= 0) webAgents.push(webAgent(i, now()));
+    }),
 
     activity: async (q: ActivityQuery = {}) => {
       const side = q.side ?? "in";
@@ -1096,7 +1114,14 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
     deviceInfo: async () => ({ hostname: "Mayas-MacBook.local", expires_at: iso(clock() + 600_000) }),
     approveDevice: async () => ({ status: "approved" as const }),
     denyDevice: async () => ({ status: "denied" as const }),
+    // /allow?request=<anything> asks about Claude; "expired" shows the end of it. Nothing leaves for claude.ai
+    oauthRequest: async (id) => {
+      if (!id || id === "expired") throw new ApiError("this request has expired", 410);
+      return { name: "Claude", host: "claude.ai", local: false };
+    },
+    oauthAllow: async () => ({ redirect: "/devices" }),
+    oauthDeny: async () => ({ redirect: "/devices" }),
   };
 
-  return { api, state: { requests, grants, resources, devices, rules, connections, local, proposals } };
+  return { api, state: { requests, grants, resources, devices, rules, connections, local, proposals, webAgents } };
 }

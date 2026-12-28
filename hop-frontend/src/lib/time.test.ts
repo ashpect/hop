@@ -1,6 +1,6 @@
 // Time left and its pie, when things happened, and the [[moment]] token.
 import { describe, expect, it } from "vitest";
-import { ago, iso, leftShort, momentWords, pie, plainText, remaining, timeLeft } from "./time";
+import { ago, agoLong, dayAgo, dayMonth, iso, leftShort, momentWords, pie, plainText, remaining, timeLeft } from "./time";
 
 const NOW = Date.parse("2026-12-10T11:43:00Z");
 const at = (minutes: number) => iso(NOW + minutes * 60_000);
@@ -44,6 +44,19 @@ describe("when something happened", () => {
     expect(ago(at(-26 * 60), NOW)).toBe("yesterday");
     expect(ago(at(-3 * 24 * 60), NOW)).toBe("3 days ago");
     expect(ago(null, NOW)).toBe("");
+  });
+});
+
+describe("a web agent's times", () => {
+  it("agoLong writes minutes and hours out, and is ago() otherwise", () => {
+    const said = [0, -1, -5, -60, -2 * 60, -26 * 60, -3 * 24 * 60].map((m) => agoLong(at(m), NOW));
+    expect(said).toEqual(["just now", "1 minute ago", "5 minutes ago", "1 hour ago", "2 hours ago", "yesterday", "3 days ago"]);
+  });
+  it("dayAgo goes by the viewer's calendar days, not by 24 hours", () => {
+    const noon = new Date(2026, 11, 10, 12).getTime();
+    const day = (d: number, h: number) => dayAgo(new Date(2026, 11, d, h).toISOString(), noon);
+    expect([day(10, 0), day(9, 23), day(7, 1)]).toEqual(["today", "yesterday", "3 days ago"]);
+    expect(dayAgo(new Date(2026, 10, 2).toISOString(), noon)).toBe(dayMonth(new Date(2026, 10, 2).toISOString()));
   });
 });
 

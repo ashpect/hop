@@ -110,6 +110,17 @@ export function ago(at: string | null, now: number): string {
   return dayMonth(at);
 }
 
+/** ago() written out, for a sentence: "5 minutes ago", "2 hours ago" */
+export const agoLong = (at: string, now: number): string =>
+  ago(at, now).replace(/^(\d+)([mh]) ago$/, (_, n, unit) => `${n} ${unit === "m" ? "minute" : "hour"}${n === "1" ? "" : "s"} ago`);
+
+/** the day something began: "today", "yesterday", "3 days ago", then the date */
+export function dayAgo(at: string, now: number): string {
+  const day = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+  const n = Math.round((day(now) - day(Date.parse(at))) / DAY);
+  return n < 1 ? "today" : n === 1 ? "yesterday" : n < 14 ? `${n} days ago` : dayMonth(at);
+}
+
 /** "5:02 PM" in the viewer's own clock */
 export const clock = (at: string): string =>
   new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });

@@ -496,3 +496,25 @@ describe("People and Rules in the sample world", () => {
     await expect(api.removeConnection("aditya")).rejects.toMatchObject({ status: 404, message: "connection not found" });
   });
 });
+
+describe("the web agents of the sample world", () => {
+  const names = async (api: ReturnType<typeof world>) => (await api.webAgents()).agents.map((a) => a.name);
+  it("are Claude and ChatGPT, newest first as the server lists them; one more connects for each copied prompt", async () => {
+    const api = world();
+    expect(await names(api)).toEqual(["ChatGPT", "Claude"]);
+    api.promptCopied();
+    expect(await names(api)).toEqual(["Codex", "ChatGPT", "Claude"]);
+    const { agents } = await api.webAgents();
+    expect(agents[0]).toMatchObject({ host: "", local: true, last_asked_at: null });
+    await api.disconnectWebAgent(agents[2].id);
+    expect(await names(api)).toEqual(["Codex", "ChatGPT"]);
+    await expect(api.disconnectWebAgent(agents[2].id)).rejects.toMatchObject({ status: 404 });
+    api.promptCopied();
+    expect((await names(api))[0]).toBe("Claude");
+  });
+  it("are none on Maya's first day", async () => {
+    const api = world();
+    await api.welcomeDone();
+    expect(await names(api)).toEqual([]);
+  });
+});

@@ -1,22 +1,23 @@
 // Devices (hop-design.md 6.7, 03-client-execution.md "Devices",
 // 05-onboarding.md "Adding another device"): where resources live and whether
 // each place can be reached. The list; a device's page with its agents, what
-// lives there, the "Answer requests" switch, Rename and Remove; and "Add a
-// device" in two steps: install the Hop app there, sign in (decision 40). No device
-// waits to join: signing in sets it up. Which server the app is on, and
-// Change server, are in Settings.
+// lives there, the "Answer requests" switch, Rename and Remove. Under the list
+// the web agents: connected straight to the server, with no device, they only
+// ask. Adding either is DeviceAdd.tsx. Which server the app is on, and Change
+// server, are in Settings.
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import type { Device, Resource } from "../api/types";
+import type { Device, Resource, WebAgent } from "../api/types";
 import { toast } from "../components/Toast";
 import { hasDoor, useMode } from "../lib/mode";
 import { isOn } from "../lib/resources";
-import { useChange, useDevices, useLocal, useMe, useResources } from "../lib/queries";
-import { ago } from "../lib/time";
+import { useChange, useDevices, useLocal, useResources, useWebAgents } from "../lib/queries";
+import { ago, agoLong, dayAgo } from "../lib/time";
 import { initial } from "../lib/tint";
+import { useFocusKept } from "../lib/useFocusKept";
 import { useNow } from "../lib/useTick";
-import { deviceState, firstOf, reachable, upperFirst } from "../lib/words";
+import { deviceState, reachable, upperFirst } from "../lib/words";
 import { AgentMark, DeviceIcon, Dot, Icon } from "../ui/marks";
 import { BackLink, Empty, Failed, Heading, LinkButton, MainButton, SecondButton, StopButton, Switch } from "../ui/parts";
 
@@ -40,35 +41,87 @@ export function Devices() {
       {ds.length > 0 && (
         <section aria-label="Your devices" className="dlist">
           <div aria-hidden="true" className="dlist-cols">
-            <span className="dc1">Device</span>
-            <span className="dc2">Agents</span>
-            <span className="dc3">Resources</span>
-            <span className="dc3">Last request</span>
-            <span style={{ flex: "none", width: 16 }} />
+            <span className="dcells">
+              <span className="dc1">Device</span>
+              <span className="dc2">Agents</span>
+              <span className="dc3">Resources</span>
+              <span className="dc3">Last request</span>
+            </span>
           </div>
           {ds.map((d) => {
             const agents = d.agents.filter((a) => a.state === "connected").map((a) => a.name);
             return (
               <Link key={d.id} to={`/devices/${d.id}`} className="drow">
                 <span aria-hidden="true" className="dtile"><DeviceIcon name={d.name} /></span>
-                <span className="dc1">
-                  <span className="dname">{d.name}</span>
-                  <State d={d} now={now} />
+                <span className="dcells">
+                  <span className="dc1">
+                    <span className="dname">{d.name}</span>
+                    <State d={d} now={now} />
+                  </span>
+                  <span className="dc2">{agents.length ? agents.join(", ") : <span className="faint">None</span>}</span>
+                  <span className="dc3">{d.resources ? <><strong>{d.resources}</strong> <span className="small-meta">· {d.resources_on} on</span></> : <span className="faint">None</span>}</span>
+                  <span className="dc3">{d.last_request_at ? ago(d.last_request_at, now) : <span className="faint">None yet</span>}</span>
                 </span>
-                <span className="dc2">{agents.length ? agents.join(", ") : <span className="faint">None</span>}</span>
-                <span className="dc3">{d.resources ? <><strong>{d.resources}</strong> <span className="small-meta">· {d.resources_on} on</span></> : <span className="faint">None</span>}</span>
-                <span className="dc3">{d.last_request_at ? ago(d.last_request_at, now) : <span className="faint">None yet</span>}</span>
                 {Icon.right()}
               </Link>
             );
           })}
         </section>
       )}
+      <WebAgents now={now} />
       <Link to="/devices/add" className="dadd">
         <span aria-hidden="true" className="dtile white">{Icon.plus()}</span>
-        <span><strong>Add a device</strong><span>Install hop and sign in.</span></span>
+        <span><strong>Add a device or an agent</strong><span>A device with Hop, or a web agent that only asks.</span></span>
       </Link>
     </main>
+  );
+}
+
+/** the web agents, when there is one; an older server has no list of them */
+function WebAgents({ now }: { now: number }) {
+  const list = useWebAgents().data ?? [];
+  const ref = useFocusKept<HTMLElement>(list.length, true);
+  if (!list.length) return null;
+  return (
+    <section ref={ref} tabIndex={-1} aria-label="Web agents" className="section">
+      <h2 className="label">Web agents</h2>
+      <div className="wlist">{list.map((a) => <WebAgentRow key={a.id} a={a} now={now} />)}</div>
+    </section>
+  );
+}
+
+/** one web agent; Disconnect asks once, in its row. asks: it opens on the question, for the tests */
+export function WebAgentRow({ a, now, asks = false }: { a: WebAgent; now: number; asks?: boolean }) {
+  const [asking, setAsking] = useState(asks);
+  const cut = useChange((_: void) => api.disconnectWebAgent(a.id), () => toast(`${a.name} is disconnected.`, "ok"));
+  const ref = useFocusKept<HTMLDivElement>(asking);
+  return (
+    <div ref={ref} tabIndex={-1} className="wrow">
+      <AgentMark name={a.name} />
+      <div className="wrow-in">
+        <div className="wrow-who">
+          <span className="dname">{a.name}</span>
+          <span className="wrow-meta">{a.local ? "on your computer" : a.host} · connected {dayAgo(a.created_at, now)}</span>
+        </div>
+        {asking ? (
+          <div role="group" aria-label={`Disconnect ${a.name}?`} className="wrow-ask">
+            <span>Disconnect {a.name}? It cannot ask as you any more.</span>
+            <span>
+              <StopButton disabled={cut.isPending} onClick={() => cut.mutate()}>Disconnect</StopButton>
+              <SecondButton data-focus onClick={() => setAsking(false)}>Keep</SecondButton>
+            </span>
+          </div>
+        ) : (
+          <>
+            <div className="wrow-does">Asks only</div>
+            <div className="wrow-last">
+              <span>{a.last_asked_at ? `Last asked ${agoLong(a.last_asked_at, now)}` : "Not asked yet"}</span>
+              <SecondButton data-focus aria-label={`Disconnect ${a.name}`} onClick={() => setAsking(true)}>Disconnect</SecondButton>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -231,39 +284,6 @@ export function DevicePage() {
 
         </div>
       </div>
-    </main>
-  );
-}
-
-export function DeviceAdd() {
-  const mode = useMode();
-  const me = useMe().data;
-  const local = useLocal(hasDoor(mode)).data;
-  // the address the other computer signs in against: the client's server, as
-  // it is now (Change server moves it); on its own, the server the dev server
-  // passes /api to, or this page's origin
-  const server = local?.server ?? (mode.kind === "client" ? mode.status.server : import.meta.env.VITE_API_BASE || window.location.origin);
-  const cmd = `hop init --server ${server}`;
-  const copy = () =>
-    navigator.clipboard?.writeText(cmd).then(() => toast("Copied.", "ok"), () => toast("Copy it by hand: " + cmd, "warn")) ??
-    toast("Copy it by hand: " + cmd, "warn");
-  return (
-    <main className="page device">
-      <BackLink to="/devices">Devices</BackLink>
-      <Heading title="Add a device.">Install hop there and sign in. That sets it up.</Heading>
-      <ol className="steps">
-        <li>
-          <div className="step-head"><span aria-hidden="true" className="step-no">1</span><span>Install the Hop app there</span></div>
-          <p>On the other Mac. Then open it.</p>
-          <p className="note">No app there? In a terminal:</p>
-          <code className="cmd">{cmd}</code>
-          <div><SecondButton className="small-btn" onClick={copy}>Copy</SecondButton></div>
-        </li>
-        <li>
-          <div className="step-head"><span aria-hidden="true" className="step-no">2</span><span>Sign in{me ? ` as ${firstOf(me)}` : ""}</span></div>
-          <p>The same account. Nothing to copy, no code to type.</p>
-        </li>
-      </ol>
     </main>
   );
 }

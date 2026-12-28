@@ -10,6 +10,7 @@
 // folder from the Mac's folder panel is proposed-note-edits.md AFS1). Steps 3
 // and 4 are /welcome. In every mode the card ends with "Privacy", the static
 // page public/privacy.html, in a tab of its own (in the Hop app, the browser).
+// On /allow the same card signs in someone else (pages/Allow.tsx).
 import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Navigate } from "react-router-dom";
@@ -17,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { errorText } from "../api/http";
 import type { FolderPick, LocalStatus, SetupStatus } from "../api/types";
-import { setSession, useSession } from "../lib/auth";
+import { clearSession, setSession, useSession } from "../lib/auth";
 import { GOOGLE_START, startByItself, swapHandover, takeFragment, wholeServer, type GoogleStep } from "../lib/google";
 import { caution } from "../lib/server";
 import { askShell, hasShell, useMode } from "../lib/mode";
@@ -30,7 +31,9 @@ import { BrowserWait, GooglePassword, GoogleUsername } from "./GoogleSteps";
 // Back from Google: the hand-over, in memory only, and where the swap is.
 type Google = { h: string } & ({ step: "swapping" } | GoogleStep);
 
-export function SignIn() {
+/** instead: on /allow, to sign in as someone else than who is signed in now,
+    who stays signed in until then: the card's line, their name, and the way back */
+export function SignIn({ instead }: { instead?: { line: string; of: string; back: () => void } }) {
   const mode = useMode();
   const session = useSession();
   const [isNew, setNew] = useState(false);
@@ -54,7 +57,7 @@ export function SignIn() {
     return () => clearTimeout(t);
   }, [typed]);
   const googleQ = useQuery({
-    queryKey: ["google", asked], queryFn: () => api.googleOn(asked), enabled: alone || !!(setup && asked),
+    queryKey: ["google", asked], queryFn: () => api.googleOn(asked), enabled: alone || !!instead || !!(setup && asked),
     refetchInterval: false, refetchOnWindowFocus: false, staleTime: Infinity,
   });
   const on = googleQ.data?.on === true && asked === typed;
@@ -92,7 +95,7 @@ export function SignIn() {
     return () => window.removeEventListener("pageshow", shown);
   }, []);
 
-  if (!setup && (mode.kind !== "standalone" || session)) return <Navigate to={peekNext()} replace />;
+  if (!setup && !instead && (mode.kind !== "standalone" || session)) return <Navigate to={peekNext()} replace />;
   if (setup?.step === "folder") return <FolderStep s={setup} />;
 
   // A status of the door: still step 1, with or without a browser sign in;
@@ -116,6 +119,8 @@ export function SignIn() {
   async function google() {
     setGoing(true);
     setErr("");
+    // who is signed in leaves first: back from Google, the hand-over is read only signed out
+    if (instead) clearSession();
     if (!setup) return window.location.assign(GOOGLE_START);
     try {
       took(await api.setUpBrowser(server.trim()));
@@ -141,6 +146,7 @@ export function SignIn() {
       // Signed in, this page sends the owner on to whatever the route guard
       // interrupted (a /device approval, usually), or home.
       setSession(await api.login({ username: f.username.trim(), password: f.password }));
+      instead?.back();
     } catch (e2) {
       setErr(errorText(e2)); // the server's own words: a short password, a taken name
     } finally {
@@ -163,8 +169,8 @@ export function SignIn() {
   return (
     <StepCard
       step={setup && !back ? 1 : undefined}
-      title={isNew ? "Make your account." : setup && !back ? "Welcome to hop." : "Welcome back."}
-      line={isNew ? `Your username is how other people find you${setup ? "" : " on hop"}.`
+      title={instead ? "Sign in to hop." : isNew ? "Make your account." : setup && !back ? "Welcome to hop." : "Welcome back."}
+      line={instead ? instead.line : isNew ? `Your username is how other people find you${setup ? "" : " on hop"}.`
         : back ? "Sign in to use hop on this Mac." : setup ? "Sign in to set hop up on this Mac." : "Sign in to answer what waits on you."}
     >
       {said && <div className="say-amber" role="status">{said}</div>}
@@ -201,7 +207,9 @@ export function SignIn() {
         </div>
         <div className="step-acts">
           <MainButton type="submit" disabled={busy}>{busy ? "…" : isNew ? "Make my account" : "Sign in"}</MainButton>
-          {setup ? (
+          {instead ? (
+            <button type="button" className="btn-quiet stay" onClick={instead.back}>Stay as {instead.of}</button>
+          ) : setup ? (
             <LinkButton onClick={() => setNew(!isNew)}>{isNew ? "I have an account" : "Make an account"}</LinkButton>
           ) : (
             <span className="step-alt">{isNew ? "Already have one?" : "New here?"}<LinkButton onClick={() => setNew(!isNew)}>{isNew ? "Sign in" : "Make an account"}</LinkButton></span>
@@ -209,7 +217,7 @@ export function SignIn() {
           {setup && !other && <button type="button" className="btn-quiet end" onClick={() => setOther(true)}>Another server</button>}
         </div>
       </form>
-      <a className="step-foot" href="/privacy.html" target="_blank" rel="noreferrer">Privacy</a>
+      {!instead && <a className="step-foot" href="/privacy.html" target="_blank" rel="noreferrer">Privacy</a>}
     </StepCard>
   );
 }

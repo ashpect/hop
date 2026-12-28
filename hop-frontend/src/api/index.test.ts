@@ -1,7 +1,7 @@
 // The real API layer calls the paths, methods and bodies of contract part 3
 // on the page's own origin, and reads errors as the server's plain text.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearSession, setSession } from "../lib/auth";
+import { clearSession, getSession, setSession } from "../lib/auth";
 import { api, query } from "./index";
 
 type Call = { url: string; method: string; body: unknown; auth: string | null; door: string | null; keepalive?: boolean };
@@ -57,6 +57,19 @@ describe("the paths of contract part 3", () => {
     expect(last()).toMatchObject({ url: "/api/v1/devices/switch", body: { id: "a7d2", on: false } });
     await api.renameDevice("a7d2", "Studio Mac");
     expect(last()).toMatchObject({ url: "/api/v1/devices/rename", body: { id: "a7d2", name: "Studio Mac" } });
+  });
+  it("lists and disconnects the web agents, and answers one that waits for Allow", async () => {
+    answer(200, '{"agents":[]}');
+    await api.webAgents();
+    expect(last()).toMatchObject({ url: "/api/v1/web-agents", method: "GET" });
+    await api.disconnectWebAgent("w1");
+    expect(last()).toMatchObject({ url: "/api/v1/web-agents/disconnect", method: "POST", body: { id: "w1" } });
+    await api.oauthRequest("a b");
+    expect(last()).toMatchObject({ url: "/api/v1/oauth/request?id=a%20b", method: "GET" });
+    await api.oauthAllow("r1");
+    expect(last()).toMatchObject({ url: "/api/v1/oauth/allow", method: "POST", body: { id: "r1" } });
+    await api.oauthDeny("r1");
+    expect(last()).toMatchObject({ url: "/api/v1/oauth/deny", method: "POST", body: { id: "r1" } });
   });
   it("asks the log with its filters (3.9)", async () => {
     answer(200, '{"items":[]}');
@@ -202,6 +215,18 @@ describe("the paths of contract part 3", () => {
     expect(last()).toMatchObject({ url: "/local/v1/server/change", method: "GET" });
     await api.stopServerChange();
     expect(last()).toMatchObject({ url: "/local/v1/server/stop", method: "POST", body: undefined });
+  });
+});
+
+describe("a 401", () => {
+  it("drops an expired session, but a wrong password for someone else keeps who is signed in", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+    setSession({ id: "u-maya", username: "maya", name: "Maya Iyer", email: "maya@example.com", token: "jwt-maya" });
+    answer(401, "Invalid password\n");
+    await expect(api.login({ username: "dev", password: "wrong" })).rejects.toMatchObject({ status: 401, message: "Invalid password" });
+    expect(getSession()?.username).toBe("maya");
+    await expect(api.me()).rejects.toMatchObject({ status: 401 });
+    expect(getSession()).toBeNull();
   });
 });
 

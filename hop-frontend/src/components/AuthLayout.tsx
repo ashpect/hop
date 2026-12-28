@@ -18,7 +18,7 @@ export function AuthLayout({ children, width = 480 }: { children: ReactNode; wid
   );
 }
 
-export function StepCard({ step, title, line, children }: { step?: number; title: string; line: ReactNode; children: ReactNode }) {
+export function StepCard({ step, title, line, children }: { step?: number; title: string; line?: ReactNode; children: ReactNode }) {
   return (
     <div className="auth">
       <header className="menu" style={{ borderBottom: 0 }}>
@@ -29,7 +29,7 @@ export function StepCard({ step, title, line, children }: { step?: number; title
           <div className="step-top">
             {step && <span className="label">Step {step} of 4</span>}
             <h1 className="h1">{title}</h1>
-            <p className="lede">{line}</p>
+            {line && <p className="lede">{line}</p>}
           </div>
           {children}
         </section>

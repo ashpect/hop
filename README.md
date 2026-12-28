@@ -17,7 +17,7 @@ For anyone who wants to use hop. Hop is one Mac app: it holds the client and the
 
 | What | Why |
 |---|---|
-| A Mac, macOS 14 or newer | On another computer you can still use the website to allow, deny and write rules |
+| A Mac, macOS 14 or newer | On another computer you can still use the website to allow, deny and write rules, and to connect an agent that only asks (step 4) |
 | [Claude Code](https://claude.com/claude-code), signed in | It sends your requests, and answers the ask and write requests of other people. Without it you can still share files to read |
 
 ### 1. Install the app
@@ -58,7 +58,16 @@ From then on:
 
 Command and + or - make the window's page larger or smaller (View menu; "Actual Size" puts it back), and Hop remembers it. Closing the window keeps hop running in the menu bar, so your device stays online. Hop opens by itself when you log in; the Hop menu or Settings switches that off. Quit it, and your device is offline.
 
-### 4. Settings
+### 4. Add a device, or a web agent
+
+In Devices, click "Add a device or an agent".
+
+- **A device** is another computer with Hop on it. "Download for macOS" opens the server's download page, and "Copy the link" copies its address for that computer; or paste the install line from step 1 in Terminal there. Then sign in there as the same account: that sets it up. Windows and phones come later.
+- **A web agent** is an agent connected straight to the server, with no device: Claude on the web, ChatGPT, or any other agent that takes an MCP server. It can send requests as you, and it serves nothing. Copy the prompt and give it to your agent. All it has to do is written at the server's `/connect.txt`. When hop's page opens, sign in if it asks, and click Allow. Devices then lists it under "Web agents", where Disconnect ends it at once.
+
+This is also the way for someone who only wants to ask: they need an account and an agent, and no Mac.
+
+### 5. Settings
 
 Your mark, at the right of the top menu, opens a small menu: Settings, Open hop folder, How hop works, and Sign out. Settings has:
 
