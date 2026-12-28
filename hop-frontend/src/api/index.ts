@@ -8,9 +8,9 @@ import type {
   ActivityResponse, ConnectionsResponse,
   ConversationResponse, DecideResponse, Device, DeviceDecideResponse, DeviceInfoResponse, DevicesResponse,
   GoogleOn, GoogleSwapRequest, GoogleSwapResponse, GrantsResponse, IntegrationsResponse, LocalStatus, LoginRequest, LoginResponse, Me, PersonState, Proposal, ProposalResponse,
-  RegisterRequest, RegisterResponse,
+  OAuthAnswer, OAuthRequest, RegisterRequest, RegisterResponse,
   Resource, ResourcesResponse, RevokeEverythingResponse, RevokeRuleResponse, Rule, RulesResponse, ServerChange, SetupRequest, SetupStatus,
-  WaitingResponse,
+  WaitingResponse, WebAgentsResponse,
 } from "./types";
 
 export interface GrantsQuery { side?: "given" | "held"; person?: string; resource?: string }
@@ -60,6 +60,12 @@ const real = {
   renameDevice: (id: string, name: string) => post<Device>(`${V1}/devices/rename`, { id, name }),
   switchDevice: (id: string, on: boolean) => post<Device>(`${V1}/devices/switch`, { id, on }),
   removeDevice: (id: string) => post<{ status: "removed" }>(`${V1}/devices/remove`, { id }),
+
+  /* web agents: connected straight to the server, with no device */
+  webAgents: () => get<WebAgentsResponse>(`${V1}/web-agents`),
+  disconnectWebAgent: (id: string) => post<{ status: "disconnected" }>(`${V1}/web-agents/disconnect`, { id }),
+  /** the prompt for an agent was copied: only the sample world hears of it, and an agent connects there */
+  promptCopied: () => {},
 
   /* the log (3.9) */
   activity: (q: ActivityQuery = {}) => get<ActivityResponse>(`${V1}/activity${query(q)}`),
@@ -141,6 +147,9 @@ const real = {
   deviceInfo: (code: string) => get<DeviceInfoResponse>(`${V1}/device/info?code=${encodeURIComponent(code)}`),
   approveDevice: (user_code: string) => post<DeviceDecideResponse>(`${V1}/device/approve`, { user_code }),
   denyDevice: (user_code: string) => post<DeviceDecideResponse>(`${V1}/device/deny`, { user_code }),
+  oauthRequest: (id: string) => get<OAuthRequest>(`${V1}/oauth/request?id=${encodeURIComponent(id)}`),
+  oauthAllow: (id: string) => post<OAuthAnswer>(`${V1}/oauth/allow`, { id }),
+  oauthDeny: (id: string) => post<OAuthAnswer>(`${V1}/oauth/deny`, { id }),
 };
 
 export type Api = typeof real;

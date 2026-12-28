@@ -7,7 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import type { ActivityQuery, GrantsQuery } from "../api";
 import { errorText } from "../api/http";
-import type { FolderPick, IntegrationsResponse, LoginItem } from "../api/types";
+import type { FolderPick, IntegrationsResponse, LoginItem, WebAgent, WebAgentsResponse } from "../api/types";
 import { toast } from "../components/Toast";
 import { signOut } from "./auth";
 import { askShell, hasDoor, hasShell, useMode } from "./mode";
@@ -18,6 +18,10 @@ export const useWaiting = (enabled = true) => useQuery({ queryKey: ["requests"],
 export const useGrants = (q: GrantsQuery = {}, enabled = true) => useQuery({ queryKey: ["grants", q], queryFn: () => api.grants(q), enabled });
 export const useResources = () => useQuery({ queryKey: ["resources"], queryFn: api.resources });
 export const useDevices = () => useQuery({ queryKey: ["devices"], queryFn: api.devices });
+/** oldest first, as they came. An older server has no such list: then there is no data, only an error */
+export const useWebAgents = (every = 5000) =>
+  useQuery({ queryKey: ["web-agents"], queryFn: api.webAgents, refetchInterval: every, select: oldestFirst });
+const oldestFirst = (d: WebAgentsResponse): WebAgent[] => d.agents.slice().reverse();
 export const useActivity = (q: ActivityQuery, enabled = true) => useQuery({ queryKey: ["activity", q], queryFn: () => api.activity(q), enabled });
 export const useConnections = () => useQuery({ queryKey: ["connections"], queryFn: api.connections });
 export const useRules = () => useQuery({ queryKey: ["rules"], queryFn: api.rules });
@@ -26,6 +30,14 @@ export const useConversation = () => useQuery({ queryKey: ["conversation"], quer
 /** the client's local door; only asked when there is one */
 export const useLocal = (enabled: boolean) =>
   useQuery({ queryKey: ["local"], queryFn: api.localStatus, enabled, refetchInterval: false });
+/** the server's own address, for what is copied or opened elsewhere: the client's
+    server, as it is now (Change server moves it); on its own, the server the dev
+    server passes /api to, or this page's origin */
+export function useServer(): string {
+  const mode = useMode();
+  const local = useLocal(hasDoor(mode)).data;
+  return local?.server ?? (mode.kind === "client" ? mode.status.server : import.meta.env.VITE_API_BASE || window.location.origin);
+}
 /** the apps this Mac's Claude Code uses. Each look starts a program there, so
     it is asked on opening and focus, and every 2 seconds only while one is being
     added or looked at: never on an interval while quiet */

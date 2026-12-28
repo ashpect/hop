@@ -40,7 +40,9 @@ have no state there (the tests render them); `/welcome` opens by its address, an
 "Open hop" at its end starts Maya's first day: "hop in six lines", the first
 Home, and Add resources with nothing added yet. Her Claude Code suggests, adds
 and proposes there in a few seconds; it hears only of a text it was opened with,
-not of one that was copied.
+not of one that was copied. Each copy of the prompt on `/devices/add` connects one
+more web agent after four seconds. `/allow?request=x` asks about Claude, and
+`/allow?request=expired` shows the end of a request.
 
 ## Settings
 
@@ -83,12 +85,13 @@ npm run lint       # oxlint
 | `src/lib/queries.ts` | Each room's reads (they poll every 5 seconds) and changes |
 | `src/lib/mode.ts` | Through the client, on its own, or fixtures |
 | `src/lib/google.ts` | Google sign in: the start address, the address the server comes back to, the Hop app's browser way |
+| `src/lib/webAgents.ts` | Which web agents came since `/devices/add` was opened, and how the page says it |
 | `src/lib/server.ts` | Change server: the caution for a plain http address beyond a home network; paths as `~/...` |
 | `src/lib/testPage.tsx` | For the tests: a page rendered to markup in a mode, with its reads answered |
 | `src/ui/ResourceCard.tsx`, `src/ui/ClaudeBox.tsx` | The one resource card and the one text box, for Import, Custom and Review |
 | `src/ui/` | The design system of `hop-design.md` sections 4 and 5, and `hop.css` |
 | `src/rooms/` | Home, Resources, People, Rules, Activity, Devices, their pages, an agent's request, Settings and the learn pages |
-| `src/pages/` | The landing page, sign in (and steps 1 and 2 of the Hop app), the steps after Google, `/welcome` (steps 3 and 4), and `/device` (approving `hop init`) |
+| `src/pages/` | The landing page, sign in (and steps 1 and 2 of the Hop app), the steps after Google, `/welcome` (steps 3 and 4), `/device` (approving `hop init`), `/allow` (a web agent), and `/download` |
 
 ## Pages
 
@@ -102,10 +105,13 @@ npm run lint       # oxlint
 | `/people`, `/people/:username` | People, and a person's page |
 | `/rules` | Rules: the conversation, active and ended rules. `?rule=<id>` points at one rule |
 | `/activity`, `/activity/:id` | Activity (`?side=out`, `?open=<id>`, `?q=<words>`), and one exchange |
-| `/devices`, `/devices/:id`, `/devices/add` | Devices, a device's page, and adding a device |
+| `/devices`, `/devices/:id` | Devices, with the web agents under them, and a device's page |
+| `/devices/add` | Adding a device (the Hop app, then the same sign in) or a web agent (one prompt to copy, and who has connected since) |
 | `/settings` | Settings: the hop folder and this Mac (with a door), the account, the server and Change server |
 | `/learn/sharing`, `/learn/hop`, `/learn/custom` | How hop works, in pictures of the app's own parts |
 | `/device?code=HOP-XXXXXX` | Approving a device's sign-in (`hop init`) |
+| `/allow?request=<id>` | Allowing a web agent, such as Claude, to ask as you. On the website only, with no rooms menu |
+| `/download` | The landing page's install card on its own, open to anyone |
 | `/signin` | Sign in, when the app runs on its own; in the Hop app, steps 1 and 2 of setting up |
 
 ## Google sign in

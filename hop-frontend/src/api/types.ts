@@ -175,6 +175,11 @@ export interface Device {
 }
 export interface DevicesResponse { devices: Device[] }
 
+// A web agent: connected straight to the server, with no device. It only asks.
+// host is where it runs ("claude.ai"), "" with local for one on the owner's computer.
+export interface WebAgent { id: string; name: string; host: string; local: boolean; created_at: string; last_asked_at: string | null }
+export interface WebAgentsResponse { agents: WebAgent[] }
+
 export interface Rule {
   id: number; name: string;
   person: Person;
@@ -305,3 +310,7 @@ export type GoogleSwapResponse =
 // The browser half of a device's sign-in (hop init).
 export interface DeviceInfoResponse { hostname: string; expires_at: string }
 export interface DeviceDecideResponse { status: "approved" | "denied" }
+
+// A web agent that waits for Allow (/allow?request=), and where the browser goes after the answer.
+export interface OAuthRequest { name: string; host: string; local: boolean }
+export interface OAuthAnswer { redirect: string }

@@ -88,3 +88,21 @@ describe("Add resources", () => {
     expect(words).toContain("Add resources. A resource is something you share");
   });
 });
+
+describe("the pages of a web agent and of a new device", () => {
+  it("/download is open to anyone, signed in or not", () => {
+    for (const mode of [standalone, { kind: "fixtures" }] as Mode[])
+      expect(renderPage(<AppRoutes />, mode, [], "/download").words).toContain("Install Hop. Download for Mac");
+  });
+  it("/allow asks to sign in first, and is kept for after", () => {
+    const m = kept();
+    expect(renderPage(<AppRoutes />, standalone, [], "/allow?request=r1").words).toBe("to /signin");
+    expect([...m.values()]).toEqual(["/allow?request=r1"]);
+  });
+  it("/allow has no rooms menu", async () => {
+    const { api } = (await import("./api/fixtures")).makeWorld();
+    const { words, html } = renderPage(<AppRoutes />, { kind: "fixtures" }, [[["me"], await api.me()], [["oauth-request", "r1"], await api.oauthRequest("r1")]], "/allow?request=r1");
+    expect(words).toContain("Let Claude ask as you?");
+    expect(html).not.toContain('class="rooms"');
+  });
+});

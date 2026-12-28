@@ -4,7 +4,8 @@ import { useSession } from "./lib/auth";
 import { useMode } from "./lib/mode";
 import { clearNext, rememberNext, setSignedOut } from "./lib/next";
 import { SignIn } from "./pages/SignIn";
-import { Landing } from "./pages/Landing";
+import { Allow } from "./pages/Allow";
+import { Download, Landing } from "./pages/Landing";
 import { Busy } from "./pages/Busy";
 import { MenuBar } from "./pages/MenuBar";
 import { Shell } from "./ui/Shell";
@@ -20,7 +21,8 @@ import { PersonPage } from "./rooms/Person";
 import { Rules } from "./rooms/Rules";
 import { Activity } from "./rooms/Activity";
 import { ExchangePage } from "./rooms/Exchange";
-import { DeviceAdd, DevicePage, Devices } from "./rooms/Devices";
+import { DevicePage, Devices } from "./rooms/Devices";
+import { DeviceAdd } from "./rooms/DeviceAdd";
 import { Settings } from "./rooms/Settings";
 import { LearnCustom, LearnHop, LearnSharing } from "./rooms/Learn";
 
@@ -30,7 +32,7 @@ const Device = lazy(() => import("./pages/Device").then((m) => ({ default: m.Dev
 /** the rooms need an owner: through the client there is one; on its own the
     app signs in first, and so does the Hop app before this Mac is set up.
     On its own, signed out, "/" is the landing page instead.
-    /welcome has no rooms menu; every other page is in the Shell. */
+    /welcome and /allow have no rooms menu; every other page is in the Shell. */
 function Protected() {
   const mode = useMode();
   const session = useSession();
@@ -47,7 +49,7 @@ function Protected() {
 
   if (out) {
     if (mode.kind === "standalone" && location.pathname === "/") return <Landing />;
-    // Park where they were going (a /device?code=... address) for after sign in.
+    // Park where they were going (a /device?code=... or /allow?request=... address) for after sign in.
     rememberNext(location.pathname + location.search);
     return <Navigate to="/signin" replace />;
   }
@@ -67,8 +69,10 @@ function Pages() {
     <Routes>
       <Route path="/signin" element={<SignIn />} />
       <Route path="/menu" element={<MenuBar />} />
+      <Route path="/download" element={<Download />} />
       <Route element={<Protected />}>
         <Route path="/welcome" element={<Welcome />} />
+        <Route path="/allow" element={<Allow />} />
         <Route element={<Shell />}>
           <Route path="/" element={<Home />} />
           <Route path="/resources" element={<Resources />} />

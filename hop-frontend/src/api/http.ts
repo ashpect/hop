@@ -45,8 +45,9 @@ export async function call<T>(method: "GET" | "POST" | "PUT", path: string, body
     throw new ApiError(UNREACHABLE, 0);
   }
   if (!res.ok) {
-    // An expired session: drop it, and the app shows sign in again.
-    if (res.status === 401 && token) clearSession();
+    // An expired session: drop it, and the app shows sign in again. The 401 of
+    // login is about the password typed, not the session of who is signed in (pages/Allow.tsx).
+    if (res.status === 401 && token && path !== "/api/v1/login") clearSession();
     // A proxy with no server behind it (the dev server, the door) answers 502 to 504 with nothing to say.
     const text = (await res.text()).trim();
     throw new ApiError(text || (res.status >= 502 ? UNREACHABLE : `HTTP ${res.status}`), res.status);
