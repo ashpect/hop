@@ -49,15 +49,16 @@
   },
   "DeviceAdd.dc.html": {
    "expand": "fill",
-   "h": 560,
-   "title": "Devices · add a device",
+   "h": 757,
+   "title": "Devices · add a device or an agent",
    "w": 1280,
    "x": 2720,
-   "y": 12527
+   "y": 12527,
+   "is_interactive": true
   },
   "Devices.dc.html": {
    "expand": "fill",
-   "h": 660,
+   "h": 917,
    "is_interactive": true,
    "title": "Devices · the list",
    "w": 1280,
@@ -342,6 +343,68 @@
    "w": 1280,
    "x": 12240,
    "y": 1530
+  },
+  "DeviceAddWindows.dc.html": {
+   "x": 0,
+   "y": 13564,
+   "w": 1280,
+   "h": 757,
+   "title": "Add · Windows",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DeviceAddPhone.dc.html": {
+   "x": 1360,
+   "y": 13564,
+   "w": 1280,
+   "h": 757,
+   "title": "Add · phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DeviceAddWaiting.dc.html": {
+   "x": 2720,
+   "y": 13564,
+   "w": 1280,
+   "h": 757,
+   "title": "Add · the prompt is copied",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DeviceAddConnected.dc.html": {
+   "x": 4080,
+   "y": 13564,
+   "w": 1280,
+   "h": 757,
+   "title": "Add · a web agent is connected",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DeviceAddTwo.dc.html": {
+   "x": 5440,
+   "y": 13564,
+   "w": 1280,
+   "h": 757,
+   "title": "Add · a second one is connected",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ConnectText.dc.html": {
+   "x": 6800,
+   "y": 13564,
+   "w": 1280,
+   "h": 1073,
+   "title": "What a web agent reads · /connect.txt",
+   "expand": "fill"
+  },
+  "AllowAgent.dc.html": {
+   "x": 8160,
+   "y": 13564,
+   "w": 1280,
+   "h": 620,
+   "title": "The page you press Allow on",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "createdOnFiles": {
@@ -464,6 +527,13 @@
   "Devices.dc.html",
   "Device.dc.html",
   "DeviceAdd.dc.html",
+  "DeviceAddWindows.dc.html",
+  "DeviceAddPhone.dc.html",
+  "DeviceAddWaiting.dc.html",
+  "DeviceAddConnected.dc.html",
+  "DeviceAddTwo.dc.html",
+  "ConnectText.dc.html",
+  "AllowAgent.dc.html",
   "DevicesJoin.dc.html",
   "NotifJoin.dc.html",
   "OnbFolder.dc.html",

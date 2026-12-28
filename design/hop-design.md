@@ -618,14 +618,24 @@ Decisions and reasons:
 **Job:** show where resources live and whether each place is reachable.
 
 - The list: heading "Your devices.", columns Device (with status), Agents, Resources ("19 · 7
-  on"), Last request. A dashed last row adds a device. A phone appears as a device with no agents
-  and no resources.
+  on"), Last request. A dashed last row adds a device or an agent. A phone appears as a device with
+  no agents and no resources.
+- "Web agents", under the devices: agents connected straight to hop, with no device. They only
+  ask. A row has the name, where it runs and since when ("claude.ai · connected 3 days ago"),
+  "Asks only", when it last asked, and Disconnect, which asks once in its row. With none, the
+  section is not there.
 - A device page: back link, name, status, then four sections. "Agents on this device" (state,
   what each serves, Disconnect, "Connect more agents"). "Lives here · N": the resources on it, a
   few then "Show all", each row a link to the resource page. "Requests": the "Answer requests"
   switch. "This device": Rename and Remove, with a note that removing also takes the resources
   its agents serve.
-- Add a device: three steps (install hop there, sign in with the same account, say yes here).
+- "Add a device or an agent.": two cards. "A device" has macOS (one download, a line for
+  Terminal, then sign in with the same account), Windows and Phone (both only "Coming soon.").
+  "Web Agent" has one prompt to copy. It sends the agent to `/connect.txt`, where all it has to
+  do is written, so the page names no agents and shows no steps. Under the prompt one line says
+  how it goes: waiting, "Claude is connected.", "Claude and ChatGPT are connected."
+- The page to press Allow on, when a web agent connects: who asks, what it can and cannot do,
+  where you go back to, Allow and Deny. It is outside the menu.
 - A device asking to join is a request: an amber row on top of the list with Allow and Deny, and
   a row in the menu bar notification.
 
@@ -794,7 +804,7 @@ apps of a Mac.
 | People list | A row | The person page |
 | Person page | A line in "Hops" | Activity |
 | Activity | "See details" on an opened row | The exchange page |
-| Devices list | A row; the add row | The device page; Add a device |
+| Devices list | A row; the add row | The device page; Add a device or an agent |
 | Device page | A resource row | Its resource page |
 | Any screen | The icon's menu: Settings, How hop works, Sign out | Settings; How a hop works; the sign in |
 | Home | The three "i" rows | The learn pages |

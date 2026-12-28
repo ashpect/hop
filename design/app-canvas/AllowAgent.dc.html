@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hop · Let Claude ask as you?</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B04E26;text-decoration:none}a:hover{color:#8F3E1D}
+button{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #B04E26;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #FBF7EF; color: #27211A; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5; display: flex; flex-direction: column">
+<header style="padding: 14px clamp(20px, 5vw, 44px)"><span style="display: inline-flex; align-items: center; min-height: 44px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-weight: 500; font-size: 23px; color: #27211A">hop<span style="color: #B04E26">.</span></span></header>
+<main style="flex: 1 1 auto; display: flex; align-items: flex-start; justify-content: center; box-sizing: border-box; padding: 64px clamp(20px, 5vw, 24px) 60px">
+<sc-if value="{{ asks }}" hint-placeholder-val="{{ true }}"><section aria-label="Let Claude ask as you?" style="width: 100%; max-width: 520px; box-sizing: border-box; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 30px clamp(20px, 5vw, 34px) 26px; display: flex; flex-direction: column; gap: 22px">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.2">Let Claude ask as you?</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px">
+<div style="display: flex; align-items: center; gap: 12px"><span aria-hidden="true" style="flex: none; width: 44px; height: 44px; border-radius: 999px; background: #E4D3B8; display: flex; align-items: center; justify-content: center; font-family: 'Newsreader', Georgia, serif; font-size: 20px; color: #6B5636">M</span><div><div style="font-size: 13px; line-height: 1.4; color: #756A5C">Signed in as</div><div style="font-size: 16px; font-weight: 600; line-height: 1.3">Maya Iyer</div></div></div>
+<button type="button" onClick="{{ other }}" style="visibility: {{ notYou }}; display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: #756A5C; font-size: 13.5px; font-weight: 500; text-align: left; cursor: pointer">Not you? Sign in as someone else</button>
+</div>
+<div style="border: 1px solid #E6DECD; border-radius: 14px">
+<div style="display: flex; gap: 14px; padding: 14px 18px"><span style="flex: 0 0 68px; font-weight: 600">It can</span><span style="flex: 1 1 0; min-width: 0; color: #55493A; text-wrap: balance">See what your connections offer, and send them requests as you.</span></div>
+<div style="display: flex; gap: 14px; padding: 14px 18px; border-top: 1px solid #EFE8D8"><span style="flex: 0 0 68px; font-weight: 600">It cannot</span><span style="flex: 1 1 0; min-width: 0; color: #55493A; text-wrap: balance">Allow, deny, or change anything of yours.</span></div>
+</div>
+<p style="margin: 0; font-size: 13.5px; color: #55493A">You can disconnect it in Devices. Next, you go back to <span style="font-weight: 600; color: #27211A">claude.ai</span>.</p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px"><sc-if value="{{ still }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ allow }}" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 0 26px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Allow</button><button type="button" onClick="{{ deny }}" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border: 0; background: none; color: #A33D2E; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Deny</button></sc-if><sc-if value="{{ yes }}" hint-placeholder-val="{{ false }}"><span role="status" style="color: #55493A"><span style="font-weight: 600; color: #2E5C3E">Allowed.</span> Taking you back to claude.ai…</span></sc-if><sc-if value="{{ no }}" hint-placeholder-val="{{ false }}"><span role="status" style="color: #55493A"><span style="font-weight: 600; color: #A33D2E">Denied.</span> Taking you back to claude.ai…</span></sc-if></div>
+</section></sc-if>
+<sc-if value="{{ signin }}" hint-placeholder-val="{{ false }}"><section aria-label="Sign in to hop." style="width: 100%; max-width: 520px; box-sizing: border-box; background: #FFFEFA; border: 1px solid #E6DECD; border-radius: 16px; padding: 30px clamp(20px, 5vw, 34px) 26px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 460; font-size: 32px; line-height: 1.2">Sign in to hop.</h1>
+<p style="margin: 0; color: #55493A">Then you choose if Claude may ask as you.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<button type="button" onClick="{{ back }}" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 0 18px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap; gap: 9px; width: 100%"><svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M45.12 24.5c0-1.56-.14-3.06-.4-4.5H24v8.51h11.84c-.51 2.75-2.06 5.08-4.39 6.64v5.52h7.11c4.16-3.83 6.56-9.47 6.56-16.17z"></path><path fill="#34A853" d="M24 46c5.94 0 10.92-1.97 14.56-5.33l-7.11-5.52c-1.97 1.32-4.49 2.1-7.45 2.1-5.73 0-10.58-3.87-12.31-9.07H4.34v5.7C7.96 41.07 15.4 46 24 46z"></path><path fill="#FBBC05" d="M11.69 28.18C11.25 26.86 11 25.45 11 24s.25-2.86.69-4.18v-5.7H4.34A21.99 21.99 0 0 0 2 24c0 3.55.85 6.91 2.34 9.88l7.35-5.7z"></path><path fill="#EA4335" d="M24 10.75c3.23 0 6.13 1.11 8.41 3.29l6.31-6.31C34.91 4.18 29.93 2 24 2 15.4 2 7.96 6.93 4.34 14.12l7.35 5.7c1.73-5.2 6.58-9.07 12.31-9.07z"></path></svg>Continue with Google</button>
+<div style="display: flex; align-items: center; gap: 14px; font-size: 13px; color: #756A5C"><span style="flex: 1 1 0; height: 1px; background: #E6DECD"></span>or<span style="flex: 1 1 0; height: 1px; background: #E6DECD"></span></div>
+<div style="display: flex; flex-direction: column; gap: 14px"><div style="display: flex; flex-direction: column; gap: 6px"><label for="u" style="font-size: 13.5px; font-weight: 600; color: #55493A">Username</label><input id="u" type="text" autocomplete="username" style="width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 18px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font: inherit"></div><div style="display: flex; flex-direction: column; gap: 6px"><label for="p" style="font-size: 13.5px; font-weight: 600; color: #55493A">Password</label><input id="p" type="password" autocomplete="current-password" style="width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 18px; border: 1px solid #D8CDB6; border-radius: 999px; background: #FFFEFA; color: #27211A; font: inherit"></div></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px"><button type="button" onClick="{{ back }}" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 0 22px; border: 1.5px solid #27211A; border-radius: 999px; background: #FFFEFA; color: #27211A; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Sign in</button><button type="button" onClick="{{ back }}" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: #756A5C; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap">Stay as Maya</button></div>
+</section></sc-if>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":616}}'>
+class Component extends DCLogic {
+  componentWillUnmount() { clearTimeout(this.timer); }
+  renderVals() {
+    const START = '';
+    // '' signed in, the question; 'signin' sign in as someone else; 'allowed' and 'denied' the moment before claude.ai
+    const s = this.state || {}, open = s.open ?? START, gone = open === 'allowed' || open === 'denied';
+    const show = (to) => () => { clearTimeout(this.timer); this.setState({ open: to }); };
+    // on the canvas nothing leaves for claude.ai: the question comes back after a moment
+    const leave = (to) => () => { show(to)(); this.timer = setTimeout(show(''), 3000); };
+    return {
+      asks: open !== 'signin', signin: open === 'signin',
+      yes: open === 'allowed', no: open === 'denied', still: !gone, notYou: gone ? 'hidden' : 'visible',
+      allow: leave('allowed'), deny: leave('denied'), other: show('signin'), back: show('')
+    };
+  }
+}
+</script>
+</body>
+</html>
