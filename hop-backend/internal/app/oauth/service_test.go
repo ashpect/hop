@@ -66,6 +66,9 @@ func TestAgentName(t *testing.T) {
 		"  Claude \t Code\r\n":            "Claude Code",
 		"Cla\x00u\u200bd\u202ee\ufe0f":    "Claude",
 		"\u3164\u2800\u00ad\u034f \u2028": "",
+		"\U0001D159":                      "", // shows as nothing, and is in no list of such characters
+		"\u2764 !":                        "",
+		"7":                               "7",
 		"":                                "",
 		"Клод ❤ 智能体":                      "Клод ❤ 智能体",
 		strings.Repeat("é", 61):           strings.Repeat("é", 60),
@@ -82,6 +85,7 @@ func TestAgentName(t *testing.T) {
 
 // What an agent reads names the server it is on everywhere. A server that the
 // internet cannot reach leaves out the apps that call from there, and says so.
+// One at a plain http address that is not this computer takes no agent at all.
 func TestConnectText(t *testing.T) {
 	if got := connectText(connectBase); got != connectTxt {
 		t.Error("on the live server the text is not the file's own")
@@ -90,8 +94,8 @@ func TestConnectText(t *testing.T) {
 	for base, open := range map[string]bool{
 		"https://hop.example.org":   true,
 		"https://203.0.113.7":       true,
-		"http://hop.example.org":    false,
 		"http://127.0.0.1:3931":     false,
+		"http://localhost:3931":     false,
 		"https://localhost:3931":    false,
 		"https://192.168.1.10:3931": false,
 		"https://[fd00::1]":         false,
@@ -111,6 +115,11 @@ func TestConnectText(t *testing.T) {
 			if !strings.Contains(got, line) {
 				t.Errorf("%s: no %q", base, line)
 			}
+		}
+	}
+	for _, base := range []string{"http://192.168.1.10:3931", "http://hop.example.org", "http://macbook.local:3931"} {
+		if got := connectText(base); got != plainHTTP {
+			t.Errorf("%s: an agent is told to connect:\n%s", base, got)
 		}
 	}
 }

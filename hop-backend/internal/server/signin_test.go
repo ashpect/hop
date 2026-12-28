@@ -100,11 +100,32 @@ func TestOAuthSendsSignInsOnlyToKnownPlaces(t *testing.T) {
 		{"http://192.168.1.20/callback"},
 		{"cursor://anysphere.cursor-mcp/oauth/callback"},
 		{"/callback"},
-		{"https://claude.ai/api/mcp/auth_callback", "https://evil.example/callback"},
 		{},
 	} {
 		if r := register("Claude", uris...); r.status != http.StatusBadRequest || r.body["error"] != "invalid_redirect_uri" {
 			t.Errorf("%v: %d %q, want 400 invalid_redirect_uri", uris, r.status, r.text)
+		}
+	}
+
+	// VS Code and Cursor name their own sites next to this computer: the client
+	// is registered with what hop allows, and no sign in goes to the rest.
+	for _, uris := range [][]string{
+		{"https://claude.ai/api/mcp/auth_callback", "https://evil.example/callback"},
+		{"http://127.0.0.1:33418/", "https://vscode.dev/redirect", "https://insiders.vscode.dev/redirect"},
+		{"http://localhost:8787/callback", "cursor://anysphere.cursor-mcp/oauth/callback", "https://www.cursor.com/agents/mcp/oauth/callback"},
+	} {
+		r := register("An app", uris...)
+		id := r.str("client_id")
+		t.Cleanup(func() {
+			e.conn.Exec(`DELETE FROM oauth_requests WHERE client_id = ?`, id)
+			e.conn.Exec(`DELETE FROM oauth_clients WHERE client_id = ?`, id)
+		})
+		check(t, "what the client has", []any{r.status, r.body["redirect_uris"]}, []any{http.StatusCreated, uris[:1]})
+		e.signIn(id, uris[0], "v").requestID()
+		for _, uri := range uris[1:] {
+			if page := e.signIn(id, uri, "v"); page.status != http.StatusBadRequest || page.header.Get("Location") != "" {
+				t.Errorf("a sign in that goes back to %s: %d, Location %q; want the 400 page", uri, page.status, page.header.Get("Location"))
+			}
 		}
 	}
 

@@ -119,8 +119,7 @@ func (r *oauthRepository) GetClient(clientID string) (*OAuthClient, error) {
 	return &c, nil
 }
 
-// ponytail: anyone can start a sign in and old rows stay, as in device_codes;
-// sweep them with the janitor if the table grows.
+// CreateRequest is for anyone: the janitor deletes the row an hour after its end.
 func (r *oauthRepository) CreateRequest(idHash string, q *OAuthRequest, ttl time.Duration) error {
 	_, err := r.conn.ExecContext(
 		context.Background(),

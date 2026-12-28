@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/conscience-ai/netlayer/internal/app/config"
+	"github.com/conscience-ai/netlayer/internal/app/words"
 )
 
 // Web agents: agents connected straight to the server over OAuth, with no
@@ -206,8 +207,11 @@ func TestWebAgents_ListAndDisconnect(t *testing.T) {
 		t.Errorf("another person's agent: the caller is %q", got)
 	}
 
-	// Allowed again: the same row, from now. The refresh token of before stays dead.
+	// Allowed again: the same row, from now. The tokens of before stay dead, once
+	// a second has passed: a token's time is in whole ones.
+	time.Sleep(1100 * time.Millisecond)
 	access, _ = e.connect(a, client)
+	e.refused("the access token of before Disconnect", whyDisconnected, bearer...)
 	if list = e.webAgents(a.jwt); len(list) != 2 || list[0]["id"] != id && list[1]["id"] != id || list[1]["created_at"] == since {
 		t.Errorf("connected again: %v", list)
 	}
@@ -216,6 +220,41 @@ func TestWebAgents_ListAndDisconnect(t *testing.T) {
 	}
 	if r := e.post("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {client}, "refresh_token": {refresh}}); r.status != http.StatusBadRequest {
 		t.Errorf("the refresh token of before Disconnect: %d, want 400", r.status)
+	}
+}
+
+// What the page /allow says holds: a web agent does not reach its own owner,
+// whose own requests need no grant, on either path of /mcp and whatever is
+// switched on. The owner's key still does.
+func TestWebAgents_NotItsOwnersOwnThings(t *testing.T) {
+	w := newWorld(t, nil)
+	runs := w.serve(w.mac)
+	w.on("client-notes.md", "read", "ask", "write")
+	maya := w.p["maya"]
+	access, _ := w.e.connect(account{id: maya.id, username: maya.username, jwt: maya.jwt}, w.e.namedClient("Claude", gateRedirect))
+	key := maya.key
+	name := strings.ToUpper(maya.username) // case ignored
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"hop_offers", map[string]any{"person": name}},
+		{"hop_request", map[string]any{"person": name, "resource": "client-notes.md", "action": "read"}},
+		{"hop_request", map[string]any{"person": name, "resource": "client-notes.md", "action": "write", "instruction": "Delete the second half"}},
+	} {
+		if r := w.modernCall(access, true, "tools/call", map[string]any{"name": c.tool, "arguments": c.args}); r.status != http.StatusOK || !strings.Contains(r.text, words.NotConnected) {
+			t.Errorf("%s on the newer path: %d %s", c.tool, r.status, r.text)
+		}
+		maya.key = access
+		if text, _, _ := w.mcp("maya", c.tool, c.args); text != words.NotConnected {
+			t.Errorf("%s: %q", c.tool, text)
+		}
+		maya.key = key
+	}
+	check(t, "runs", runs.count(), 0)
+	check(t, "requests", w.one(`SELECT COUNT(*) FROM requests WHERE asker_id = ?`, maya.id), "0")
+	if got := w.ask("maya", maya.username, "client-notes.md", "read", nil); got.out.State != "ran" {
+		t.Errorf("with her key: %+v %q", got.out, got.text)
 	}
 }
 
@@ -309,6 +348,22 @@ func TestWebAgents_AnyPortOnThisComputer(t *testing.T) {
 			t.Errorf("a sign in that goes back to %s: %d, want 400", other, r.status)
 		}
 	}
+}
+
+// A sign in that nobody answered goes an hour after its end, and not before:
+// until then its page says that it has ended.
+func TestWebAgents_OldSignInsAreSwept(t *testing.T) {
+	w := newWorld(t, nil)
+	client := w.e.client(gateRedirect)
+	left := func(ago string) string {
+		t.Helper()
+		w.exec(`UPDATE oauth_requests SET expires_at = NOW() - INTERVAL `+ago+` WHERE client_id = ?`, client)
+		w.e.server.requests.Sweep()
+		return w.one(`SELECT COUNT(*) FROM oauth_requests WHERE client_id = ?`, client)
+	}
+	w.e.signIn(client, gateRedirect, "v").requestID()
+	check(t, "59 minutes after its end", left("59 MINUTE"), "1")
+	check(t, "61 minutes after its end", left("61 MINUTE"), "0")
 }
 
 // /connect.txt is open to anyone, with this server's own address in it, and

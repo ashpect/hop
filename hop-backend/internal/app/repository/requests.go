@@ -874,6 +874,8 @@ func (r *requestRepository) Sweep(deviceGone bool) (map[string]int64, error) {
 		{"fetch limit files", `DELETE f FROM result_files f JOIN requests r ON r.id = f.request_id
 			WHERE r.state = 'ran' AND r.reason = 'not_delivered';`},
 		{"files", `DELETE FROM result_files WHERE expires_at < NOW();`},
+		// Not at once: for a while its page still says that it has ended.
+		{"sign ins", `DELETE FROM oauth_requests WHERE expires_at < NOW() - INTERVAL 1 HOUR;`},
 	}
 	var errs []string
 	for _, s := range sweeps {

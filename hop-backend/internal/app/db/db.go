@@ -505,8 +505,9 @@ func InitDB(dsn string) (database *DB, err error) {
 	// oauth_requests --------
 	// An agent's sign in that waits for its person on the app's page /allow: the
 	// checked request of /oauth/authorize, under the SHA-256 of the id in the
-	// page's address. It lasts 10 minutes and is answered once (used_at). state
-	// is the agent's own text, kept byte for byte.
+	// page's address. It lasts 10 minutes and is answered once (used_at); the
+	// janitor deletes it an hour later. state is the agent's own text, kept byte
+	// for byte.
 	if err = create(conn, `CREATE TABLE IF NOT EXISTS oauth_requests (
 			id_hash CHAR(64) PRIMARY KEY,
 			client_id CHAR(36) NOT NULL,
@@ -518,6 +519,7 @@ func InitDB(dsn string) (database *DB, err error) {
 			expires_at TIMESTAMP NOT NULL,
 			used_at TIMESTAMP NULL,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			INDEX idx_oauth_requests_expires (expires_at),
 			FOREIGN KEY (client_id) REFERENCES oauth_clients(client_id)
 		)`); err != nil {
 		return nil, err

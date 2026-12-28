@@ -64,7 +64,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_client_metadata", "invalid JSON body")
 		return
 	}
-	clientID, err := h.service.RegisterClient(req.RedirectURIs, req.ClientName)
+	clientID, kept, err := h.service.RegisterClient(req.RedirectURIs, req.ClientName)
 	switch {
 	case errors.Is(err, errNoRedirect), errors.Is(err, errBadRedirect), errors.Is(err, errLongRedirect), errors.Is(err, errAllTooLong):
 		writeError(w, http.StatusBadRequest, "invalid_redirect_uri", err.Error())
@@ -80,7 +80,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	slog.Info("oauth client registered", "client_id", clientID, "name", req.ClientName)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"client_id":                  clientID,
-		"redirect_uris":              req.RedirectURIs,
+		"redirect_uris":              kept,
 		"client_name":                req.ClientName,
 		"token_endpoint_auth_method": "none",
 		"grant_types":                []string{"authorization_code", "refresh_token"},

@@ -122,8 +122,9 @@ func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"on": h.on()})
 }
 
-// Start answers GET /api/v1/auth/google/start. It ignores its query and its
-// headers.
+// Start answers GET /api/v1/auth/google/start. It ignores its headers, and its
+// query but for pick=1, "sign in as someone else": Google then asks which
+// account, where it would else answer at once with the one it knows.
 func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	if !h.on() {
 		http.Error(w, Off, http.StatusNotFound)
@@ -143,6 +144,9 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 		"nonce":                 {nonce},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challenge[:])},
 		"code_challenge_method": {"S256"},
+	}
+	if r.URL.Query().Get("pick") == "1" {
+		q.Set("prompt", "select_account")
 	}
 	found(w, h.authorizeURL+"?"+q.Encode())
 }

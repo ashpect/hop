@@ -23,22 +23,25 @@ func TestAccessTokenRoundTrip(t *testing.T) {
 	if ttl <= 0 {
 		t.Fatalf("expires_in should be positive, got %d", ttl)
 	}
-	uid, client, err := NewVerifier(testKey, testRsrc).Verify(tok)
+	uid, client, issued, err := NewVerifier(testKey, testRsrc).Verify(tok)
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
 	if uid != "user-123" || client != "client-abc" {
 		t.Fatalf("got subject %q and client %q, want user-123 and client-abc", uid, client)
 	}
+	if ago := time.Since(issued); ago < 0 || ago > 5*time.Second {
+		t.Errorf("issued %s ago, want just now", ago)
+	}
 }
 
 func TestVerifyRejectsWrongKeyAudienceAndAlg(t *testing.T) {
 	tok, _, _ := mintAccessToken(testKey, testIss, testRsrc, "u", "c", "hop")
 
-	if _, _, err := NewVerifier("different-key", testRsrc).Verify(tok); err == nil {
+	if _, _, _, err := NewVerifier("different-key", testRsrc).Verify(tok); err == nil {
 		t.Fatal("wrong signing key accepted")
 	}
-	if _, _, err := NewVerifier(testKey, "https://hop.test/other").Verify(tok); err == nil {
+	if _, _, _, err := NewVerifier(testKey, "https://hop.test/other").Verify(tok); err == nil {
 		t.Fatal("wrong audience accepted")
 	}
 
@@ -50,17 +53,18 @@ func TestVerifyRejectsWrongKeyAudienceAndAlg(t *testing.T) {
 	if err != nil {
 		t.Fatalf("web token: %v", err)
 	}
-	if _, _, err := NewVerifier(testKey, testRsrc).Verify(webToken); err == nil {
+	if _, _, _, err := NewVerifier(testKey, testRsrc).Verify(webToken); err == nil {
 		t.Fatal("a foreign JWT validated as an access token")
 	}
 }
 
 // A token signed with the right key, for the right audience, but with no
-// expiry would never end, so it is refused. The same token with one passes.
-func TestVerifyRefusesATokenWithNoEnd(t *testing.T) {
-	sign := func(exp *jwt.NumericDate) string {
+// expiry would never end, and one with no issue time could be from before a
+// Disconnect: both are refused. The same token with both passes.
+func TestVerifyRefusesATokenWithNoEndOrNoStart(t *testing.T) {
+	sign := func(iat, exp *jwt.NumericDate) string {
 		tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims{ClientID: "c", RegisteredClaims: jwt.RegisteredClaims{
-			Issuer: testIss, Subject: "u", Audience: jwt.ClaimStrings{testRsrc}, ExpiresAt: exp,
+			Issuer: testIss, Subject: "u", Audience: jwt.ClaimStrings{testRsrc}, IssuedAt: iat, ExpiresAt: exp,
 		}}).SignedString([]byte(testKey))
 		if err != nil {
 			t.Fatal(err)
@@ -68,11 +72,15 @@ func TestVerifyRefusesATokenWithNoEnd(t *testing.T) {
 		return tok
 	}
 	v := NewVerifier(testKey, testRsrc)
-	if uid, _, err := v.Verify(sign(nil)); err == nil {
+	now, end := jwt.NewNumericDate(time.Now()), jwt.NewNumericDate(time.Now().Add(time.Hour))
+	if uid, _, _, err := v.Verify(sign(now, nil)); err == nil {
 		t.Fatalf("a token with no expiry was accepted for %q", uid)
 	}
-	if uid, _, err := v.Verify(sign(jwt.NewNumericDate(time.Now().Add(time.Hour)))); err != nil || uid != "u" {
-		t.Fatalf("the same token with an expiry: %q, %v", uid, err)
+	if uid, _, _, err := v.Verify(sign(nil, end)); err == nil {
+		t.Fatalf("a token with no issue time was accepted for %q", uid)
+	}
+	if uid, _, _, err := v.Verify(sign(now, end)); err != nil || uid != "u" {
+		t.Fatalf("the same token with both: %q, %v", uid, err)
 	}
 }
 

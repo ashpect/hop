@@ -58,8 +58,8 @@ func mintAccessToken(signingKey, issuer, resource, userID, clientID, scope strin
 
 // Verifier is the RESOURCE-SERVER side used by the /mcp auth path: it
 // validates an access token's signature (HS256 pinned), audience, and expiry
-// (a token with none is refused), and returns the subject (hop user id) and
-// the client it was issued to.
+// (a token with none is refused), and returns the subject (hop user id), the
+// client it was issued to and when.
 // Constructed in the composition root.
 type Verifier struct {
 	signingKey string
@@ -71,9 +71,9 @@ func NewVerifier(signingKey, resource string) *Verifier {
 	return &Verifier{signingKey: signingKey, resource: resource}
 }
 
-// Verify returns the hop user id and the client id of a valid access token,
-// else an error.
-func (v *Verifier) Verify(token string) (userID, clientID string, err error) {
+// Verify returns the hop user id, the client id and the issue time of a valid
+// access token, else an error.
+func (v *Verifier) Verify(token string) (userID, clientID string, issued time.Time, err error) {
 	var claims accessClaims
 	_, err = jwt.ParseWithClaims(token, &claims, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -82,12 +82,12 @@ func (v *Verifier) Verify(token string) (userID, clientID string, err error) {
 		return []byte(v.signingKey), nil
 	}, jwt.WithAudience(v.resource), jwt.WithExpirationRequired())
 	if err != nil {
-		return "", "", fmt.Errorf("oauth.Verify: %w", err)
+		return "", "", time.Time{}, fmt.Errorf("oauth.Verify: %w", err)
 	}
-	if claims.Subject == "" {
-		return "", "", errors.New("oauth.Verify: token missing subject")
+	if claims.Subject == "" || claims.IssuedAt == nil {
+		return "", "", time.Time{}, errors.New("oauth.Verify: token missing subject or issue time")
 	}
-	return claims.Subject, claims.ClientID, nil
+	return claims.Subject, claims.ClientID, claims.IssuedAt.Time, nil
 }
 
 // --- opaque tokens (auth codes, refresh tokens) -----------------------------

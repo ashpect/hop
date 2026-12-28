@@ -478,6 +478,18 @@ func TestGoogleStartSendsStateNonceAndPKCE(t *testing.T) {
 	}
 }
 
+// "Sign in as someone else" (pick=1): Google is asked to ask which account.
+// Everyday sign in is not, and anything else in the query changes nothing.
+func TestGoogleStartAsksWhichAccountForSomeoneElse(t *testing.T) {
+	e := newGoogleEnv(t, nil)
+	for query, want := range map[string]string{"": "", "?pick=1": "select_account", "?pick=0&prompt=none": ""} {
+		to, _ := url.Parse(e.browser().get("/api/v1/auth/google/start" + query).Header.Get("Location"))
+		if got := to.Query().Get("prompt"); to.Query().Get("state") == "" || got != want {
+			t.Errorf("start%s: prompt %q, want %q", query, got, want)
+		}
+	}
+}
+
 // Row 1: a wrong state, no cookie, the cookie of another start, an expired
 // cookie, two cookies of the name, a cookie signed with another key, and the
 // cookie after a callback: each lands on google_error=again, the cookie is

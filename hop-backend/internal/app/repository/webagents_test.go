@@ -100,7 +100,7 @@ func TestOAuthCodeOfAnotherCallerOpensNothing(t *testing.T) {
 	if _, ok, err := o.oauth.ExchangeCode(code, hash(), time.Hour, mine); ok || err != nil {
 		t.Errorf("the code after it was refused: %v, %v; want it used up", ok, err)
 	}
-	if _, _, err := o.agents.Open(o.user, o.client); !errors.Is(err, ErrNotFound) {
+	if _, _, err := o.agents.Open(o.user, o.client, time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an agent was opened: %v", err)
 	}
 }
@@ -124,6 +124,39 @@ func TestOAuthRefreshNeedsAnOpenAgent(t *testing.T) {
 	}
 }
 
+// The list holds who can still get in: an agent stays in it through a refresh,
+// and goes once its newest refresh token ran out.
+func TestWebAgentsListLeavesOutOneThatRanOut(t *testing.T) {
+	o := newOAuthTest(t)
+	conn := testDB(t).Conn()
+	listed := func(when string, want int) {
+		t.Helper()
+		if list, err := o.agents.List(o.user); err != nil || len(list) != want {
+			t.Errorf("%s: %d agents, %v; want %d", when, len(list), err, want)
+		}
+	}
+	first := hash()
+	if _, ok, err := o.oauth.ExchangeCode(o.code(), first, time.Hour, mine); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	listed("connected", 1)
+	if _, ok, err := o.oauth.RotateRefresh(first, o.client, hash(), 2*time.Hour); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if _, err := conn.Exec(`UPDATE oauth_refresh_tokens SET expires_at = expires_at - INTERVAL 90 MINUTE WHERE user_id = ?`, o.user); err != nil {
+		t.Fatal(err)
+	}
+	listed("its first token ran out, and its next one did not", 1)
+	if _, err := conn.Exec(`UPDATE oauth_refresh_tokens SET expires_at = NOW() - INTERVAL 1 SECOND WHERE user_id = ?`, o.user); err != nil {
+		t.Fatal(err)
+	}
+	listed("its newest token ran out", 0)
+	if _, ok, err := o.oauth.ExchangeCode(o.code(), hash(), time.Hour, mine); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	listed("connected again", 1)
+}
+
 // Disconnect at the same moment as a refresh and as the swap of a code: each
 // answers with no error, and what is left fits together. An ended agent has no
 // refresh token that still works, and no code.
@@ -136,7 +169,7 @@ func TestDisconnectAtOnceWithARefreshAndACode(t *testing.T) {
 		if _, ok, err := o.oauth.ExchangeCode(o.code(), refresh, time.Hour, mine); !ok || err != nil {
 			t.Fatalf("round %d, connect: %v, %v", round, ok, err)
 		}
-		id, _, err := o.agents.Open(o.user, o.client)
+		id, _, err := o.agents.Open(o.user, o.client, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +198,7 @@ func TestDisconnectAtOnceWithARefreshAndACode(t *testing.T) {
 			}()
 		}
 		wg.Wait()
-		_, _, err = o.agents.Open(o.user, o.client)
+		_, _, err = o.agents.Open(o.user, o.client, time.Now())
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			t.Fatal(err)
 		}

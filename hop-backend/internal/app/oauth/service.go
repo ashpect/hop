@@ -41,7 +41,7 @@ var errEnded = errors.New("this sign in has ended: go back to your agent and con
 // error of RegisterClient is a server fault.
 var (
 	errNoRedirect   = errors.New("redirect_uris is required")
-	errBadRedirect  = errors.New("each redirect_uri must be http or https on localhost, 127.0.0.1 or [::1], or https on a host this hop server allows")
+	errBadRedirect  = errors.New("one redirect_uri at least must be http or https on localhost, 127.0.0.1 or [::1], or https on a host this hop server allows")
 	errLongRedirect = errors.New("each redirect_uri must be at most 2048 characters")
 	errAllTooLong   = errors.New("redirect_uris are too long to store")
 	errLongName     = errors.New("client_name must be at most 255 characters")
@@ -77,37 +77,43 @@ func (s *Service) Issuer() string   { return s.issuer }
 func (s *Service) Resource() string { return s.resource }
 
 // RegisterClient implements Dynamic Client Registration (RFC 7591) for public
-// clients: no secret, and every redirect URI one hop may send a sign-in to
+// clients: no secret, and only the redirect URIs hop may send a sign-in to
 // (allowedRedirect). Anyone can register, so the redirect is what keeps a
-// stranger's client from receiving someone else's code.
-func (s *Service) RegisterClient(redirectURIs []string, clientName string) (clientID string, err error) {
+// stranger's client from receiving someone else's code. An app such as VS Code
+// or Cursor names its own site next to this computer: kept is what the client
+// has now, and the rest is left out.
+func (s *Service) RegisterClient(redirectURIs []string, clientName string) (clientID string, kept []string, err error) {
 	if len(redirectURIs) == 0 {
-		return "", errNoRedirect
+		return "", nil, errNoRedirect
 	}
 	for _, u := range redirectURIs {
 		if !s.allowedRedirect(strings.TrimSpace(u)) {
-			return "", errBadRedirect
+			continue
 		}
 		if utf8.RuneCountInString(u) > 2048 { // the width of oauth_codes.redirect_uri
-			return "", errLongRedirect
+			return "", nil, errLongRedirect
 		}
+		kept = append(kept, u)
+	}
+	if kept == nil {
+		return "", nil, errBadRedirect
 	}
 	clientName = strings.TrimSpace(clientName)
 	if utf8.RuneCountInString(clientName) > 255 { // the column's width
-		return "", errLongName
+		return "", nil, errLongName
 	}
 	clientID = uuid.New().String()
-	blob, err := json.Marshal(redirectURIs)
+	blob, err := json.Marshal(kept)
 	if err != nil {
-		return "", fmt.Errorf("oauth.Service.RegisterClient: %w", err)
+		return "", nil, fmt.Errorf("oauth.Service.RegisterClient: %w", err)
 	}
 	if len(blob) > 65535 { // TEXT's bytes; JSON stores each "&", "<" or ">" in six
-		return "", errAllTooLong
+		return "", nil, errAllTooLong
 	}
 	if err := s.repo.CreateClient(clientID, string(blob), clientName); err != nil {
-		return "", fmt.Errorf("oauth.Service.RegisterClient: %w", err)
+		return "", nil, fmt.Errorf("oauth.Service.RegisterClient: %w", err)
 	}
-	return clientID, nil
+	return clientID, kept, nil
 }
 
 // allowedRedirect reports whether hop may send a sign-in to raw: http or https

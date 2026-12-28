@@ -70,13 +70,13 @@ func (s *Server) caller(hdr http.Header) (requests.Caller, error) {
 			return requests.Caller{ID: user.ID, Username: user.Username, Agent: key.Label}, nil
 		}
 		if s.deps.OAuth != nil {
-			if uid, clientID, err := s.deps.OAuth.Verify(token); err == nil {
+			if uid, clientID, issued, err := s.deps.OAuth.Verify(token); err == nil {
 				user, uerr := s.deps.Users.GetUserByID(uid)
 				if uerr != nil {
 					return requests.Caller{}, notFoundOr(uerr, "token subject not found")
 				}
-				// The token alone is not enough: Disconnect works at once.
-				id, name, aerr := s.deps.WebAgents.Open(uid, clientID)
+				// The token alone is not enough: Disconnect works at once, and for good.
+				id, name, aerr := s.deps.WebAgents.Open(uid, clientID, issued)
 				if aerr != nil {
 					return requests.Caller{}, notFoundOr(aerr, "this agent is not connected: authorize via OAuth again")
 				}

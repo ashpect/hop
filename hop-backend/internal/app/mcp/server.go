@@ -184,7 +184,7 @@ func (s *Server) offersFor(c requests.Caller, in wire.OffersArgs) (*mcpsdk.CallT
 	if text == "" {
 		return toolError("person is required"), out
 	}
-	found, err := s.deps.Requests.Match(c.ID, text)
+	found, err := s.deps.Requests.Match(c, text)
 	if err != nil {
 		slog.Error("hop_offers", "err", err)
 		return toolError("something went wrong on hop's side. Try again in a moment."), out

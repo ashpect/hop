@@ -24,11 +24,13 @@ type WebAgent struct {
 // WebAgentRepository keeps web_agents. The code exchange opens a row
 // (OAuthRepository.ExchangeCode).
 type WebAgentRepository interface {
-	// List is a person's open web agents, newest first.
+	// List is a person's open web agents that can still get in, newest first:
+	// one whose newest refresh token ran out has to connect again.
 	List(userID string) ([]*WebAgent, error)
 	// Open is the open row of a person and an OAuth client, or ErrNotFound:
-	// the lookup of every /mcp call with an OAuth token.
-	Open(userID, clientID string) (id, clientName string, err error)
+	// the lookup of every /mcp call with an OAuth token. A token issued before
+	// the row was opened is of a connection that ended, so it finds none.
+	Open(userID, clientID string, issued time.Time) (id, clientName string, err error)
 	// TouchLastUsed records a call, at most once a minute.
 	TouchLastUsed(id string) error
 	// TouchLastAsked records a hop_request.
@@ -51,7 +53,9 @@ func (r *webAgentRepository) List(userID string) ([]*WebAgent, error) {
 		        COALESCE((SELECT o.redirect_uri FROM oauth_codes o WHERE o.client_id = w.client_id AND o.user_id = w.user_id
 		                  AND o.consumed = 1 ORDER BY o.created_at DESC LIMIT 1), '')
 		 FROM web_agents w JOIN oauth_clients c ON c.client_id = w.client_id
-		 WHERE w.user_id = ? AND w.ended_at IS NULL ORDER BY w.created_at DESC, w.id;`, userID)
+		 WHERE w.user_id = ? AND w.ended_at IS NULL
+		   AND EXISTS (SELECT 1 FROM oauth_refresh_tokens t WHERE t.user_id = w.user_id AND t.client_id = w.client_id AND t.expires_at > NOW())
+		 ORDER BY w.created_at DESC, w.id;`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("repository.WebAgentRepository.List: %w", err)
 	}
@@ -75,10 +79,11 @@ func (r *webAgentRepository) List(userID string) ([]*WebAgent, error) {
 	return out, rows.Err()
 }
 
-func (r *webAgentRepository) Open(userID, clientID string) (id, clientName string, err error) {
+func (r *webAgentRepository) Open(userID, clientID string, issued time.Time) (id, clientName string, err error) {
 	err = r.conn.QueryRowContext(context.Background(),
 		`SELECT w.id, c.client_name FROM web_agents w JOIN oauth_clients c ON c.client_id = w.client_id
-		 WHERE w.user_id = ? AND w.client_id = ? AND w.ended_at IS NULL;`, userID, clientID).Scan(&id, &clientName)
+		 WHERE w.user_id = ? AND w.client_id = ? AND w.ended_at IS NULL AND w.created_at <= FROM_UNIXTIME(?);`,
+		userID, clientID, issued.Unix()).Scan(&id, &clientName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNotFound
 	}
@@ -127,12 +132,14 @@ func (r *webAgentRepository) Disconnect(userID, id string) error {
 }
 
 // openWebAgent makes the row of a person and an OAuth client, or opens it
-// again: connected from now, when it had ended.
+// again: connected from now, when it had ended. Now is this server's clock, as
+// in the access token that is made right after: Open compares the two.
 func openWebAgent(ctx context.Context, ex execer, userID, clientID string) error {
+	now := time.Now().Unix()
 	_, err := ex.ExecContext(ctx,
-		`INSERT INTO web_agents (id, user_id, client_id) VALUES (?, ?, ?)
-		 ON DUPLICATE KEY UPDATE created_at = IF(ended_at IS NULL, created_at, NOW()), ended_at = NULL;`,
-		uuid.NewString(), userID, clientID)
+		`INSERT INTO web_agents (id, user_id, client_id, created_at) VALUES (?, ?, ?, FROM_UNIXTIME(?))
+		 ON DUPLICATE KEY UPDATE created_at = IF(ended_at IS NULL, created_at, FROM_UNIXTIME(?)), ended_at = NULL;`,
+		uuid.NewString(), userID, clientID, now, now)
 	if err != nil {
 		return fmt.Errorf("open web agent: %w", err)
 	}

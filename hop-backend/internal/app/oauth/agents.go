@@ -28,10 +28,23 @@ var connectTxt string
 
 const connectBase = "https://hop.ashpect.me" // connectTxt's own server
 
+// plainHTTP is what an agent reads on a server at a plain http address: OAuth
+// clients (Claude Code, Codex) refuse to sign in to one that is not on their
+// own computer.
+const plainHTTP = `Connect to hop
+
+This hop server is on plain http, and agents sign in only over https.
+Do not add it. Tell your person: "This hop server needs an https address
+before I can connect to it."
+`
+
 // connectText is connectTxt for the server at base. Claude on the web and
 // ChatGPT call from the internet: a server they cannot reach says so in place
 // of their lines.
 func connectText(base string) string {
+	if u, err := url.Parse(base); err == nil && u.Scheme == "http" && !isLoopback(strings.ToLower(u.Hostname())) {
+		return plainHTTP
+	}
 	text := connectTxt
 	if !public(base) {
 		before, rest, _ := strings.Cut(text, "     Claude (web, desktop or phone):\n")
@@ -69,7 +82,8 @@ func (h *Handler) ConnectText(w http.ResponseWriter, r *http.Request) {
 
 // AgentName is an app's registered name as hop shows it, or "": anyone may
 // register, so it loses control and unseen characters, its spaces are joined,
-// and it is cut at 60 characters.
+// and it is cut at 60 characters. One with no letter or digit left is none:
+// some characters show as nothing and no list has them all.
 func AgentName(registered string) string {
 	seen := strings.Map(func(r rune) rune {
 		switch {
@@ -80,8 +94,12 @@ func AgentName(registered string) string {
 		}
 		return r
 	}, registered)
-	name := []rune(strings.Join(strings.Fields(seen), " "))
-	return strings.TrimSpace(string(name[:min(len(name), 60)]))
+	runes := []rune(strings.Join(strings.Fields(seen), " "))
+	name := strings.TrimSpace(string(runes[:min(len(runes), 60)]))
+	if !strings.ContainsFunc(name, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+		return ""
+	}
+	return name
 }
 
 // agentView is who asks, on the page /allow and in Devices.
