@@ -24,7 +24,7 @@ The blocks are bash. In zsh, the Mac's own shell, run `setopt interactive_commen
 | A client's local door, which serves the app | `http://127.0.0.1:3941` (127.0.0.1 only) |
 | The app's dev server, only to work on the app | `http://127.0.0.1:5191` |
 
-The code's own defaults are 8080 for the server (`PORT`), 3941 for the door and 5191 for the dev server. The dev server passes `/api` on to `http://127.0.0.1:3931` unless `VITE_API_BASE` says otherwise, so 3931 is the server's port in every example of `docs/`.
+The code's own defaults are 8080 for the server (`PORT`), 3941 for the door and 5191 for the dev server. The dev server passes `/api` and `/connect.txt` on to `http://127.0.0.1:3931` unless `VITE_API_BASE` says otherwise, so 3931 is the server's port in every example of `docs/`.
 
 ## 1. Build
 
@@ -273,7 +273,7 @@ Read when the dev server starts, from the shell or `hop-frontend/.env`.
 
 | Setting | Default | What |
 |---|---|---|
-| `VITE_API_BASE` | `http://127.0.0.1:3931` | Where the dev server passes `/api` on to |
+| `VITE_API_BASE` | `http://127.0.0.1:3931` | Where the dev server passes `/api` and `/connect.txt` on to |
 | `VITE_PORT` | `5191` | The dev server's port. Taken: it stops |
 | `VITE_FIXTURES` | unset | `1`: the sample world, no server |
 

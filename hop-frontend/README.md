@@ -32,7 +32,7 @@ agent and "You're set." (steps 3 and 4), which ends with
 the folder picker; outside it those rows are not there.
 
 Every call goes to `/api/v1/...` on the page's own origin. In dev, the dev
-server passes `/api` on to `VITE_API_BASE`. The fixtures world answers the
+server passes `/api` and `/connect.txt` on to `VITE_API_BASE`. The fixtures world answers the
 same calls with the same shapes, and Allow, Deny, switches and Revoke change
 it, so every room can be looked at and tried with no server. A reload starts
 the sample world again. Its door is the Hop app's, already set up: steps 1 and 2
@@ -50,7 +50,7 @@ Read when Vite starts, from the shell or `.env` (see `.env.example`).
 
 | Setting | Default | What |
 |---|---|---|
-| `VITE_API_BASE` | `http://127.0.0.1:3931` | Where the dev server passes `/api` on to: the hop server |
+| `VITE_API_BASE` | `http://127.0.0.1:3931` | Where the dev server passes `/api` and `/connect.txt` on to: the hop server |
 | `VITE_PORT` | `5191` | The dev server's port. If it is taken, Vite stops |
 | `VITE_FIXTURES` | unset | `1`: the app answers from the sample world, with no server |
 

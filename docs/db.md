@@ -245,7 +245,7 @@ A device sign in under way: `id`, `user_code_hash` and `device_secret_hash` (SHA
 
 ### `oauth_clients`, `oauth_requests`, `oauth_codes`, `oauth_refresh_tokens`
 
-For MCP clients that sign in with OAuth. `oauth_clients`: `client_id`, `redirect_uris` (JSON), `client_name`, `created_at`. `oauth_requests`, a sign in that waits on the page `/allow`: the SHA-256 of its id, its client, redirect, PKCE challenge, scope, resource, `state` (the client's own text, byte for byte), `expires_at` (10 minutes), `used_at` (it is answered once), `created_at`. `oauth_codes`: the SHA-256 of a code, its client, user, redirect, PKCE challenge, scope, resource, `consumed`, `expires_at`, `created_at`. `oauth_refresh_tokens`: the SHA-256 of a token, its client, user, scope, resource, `revoked` (a token works once), `expires_at`, `created_at`.
+For MCP clients that sign in with OAuth. `oauth_clients`: `client_id`, `redirect_uris` (JSON), `client_name`, `created_at`. `oauth_requests`, a sign in that waits on the page `/allow`: the SHA-256 of its id, its client, redirect, PKCE challenge, scope, resource, `state` (the client's own text, byte for byte), `expires_at` (10 minutes), `used_at` (it is answered once), `created_at`; the janitor deletes it an hour after `expires_at`. `oauth_codes`: the SHA-256 of a code, its client, user, redirect, PKCE challenge, scope, resource, `consumed`, `expires_at`, `created_at`. `oauth_refresh_tokens`: the SHA-256 of a token, its client, user, scope, resource, `revoked` (a token works once), `expires_at`, `created_at`.
 
 ### `web_agents`
 

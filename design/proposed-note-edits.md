@@ -1517,3 +1517,22 @@ You approved the screens ("lgtm"). An agent can be connected straight to the ser
 - As it is: "| The Mac app, with Claude Code as the agent | Other systems. The other agents. A phone, first as a place to allow and deny |"
 - Proposed: "| The Mac app, with Claude Code as the agent that asks and answers. Any agent that takes an MCP server, as a web agent that only asks | Other systems. The other agents on a device. A phone, first as a place to allow and deny |"
 - Why: a web agent is in Version 1, and only asks. Which agents answer does not change.
+
+**WA4. A web agent cannot send requests for its owner's own things.**
+- Note: `04-grants.md` line 52.
+- As it is: "A request for your own resources needs no connection and no grant."
+- Proposed: "A request for your own resources needs no connection and no grant. Your web agent cannot send one: it only asks your connections."
+- The build: as proposed. The web agent hears "You are not connected to this person". The agent on a device, and an agent with a key, still can.
+- Why: the page you approved says "It cannot: Allow, deny, or change anything of yours." By line 52 alone one click on Allow gave ChatGPT every file, folder and action that is on, on all of your devices, with nobody asked: it could write a new version of a file. If you want your own things from ChatGPT, this goes back and the page's words change instead.
+
+**WA5. ChatGPT needs two more steps in the text an agent reads.**
+- Not a note: `/connect.txt` (`hop-backend/internal/app/oauth/connect.txt`, design: ConnectText), step 3, ChatGPT. The words are yours, so the build left them.
+- As it is: "Open https://chatgpt.com/plugins, press +, then "Add custom MCP server". Paste https://hop.ashpect.me/mcp, finish there, then press Allow."
+- Proposed: "Open https://chatgpt.com/plugins, press +, then "Add custom MCP server". Paste https://hop.ashpect.me/mcp, press "Create as a plugin", and press Allow when hop's page opens. Then install the plugin, and in a new chat type @ and pick hop."
+- Why: by OpenAI's own pages (read on 2026-12-28) hop is not in a chat until the plugin is installed and picked with @. Nobody has tried it in a real ChatGPT account yet.
+
+**WA6. The privacy page does not name web agents.**
+- Not a note: `hop-frontend/public/privacy.html`. It is a public promise, so the build left it. It should change before the server with web agents goes live, with a new date in both places.
+- Proposed, under "What hop keeps about you", after "Your devices": "**Your web agents,** such as Claude or ChatGPT: each one's name, where it goes back to, when you connected it, and when it last called and last asked. Each time one signs in is recorded too."
+- Proposed, under "How long, and how to leave", after "Remove a device": "**Disconnect a web agent:** it cannot ask as you any more, at once. The record stays."
+- Why: the server keeps these now, and the page is meant to be the whole list.
