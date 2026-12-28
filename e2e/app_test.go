@@ -75,7 +75,12 @@ var (
 	sDevices   = shape{"devices": list{shape{"id": "string", "ident": "string", "name": "string", "online": "bool",
 		"last_seen": "string|null", "answer_requests": "bool", "agents": list{shape{"name": "string", "state": "string"}},
 		"resources": "number", "resources_on": "number", "last_request_at": "string|null", "created_at": "string"}}}
-	sRule = shape{"id": "number", "name": "string", "person": sPerson,
+	// Web agents, and the page /allow (WebAgentsResponse, OAuthRequest, OAuthAnswer).
+	sWebAgents = shape{"agents": list{shape{"id": "string", "name": "string", "host": "string", "local": "bool",
+		"created_at": "string", "last_asked_at": "string|null"}}}
+	sOAuthRequest = shape{"name": "string", "host": "string", "local": "bool"}
+	sOAuthAnswer  = shape{"redirect": "string"}
+	sRule         = shape{"id": "number", "name": "string", "person": sPerson,
 		"resource": shape{"id": "string", "name": "string", "gone": "bool"}, "action": "string|null", "access": "string",
 		"starts_at": "string", "ends_at": "string|null", "status": "string", "ended": "bool", "sentence": sSentence,
 		"typed": "string", "answered": "number", "refused": "number", "grants_made": "number",
@@ -243,7 +248,7 @@ func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 	// the old /requests is still served the app, whose router sends it to Home.
 	for _, p := range []string{"/", "/?waiting=agents", "/welcome", "/requests", "/resources", "/resources/" + resID, "/people", "/people/dev",
 		"/rules", "/rules?rule=1", "/activity", "/activity/" + itemID, "/devices", "/devices/" + dev, "/devices/add",
-		"/settings", "/learn/sharing", "/learn/hop", "/learn/custom", "/proposals/" + w.proposalID} {
+		"/settings", "/learn/sharing", "/learn/hop", "/learn/custom", "/download", "/allow?request=x", "/proposals/" + w.proposalID} {
 		status, text := get(p)
 		if status != 200 || !strings.Contains(text, `<div id="root"></div>`) {
 			t.Errorf("the page %s: %d %.80s", p, status, text)
@@ -260,6 +265,7 @@ func walkApp(t *testing.T, w *world, base string, auth func(*http.Request)) {
 		{"Home", "/api/v1/activity?side=all&" + state + "&limit=4", sActivity},
 		{"Home", "/api/v1/devices", sDevices},
 		{"Home", "/api/v1/resources", sResources},
+		{"Devices", "/api/v1/web-agents", sWebAgents},
 		{"Home", "/api/v1/connections", sConnections},
 		{"A resource", "/api/v1/grants?resource=" + resID, sGrants},
 		{"A resource", "/api/v1/activity?resource=" + resID + "&" + state + "&limit=5", sActivity},

@@ -1296,7 +1296,7 @@ func TestE2E(t *testing.T) {
 		contains(t, "the server's start", readFile(t, w.server.log), "msg=settings app="+w.app)
 		// Every account of this run was made with the sign up form's own call
 		// (POST /api/v1/register) on this address; the form is the app's page.
-		for _, p := range []string{"/", "/device?code=HOP-ABC234", "/people/dev", "/devices/add"} {
+		for _, p := range []string{"/", "/device?code=HOP-ABC234", "/people/dev", "/devices/add", "/download", "/allow?request=x"} {
 			r := send(t, newRequest(t, "GET", w.url+p, nil))
 			equal(t, "the app at "+p, r.text, index)
 			equal(t, "a page the browser asks for again, at "+p, r.header.Get("Cache-Control"), "no-cache")
@@ -1308,7 +1308,7 @@ func TestE2E(t *testing.T) {
 		}
 		equal(t, "the app's script", send(t, newRequest(t, "GET", w.url+js[1], nil)).text, readFile(t, filepath.Join(w.app, filepath.FromSlash(js[1]))))
 		// The server's own paths stay its own: an unknown one is its 404, never the app.
-		for _, p := range []string{"/api/v1/no-such-route", "/mcp/x", "/oauth/x"} {
+		for _, p := range []string{"/api/v1/no-such-route", "/mcp/x", "/oauth/x", "/connect.txt/x"} {
 			refused(t, p, send(t, newRequest(t, "GET", w.url+p, nil)), 404, "404 page not found")
 		}
 	})
@@ -1419,6 +1419,11 @@ func TestE2E(t *testing.T) {
 	step("Google_ANewPersonPicksAUsername_HasNoPassword_ComesBackAtOnce_05", w.googleNewPerson)
 	step("Google_FindsMayaByHerEmail_LinksOnlyWithHerPassword_05", w.googleFindsMaya)
 	step("Google_RefusesAnEmailGoogleHasNotVerified_05", w.googleUnverified)
+
+	// Web agents, connected straight to the server over OAuth (webagent_test.go).
+	step("WebAgent_ConnectText_HasThisServersAddress", w.connectText)
+	step("WebAgent_NoDevice_SignsInAsARealOne_Asks_DisconnectEndsItAtOnce", w.webAgentAsks)
+	step("WebAgent_AllowedByAGoogleAccount", w.webAgentOfAGoogleAccount)
 
 	// hop app, the client inside Hop.app, on a Mac of its own (hopapp_test.go).
 	app := &appScenario{w: w}
