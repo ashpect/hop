@@ -90,6 +90,10 @@ describe("one exchange", () => {
     expect(resultWords({ kind: "fields", fields: { slots: "" } })).toBe("slots: nothing");
     expect(resultWords({ kind: "fields", fields: { status: "On the way", eta: " " } })).toBe("status: On the way. eta: nothing");
     expect(resultWords(null)).toBe("");
+    // a file that was withheld was not handed over
+    const read = { state: "ran", result: { kind: "file", name: "client-notes.md" } };
+    expect(preview({ ...read, reason: "revoked" } as ActivityItem)).toBe("client-notes.md was not handed over.");
+    expect(preview({ ...read, reason: null } as ActivityItem)).toBe("Handed over client-notes.md.");
   });
   it("counts the week's questions in order", () => {
     expect([1, 2, 3, 11, 12, 13, 21, 22].map((n) => questionNo(n, 10).split(" ")[0])).toEqual(["1st", "2nd", "3rd", "11th", "12th", "13th", "21st", "22nd"]);

@@ -30,7 +30,8 @@ export function resultWords(r: StoredResult | null): string {
     words keep the straight apostrophe; <Words> curls it. */
 export function preview(i: ActivityItem): string {
   switch (i.state) {
-    case "ran": return resultWords(i.result);
+    // a reason on what ran: it was withheld
+    case "ran": return i.reason && i.result?.kind === "file" ? `${i.result.name} was not handed over.` : resultWords(i.result);
     case "waiting": return "Access request not approved yet.";
     case "allowed": return i.device ? `Running on ${i.device.name}.` : "Running.";
     case "lapsed": return "Nobody answered it within 24 hours.";
