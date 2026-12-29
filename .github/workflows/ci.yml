@@ -163,6 +163,43 @@ jobs:
       - name: go test
         run: go test ./... -count=1 && go test -race ./... -count=1
 
+  # hop on Linux: the daemon and its commands, for a computer with no Hop app
+  # (design/07-segregation.md), and install-cli.sh with a hop built here.
+  client-linux:
+    name: client on Linux (vet · build · test · install)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hop-client
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hop-client/go.mod
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test
+        run: go test ./... -count=1 && go test -race ./... -count=1
+
+      # Twice: the second run is an update, which replaces the first and leaves nothing beside it.
+      - name: the install line
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/hop-linux-amd64" ./cmd/hop
+          for run in first update; do
+            echo "install-cli.sh, the $run run"
+            HOP_CLI_URL="file://$RUNNER_TEMP/hop-linux-amd64" HOP_INSTALL_DIR="$RUNNER_TEMP/bin" sh ../install-cli.sh
+            "$RUNNER_TEMP/bin/hop" help | grep -q "hop service install"
+          done
+          test "$(ls -A "$RUNNER_TEMP/bin")" = hop
+
   frontend:
     name: frontend (tsc · vite build · vitest · oxlint)
     runs-on: ubuntu-latest
