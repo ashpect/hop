@@ -85,6 +85,7 @@ func TestTold(t *testing.T) {
 		"not_delivered": "The result was not picked up within 24 hours.",
 		"changed":       "This action has changed since you asked. Look at hop_offers again, then send a new request.",
 		"changing":      "The owner has changed this action, and their device does not have the change yet. Try again later.",
+		"too_many":      "You have too many requests waiting for this person. Try again when some of them are answered.",
 		"no such":       "Denied by the owner.",
 	} {
 		if got := Told(reason, false); got != want {

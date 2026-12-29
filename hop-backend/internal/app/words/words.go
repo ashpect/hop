@@ -29,6 +29,7 @@ const (
 const (
 	StillRunning    = "The request is still running. Send the same request again to get the result."
 	TooManyRequests = "You have sent too many requests in the last 24 hours. Try again later."
+	TooManyWaiting  = "You have too many requests waiting for this person. Try again when some of them are answered."
 	ActionChanged   = "This action has changed since you asked. Look at hop_offers again, then send a new request."
 	ActionChanging  = "The owner has changed this action, and their device does not have the change yet. Try again later."
 	// NoWordsBack is said of a run whose every field came back empty. It may
@@ -80,6 +81,8 @@ func Told(reason string, mayHaveRun bool) string {
 		return NoQuestionsLeft
 	case "not_connected", "connection_removed":
 		return NotConnected
+	case "too_many":
+		return TooManyWaiting
 	case "unreachable":
 		return DeviceUnreachable
 	case "run", "screen_error":

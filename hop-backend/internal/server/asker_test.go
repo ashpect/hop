@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -213,6 +214,41 @@ func TestAsker_TheDaysLimitStillGivesWhatIsReady(t *testing.T) {
 	check(t, "after it", w.ask("dev", "maya", "Calendar", "find a free slot", more).text, tooMany)
 	check(t, "a stranger", w.ask("dev", "zed", "x", "read", nil).text, tooMany)
 	check(t, "stored", w.one(`SELECT COUNT(*) FROM requests WHERE asker_id = ?`, w.p["dev"].id), "300")
+}
+
+// At most 10 requests of one person wait on Maya at once: the next new one is
+// refused, on both paths. What needs no card still runs, the open ones still
+// join their cards, and an answer makes room.
+func TestAsker_TenRequestsWaitAtMost(t *testing.T) {
+	const full = "You have too many requests waiting for this person. Try again when some of them are answered."
+	w := newWorld(t, nil)
+	w.on("client-notes.md", "ask")
+	w.on("project-atlas", "read")
+	w.serve(w.home)
+	question := func(n int) map[string]any { return map[string]any{"question": fmt.Sprintf("What is on page %d?", n)} }
+	ask := func(who string, n int) told { return w.ask(who, "maya", "client-notes.md", "ask", question(n)) }
+	first := ask("dev", 1)
+	for n := 2; n <= 10; n++ {
+		check(t, "one of the ten", ask("dev", n).out.State, "waiting")
+	}
+
+	got := ask("dev", 11)
+	check(t, "the 11th", []any{got.text, got.out.State, w.row(got.out.RequestID)}, []any{full, "denied", "denied too_many told -"})
+	text, out := ending(t, w.taskAsk("dev", "maya", "client-notes.md", "ask", question(12)))
+	check(t, "the 12th, from an agent that takes tasks", []any{text, out["state"]}, []any{full, "denied"})
+	check(t, "the cards", len(w.waiting()), 10)
+	got = ask("dev", 1)
+	check(t, "the first one again", []any{got.out.State, got.out.RequestID}, []any{"waiting", first.out.RequestID})
+	check(t, "another person", ask("sana", 1).out.State, "waiting")
+
+	w.rule("dev", "project-atlas", "read", "allow", -10, nil)
+	check(t, "one a rule answers", w.ask("dev", "maya", "project-atlas", "read", nil).out.State, "ran")
+	w.e.server.requests.SettleWaiting(w.p["maya"].id, w.p["dev"].id, w.resource["client-notes.md"], "")
+	check(t, "looked at again, all still wait", len(w.waiting()), 11)
+
+	w.decide(w.as("maya"), first.out.RequestID, "deny")
+	check(t, "after one answer", ask("dev", 13).out.State, "waiting")
+	check(t, "and no more", ask("dev", 14).text, full)
 }
 
 // E7: an action's name in other letters.

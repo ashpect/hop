@@ -328,6 +328,14 @@ func (t *RequestTx) QuestionsUsed(askerID, resourceID string, since time.Time) (
 	return n, err
 }
 
+// WaitingFrom counts the asker's requests that wait on an owner.
+func (t *RequestTx) WaitingFrom(askerID, ownerID string) (int, error) {
+	var n int
+	err := t.tx.QueryRowContext(t.ctx,
+		`SELECT COUNT(*) FROM requests WHERE owner_id = ? AND asker_id = ? AND state = 'waiting';`, ownerID, askerID).Scan(&n)
+	return n, err
+}
+
 // RuleAnswer is the newest active rule that covers now, or ErrNotFound.
 func (t *RequestTx) RuleAnswer(ownerID, senderID, resourceID, action string) (*RuleAnswer, error) {
 	return ruleAnswer(t.ctx, t.tx, ownerID, senderID, resourceID, action)

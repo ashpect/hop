@@ -36,6 +36,9 @@ const (
 	// Version 1): the screen spends the server's model key.
 	// ponytail: calls at the same moment can pass it by their number.
 	perDay = 300
+	// maxWaiting is how many requests of one person may wait on one owner at
+	// once: each is a card on every device of the owner.
+	maxWaiting = 10
 	// screenLimit is how long the screen's model call may take.
 	screenLimit = 20 * time.Second
 	// joinGrace is how long the same request sent again on the newer path
@@ -520,7 +523,17 @@ func (s *Service) settle(t *repository.RequestTx, q *repository.Request, deviceI
 		}
 	}
 
-	// 12. The owner is asked (decisions 2, 32).
+	// 12. The owner is asked (decisions 2, 32), unless too much waits already.
+	if q.CreatedAt.IsZero() { // a new request, not one that SettleWaiting looks at again
+		n, err := t.WaitingFrom(q.AskerID, q.OwnerID)
+		if err != nil {
+			return err
+		}
+		if n >= maxWaiting {
+			q.State, q.Reason = "denied", "too_many"
+			return t.Save(q)
+		}
+	}
 	q.State = "waiting"
 	return t.Save(q)
 }
