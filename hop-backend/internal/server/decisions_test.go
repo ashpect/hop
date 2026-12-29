@@ -35,6 +35,87 @@ func (w *world) allowed(who, resource, action string, more map[string]any) strin
 	return asked.out.RequestID
 }
 
+// link fetches a read that ran and gives its download link.
+func (w *world) link(who, id string) string {
+	w.t.Helper()
+	_, out := ending(w.t, w.taskGet(who, id))
+	return strings.TrimPrefix(out["result"].(map[string]any)["url"].(string), gateBase)
+}
+
+// fetches is what a download link answers.
+func (w *world) fetches(link string) int { return w.e.send(http.MethodGet, link, nil).status }
+
+// takesBack checks that nothing more goes out once end ended what let Dev use
+// client-notes.md: a result nobody fetched is kept from him for good, a link he
+// was given is dead, and a run that was going on finishes, but its answer stays
+// with Maya (decision 39). What Priya got stays, and so does Maya's own. next is
+// what Dev's agent is told on the same request, which is a new one.
+func (w *world) takesBack(next string, end func()) {
+	t := w.t
+	t.Helper()
+	w.on("client-notes.md", "read", "ask")
+	forever := map[string]any{"period": "forever"}
+	about := func(q string) map[string]any { return map[string]any{"question": q, "period": "forever"} }
+	fetched := w.ranUnfetched("dev", "client-notes.md", "read", forever, w.mac)
+	link := w.link("dev", fetched)
+	ran := w.ranUnfetched("dev", "client-notes.md", "read", forever, w.mac)
+	priyas := w.link("priya", w.ranUnfetched("priya", "client-notes.md", "read", forever, w.mac))
+	others := w.ranUnfetched("priya", "client-notes.md", "ask", about("When is the launch?"), w.mac)
+	own := w.ranUnfetched("maya", "client-notes.md", "ask", about("When is the launch?"), w.mac)
+	goesOn := w.taken("dev", "client-notes.md", "ask", about("When is the launch?"), w.mac)
+	fails := w.taken("dev", "client-notes.md", "ask", about("Who is client A?"), w.mac)
+	check(t, "the links before", []int{w.fetches(link), w.fetches(priyas)}, []int{200, 200})
+
+	end()
+	check(t, "the run finishes", w.post(w.mac, goesOn.RequestID, answer(goesOn)).status, http.StatusOK)
+	check(t, "the other one fails", w.post(w.mac, fails.RequestID, wire.Result{Outcome: "failed", Reason: "run_failed"}).status, http.StatusOK)
+	check(t, "Dev's rows", []string{w.row(fetched), w.row(ran), w.row(goesOn.RequestID), w.row(fails.RequestID)},
+		[]string{"ran - told -", "ran revoked told -", "ran revoked told 1", "failed run told 2"})
+	check(t, "the rows of the others", []string{w.row(others), w.row(own)}, []string{"ran - untold 1", "ran - untold -"})
+	check(t, "Dev's file kept", w.one(`SELECT COUNT(*) FROM result_files WHERE request_id = ?`, ran), "0")
+	check(t, "the links after", []int{w.fetches(link), w.fetches(priyas)}, []int{404, 200})
+	for id, want := range map[string][]any{ran: {"Denied by the owner.", "denied"}, goesOn.RequestID: {"Denied by the owner.", "denied"},
+		fails.RequestID: {"The request could not be completed.", "failed"}} {
+		text, out := ending(t, w.taskGet("dev", id))
+		check(t, "Dev is told", []any{text, out["state"]}, want)
+	}
+	item := w.activity("side=in&id=" + goesOn.RequestID)[0]
+	check(t, "Maya's Activity", []any{item["state"], item["result"], item["told"]}, []any{"ran",
+		map[string]any{"kind": "text", "text": "Client A's launch is planned for 14 March."}, "Denied by the owner."})
+	item = w.as("dev").get("/api/v1/activity?side=out&id=" + goesOn.RequestID).body["items"].([]any)[0].(map[string]any)
+	check(t, "Dev's Activity", []any{item["state"], item["result"], item["told"]}, []any{"failed", nil, "Denied by the owner."})
+	for who, id := range map[string]string{"priya": others, "maya": own} {
+		text, _ := ending(t, w.taskGet(who, id))
+		check(t, "the answer of "+who, text, "Client A's launch is planned for 14 March.")
+	}
+
+	again := w.taskAsk("dev", "maya", "client-notes.md", "read", forever)
+	said, _ := again["statusMessage"].(string)
+	if again["status"] == nil {
+		said, _ = ending(t, again)
+	}
+	if again["taskId"] == ran || said != next {
+		t.Errorf("the same request again: %v, want %q", again, next)
+	}
+}
+
+// takesBackTheOlder checks that end also takes back an answer that Dev got on a
+// grant whose time ran out, and that the grant made after it closed.
+func (w *world) takesBackTheOlder(end func()) {
+	w.t.Helper()
+	w.on("client-notes.md", "ask")
+	question := map[string]any{"question": "When is the launch?", "period": "1h"}
+	id := w.ranUnfetched("dev", "client-notes.md", "ask", question, w.mac)
+	w.exec(`UPDATE grants SET ends_at = NOW() - INTERVAL 1 MINUTE WHERE holder_id = ?`, w.p["dev"].id)
+	w.ranUnfetched("dev", "client-notes.md", "ask", map[string]any{"question": "Who is client A?", "period": "1h"}, w.mac)
+	check(w.t, "the older grant", w.one(`SELECT end_reason FROM grants WHERE request_id = ?`, id), "ran_out")
+	end()
+	check(w.t, "the older answer", w.row(id), "ran revoked told 1")
+	if again := w.taskAsk("dev", "maya", "client-notes.md", "ask", question); again["taskId"] == id || again["statusMessage"] != notApproved {
+		w.t.Errorf("the same question again: %v", again)
+	}
+}
+
 // D01: a live grant lets a request through, and no rule is read.
 func TestD01_GrantFirstNoRuleRead(t *testing.T) {
 	w := newWorld(t, nil)
@@ -201,6 +282,32 @@ func TestD11_AllowWhileADenyAnswers(t *testing.T) {
 	check(t, "runs", home.count(), 0)
 }
 
+// D12: a deny rule that ends a grant now takes back what the grant gave and
+// was not handed over yet.
+func TestD12_ADenyTakesBackWhatRan(t *testing.T) {
+	w := newWorldWith(t, scriptOf(when{"never let dev near my notes",
+		[]fakeReply{submitting(presetOf("dev", "client-notes.md", "", "deny", "", "forever"))}}), nil)
+	w.takesBack("Denied by the owner.", func() { w.made("never let dev near my notes") })
+}
+
+// D12: a deny rule that starts later takes nothing back, not even once it
+// answers: it only cuts the grant.
+func TestD12_ADenyThatStartsLaterTakesNothingBack(t *testing.T) {
+	w := newWorldWith(t, scriptOf(when{"block dev from my notes from half an hour from now",
+		[]fakeReply{submitting(presetOf("dev", "client-notes.md", "", "deny", "+30m", "forever"))}}), nil)
+	w.on("client-notes.md", "read")
+	forever := map[string]any{"period": "forever"}
+	link := w.link("dev", w.ranUnfetched("dev", "client-notes.md", "read", forever, w.mac))
+	id := w.ranUnfetched("dev", "client-notes.md", "read", forever, w.mac)
+	w.made("block dev from my notes from half an hour from now")
+	check(t, "the grant is cut", w.one(`SELECT CONCAT(ended_at IS NULL, ends_at > NOW()) FROM grants WHERE holder_id = ?`, w.p["dev"].id), "11")
+	w.exec(`UPDATE grants SET ends_at = NOW() - INTERVAL 1 MINUTE WHERE holder_id = ?`, w.p["dev"].id)
+	w.exec(`UPDATE rules SET starts_at = NOW() - INTERVAL 1 MINUTE WHERE owner_id = ?`, w.p["maya"].id)
+	check(t, "the link", w.fetches(link), http.StatusOK)
+	check(t, "the result", w.ask("dev", "maya", "client-notes.md", "read", forever).out.RequestID, id)
+	check(t, "its row", w.row(id), "ran - told -")
+}
+
 // D13: after a timed block ends the old grant does not come back.
 func TestD13_BlockEndedGrantStaysGone(t *testing.T) {
 	w := newWorld(t, nil)
@@ -237,6 +344,28 @@ func TestD14_RevokeRuleEndsItsGrants(t *testing.T) {
 	check(t, "the waiting call", []any{got.text, got.out.State}, []any{"Denied by the owner.", "denied"})
 	check(t, "the request's reason", w.one(`SELECT reason FROM requests WHERE id = ?`, got.out.RequestID), "revoked")
 	check(t, "the grant", w.one(`SELECT end_reason FROM grants WHERE rule_id = ?`, rule), "rule_revoked")
+}
+
+// D14: a revoked rule takes back what the grants it made gave and was not
+// handed over yet, also a grant whose time had run out.
+func TestD14_ARevokedRuleTakesBackWhatRan(t *testing.T) {
+	w := newWorld(t, nil)
+	rule := w.rule("dev", "client-notes.md", "", "allow", -10, nil)
+	revoke := func() { w.as("maya").post("/api/v1/rules/revoke", map[string]any{"id": rule}) }
+	w.takesBack(notApproved, revoke)
+
+	w = newWorld(t, nil)
+	rule = w.rule("dev", "client-notes.md", "ask", "allow", -10, nil)
+	w.takesBackTheOlder(revoke)
+}
+
+// D14, 04 open point 5: Edit revokes the rule it replaces, so what that one
+// gave is taken back too; the new rule answers the same request anew.
+func TestD14_AnEditedRuleTakesBackWhatRan(t *testing.T) {
+	w := newWorldWith(t, scriptOf(when{"Change this rule",
+		[]fakeReply{submitting(presetOf("dev", "client-notes.md", "read", "allow", "", "+30m"))}}), nil)
+	rule := w.rule("dev", "client-notes.md", "", "allow", -10, nil)
+	w.takesBack(waitingForTurn, func() { w.click("accept", w.edit(rule, "Change this rule: dev reads for half an hour.")) })
 }
 
 // D15: the newest rule wins, both ways.
@@ -428,6 +557,55 @@ func TestD25_RevokeEverythingKeepsDenyRules(t *testing.T) {
 	check(t, "grants", len(w.grants("maya", "")), 0)
 	if r := w.as("maya").post("/api/v1/connections/revoke-everything", map[string]string{"username": "nobody-at-all"}); r.status != http.StatusNotFound {
 		t.Errorf("an unknown person: %d", r.status)
+	}
+}
+
+// D25: Revoke takes back what the grant gave and was not handed over yet.
+func TestD25_RevokeTakesBackWhatRan(t *testing.T) {
+	w := newWorld(t, nil)
+	w.takesBack(notApproved, func() {
+		for _, g := range w.grants("maya", "person="+w.p["dev"].username) {
+			w.as("maya").post("/api/v1/grants/revoke", map[string]any{"id": g["id"]})
+		}
+	})
+}
+
+// D25: so does Revoke everything, for every grant the person ever held.
+func TestD25_RevokeEverythingTakesBackWhatRan(t *testing.T) {
+	var w *world
+	revoke := func() {
+		w.as("maya").post("/api/v1/connections/revoke-everything", map[string]string{"username": w.p["dev"].username})
+	}
+	w = newWorld(t, nil)
+	w.takesBack(notApproved, revoke)
+	w = newWorld(t, nil)
+	w.takesBackTheOlder(revoke)
+}
+
+// D25: a Revoke, the end of the run and a fetch at the same moment: the file is
+// handed over before the Revoke or never, and is not kept.
+func TestD25_RevokeRacesTheRun(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("client-notes.md", "read")
+	for i := range 20 {
+		run := w.taken("dev", "client-notes.md", "read", map[string]any{"period": "forever"}, w.mac)
+		grant := json.Number(w.grantOf("dev", "client-notes.md"))
+		var wg sync.WaitGroup
+		posted := later(&wg, func() reply { return w.post(w.mac, run.RequestID, answer(run)) })
+		revoked := later(&wg, func() reply { return w.as("maya").post("/api/v1/grants/revoke", map[string]any{"id": grant}) })
+		later(&wg, func() reply { w.modern("dev", "tasks/get", map[string]any{"taskId": run.RequestID}); return reply{} })
+		wg.Wait()
+		check(t, "both are taken", []int{posted.status, revoked.status}, []int{200, 200})
+		w.e.server.requests.Sweep()
+		check(t, "the file kept", w.one(`SELECT COUNT(*) FROM result_files WHERE request_id = ?`, run.RequestID), "0")
+		if w.row(run.RequestID) == "ran - told -" {
+			continue // the fetch came first
+		}
+		check(t, "the row", w.row(run.RequestID), "ran revoked told -")
+		text, _ := ending(t, w.taskGet("dev", run.RequestID))
+		if text != "Denied by the owner." {
+			t.Fatalf("race %d: %q", i, text)
+		}
 	}
 }
 
@@ -792,6 +970,35 @@ func TestD35_GrantEnds(t *testing.T) {
 	ends["dev, a deny rule"] = w.one(`SELECT end_reason FROM grants WHERE holder_id = ? AND resource_id = ?`, w.p["dev"].id, w.resource["design-drafts"])
 	check(t, "ends", ends, map[string]string{"dev": "time", "sana": "revoked", "aditya": "rule_revoked", "dev, a deny rule": "deny_rule",
 		"priya": "connection_removed", "ashish": "gone"})
+}
+
+// D35: a grant that ends by itself takes nothing back: used up, its time over,
+// or its rule's. Nor does a Revoke on another grant.
+func TestD35_AGrantThatEndsByItselfTakesNothingBack(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("client-notes.md", "read", "ask")
+	w.on("resume-2026.pdf", "read")
+	w.on("design-drafts", "read")
+	w.on("project-atlas", "read")
+	w.rule("dev", "design-drafts", "read", "allow", -10, minutes(60))
+	link := w.link("dev", w.ranUnfetched("dev", "client-notes.md", "read", map[string]any{"period": "1h"}, w.mac))
+	ids := []string{
+		w.ranUnfetched("dev", "client-notes.md", "read", map[string]any{"period": "1h"}, w.mac),
+		w.ranUnfetched("dev", "resume-2026.pdf", "read", map[string]any{"period": "once"}, w.mac),
+		w.ranUnfetched("dev", "design-drafts", "read", map[string]any{"period": "forever"}, w.mac),
+	}
+	goesOn := w.taken("dev", "client-notes.md", "ask", map[string]any{"question": "When is the launch?", "period": "1h"}, w.mac)
+	w.exec(`UPDATE grants SET ends_at = NOW() - INTERVAL 1 MINUTE WHERE holder_id = ? AND period <> 'once'`, w.p["dev"].id)
+	w.exec(`UPDATE rules SET ends_at = NOW() - INTERVAL 1 MINUTE WHERE owner_id = ?`, w.p["maya"].id)
+	w.post(w.mac, goesOn.RequestID, answer(goesOn))
+	w.taken("dev", "project-atlas", "read", map[string]any{"period": "forever"}, w.home)
+	w.as("maya").post("/api/v1/grants/revoke", map[string]any{"id": json.Number(w.grantOf("dev", "project-atlas"))})
+	w.e.server.requests.Sweep()
+	check(t, "the link", w.fetches(link), http.StatusOK)
+	for _, id := range append(ids, goesOn.RequestID) {
+		_, out := ending(t, w.taskGet("dev", id))
+		check(t, "handed over", out["state"], "ran")
+	}
 }
 
 // D36: every live grant with its time left, soonest to end first, by person

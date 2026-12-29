@@ -25,7 +25,7 @@ var ErrTakenBack = fmt.Errorf("repository: taken back: %w", ErrAnswered)
 
 // ErrWithheld is the answer for a result that ran but is never handed to the
 // asker: it was taken back, not picked up in time, or its connection was
-// removed.
+// removed or its grant revoked.
 var ErrWithheld = errors.New("repository: result withheld")
 
 // Request is one row of the requests table (docs/internals.md, part 2).
@@ -883,7 +883,7 @@ func (r *requestRepository) Sweep(deviceGone bool) (map[string]int64, error) {
 		{"fetch limit", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND r.result_kind <> 'version' AND NOT r.may_have_run
 			SET r.reason = 'not_delivered', r.told_at = NOW(), g.used_at = NULL
 			WHERE r.state = 'ran' AND r.told_at IS NULL AND r.done_at < NOW() - INTERVAL 24 HOUR;`},
-		// Also of a run that went on after its connection was removed.
+		// Also of a run that went on after a removed connection or a Revoke.
 		{"fetch limit files", `DELETE f FROM result_files f JOIN requests r ON r.id = f.request_id
 			WHERE r.state = 'ran' AND r.reason IS NOT NULL;`},
 		{"files", `DELETE FROM result_files WHERE expires_at < NOW();`},

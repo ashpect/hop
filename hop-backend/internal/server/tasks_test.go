@@ -198,9 +198,9 @@ func (w *world) post(d *hopDevice, id string, res wire.Result) reply {
 	return w.dev(d).post("/api/v1/client/results/"+id, res)
 }
 
-// ranUnfetched makes a request of who on Maya's resource that ran on the
-// device and that nobody fetched: Maya allows it if it waits.
-func (w *world) ranUnfetched(who, resource, action string, more map[string]any, d *hopDevice) string {
+// taken makes a request of who on Maya's resource whose run the device took and
+// goes on: Maya allows it if it waits.
+func (w *world) taken(who, resource, action string, more map[string]any, d *hopDevice) wire.Run {
 	w.t.Helper()
 	got := w.taskAsk(who, "maya", resource, action, more)
 	id, _ := got["taskId"].(string)
@@ -216,10 +216,17 @@ func (w *world) ranUnfetched(who, resource, action string, more map[string]any, 
 	if run.RequestID != id {
 		w.t.Fatalf("the device got %s, not %s", run.RequestID, id)
 	}
-	if r := w.post(d, id, answer(run)); r.status != http.StatusOK {
+	return run
+}
+
+// ranUnfetched is taken, and the run ran: nobody fetched its result.
+func (w *world) ranUnfetched(who, resource, action string, more map[string]any, d *hopDevice) string {
+	w.t.Helper()
+	run := w.taken(who, resource, action, more, d)
+	if r := w.post(d, run.RequestID, answer(run)); r.status != http.StatusOK {
 		w.t.Fatalf("result: %d %s", r.status, r.text)
 	}
-	return id
+	return run.RequestID
 }
 
 // row is a request's state, reason, whether it was handed over, and its

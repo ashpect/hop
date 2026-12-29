@@ -609,10 +609,10 @@ func (s *Service) tell(q *repository.Request) Reply {
 // failed, and records that it was handed over (3.5). A result is handed only
 // to someone still connected to its owner. withheld is the row as it now
 // is, for a result that ran and is never handed over: taken back, not picked
-// up, or its connection was removed since q was read.
+// up, or its connection was removed or its grant revoked since q was read.
 func (s *Service) hand(q *repository.Request) (reply Reply, withheld *repository.Request, err error) {
-	if q.State == "ran" && q.Reason == "connection_removed" { // also when the two are connected again
-		return said(q.ID, "denied", words.NotConnected), nil, nil
+	if q.State == "ran" && (q.Reason == "connection_removed" || q.Reason == "revoked") { // also when the two are connected again
+		return said(q.ID, "denied", words.Told(q.Reason, false)), nil, nil
 	}
 	if q.State == "ran" && q.Reason != "" {
 		return Reply{}, q, nil
@@ -656,7 +656,7 @@ func (s *Service) hand(q *repository.Request) (reply Reply, withheld *repository
 		res.Text = q.ResultText
 	}
 	h, err := s.reqs.Tell(q.ID, hash)
-	if errors.Is(err, repository.ErrWithheld) { // a take back, the fetch limit or a removal got there first
+	if errors.Is(err, repository.ErrWithheld) { // a take back, the fetch limit, a removal or a Revoke got there first
 		cur, err := s.reqs.Get(q.ID)
 		return Reply{}, cur, err
 	}
