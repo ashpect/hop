@@ -187,7 +187,7 @@ func TestResourceSync_KeepsTheProposal(t *testing.T) {
 	}
 	one, two := uuid.NewString(), uuid.NewString()
 	for _, c := range []struct{ sent, want string }{{one, one}, {one, one}, {two, two}, {"", ""}, {two + "-and-more", ""}} {
-		if _, err := resources.Sync(owner, device, "MacBook", custom(c.sent)); err != nil {
+		if _, err := resources.Sync(owner, device, custom(c.sent)); err != nil {
 			t.Fatal(err)
 		}
 		list, err := resources.List(owner)
@@ -239,7 +239,7 @@ func TestResourceSync_ThePicksSetTheSwitches(t *testing.T) {
 		for _, a := range actions {
 			c.Actions = append(c.Actions, wire.Action{Name: a, Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}})
 		}
-		got, err := resources.Sync(owner, device, "MacBook", []wire.ClientResource{c})
+		got, err := resources.Sync(owner, device, []wire.ClientResource{c})
 		if err != nil {
 			t.Fatal(err)
 		}

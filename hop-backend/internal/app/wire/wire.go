@@ -172,7 +172,7 @@ type SyncResourcesResponse struct {
 type SyncedResource struct {
 	Key     string         `json:"key"`
 	ID      string         `json:"id"`
-	Name    string         `json:"name"` // may carry " (<device name>)"
+	Name    string         `json:"name"` // may carry a number: "drafts 2"
 	Actions []SyncedAction `json:"actions"`
 }
 

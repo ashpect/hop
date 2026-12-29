@@ -537,21 +537,28 @@ func TestD30_OffersOnlyOnActions(t *testing.T) {
 	}}}})
 }
 
-// D30: hop_offers never shows the device, the kind, what it is or a path;
-// a name fits connections, and a stranger hears that they are not connected.
+// D30: hop_offers never shows the device, the kind, what it is or a path, not
+// in a second resource of one name nor by its order; a name fits connections,
+// and a stranger hears that they are not connected.
 func TestD30_OffersNoDevice(t *testing.T) {
 	w := newWorld(t, nil)
 	w.on("project-atlas", "read")
 	w.on("client-notes.md", "ask")
+	w.sync(w.home, folder("project-atlas"), files("client-notes.md", "README.md"))
 	text, got := w.offers("dev", "maya") // a word of her name
 	for _, never := range []string{"MacBook", "Home server", "hop@", "folder", "custom", "File ·", "Folder ·", w.mac.id, w.home.id} {
 		if strings.Contains(text, never) {
 			t.Errorf("hop_offers shows %q: %s", never, text)
 		}
 	}
-	if len(got.People) != 1 || len(got.People[0].Resources) != 2 {
-		t.Errorf("by name: %+v", got)
+	if len(got.People) != 1 {
+		t.Fatalf("by name: %+v", got)
 	}
+	names := []string{}
+	for _, x := range got.People[0].Resources {
+		names = append(names, x.Name)
+	}
+	check(t, "by name, whatever the device", names, []string{"client-notes.md", "client-notes.md 2", "project-atlas", "README.md"})
 	stranger, none := w.offers("zed", w.p["maya"].username)
 	check(t, "a stranger", []any{stranger, len(none.People)}, []any{"You are not connected to this person.", 0})
 }

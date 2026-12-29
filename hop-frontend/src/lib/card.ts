@@ -55,9 +55,9 @@ export function fromApp(i: Integration, r?: Resource): Card {
     case "looking": return { ...c, state: "looking", sub: LOOKING };
     case "adding": return { ...c, state: "adding", sub: ADDING };
     case "waiting": return { ...c, state: "waits", sub: "It waits on Home." };
-    // "Google Calendar (Home server)" when another device had the app's name first. One
+    // "Google Calendar 2" when another resource had the app's name first. One
     // Claude Code set up on the app can have any name: then this is still the app's card
-    case "added": return { ...c, name: r?.name.startsWith(`${i.name} (`) ? r.name : i.name, state: "added", sub: i.problem ?? onNames(r), open: pageOf(r) };
+    case "added": return { ...c, name: r?.name.startsWith(`${i.name} `) && /^\d+$/.test(r.name.slice(i.name.length + 1)) ? r.name : i.name, state: "added", sub: i.problem ?? onNames(r), open: pageOf(r) };
     default: return { ...c, state: "pick", sub: i.problem ?? (i.by === "claude" ? "Suggested by your Claude Code" : "Ready to add") };
   }
 }

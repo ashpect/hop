@@ -150,7 +150,7 @@ func TestLiveRuleConversations(t *testing.T) {
 		{Name: "ask", Needs: wire.Needs{Kind: "question"}, Gives: wire.Gives{Kind: "text"}},
 		{Name: "write", Needs: wire.Needs{Kind: "instruction"}, Gives: wire.Gives{Kind: "version"}}}
 	resources := repository.NewResourceRepository(database)
-	synced, err := resources.Sync(owner, device.ID, device.Name, []wire.ClientResource{
+	synced, err := resources.Sync(owner, device.ID, []wire.ClientResource{
 		{Key: "client-notes.md", Name: "client-notes.md", Kind: "file", About: "File · 14 KB", Actions: fileActions},
 		{Key: "resume-2026.pdf", Name: "resume-2026.pdf", Kind: "file", About: "File · 80 KB", Actions: fileActions},
 		{Key: "project-atlas", Name: "project-atlas", Kind: "folder", About: "Folder · 128 files", Actions: fileActions},

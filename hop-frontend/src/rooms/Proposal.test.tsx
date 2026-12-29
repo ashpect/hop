@@ -58,7 +58,7 @@ describe("the page of an agent's request", () => {
   });
   it("an add whose name is taken: the name it gets, over its actions", async () => {
     expect(page(await world.proposal("p-home-calendar")).words).toContain("Claude Code is requesting to add Calendar Home server · last seen 8h ago · requests halted " +
-      "C Calendar From Google Calendar. Proposed by Claude Code, 5 days ago Add 1 action You already have Calendar, so this one will be called Calendar (Home server). Read event titles");
+      "C Calendar From Google Calendar. Proposed by Claude Code, 5 days ago Add 1 action You already have Calendar, so this one will be called Calendar 2. Read event titles");
   });
   it("one that no longer waits: its line on the card, and nothing to press but what it does", () => {
     const lines: [Proposal["state"], string][] = [

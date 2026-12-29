@@ -87,12 +87,11 @@ func (h *Handler) Resources(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, problem, http.StatusBadRequest)
 		return
 	}
-	d, err := h.devices.Get(id.UserID, id.DeviceID)
-	if err != nil {
+	if _, err := h.devices.Get(id.UserID, id.DeviceID); err != nil { // removed while the list was on its way
 		requests.Internal(w, "client handler", err)
 		return
 	}
-	held, err := h.resources.Sync(id.UserID, id.DeviceID, d.Name, req.Resources)
+	held, err := h.resources.Sync(id.UserID, id.DeviceID, req.Resources)
 	if err != nil {
 		requests.Internal(w, "client handler", err)
 		return

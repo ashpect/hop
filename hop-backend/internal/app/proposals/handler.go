@@ -108,7 +108,7 @@ func OutOf(p *repository.Proposal, live []*repository.Resource, runs *repository
 		Server: words.ShownServer(b.Server), Actions: ActionsOut(b.Server, b.Actions), Notes: []string{},
 		TriedWords: words.TriedWords(p.DeviceName)}
 	x := requests.LiveOf(p, live)
-	name := repository.FreeName(p.Name, p.DeviceName, slices.DeleteFunc(slices.Clone(live), func(y *repository.Resource) bool { return y == x }))
+	name := repository.FreeName(p.Name, slices.DeleteFunc(slices.Clone(live), func(y *repository.Resource) bool { return y == x }))
 	if x == nil && p.State == "waiting" && name != p.Name {
 		out.Notes = append(out.Notes, words.NameTaken(p.Name, name))
 	}

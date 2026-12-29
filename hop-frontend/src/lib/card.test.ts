@@ -41,11 +41,12 @@ describe("an app of Claude Code", () => {
     expect(fromApp({ ...cal, state: "added" })).toMatchObject({ name: "Google Calendar", sub: "", open: undefined });
   });
   it("added: by the name its resource really has", () => {
-    const r = { ...resources.find((x) => x.id === "res-calendar")!, name: "Google Calendar (Home server)" };
-    expect(fromApp({ ...cal, state: "added" }, r).name).toBe("Google Calendar (Home server)");
+    const r = { ...resources.find((x) => x.id === "res-calendar")!, name: "Google Calendar 2" };
+    expect(fromApp({ ...cal, state: "added" }, r).name).toBe("Google Calendar 2");
     expect(fromApp(cal, r).name).toBe("Google Calendar");
     // one Claude Code set up on the app, under a name of its own: this is still the app's card
     expect(fromApp({ ...cal, state: "added" }, { ...r, name: "Client meetings" })).toMatchObject({ name: "Google Calendar", open: "/resources/res-calendar" });
+    expect(fromApp({ ...cal, state: "added" }, { ...r, name: "Google Calendar of Priya" }).name).toBe("Google Calendar");
   });
   it("takes what is picked at first from the door: nothing that changes something, nor one that waits for an empty field", () => {
     expect(cardNow(fromApp(cal), {}, null).on).toEqual(["find a free slot", "read event titles"]);
@@ -129,9 +130,9 @@ describe("a proposal", () => {
   it("added here: Setting up until its resource shows, then Added with its page", () => {
     const p: Proposal = { ...notion, state: "approved" };
     expect(card(p, { approved: true })).toMatchObject({ state: "adding", sub: ADDING });
-    // by the name its resource really has: another device had Notion first
-    const r = { ...resources[0], id: "res-new", name: "Notion (MacBook)", setup: { ...resources.find((x) => x.setup)!.setup!, proposal_id: p.id } };
-    expect(card(p, { approved: true, resources: [r] })).toMatchObject({ name: "Notion (MacBook)", state: "added", open: "/resources/res-new" });
+    // by the name its resource really has: another resource was called Notion first
+    const r = { ...resources[0], id: "res-new", name: "Notion 2", setup: { ...resources.find((x) => x.setup)!.setup!, proposal_id: p.id } };
+    expect(card(p, { approved: true, resources: [r] })).toMatchObject({ name: "Notion 2", state: "added", open: "/resources/res-new" });
   });
   it("added here with its device away: says when it shows", () => {
     const c = card({ ...notion, state: "approved" }, { approved: true, online: false });

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/conscience-ai/netlayer/internal/app/auth"
@@ -56,7 +57,8 @@ func ItemOf(x *repository.Resource) Item {
 // Offered is what a connection sees of one owner's resources (decision 30):
 // every live resource with an action on, with only the actions that are on,
 // each with what it needs, within which limits, and gives back. Never the
-// device, the kind, a path or a size.
+// device, the kind, a path or a size. They come by name: the owner's list is
+// by device, and its order would show which ones sit together on one.
 func Offered(list []*repository.Resource) []wire.OfferResource {
 	out := []wire.OfferResource{}
 	for _, x := range list {
@@ -71,6 +73,9 @@ func Offered(list []*repository.Resource) []wire.OfferResource {
 			out = append(out, wire.OfferResource{Name: x.Name, Actions: acts})
 		}
 	}
+	slices.SortFunc(out, func(a, b wire.OfferResource) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
 	return out
 }
 

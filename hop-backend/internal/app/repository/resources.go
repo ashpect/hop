@@ -60,7 +60,7 @@ type ResourceRepository interface {
 	// transaction (docs/internals.md, 4.4). The list is checked before. A
 	// resource that takes an approved proposal with the owner's picks gets
 	// its switches from them, once.
-	Sync(ownerID, deviceID, deviceName string, list []wire.ClientResource) ([]wire.SyncedResource, error)
+	Sync(ownerID, deviceID string, list []wire.ClientResource) ([]wire.SyncedResource, error)
 	// List returns the owner's live resources, by device name and then name.
 	List(ownerID string) ([]*Resource, error)
 	// Get returns one live resource of the owner, or ErrNotFound.
@@ -94,7 +94,7 @@ type heldAction struct {
 	position     int
 }
 
-func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []wire.ClientResource) ([]wire.SyncedResource, error) {
+func (r *resourceRepository) Sync(ownerID, deviceID string, list []wire.ClientResource) ([]wire.SyncedResource, error) {
 	var out []wire.SyncedResource
 	err := inTx(r.conn, "repository.ResourceRepository.Sync", func(ctx context.Context, tx *sql.Tx) error {
 		out = nil
@@ -114,9 +114,9 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 			return fmt.Errorf("repository.ResourceRepository.Sync: %w", err)
 		}
 		// The names that change are free too, so two resources of one list can
-		// take each other's. One that only carries its device's name did not change.
+		// take each other's. One that only carries its number did not change.
 		for _, c := range list {
-			if h, ok := had[c.Key]; ok && c.Name != h.name && !strings.HasPrefix(h.name, c.Name+" ("+deviceName+")") {
+			if h, ok := had[c.Key]; ok && c.Name != h.name && !numbered(h.name, c.Name) {
 				if _, err := tx.ExecContext(ctx, `UPDATE resources SET name = id WHERE id = ?;`, h.id); err != nil {
 					return fmt.Errorf("repository.ResourceRepository.Sync: rename: %w", err)
 				}
@@ -147,7 +147,7 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 			}
 			if !ok {
 				id := uuid.NewString()
-				if _, err := uniqueName(c.Name, deviceName, func(name string) error {
+				if _, err := uniqueName(c.Name, func(name string) error {
 					_, err := tx.ExecContext(ctx,
 						`INSERT INTO resources (id, owner_id, device_id, client_key, name, kind, about, proposal_id) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''));`,
 						id, ownerID, deviceID, c.Key, name, c.Kind, c.About, proposalOf(c))
@@ -158,7 +158,7 @@ func (r *resourceRepository) Sync(ownerID, deviceID, deviceName string, list []w
 				h = held{id: id, kind: c.Kind, about: c.About, actions: map[string]heldAction{}}
 			} else {
 				if c.Name != h.name {
-					if _, err := uniqueName(c.Name, deviceName, func(name string) error {
+					if _, err := uniqueName(c.Name, func(name string) error {
 						_, err := tx.ExecContext(ctx, `UPDATE resources SET name = ? WHERE id = ?;`, name, h.id)
 						return err
 					}); err != nil {
@@ -362,25 +362,30 @@ func hasAction(actions []wire.Action, name string) bool {
 }
 
 // nameAt is the name a resource gets when the i forms before it are taken:
-// the name, then " (<device name>)", then " (<device name>) 2", and so on (02
-// open point 8).
-func nameAt(name, deviceName string, i int) string {
-	switch i {
-	case 0:
+// the name, then "<name> 2", "<name> 3", and so on. Never the device's name:
+// connections read this one, and do not learn the device (decision 30).
+func nameAt(name string, i int) string {
+	if i == 0 {
 		return name
-	case 1:
-		return name + " (" + deviceName + ")"
 	}
-	return name + " (" + deviceName + ") " + strconv.Itoa(i)
+	return name + " " + strconv.Itoa(i+1)
+}
+
+// numbered reports whether has is name with a number after it, as nameAt
+// writes it.
+func numbered(has, name string) bool {
+	rest, ok := strings.CutPrefix(has, name+" ")
+	_, err := strconv.Atoi(rest)
+	return ok && err == nil
 }
 
 // FreeName is the name uniqueName will give among the live resources given,
 // for the owner to read before the device registers it.
 // ponytail: it folds case only. MySQL also reads é as e, and then nothing is
 // said.
-func FreeName(name, deviceName string, live []*Resource) string {
+func FreeName(name string, live []*Resource) string {
 	for i := 0; ; i++ {
-		try := nameAt(name, deviceName, i)
+		try := nameAt(name, i)
 		if !slices.ContainsFunc(live, func(x *Resource) bool { return strings.EqualFold(x.Name, try) }) {
 			return try
 		}
@@ -389,9 +394,9 @@ func FreeName(name, deviceName string, live []*Resource) string {
 
 // uniqueName runs write with the name, and while it is taken among the owner's
 // live resources with the next form of it. It returns the name written.
-func uniqueName(name, deviceName string, write func(string) error) (string, error) {
+func uniqueName(name string, write func(string) error) (string, error) {
 	for i := 0; ; i++ {
-		try := nameAt(name, deviceName, i)
+		try := nameAt(name, i)
 		err := write(try)
 		if isDuplicate(err, "uniq_resources_live_name") && i < 1000 {
 			continue

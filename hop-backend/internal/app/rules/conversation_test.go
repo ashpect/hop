@@ -273,7 +273,7 @@ func (w *world) register() {
 		list = append(list, c)
 	}
 	resources := repository.NewResourceRepository(w.db)
-	synced, err := resources.Sync(w.owner, d.ID, d.Name, list)
+	synced, err := resources.Sync(w.owner, d.ID, list)
 	if err != nil {
 		w.t.Fatal(err)
 	}

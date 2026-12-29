@@ -123,7 +123,7 @@ func addFile(t *testing.T, database *db.DB, owner, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held, err := NewResourceRepository(database).Sync(owner, d.ID, d.Name, []wire.ClientResource{{Key: name, Name: name, Kind: "file",
+	held, err := NewResourceRepository(database).Sync(owner, d.ID, []wire.ClientResource{{Key: name, Name: name, Kind: "file",
 		Actions: []wire.Action{
 			{Name: "read", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "file"}},
 			{Name: "ask", Needs: wire.Needs{Kind: "question"}, Gives: wire.Gives{Kind: "text"}},

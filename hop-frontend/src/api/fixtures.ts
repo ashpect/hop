@@ -354,8 +354,8 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
   // an add from the Home server under a name that Maya has on the MacBook already.
   const macbook = { id: "dev-macbook", name: "MacBook" };
   /** the server's notes: the name an add gets when its own is taken; what a change of live keeps and ends */
-  function notesOf(name: string, device: string, actions: ProposalAction[], live?: FResource): string[] {
-    if (!live) return resources.some((r) => !r.gone && r.name === name) ? [`You already have ${name}, so this one will be called ${name} (${device}).`] : [];
+  function notesOf(name: string, actions: ProposalAction[], live?: FResource): string[] {
+    if (!live) return resources.some((r) => !r.gone && r.name === name) ? [`You already have ${name}, so this one will be called ${name} 2.`] : [];
     const kept = actions.filter((a) => live.actions.some((x) => x.name === a.name)), stays = kept.filter((a) => !a.anew).map((a) => a.name);
     return [`${name} keeps working as it is until you approve.`,
       ...(stays.length ? [`Every grant and rule on ${listWith(stays, " and ")} stays.`] : []),
@@ -365,7 +365,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
     actions: ProposalAction[], { live, key = `.custom-${id}`, device = macbook }: { live?: FResource; key?: string; device?: Proposal["device"] } = {}): Proposal => ({
     id, agent, kind, name, key, device, sentence: proposalSentence(agent, kind, name), created_at: at(created),
     state: "waiting", decided_at: null, resource: live ? { id: live.id, name: live.name } : null, server, server_words: words, actions,
-    notes: notesOf(name, device.name, actions, live), tried_words: tried(device.name),
+    notes: notesOf(name, actions, live), tried_words: tried(device.name),
   });
   // it stops at Uber's confirmation screen now: another call, so it starts anew
   const askFirst: ProposalAction = {
