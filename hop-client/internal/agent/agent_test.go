@@ -259,6 +259,9 @@ func TestSandboxKeepsARunInItsBox(t *testing.T) {
 		if out, err := sb.run("add", p, "made"); err != nil {
 			t.Fatalf("writing %s: %q, %v", p, out, err)
 		}
+		if out, err := sb.run("cat", p); err != nil || out != "made" { // the CLI reads its mcp.json in the temp folder
+			t.Fatalf("reading %s: %q, %v", p, out, err)
+		}
 	}
 	for _, p := range []string{filepath.Join(outside, "made.txt"), filepath.Join(sb.home, "made.txt")} {
 		if _, err := sb.run("add", p, "made"); err == nil {

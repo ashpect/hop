@@ -34,7 +34,7 @@ func TestScopedCommand_Shapes(t *testing.T) {
 		OtherTools: []string{"mcp__claude_ai_Google_Calendar__create_event", "mcp__claude_ai_Google_Calendar__list_events"},
 		Arguments:  args, Prompt: "Find the free times.\nNever give back titles.", Action: "find a free slot", Fields: fields, Hook: "/opt/hop/bin/hop"}
 	url := cal
-	url.Server, url.Deny, url.Tool, url.OtherTools = Server{Kind: "url", Name: "custom", URL: "http://127.0.0.1:38931/mcp"}, nil, "mcp__custom__suggest_time", nil
+	url.Server, url.Deny, url.Tool, url.OtherTools = Server{Kind: "url", Name: "custom", URL: "http://127.0.0.1:38931/mcp?key=k3y"}, nil, "mcp__custom__suggest_time", nil
 
 	sandboxHead := func(t *testing.T, a []string, hook bool) (profile string, rest []string) {
 		t.Helper()
@@ -106,6 +106,7 @@ func TestScopedCommand_Shapes(t *testing.T) {
 			j := c2.job
 			j.Mode = c2.mode
 			os.Remove(filepath.Join(tmp, "binding.json"))
+			os.Remove(filepath.Join(tmp, "mcp.json"))
 			cmd, err := c.ScopedCommand(context.Background(), j)
 			if err != nil {
 				t.Fatal(err)
@@ -135,7 +136,15 @@ func TestScopedCommand_Shapes(t *testing.T) {
 				"--output-format", "stream-json", "--verbose",
 				"--json-schema", schema, "--append-system-prompt", words, "--settings", settings}
 			if j.Server.Kind == "url" {
-				want = append(want, "--strict-mcp-config", "--mcp-config", `{"mcpServers":{"custom":{"type":"http","url":"http://127.0.0.1:38931/mcp"}}}`)
+				want = append(want, "--strict-mcp-config", "--mcp-config", filepath.Join(tmp, "mcp.json"))
+				cfg, _ := os.ReadFile(filepath.Join(tmp, "mcp.json"))
+				info, err := os.Stat(filepath.Join(tmp, "mcp.json"))
+				if err != nil || string(cfg) != `{"mcpServers":{"custom":{"type":"http","url":"http://127.0.0.1:38931/mcp?key=k3y"}}}` || info.Mode().Perm() != 0o600 {
+					t.Errorf("mcp.json %s, %v", cfg, err)
+				}
+				if argv := strings.Join(cmd.Args, " "); strings.Contains(argv, "k3y") { // the address can hold a key
+					t.Errorf("the address is on the command line: %s", argv)
+				}
 			}
 			if c2.mode == "run" && j.Server.Kind == "connector" {
 				want = append(want, "--disallowedTools", "mcp__claude_ai_Google_Calendar__create_event,mcp__claude_ai_Google_Calendar__list_events")

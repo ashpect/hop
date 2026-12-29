@@ -81,7 +81,12 @@ func (c *Claude) ScopedCommand(ctx context.Context, j CustomJob) (*exec.Cmd, err
 		args = append(args, "--settings", settings)
 		if j.Server.Kind == "url" {
 			cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{j.Server.Name: map[string]string{"type": "http", "url": j.Server.URL}}})
-			args = append(args, "--strict-mcp-config", "--mcp-config", string(cfg))
+			// In a file: the address can hold a key, and anyone on this computer can read a command line.
+			file := filepath.Join(j.Tmp, "mcp.json")
+			if err := os.WriteFile(file, cfg, 0o600); err != nil {
+				return nil, fmt.Errorf("agent.Claude.ScopedCommand: %w", err)
+			}
+			args = append(args, "--strict-mcp-config", "--mcp-config", file)
 		}
 		if j.Mode == "run" && len(j.OtherTools) > 0 {
 			args = append(args, "--disallowedTools", strings.Join(j.OtherTools, ","))
