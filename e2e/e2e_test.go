@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -1271,6 +1272,41 @@ func TestE2E(t *testing.T) {
 		if _, err := (&http.Client{Timeout: 2 * time.Second}).Get(fmt.Sprintf("http://[::1]:%d/", doorMac)); err == nil {
 			t.Fatal("the door answers on ::1")
 		}
+	})
+
+	step("HopCLI_AsksTheHopThatRuns_StatusLinkUnlink_07", func(t *testing.T) {
+		c := w.mac2
+		cli := func(args ...string) string {
+			t.Helper()
+			cmd := exec.Command(filepath.Join(w.tmp, "bin", "hop-client"), args...)
+			cmd.Env = c.env()
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("hop %s: %v %s", strings.Join(args, " "), err, out)
+			}
+			return string(out)
+		}
+		status := cli("status")
+		for _, want := range []string{"hop is running.", "Server      " + w.url, "Account     maya", "(hop@maya-macbook-2)", "Hop folder  " + c.hop} {
+			contains(t, "hop status", status, want)
+		}
+		site := filepath.Join(c.dir, "site")
+		os.MkdirAll(site, 0o700)
+		os.WriteFile(filepath.Join(site, "index.html"), []byte("<h1>Atlas</h1>\n"), 0o600)
+		contains(t, "hop link", cli("link", site), "site is linked, where it is.")
+		r := w.resource("maya", "site")
+		if r == nil || r.Device.ID != c.deviceID || len(r.Actions) != 2 {
+			t.Fatalf("the linked folder as the server holds it: %+v", r)
+		}
+		contains(t, "hop status after the link", cli("status"), "Linked      ")
+		contains(t, "hop unlink", cli("unlink", site), "site is not linked any more.")
+		if r := w.resource("maya", "site"); r != nil {
+			t.Fatalf("the server still holds the unlinked folder: %+v", r)
+		}
+		if _, err := os.Stat(filepath.Join(site, "index.html")); err != nil {
+			t.Fatal("hop unlink touched the folder")
+		}
+		c.key = "" // each command took a new secret: the app's key is read again
 	})
 
 	step("AppCalls_FitTheTypes_ThroughTheDoor_6b", func(t *testing.T) {

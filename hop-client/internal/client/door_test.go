@@ -477,8 +477,4 @@ func TestDoorMovesTheHopFolder(t *testing.T) {
 	if code, body := move(root); code != 409 || body != missingWords(dest) {
 		t.Fatalf("the hop folder missing: %d %q", code, body)
 	}
-	// Only hop app signs a Mac out.
-	if code, _, _ := dt.call(t, "POST", "/local/v1/signout", "", nil); code != 404 {
-		t.Fatalf("sign out at hop run's door: %d", code)
-	}
 }

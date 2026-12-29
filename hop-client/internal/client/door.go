@@ -135,6 +135,10 @@ func (d *Door) Handler() http.Handler {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
+			if r.URL.Query().Get("as") == "json" { // hop CLI: the key itself, for the one command that asked
+				writeJSON(w, http.StatusOK, map[string]string{"key": d.Key})
+				return
+			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprintf(w, openPage, d.Key)
 		case strings.HasPrefix(p, "/api/"), strings.HasPrefix(p, "/local/"):
@@ -318,10 +322,6 @@ func (d *Door) local(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, d.status(r.Context()))
 	case "POST /local/v1/signout":
-		if !d.App {
-			http.NotFound(w, r)
-			return
-		}
 		ctx, cancel := toTheEnd(r)
 		defer cancel()
 		if status, err := d.signOut(ctx); err != nil {
@@ -972,8 +972,23 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// openOnMac opens a folder in Finder, or an address in the browser. Tests
-// replace it: they never open anything on this Mac.
+// openOnMac opens a folder in Finder, or an address in the browser. Off a Mac
+// it asks the desktop, and opens nothing where there is none: on a server the
+// address is only printed. Tests replace it: they never open anything on this Mac.
 var openOnMac = func(target string) error {
-	return exec.Command("/usr/bin/open", target).Run()
+	if goos == "darwin" {
+		return exec.Command("/usr/bin/open", target).Run()
+	}
+	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		return errors.New("this computer has no desktop to open it on")
+	}
+	cmd := exec.Command("xdg-open", target)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait() // not waited for: some openers stay until the browser closes
+	return nil
 }
+
+// OpenHere opens an address on this device, for hop init and hop open.
+func OpenHere(target string) error { return openOnMac(target) }

@@ -3,7 +3,7 @@ package client
 // A renamed file is the same resource and keeps its switches, grants and
 // rules (02-resources.md, open point 8). The server knows a resource by the
 // client's key, so the key an item was first registered under is kept, in
-// <home>/items/<device id>.json, with what macOS does not change when a file
+// <home>/items/<device id>.json, with what the system does not change when a file
 // gets another name. It also holds for a rename made while hop did not run.
 
 import (
@@ -28,12 +28,12 @@ type fileID struct {
 	Born int64  `json:"born"` // in nanoseconds; 0 when the number says nothing, so the item is known by its name only
 }
 
-func idOf(info fs.FileInfo) fileID {
+func idOf(path string, info fs.FileInfo) fileID {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || st.Ino > math.MaxInt64 { // FAT makes up the number of an empty file, another one at each mount
 		return fileID{}
 	}
-	return fileID{Ino: st.Ino, Born: st.Birthtimespec.Nano()}
+	return fileID{Ino: st.Ino, Born: bornOf(path, st)}
 }
 
 // randomKey is the start of a key that is not a name; no item's name starts

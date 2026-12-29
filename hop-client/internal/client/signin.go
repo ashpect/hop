@@ -27,8 +27,16 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 	if !ok {
 		return Config{}, errors.New("--server must be the hop server's address, such as http://127.0.0.1:3931")
 	}
+	// A hop that runs here holds the credential a new sign in would end.
+	unlock, err := lockHome(s.Home)
+	if err != nil {
+		return Config{}, err
+	}
+	if unlock == nil {
+		return Config{}, ErrRunning
+	}
+	defer unlock()
 	kept, _ := LoadConfig(s.Home) // signing in again keeps the folder of last time
-	var err error
 	if s.Folder, err = s.folder(kept.Folder); err != nil {
 		return Config{}, err
 	}
@@ -57,7 +65,8 @@ func SignIn(ctx context.Context, s Settings, server, name string, open func(stri
 	if err != nil {
 		return Config{}, err
 	}
-	cfg, err := addDevice(ctx, server, username, jwt, name, "")
+	last, _ := kept.of(server, username) // signed out here before: the same account gets its device back
+	cfg, err := addDevice(ctx, server, username, jwt, name, last.DeviceID)
 	if err != nil {
 		return Config{}, fmt.Errorf("Could not add this device: %w", err)
 	}
@@ -101,6 +110,9 @@ func caution(server string) string {
 	}
 	return "This address is not encrypted. Use it only on a network you trust."
 }
+
+// ErrRunning: hop init signs in only while no hop runs with this client home.
+var ErrRunning = errors.New("hop is running here, signed in. Stop it first: hop signout, or Ctrl-C where hop run runs, or quit the Hop app. Then run hop init again.")
 
 // deviceStart is the server's answer to POST /api/v1/device/start.
 type deviceStart struct {

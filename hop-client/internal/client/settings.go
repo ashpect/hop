@@ -99,7 +99,8 @@ type Link struct {
 }
 
 // folder is the hop folder as an absolute path: the one given, else the one
-// hop init kept, else ~/Desktop/hop-shared.
+// hop init kept, else ~/Desktop/hop-shared (~/hop-shared off a Mac, where
+// there is no Desktop).
 func (s Settings) folder(kept string) (string, error) {
 	f := s.Folder
 	if f == "" {
@@ -111,6 +112,9 @@ func (s Settings) folder(kept string) (string, error) {
 			return "", err
 		}
 		f = filepath.Join(home, "Desktop", "hop-shared")
+		if _, err := os.Stat(filepath.Join(home, "Desktop")); err != nil && goos != "darwin" {
+			f = filepath.Join(home, "hop-shared") // a computer with no Desktop, such as a server
+		}
 	}
 	return filepath.Abs(f)
 }

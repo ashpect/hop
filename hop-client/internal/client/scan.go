@@ -93,7 +93,7 @@ func Scan(folder string) ([]Item, error) {
 		if err != nil {
 			continue
 		}
-		it := Item{Name: name, Folder: e.IsDir(), About: "File · " + sizeWords(info.Size()), id: idOf(info)}
+		it := Item{Name: name, Folder: e.IsDir(), About: "File · " + sizeWords(info.Size()), id: idOf(filepath.Join(folder, name), info)}
 		if it.Folder {
 			it.About = folderAbout(filepath.Join(folder, name))
 		}

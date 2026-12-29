@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/conscience-ai/netlayer/hop-client/internal/wire"
@@ -74,7 +73,7 @@ func TestGiveKeys(t *testing.T) {
 	if items[0].key == "a.md" {
 		t.Error("another file with a number used again got the key of the first")
 	}
-	if id := idOf(madeUp{}); id.Born != 0 {
+	if id := idOf("", madeUp{}); id.Born != 0 {
 		t.Errorf("a number FAT made up counts as the file's own: %+v", id)
 	}
 	// The server keeps a key without the spaces around it, and hands runs out with that.
@@ -87,9 +86,7 @@ func TestGiveKeys(t *testing.T) {
 // madeUp is an empty file on a FAT disk.
 type madeUp struct{ os.FileInfo }
 
-func (madeUp) Sys() any {
-	return &syscall.Stat_t{Ino: 1<<64 - 8, Birthtimespec: syscall.Timespec{Sec: 1797993888}}
-}
+func (madeUp) Sys() any { return madeUpStat() }
 
 // TestARenamedFileIsTheSameResource: through real files, also renamed while
 // hop did not run, and the key finds the file under its new name.

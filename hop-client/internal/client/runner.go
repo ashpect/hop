@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -77,6 +78,14 @@ type Runner struct {
 type refusedError string
 
 func (r refusedError) Error() string { return string(r) }
+
+// goos is the system hop runs on; tests set it.
+var goos = runtime.GOOS
+
+// noSandbox: an ask, a write and a custom action run wrapped in macOS's
+// sandbox, and hop has none for another system yet. Nothing runs without one
+// unless the owner set HOP_SANDBOX=off (07-segregation.md, open point 4).
+const noSandbox = refusedError("This device runs no ask, write or custom action yet: hop's sandbox is only on a Mac so far. Read works.")
 
 // noClaude: the owner disconnected Claude Code, or never connected it. A run
 // that needs it is answered as halted: this device cannot be reached for it now.

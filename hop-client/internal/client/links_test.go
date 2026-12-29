@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -198,6 +199,9 @@ func TestLinkRefusals(t *testing.T) {
 		{lt.project, "That folder is linked already."},
 		{projectLink, "That folder is linked already."},
 	} {
+		if runtime.GOOS != "darwin" && strings.Contains(c.folder, "/Volumes") {
+			continue // the Mac's own disks
+		}
 		if code, body := lt.post(t, "/local/v1/links", c.folder); code != 400 || body != c.says {
 			t.Errorf("link %s: %d %q", c.folder, code, body)
 		}

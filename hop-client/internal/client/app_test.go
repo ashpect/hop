@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -833,8 +834,7 @@ func TestAppSignOutCanFail(t *testing.T) {
 // for it, and touches the Desktop only then.
 func TestAppStartsAtTheFolderStep(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	home, _ := os.UserHomeDir()
-	want := filepath.Join(home, "Desktop", "hop-shared")
+	want, _ := Settings{}.folder("") // on the Desktop of a Mac
 	f := newFakeServer(t)
 	s := appSettings(t)
 	s.Folder = ""
@@ -967,6 +967,9 @@ func TestAppStepTwoRefusesAPick(t *testing.T) {
 		{shutDocs, 409, keptOutWords("your Documents folder")},
 		{big, 409, "This folder holds 5001 items, and hop can share at most 5000. Choose a folder with fewer."},
 	} {
+		if runtime.GOOS != "darwin" && strings.Contains(c.folder, "/Volumes") {
+			continue // the Mac's own disks
+		}
 		if code, body := a.call("POST", "/local/v1/setup/folder/choose", `{"folder":"`+c.folder+`"}`); code != c.code || body != c.says {
 			t.Fatalf("pick %s: %d %q", c.folder, code, body)
 		}
@@ -987,7 +990,7 @@ func TestAppStepTwoRefusesAPick(t *testing.T) {
 func TestAppStepTwoPicksAnotherFolder(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home, _ := os.UserHomeDir()
-	shared := filepath.Join(home, "Desktop", "hop-shared")
+	shared, _ := Settings{}.folder("") // on the Desktop of a Mac
 	mine := filepath.Join(home, "Projects", "shared with hop")
 	os.MkdirAll(mine, 0o755)
 	os.WriteFile(filepath.Join(mine, "b.txt"), []byte("b"), 0o644)

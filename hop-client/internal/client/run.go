@@ -20,7 +20,8 @@ import (
 
 // Run is hop run: it keeps this device's resources registered, runs the
 // requests the server hands it, and serves the app on the local door, until
-// ctx ends or the server no longer knows this device. ready, when not nil,
+// ctx ends, the server no longer knows this device, or hop signout signs it
+// out (nil). ready, when not nil,
 // gets the door's address once it listens.
 func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	cfg, err := LoadConfig(s.Home)
@@ -76,7 +77,12 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 	defer door.settle()
 	defer door.stopChange() // a change of server that waits ends with hop run
 
-	return work(ctx, s, door, moved, runAgent, func(first bool) {
+	round, endRound := context.WithCancel(ctx)
+	defer endRound()
+	door.mu.Lock()
+	door.endWork = endRound // hop signout stops the work at once
+	door.mu.Unlock()
+	err = work(round, s, door, moved, runAgent, func(first bool) {
 		if !first {
 			_, api := door.server()
 			slog.Info("hop goes on", "server", api.Base, "hop_folder", door.folder())
@@ -88,6 +94,18 @@ func Run(ctx context.Context, s Settings, ready func(addr string)) error {
 			ready(ln.Addr().String())
 		}
 	})
+	door.setupMu.Lock() // a sign out at the door ends first, as in hop app
+	door.mu.Lock()
+	out := door.ended
+	door.mu.Unlock()
+	door.setupMu.Unlock()
+	if out { // hop signout: its answer leaves before the door closes, and hop run ends well
+		wait, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		srv.Shutdown(wait)
+		return nil
+	}
+	return err
 }
 
 // agentOf is what answers ask and write: Claude Code, or a script in tests.
@@ -223,6 +241,9 @@ func (c *claudeAgent) claude() (*agent.Claude, error) {
 	// (05, step 4 and "Leaving"); connect keeps its key's id in agents.json.
 	if readKeyID(c.s.Home) == "" {
 		return nil, noClaude
+	}
+	if c.s.Sandbox && goos != "darwin" {
+		return nil, noSandbox
 	}
 	bin, err := agent.FindClaude(c.s.ClaudeBin)
 	if err != nil {
