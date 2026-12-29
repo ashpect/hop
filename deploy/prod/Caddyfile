@@ -4,11 +4,15 @@
 {$HOP_HOST} {
 	encode zstd gzip
 
-	# The browser keeps to HTTPS for this host for a year. And no page of Hop
-	# opens inside a frame.
+	# The browser keeps to HTTPS for this host for a year. The rest is what the
+	# server sends with the app (serveApp in hop-backend/internal/server/app.go):
+	# no frame, no referrer, and only the build's own scripts.
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	}
 
 	# The server's own paths. The rest is the web app.

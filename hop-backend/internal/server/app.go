@@ -23,6 +23,11 @@ func serverPath(p string) bool {
 	return false
 }
 
+// appPolicy lets the app's page run only the build's own scripts and call only
+// this server. An address the app loads from must be added here and in the
+// Caddyfile of deploy/prod.
+const appPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
 // serveApp answers from the built app in dir, as the client's door does. A
 // path that is no file gets index.html, so the app's own pages open on the
 // server's address. path.Clean of a rooted path drops every "..", so no path
@@ -30,7 +35,9 @@ func serverPath(p string) bool {
 func serveApp(w http.ResponseWriter, r *http.Request, dir string) {
 	// The app approves a device with a click: never inside another site's frame.
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", appPolicy)
 	index := filepath.Join(dir, "index.html")
 	file := filepath.Join(dir, filepath.FromSlash(path.Clean("/"+r.URL.Path)))
 	if info, err := os.Stat(file); err != nil || info.IsDir() {

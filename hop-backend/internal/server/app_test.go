@@ -3,6 +3,7 @@ package server
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -51,7 +52,7 @@ func TestTheServerServesTheApp(t *testing.T) {
 	for _, p := range []string{"/", "/device?code=HOP-ABCDEF", "/people/dev", "/signin", "/activity/42", "/assets"} {
 		r := e.send(http.MethodGet, p, nil)
 		if r.status != http.StatusOK || r.text != appPage || r.header.Get("Cache-Control") != "no-cache" ||
-			r.header.Get("X-Frame-Options") != "DENY" || r.header.Get("Content-Security-Policy") != "frame-ancestors 'none'" {
+			r.header.Get("X-Frame-Options") != "DENY" || r.header.Get("Content-Security-Policy") != appPolicy {
 			t.Errorf("GET %s: %d %q, headers %v; want the app's page", p, r.status, r.text, r.header)
 		}
 	}
@@ -194,6 +195,32 @@ func TestServerPathKnowsEveryRoute(t *testing.T) {
 	for _, p := range []string{"/", "/device", "/people/dev", "/assets/index-B2x9Qk.js", "/favicon.svg", "/healthz", "/mcpx", "/apis"} {
 		if serverPath(p) {
 			t.Errorf("serverPath(%q) is true: the app's page would be a 404", p)
+		}
+	}
+}
+
+// The front door of deploy/prod serves the app itself, so it sends what
+// serveApp sends, and the policy lets in every address the page loads from.
+// No database.
+func TestTheFrontDoorSendsTheAppsHeaders(t *testing.T) {
+	w := httptest.NewRecorder()
+	serveApp(w, httptest.NewRequest(http.MethodGet, "/", nil), appFolder(t))
+	caddy, err := os.ReadFile("../../../deploy/prod/Caddyfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Content-Security-Policy"} {
+		if line := h + ` "` + w.Header().Get(h) + `"`; w.Header().Get(h) == "" || !strings.Contains(string(caddy), line) {
+			t.Errorf("the server or the Caddyfile does not send %s", line)
+		}
+	}
+	page, err := os.ReadFile("../../../hop-frontend/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range regexp.MustCompile(`https://[^/"]+`).FindAllString(string(page), -1) {
+		if !strings.Contains(appPolicy, host) {
+			t.Errorf("index.html loads from %s, which the policy refuses", host)
 		}
 	}
 }
