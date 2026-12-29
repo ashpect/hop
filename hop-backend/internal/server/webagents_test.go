@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/conscience-ai/netlayer/internal/app/config"
-	"github.com/conscience-ai/netlayer/internal/app/words"
 )
 
 // Web agents: agents connected straight to the server over OAuth, with no
@@ -223,39 +222,33 @@ func TestWebAgents_ListAndDisconnect(t *testing.T) {
 	}
 }
 
-// What the page /allow says holds: a web agent does not reach its own owner,
-// whose own requests need no grant, on either path of /mcp and whatever is
-// switched on. The owner's key still does.
-func TestWebAgents_NotItsOwnersOwnThings(t *testing.T) {
+// A web agent is an agent of its owner like any other: the owner's own things
+// need no grant, on both paths of /mcp, and "me" finds them. What is switched
+// off stays out, and it is still no agent of anyone else.
+func TestWebAgents_ItsOwnersOwnThings(t *testing.T) {
 	w := newWorld(t, nil)
 	runs := w.serve(w.mac)
-	w.on("client-notes.md", "read", "ask", "write")
+	w.on("client-notes.md", "read")
 	maya := w.p["maya"]
 	access, _ := w.e.connect(account{id: maya.id, username: maya.username, jwt: maya.jwt}, w.e.namedClient("Claude", gateRedirect))
-	key := maya.key
-	name := strings.ToUpper(maya.username) // case ignored
-	for _, c := range []struct {
-		tool string
-		args map[string]any
-	}{
-		{"hop_offers", map[string]any{"person": name}},
-		{"hop_request", map[string]any{"person": name, "resource": "client-notes.md", "action": "read"}},
-		{"hop_request", map[string]any{"person": name, "resource": "client-notes.md", "action": "write", "instruction": "Delete the second half"}},
-	} {
-		if r := w.modernCall(access, true, "tools/call", map[string]any{"name": c.tool, "arguments": c.args}); r.status != http.StatusOK || !strings.Contains(r.text, words.NotConnected) {
-			t.Errorf("%s on the newer path: %d %s", c.tool, r.status, r.text)
+	maya.key = access
+	for i, name := range []string{"me", "ME", strings.ToUpper(maya.username)} {
+		if text, _, _ := w.mcp("maya", "hop_offers", map[string]any{"person": name}); !strings.Contains(text, "client-notes.md") {
+			t.Errorf("offers of %q: %s", name, text)
 		}
-		maya.key = access
-		if text, _, _ := w.mcp("maya", c.tool, c.args); text != words.NotConnected {
-			t.Errorf("%s: %q", c.tool, text)
+		if r := w.modernCall(access, false, "tools/call", map[string]any{"name": "hop_offers", "arguments": map[string]any{"person": name}}); !strings.Contains(r.text, "client-notes.md") {
+			t.Errorf("offers of %q on the newer path: %d %s", name, r.status, r.text)
 		}
-		maya.key = key
+		if got := w.ask("maya", name, "client-notes.md", "read", nil); got.out.State != "ran" {
+			t.Errorf("read of %q: %+v %q", name, got.out, got.text)
+		}
+		check(t, "runs", runs.count(), i+1)
 	}
-	check(t, "runs", runs.count(), 0)
-	check(t, "requests", w.one(`SELECT COUNT(*) FROM requests WHERE asker_id = ?`, maya.id), "0")
-	if got := w.ask("maya", maya.username, "client-notes.md", "read", nil); got.out.State != "ran" {
-		t.Errorf("with her key: %+v %q", got.out, got.text)
+	check(t, "why", w.one(`SELECT GROUP_CONCAT(DISTINCT basis) FROM requests WHERE asker_id = ?`, maya.id), "own")
+	if got := w.ask("maya", "me", "client-notes.md", "write", map[string]any{"instruction": "Add a line"}); got.out.State == "ran" {
+		t.Errorf("an action that is off: %+v", got.out)
 	}
+	check(t, "runs with an action that is off", runs.count(), 3)
 }
 
 func (e *gateEnv) exec(q string, args ...any) {

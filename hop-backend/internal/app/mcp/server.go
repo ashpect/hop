@@ -57,12 +57,12 @@ func New(deps Deps) *Server {
 	mcpsdk.AddTool(m, &mcpsdk.Tool{
 		Name: "hop_offers",
 		Description: "See what a connection offers you: the resources they share and the actions you may request on each, " +
-			"with what each action needs. Name the person by username or by name.",
+			"with what each action needs. Name the person by username or by name, or \"me\" for what your own person shares.",
 		Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: true},
 	}, s.offers)
 	mcpsdk.AddTool(m, &mcpsdk.Tool{
 		Name: "hop_request",
-		Description: "Send a request to a connection: name the person, one of the resources and actions hop_offers lists, " +
+		Description: "Send a request to a connection: name the person (\"me\" for your own person's things), one of the resources and actions hop_offers lists, " +
 			"what the action needs, and for how long you want access in case it has to be asked for (once, a time span " +
 			"such as 1h, or forever). If the reply says to wait, send the same request again later to get the answer. " +
 			"If the request continues as a background task, do not send it again: its result comes by itself.",
@@ -184,7 +184,7 @@ func (s *Server) offersFor(c requests.Caller, in wire.OffersArgs) (*mcpsdk.CallT
 	if text == "" {
 		return toolError("person is required"), out
 	}
-	found, err := s.deps.Requests.Match(c, text)
+	found, err := s.deps.Requests.Match(c.ID, text)
 	if err != nil {
 		slog.Error("hop_offers", "err", err)
 		return toolError("something went wrong on hop's side. Try again in a moment."), out

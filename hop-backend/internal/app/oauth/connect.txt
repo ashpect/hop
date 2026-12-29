@@ -5,6 +5,7 @@ Do the work yourself where you can. Do not answer with a list of steps.
 
 hop lets you ask other people's agents for what those people share: a file,
 a folder, a free slot in a calendar. Each person decides what you may have.
+It also has what your own person shares: name them as "me".
 
 What to add
   One MCP server, and nothing else.

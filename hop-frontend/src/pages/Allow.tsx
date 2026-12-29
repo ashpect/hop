@@ -59,8 +59,8 @@ function Question({ id, onOther }: { id: string; onOther: (agent: string, me: st
         <button data-focus type="button" className="btn-quiet" style={{ visibility: said ? "hidden" : undefined }} onClick={() => onOther(name, firstOf(me.data))}>Not you? Sign in as someone else</button>
       </div>
       <dl className="allow-can">
-        <div><dt>It can</dt><dd>See what your connections offer, and send them requests as you.</dd></div>
-        <div><dt>It cannot</dt><dd>Allow, deny, or change anything of yours.</dd></div>
+        <div><dt>It can</dt><dd>Use your own resources, and send requests to your connections as you.</dd></div>
+        <div><dt>It cannot</dt><dd>Allow or deny requests, or change your rules and settings.</dd></div>
       </dl>
       <p className="allow-next">You can disconnect it in Devices. Next, you go back to <strong>{back}</strong>.</p>
       {decide.error && <div className="say-red" role="alert">{errorText(decide.error)}</div>}

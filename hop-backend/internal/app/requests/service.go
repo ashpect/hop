@@ -142,20 +142,24 @@ func fault(where string, err error) Reply {
 // Match finds who a request or hop_offers names (5.4 step 2): an exact
 // username of anyone first, case ignored, the caller's own included; or else
 // every accepted connection whose display name, or one word of it, is the
-// text, case ignored. Nobody: nil. A web agent does not reach its own owner:
-// the page /allow says that it can change nothing of theirs.
-func (s *Service) Match(c Caller, text string) ([]*db.User, error) {
+// text, case ignored. Nobody: nil. "me" is the caller, whose agent may not know
+// the username; no username is that short.
+func (s *Service) Match(callerID, text string) ([]*db.User, error) {
+	if strings.EqualFold(text, "me") {
+		u, err := s.users.GetUserByID(callerID)
+		if err != nil {
+			return nil, fmt.Errorf("requests.Service.Match: %w", err)
+		}
+		return []*db.User{u}, nil
+	}
 	u, err := s.users.GetUserByUsername(text)
 	if err == nil {
-		if c.WebAgent != "" && u.ID == c.ID {
-			return nil, nil
-		}
 		return []*db.User{u}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("requests.Service.Match: %w", err)
 	}
-	conns, err := s.conns.List(c.ID)
+	conns, err := s.conns.List(callerID)
 	if err != nil {
 		return nil, fmt.Errorf("requests.Service.Match: %w", err)
 	}
@@ -261,7 +265,7 @@ func (s *Service) shape(c Caller, a wire.RequestArgs) (q *repository.Request, ow
 		return nil, false, bad("person is required")
 	}
 	// 2. Who.
-	found, err := s.Match(c, person)
+	found, err := s.Match(c.ID, person)
 	if err != nil {
 		return nil, false, fault("match", err)
 	}

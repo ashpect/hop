@@ -92,7 +92,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PHR1 to PHR5 | Proposed lines from the build that put Requests into Home | see each |
 | PIN1, PIN2 | Proposed lines from the integrations build | see each |
 | PCF1, PCF2 | Proposed lines from the custom resource fixes | no |
-| WA1 to WA5 | Proposed lines from the web agents build | see each |
+| WA1 to WA4 | Proposed lines from the web agents build | see each |
 
 ## 1. Assumptions
 
@@ -1509,7 +1509,7 @@ You approved the screens ("lgtm"). An agent can be connected straight to the ser
 - Lines 66 to 68 stay as they are.
 - As it is, line 69: "- The canvas still has a third step, "Say yes here", and a question in the Devices room and in the notification for a device that wants to join. Those no longer apply (`00-overview.md`, decision 40)."
 - Proposed, line 69: "- The canvas still has a question in the Devices room and in the notification for a device that wants to join. It no longer applies (`00-overview.md`, decision 40)."
-- Proposed, after line 69: "**A web agent,** such as Claude on the web or ChatGPT, is connected straight to the server, with no device. The owner copies one prompt and gives it to the agent. What the agent has to do is written at the server's `/connect.txt`. Hop's page then asks "Let Claude ask as you?", and the owner clicks Allow. It can see what the owner's connections offer and send them requests. It cannot allow, deny or change anything, and it holds no resource. Devices lists it under "Web agents", with Disconnect, which ends it at once."
+- Proposed, after line 69: "**A web agent,** such as Claude on the web or ChatGPT, is connected straight to the server, with no device. The owner copies one prompt and gives it to the agent. What the agent has to do is written at the server's `/connect.txt`. Hop's page then asks "Let Claude ask as you?", and the owner clicks Allow. It can use the owner's own resources and send requests to their connections, as any agent of theirs. It cannot allow or deny, or change rules and settings, and it holds no resource. Devices lists it under "Web agents", with Disconnect, which ends it at once."
 - Why: the page as approved. GA4 is overtaken: there is a download page now.
 
 **WA3. Which agents Version 1 has.**
@@ -1518,14 +1518,7 @@ You approved the screens ("lgtm"). An agent can be connected straight to the ser
 - Proposed: "| The Mac app, with Claude Code as the agent that asks and answers. Any agent that takes an MCP server, as a web agent that only asks | Other systems. The other agents on a device. A phone, first as a place to allow and deny |"
 - Why: a web agent is in Version 1, and only asks. Which agents answer does not change.
 
-**WA4. A web agent cannot send requests for its owner's own things.**
-- Note: `04-grants.md` line 52.
-- As it is: "A request for your own resources needs no connection and no grant."
-- Proposed: "A request for your own resources needs no connection and no grant. Your web agent cannot send one: it only asks your connections."
-- The build: as proposed. The web agent hears "You are not connected to this person". The agent on a device, and an agent with a key, still can.
-- Why: the page you approved says "It cannot: Allow, deny, or change anything of yours." By line 52 alone one click on Allow gave ChatGPT every file, folder and action that is on, on all of your devices, with nobody asked: it could write a new version of a file. If you want your own things from ChatGPT, this goes back and the page's words change instead.
-
-**WA5. The privacy page does not name web agents.**
+**WA4. The privacy page does not name web agents.**
 - Not a note: `hop-frontend/public/privacy.html`. It is a public promise, so the build left it. It should change before the server with web agents goes live, with a new date in both places.
 - Proposed, under "What hop keeps about you", after "Your devices": "**Your web agents,** such as Claude or ChatGPT: each one's name, where it goes back to, when you connected it, and when it last called and last asked. Each time one signs in is recorded too."
 - Proposed, under "How long, and how to leave", after "Remove a device": "**Disconnect a web agent:** it cannot ask as you any more, at once. The record stays."

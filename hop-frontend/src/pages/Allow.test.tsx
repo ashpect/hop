@@ -37,7 +37,7 @@ describe("Allow", () => {
   it("says who asks, as whom, what it can and cannot, and where you go next", () => {
     const { words, html } = ask(claude);
     expect(words).toBe("hop . Let Claude ask as you? M Signed in as Maya Iyer Not you? Sign in as someone else " +
-      "It can See what your connections offer, and send them requests as you. It cannot Allow, deny, or change anything of yours. " +
+      "It can Use your own resources, and send requests to your connections as you. It cannot Allow or deny requests, or change your rules and settings. " +
       "You can disconnect it in Devices. Next, you go back to claude.ai . Allow Deny");
     expect(html).not.toContain('class="rooms"');
   });

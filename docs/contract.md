@@ -493,7 +493,7 @@ mcp $DEV_KEY hop_offers '{"person": "maya"}' | jq .
 # }
 ```
 
-The person is an exact username first, then the connections whose name, or one word of it, is the text. A name that fits two connections gets both. Nobody, or a web agent that names its own owner: `You are not connected to this person.`
+The person is an exact username first, then the connections whose name, or one word of it, is the text. A name that fits two connections gets both. `me` is the caller. Nobody: `You are not connected to this person.`
 
 ### `hop_request`: send a request
 
@@ -1099,7 +1099,7 @@ curl -s -X POST $HOP/api/v1/rules/revoke -H "Authorization: Bearer $MAYA" \
 
 ## OAuth, for MCP clients that cannot send a key
 
-Hosted MCP clients (claude.ai, ChatGPT), and any other agent with no device and no key, sign in with OAuth 2.1 and PKCE. Hop is both the authorization server and the resource. An agent connected this way is a **web agent**: it only asks its owner's connections, never for its owner's own things, and its owner sees it in Devices and disconnects it there.
+Hosted MCP clients (claude.ai, ChatGPT), and any other agent with no device and no key, sign in with OAuth 2.1 and PKCE. Hop is both the authorization server and the resource. An agent connected this way is a **web agent**: it asks as its owner, for the owner's own resources and those of their connections, and serves nothing. Its owner sees it in Devices and disconnects it there.
 
 `GET /connect.txt` is what such an agent reads to connect itself: plain text for anyone, never kept by a cache, with this server's own address (`PUBLIC_BASE_URL`) in it. When that address is not public https (http, this computer, a private address, a name of a home network), the lines for Claude on the web and ChatGPT, which call from the internet, give way to one that says they cannot reach this server:
 
