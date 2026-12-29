@@ -20,10 +20,10 @@ import (
 var ErrTooBig = errors.New("too big")
 
 // Walk calls fn for every file and folder under the folder root that a copy
-// keeps, outer before inner. It leaves out .git, .env files, what the
-// .gitignore files exclude, and anything that is not a plain file or folder,
-// such as a link: a link could point outside the resource. A folder inside
-// that cannot be read is skipped.
+// keeps, outer before inner. It leaves out .git, .env files, what is named
+// like a key (leftOut), what the .gitignore files exclude, and anything that
+// is not a plain file or folder, such as a link: a link could point outside
+// the resource. A folder inside that cannot be read is skipped.
 func Walk(root string, fn func(rel string, d fs.DirEntry) error) error {
 	return walk(root, "", nil, fn)
 }

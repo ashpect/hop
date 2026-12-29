@@ -62,6 +62,16 @@ func project(t *testing.T) string {
 		".env":             "KEY=1",
 		".env.local":       "KEY=2",
 		"sub/prod.env":     "KEY=3",
+		"sub/PROD2.ENV":    "KEY=4",
+		".envrc":           "export KEY=5",
+		"sub/id_rsa":       "a private key",
+		"id_ed25519_work":  "a private key",
+		".ssh/config":      "Host x",
+		".aws/credentials": "[default]",
+		".netrc":           "machine x password y",
+		".npmrc":           "//registry/:_authToken=x",
+		"sub/server.pem":   "a private key",
+		"deck.key":         "kept, a Keynote presentation",
 		".gitignore":       "# build output\n*.log\nbuild/\n/rootonly.txt\n!keep.log\n**/cache/\n",
 		"app.log":          "log",
 		"keep.log":         "kept",
@@ -82,7 +92,7 @@ func project(t *testing.T) string {
 	return dir
 }
 
-var kept = []string{".gitignore", "keep.log", "notes.md", "secret.txt", "sub/.gitignore", "sub/deep.txt", "sub/rootonly.txt"}
+var kept = []string{".gitignore", "deck.key", "keep.log", "notes.md", "secret.txt", "sub/.gitignore", "sub/deep.txt", "sub/rootonly.txt"}
 
 func TestCopyLeavesOut(t *testing.T) {
 	src := project(t)
