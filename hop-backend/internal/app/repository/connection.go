@@ -36,8 +36,8 @@ type ConnectionRepository interface {
 	// cancel). ErrNotFound when there is none.
 	Decline(userID, otherID string) error
 	// Remove ends an accepted connection and clears both directions: each
-	// one's rules about the other, the grants, and the asks still waiting,
-	// with the requests waiting on them. ErrNotFound, with nothing changed,
+	// one's rules about the other, the grants, the requests that have not run,
+	// and the results not handed over yet. ErrNotFound, with nothing changed,
 	// when the two are not connected.
 	Remove(userID, otherID string) error
 	// Get returns the pair's row, or ErrNotFound.
@@ -100,8 +100,9 @@ func (r *connectionRepository) Decline(userID, otherID string) error {
 // while MySQL reports a deadlock (decision 28): the connection row first, so
 // a rule being saved, which reads that row with a shared lock, either commits
 // first and is revoked here or finds no connection; then each one's rules
-// about the other; then the requests between the two that have not run; then
-// the grants each holds on the other's resources.
+// about the other; then the requests between the two that have not run, and
+// the results not handed over; then the grants each holds on the other's
+// resources.
 func (r *connectionRepository) Remove(userID, otherID string) error {
 	return inTx(r.conn, "repository.ConnectionRepository.Remove", func(ctx context.Context, tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
@@ -121,10 +122,12 @@ func (r *connectionRepository) Remove(userID, otherID string) error {
 		); err != nil {
 			return fmt.Errorf("repository.ConnectionRepository.Remove: rules: %w", err)
 		}
-		if err := deny(ctx, tx, "connection_removed",
-			`(r.asker_id = ? AND r.owner_id = ?) OR (r.asker_id = ? AND r.owner_id = ?)`,
-			userID, otherID, otherID, userID); err != nil {
+		between := `(r.asker_id = ? AND r.owner_id = ?) OR (r.asker_id = ? AND r.owner_id = ?)`
+		if err := deny(ctx, tx, "connection_removed", between, userID, otherID, otherID, userID); err != nil {
 			return fmt.Errorf("repository.ConnectionRepository.Remove: requests: %w", err)
+		}
+		if err := withhold(ctx, tx, "connection_removed", between, userID, otherID, otherID, userID); err != nil {
+			return fmt.Errorf("repository.ConnectionRepository.Remove: %w", err)
 		}
 		if _, err := endAs(ctx, tx, "connection_removed",
 			`(g.owner_id = ? AND g.holder_id = ?) OR (g.owner_id = ? AND g.holder_id = ?)`,

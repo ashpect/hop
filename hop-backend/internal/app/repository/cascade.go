@@ -43,6 +43,26 @@ func deny(ctx context.Context, ex execer, reason, where string, args ...any) err
 	return nil
 }
 
+// withhold keeps from the asker, for good, what the requests r that match
+// where gave or may still give: a result nobody fetched yet, that of a run its
+// device took, which goes on, and the file behind a download link. The result
+// stays for the owner's Activity (decision 39). Call it after deny, so that a
+// request a device takes in the same moment is met by one of the two. A new
+// reason needs its answer in requests.Service.hand.
+func withhold(ctx context.Context, ex execer, reason, where string, args ...any) error {
+	if _, err := ex.ExecContext(ctx,
+		`UPDATE requests r SET r.reason = ?, r.told_at = NOW()
+		 WHERE r.state IN ('allowed', 'ran') AND r.sent_at IS NOT NULL AND r.told_at IS NULL AND (`+where+`);`,
+		append([]any{reason}, args...)...); err != nil {
+		return fmt.Errorf("withhold results: %w", err)
+	}
+	if _, err := ex.ExecContext(ctx,
+		`DELETE f FROM result_files f JOIN requests r ON r.id = f.request_id WHERE `+where+`;`, args...); err != nil {
+		return fmt.Errorf("withhold results: files: %w", err)
+	}
+	return nil
+}
+
 // failUnreachable fails the allowed requests r that match where and were not
 // sent yet: their device cannot be reached (decision 38). Nothing ran, so a
 // once grant one of them used is live again and the question does not count.

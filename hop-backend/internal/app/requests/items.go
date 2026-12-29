@@ -214,8 +214,9 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 	}
 	switch {
 	case it.State == "ran" && it.Reason != "" && side == "out":
-		// Taken back or not picked up: the asker never got it, so the asker's
-		// own Activity shows it as a request that did not go through.
+		// Taken back, not picked up, or its connection was removed: the asker
+		// never got it, so the asker's own Activity shows it as a request that
+		// did not go through.
 		out.State = "failed"
 		out.Line = words.Line(side, "failed", it.Basis, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds)
 	case it.State == "ran" && (side == "in" || it.ToldAt != nil):

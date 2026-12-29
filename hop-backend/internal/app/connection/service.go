@@ -156,8 +156,9 @@ func (s *Service) Decline(callerID, username string) (*Person, error) {
 }
 
 // Remove ends a connection (decision 28): each one's rules about the other
-// are revoked, the grants each holds on the other's resources end, and the
-// requests between them that have not run are denied, in both directions.
+// are revoked, the grants each holds on the other's resources end, the
+// requests between them that have not run are denied, and a result that was
+// not handed over never is, in both directions.
 func (s *Service) Remove(callerID, username string) (*Person, error) {
 	return s.act(callerID, username, StateNone, ErrNotConnected, s.conns.Remove)
 }

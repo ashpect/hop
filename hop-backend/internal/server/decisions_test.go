@@ -475,6 +475,63 @@ func TestD28_RemoveConnectionClearsBothWays(t *testing.T) {
 	check(t, "its reason", w.one(`SELECT reason FROM requests WHERE id = ?`, devWaits.out.RequestID), "connection_removed")
 }
 
+// D28: removing a connection takes back for good what ran between the two and
+// was not handed over: the same request is a new one once they are connected
+// again. A run that was going on finishes, and its answer stays with the owner
+// (decision 39). A download link ends. Another connection's result stays.
+func TestD28_ARemovedConnectionTakesBackWhatRan(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("client-notes.md", "read", "ask")
+	w.on("resume-2026.pdf", "read")
+	w.on("project-atlas", "read")
+	question := map[string]any{"question": "When is the launch?"}
+	files := func(id string) string { return w.one(`SELECT COUNT(*) FROM result_files WHERE request_id = ?`, id) }
+
+	ran := w.ranUnfetched("dev", "client-notes.md", "read", nil, w.mac)
+	fetched := w.ranUnfetched("dev", "project-atlas", "read", nil, w.home)
+	_, out := ending(t, w.taskGet("dev", fetched))
+	link := strings.TrimPrefix(out["result"].(map[string]any)["url"].(string), gateBase)
+	check(t, "the link", w.e.send(http.MethodGet, link, nil).status, http.StatusOK)
+	others := w.ranUnfetched("priya", "client-notes.md", "ask", question, w.mac)
+	going := func(resource, action string, more map[string]any) wire.Run {
+		w.allowed("dev", resource, action, more)
+		return w.claim(w.mac)
+	}
+	runs := []wire.Run{going("client-notes.md", "ask", question), going("resume-2026.pdf", "read", nil)}
+
+	w.as("maya").post("/api/v1/connections/remove", map[string]string{"username": w.p["dev"].username})
+	w.as("dev").post("/api/v1/connections/request", map[string]string{"username": w.p["maya"].username})
+	if r := w.as("maya").post("/api/v1/connections/accept", map[string]string{"username": w.p["dev"].username}); r.status != http.StatusOK {
+		t.Fatalf("connect again: %d %s", r.status, r.text)
+	}
+	for _, run := range runs {
+		check(t, "the result of a run that went on", w.post(w.mac, run.RequestID, answer(run)).status, http.StatusOK)
+	}
+	w.e.server.requests.Sweep()
+
+	ask, read := runs[0].RequestID, runs[1].RequestID
+	check(t, "the rows", []string{w.row(ran), w.row(ask), w.row(read), w.row(fetched), w.row(others)},
+		[]string{"ran connection_removed told -", "ran connection_removed told 1", "ran connection_removed told -", "ran - told -", "ran - untold 1"})
+	check(t, "the files kept", []string{files(ran), files(read), files(fetched)}, []string{"0", "0", "0"})
+	check(t, "the link after", w.e.send(http.MethodGet, link, nil).status, http.StatusNotFound)
+	for _, id := range []string{ran, ask, read} {
+		text, out := ending(t, w.taskGet("dev", id))
+		check(t, "told", []any{text, out["state"]}, []any{"You are not connected to this person.", "denied"})
+	}
+	item := w.activity("side=in&id=" + ask)[0]
+	check(t, "Maya's Activity", []any{item["state"], item["result"], item["told"]}, []any{"ran",
+		map[string]any{"kind": "text", "text": "Client A's launch is planned for 14 March."}, "You are not connected to this person."})
+
+	if again := w.taskAsk("dev", "maya", "client-notes.md", "read", nil); again["taskId"] == ran || again["statusMessage"] != notApproved {
+		t.Errorf("the same request, connected again: %v", again)
+	}
+	if again := w.ask("dev", "maya", "client-notes.md", "ask", question); again.out.RequestID == ask || again.out.State != "waiting" {
+		t.Errorf("the same request on the older path, connected again: %+v", again.out)
+	}
+	text, _ := ending(t, w.taskGet("priya", others))
+	check(t, "Priya's result", text, "Client A's launch is planned for 14 March.")
+}
+
 // D29: a request names its person, resource and action, fits what the
 // action needs, and names a period; a call that does not is bad and stores
 // nothing.

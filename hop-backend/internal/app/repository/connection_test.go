@@ -173,9 +173,9 @@ func TestConnectionRequestAcceptAndDecline(t *testing.T) {
 
 // Removing a connection (decision 28), both ways at once: each one's rules
 // about the other are revoked, the grants each holds on the other's
-// resources end, and the requests between the two that have not run are
-// denied. A rule about someone else stays, and so do a grant and a request
-// of someone else.
+// resources end, the requests between the two that have not run are denied,
+// and what ran is never handed over. A rule about someone else stays, and so
+// do a grant, a request and a result of someone else.
 func TestRemoveConnectionClearsBothDirections(t *testing.T) {
 	database := testDB(t)
 	conn := database.Conn()
@@ -207,6 +207,17 @@ func TestRemoveConnectionClearsBothDirections(t *testing.T) {
 		return q.ID
 	}
 	qab, qba, qca := waiting(a, b, fb), waiting(b, a, fa), waiting(c, a, fa)
+	ran := func(id string) string { // a read that ran and that nobody fetched
+		t.Helper()
+		for _, q := range []string{`UPDATE requests SET state = 'ran', result_kind = 'file', sent_at = NOW(), done_at = NOW() WHERE id = ?`,
+			`INSERT INTO result_files (request_id, name, data, expires_at) VALUES (?, 'x', 'x', NOW() + INTERVAL 25 HOUR)`} {
+			if _, err := conn.Exec(q, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	rab, rba, rca := ran(waiting(a, b, fb)), ran(waiting(b, a, fa)), ran(waiting(c, a, fa))
 
 	if err := repo.Remove(a, b); err != nil {
 		t.Fatal(err)
@@ -240,6 +251,13 @@ func TestRemoveConnectionClearsBothDirections(t *testing.T) {
 		q, err := reqs.Get(id)
 		if err != nil || q.State+" "+q.Reason != want {
 			t.Errorf("request: %+v %v, want %s", q, err, want)
+		}
+	}
+	for id, want := range map[string]string{rab: "connection_removed told 0", rba: "connection_removed told 0", rca: "- untold 1"} {
+		var got string
+		if err := conn.QueryRow(`SELECT CONCAT_WS(' ', COALESCE(reason, '-'), IF(told_at IS NULL, 'untold', 'told'),
+			(SELECT COUNT(*) FROM result_files WHERE request_id = id)) FROM requests WHERE id = ?`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("a result: %q %v, want %q", got, err, want)
 		}
 	}
 }

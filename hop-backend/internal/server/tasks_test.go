@@ -975,9 +975,9 @@ func TestResultNeedsTheConnection(t *testing.T) {
 	text, out := ending(t, w.taskGet("dev", id))
 	check(t, "told", []any{text, out}, []any{"You are not connected to this person.",
 		map[string]any{"request_id": id, "state": "denied", "said": "You are not connected to this person."}})
-	check(t, "nothing handed over", w.row(id), "ran - untold 1")
+	check(t, "nothing handed over", w.row(id), "ran connection_removed told 1")
 	item := w.as("dev").get("/api/v1/activity?side=out&id=" + id).body["items"].([]any)[0].(map[string]any)
-	check(t, "nor in Dev's Activity", []any{item["state"], item["result"]}, []any{"ran", nil})
+	check(t, "nor in Dev's Activity", []any{item["state"], item["result"]}, []any{"failed", nil})
 }
 
 // D24: the poll tells a device to stop only its own runs the server no
