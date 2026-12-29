@@ -365,3 +365,43 @@ func TestRemoveConnectionAndAnAllowAtOnceBothSucceed(t *testing.T) {
 		}
 	}
 }
+
+// A remove waits for a request of the pair that is being decided, and then
+// finds it.
+func TestRemoveConnectionWaitsForARequestBeingDecided(t *testing.T) {
+	database := testDB(t)
+	conn := database.Conn()
+	repo := NewConnectionRepository(database)
+	reqs := NewRequestRepository(database)
+	a, b := addUser(t, conn), addUser(t, conn)
+	fa := addFile(t, database, a, "a.md")
+	connect(t, database, a, b)
+	q := &Request{ID: uuid.NewString(), AskerID: b, OwnerID: a, ResourceID: fa, ResourceName: "a.md",
+		Action: "read", SameKey: uuid.NewString()[:32] + uuid.NewString()[:32], Period: "once", State: "waiting"}
+	removed := make(chan error, 1)
+	if err := reqs.Tx(func(tx *RequestTx) error {
+		if ok, err := tx.Connected(b, a); !ok || err != nil {
+			t.Errorf("connected: %v %v", ok, err)
+		}
+		go func() { removed <- repo.Remove(a, b) }()
+		time.Sleep(300 * time.Millisecond) // it waits by now
+		return tx.Save(q)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-removed; err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reqs.Get(q.ID); err != nil || got.State+" "+got.Reason != "denied connection_removed" {
+		t.Errorf("the request: %+v %v", got, err)
+	}
+	if err := reqs.Tx(func(tx *RequestTx) error {
+		ok, err := tx.Connected(b, a)
+		if ok {
+			t.Error("connected after the remove")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

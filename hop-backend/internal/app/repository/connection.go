@@ -98,11 +98,11 @@ func (r *connectionRepository) Decline(userID, otherID string) error {
 
 // Remove clears both directions in one transaction, tried up to three times
 // while MySQL reports a deadlock (decision 28): the connection row first, so
-// a rule being saved, which reads that row with a shared lock, either commits
-// first and is revoked here or finds no connection; then each one's rules
-// about the other; then the requests between the two that have not run, and
-// the results not handed over; then the grants each holds on the other's
-// resources.
+// a rule being saved or a request being decided, which reads that row with a
+// shared lock, either commits first and is met here or finds no connection;
+// then each one's rules about the other; then the requests between the two
+// that have not run, and the results not handed over; then the grants each
+// holds on the other's resources.
 func (r *connectionRepository) Remove(userID, otherID string) error {
 	return inTx(r.conn, "repository.ConnectionRepository.Remove", func(ctx context.Context, tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
@@ -164,23 +164,27 @@ func (r *connectionRepository) Get(a, b string) (*db.Connection, error) {
 	return &c, nil
 }
 
-// AreConnected is the plan's query: the pair is ordered in SQL, so the ids
-// may come in any order.
 func (r *connectionRepository) AreConnected(a, b string) (bool, error) {
+	ok, err := areConnected(context.Background(), r.conn, a, b, "")
+	if err != nil {
+		return false, fmt.Errorf("repository.ConnectionRepository.AreConnected: %w", err)
+	}
+	return ok, nil
+}
+
+// areConnected is the plan's query, with lock "FOR SHARE" inside a
+// transaction: the pair is ordered in SQL, so the ids may come in any order.
+func areConnected(ctx context.Context, ex execer, a, b, lock string) (bool, error) {
 	var one int
-	err := r.conn.QueryRowContext(
-		context.Background(),
+	err := ex.QueryRowContext(ctx,
 		`SELECT 1 FROM connections
-		 WHERE user_low = LEAST(?, ?) AND user_high = GREATEST(?, ?) AND status = 'accepted';`,
+		 WHERE user_low = LEAST(?, ?) AND user_high = GREATEST(?, ?) AND status = 'accepted' `+lock+`;`,
 		a, b, a, b,
 	).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	if err != nil {
-		return false, fmt.Errorf("repository.ConnectionRepository.AreConnected: %w", err)
-	}
-	return true, nil
+	return err == nil, err
 }
 
 func (r *connectionRepository) List(userID string) ([]*ConnectionWithUser, error) {

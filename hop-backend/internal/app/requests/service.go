@@ -390,11 +390,21 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 	// needs no grant (decision 1). A change that the device registered since step
 	// 6 (the screen takes seconds), or that the owner approved and the device has
 	// not registered yet, denies the request as it denies those that wait: what
-	// was given was for another call.
+	// was given was for another call. So does a connection removed since step 4.
 	if err := s.reqs.Tx(func(t *repository.RequestTx) error {
 		same, detail, err := t.StillAsRead(x, q.Action)
 		if err != nil {
 			return err
+		}
+		if !own {
+			ok, err := t.Connected(q.AskerID, q.OwnerID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				q.State, q.Reason = "denied", "not_connected"
+				return t.Save(q)
+			}
 		}
 		switch {
 		case detail != "": // hop_offers still lists the old action: the asker is told to wait, not to look there

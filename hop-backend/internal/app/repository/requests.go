@@ -286,6 +286,17 @@ func (t *RequestTx) StillAsRead(x *Resource, action string) (same bool, detail s
 	return false, words.NotTakenYet(x.DeviceName), nil
 }
 
+// Connected is whether the two are connected. A removal that goes on is waited
+// for, and the next one waits until this transaction ends, and then finds what
+// it saved.
+func (t *RequestTx) Connected(a, b string) (bool, error) {
+	ok, err := areConnected(t.ctx, t.tx, a, b, "FOR SHARE")
+	if err != nil {
+		return false, fmt.Errorf("lock connection: %w", err)
+	}
+	return ok, nil
+}
+
 // LiveGrant is the live grant that lets q through: its id and period, or
 // ErrNotFound. A once grant whose run came back serves only the request it
 // was given for, sent again: the owner allowed those values and no others. The

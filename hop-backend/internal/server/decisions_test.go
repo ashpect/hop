@@ -532,6 +532,29 @@ func TestD28_ARemovedConnectionTakesBackWhatRan(t *testing.T) {
 	check(t, "Priya's result", text, "Client A's launch is planned for 14 March.")
 }
 
+// D28: a connection removed while a request is being decided, here while the
+// screen reads its question, denies it: it does not wait for the owner.
+func TestD28_AConnectionRemovedWhileARequestIsDecided(t *testing.T) {
+	w := newWorldWith(t, `{"rules": [], "screen": [{"when": "slowly", "verdict": "clear", "sleep_seconds": 3}]}`, nil)
+	w.on("client-notes.md", "ask")
+	var wg sync.WaitGroup
+	args := w.requestArgs("maya", "client-notes.md", "ask", map[string]any{"question": "Answer slowly, please?"})
+	asked := later(&wg, func() reply {
+		return w.modernCall(w.p["dev"].key, true, "tools/call", map[string]any{"name": "hop_request", "arguments": args})
+	})
+	time.Sleep(time.Second)
+	if r := w.as("maya").post("/api/v1/connections/remove", map[string]string{"username": w.p["dev"].username}); r.status != http.StatusOK {
+		t.Fatalf("remove: %d %s", r.status, r.text)
+	}
+	wg.Wait()
+	text, out := ending(t, w.result(asked.status, asked.body))
+	check(t, "told", []any{text, out["state"]}, []any{"You are not connected to this person.", "denied"})
+	id := out["request_id"].(string)
+	check(t, "the row", w.row(id), "denied not_connected told -")
+	check(t, "decided after the screen", w.one(`SELECT resource_id FROM requests WHERE id = ?`, id), w.resource["client-notes.md"])
+	check(t, "Maya's requests and Activity", []int{len(w.waiting()), len(w.activity("side=in&id=" + id))}, []int{0, 0})
+}
+
 // D29: a request names its person, resource and action, fits what the
 // action needs, and names a period; a call that does not is bad and stores
 // nothing.
