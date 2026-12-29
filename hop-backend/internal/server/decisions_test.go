@@ -563,6 +563,23 @@ func TestD30_OffersNoDevice(t *testing.T) {
 	check(t, "a stranger", []any{stranger, len(none.People)}, []any{"You are not connected to this person.", 0})
 }
 
+// D30, the other way round: Connect names a key "Claude Code on <device>", so
+// the label stays with the asker and never reaches the owner.
+func TestD30_TheOwnerNeverSeesTheAskersKey(t *testing.T) {
+	w := newWorld(t, nil)
+	id := w.ask("dev", "maya", "client-notes.md", "read", nil).out.RequestID
+	agent := func(who, side string) any {
+		items, _ := w.as(who).get("/api/v1/activity?side=" + side).body["items"].([]any)
+		for _, x := range items {
+			if item := x.(map[string]any); item["id"] == id {
+				return item["agent"]
+			}
+		}
+		return "no such item"
+	}
+	check(t, "Dev's own side, then Maya's", []any{agent("dev", "out"), agent("maya", "in")}, []any{"Claude Code", ""})
+}
+
 // D30, 02: the asker's Hop out shows a resource's name as the asker sent
 // it, so a refused request does not tell which names the owner has. The
 // owner's Hop in shows the owner's own spelling.

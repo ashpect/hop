@@ -183,7 +183,11 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 	if it.State == "denied" && it.Reason != answered {
 		answered = "" // let through, and ended before it ran: the owner or their rule did not deny it
 	}
-	out := Item{ID: it.ID, Side: side, Person: person, Agent: it.Agent,
+	agent := ""
+	if side == "out" { // the label names the asker's device, which the owner never learns
+		agent = it.Agent
+	}
+	out := Item{ID: it.ID, Side: side, Person: person, Agent: agent,
 		Resource: Ref{Name: it.ResourceName}, Action: it.Action, ActPhrase: words.ActPhrase(it.Action),
 		Inputs: it.Inputs, Period: it.Period, PeriodSeconds: secondsOf(it.Period, it.Seconds),
 		TimeWords: words.TimeWords(it.Period, it.Seconds), State: it.State, Budget: budget,
