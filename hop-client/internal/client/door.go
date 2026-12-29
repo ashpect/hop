@@ -38,14 +38,14 @@ type Door struct {
 	SecretFile string // where hop open reads Secret; "" keeps it in memory only
 	Key        string // the app's key: made at hop run's start, held only in memory, handed out by /open
 	Settings   Settings
-	Config     Config                                          // this device on its server; Change server replaces it
-	API        *API                                            // the server, and this device's credential; Change server replaces it
-	Open       func(target string) error                       // opens a folder or an address on this Mac
-	Exec       func(ctx context.Context, args ...string) error // runs the Claude Code CLI
-	Moved      func()                                          // the device is on a new server: hop run goes on there
-	App        bool                                            // the door of hop app, which also signs this Mac in
-	SignedIn   func()                                          // hop app: POST /local/v1/setup set this Mac up
-	Given      bool                                            // HOP_FOLDER or --folder named the hop folder, so a move would not last
+	Config     Config                                                        // this device on its server; Change server replaces it
+	API        *API                                                          // the server, and this device's credential; Change server replaces it
+	Open       func(target string) error                                     // opens a folder or an address on this Mac
+	Exec       func(ctx context.Context, stdin string, args ...string) error // runs the Claude Code CLI
+	Moved      func()                                                        // the device is on a new server: hop run goes on there
+	App        bool                                                          // the door of hop app, which also signs this Mac in
+	SignedIn   func()                                                        // hop app: POST /local/v1/setup set this Mac up
+	Given      bool                                                          // HOP_FOLDER or --folder named the hop folder, so a move would not last
 
 	mu       sync.Mutex         // agents.json, Secret, Config, API, Settings.Folder, the state, picked, endWork, work, adds, suggests, looked, the change of server and the newest release
 	state    string             // hop app: "busy", "setup", "folder" (signed in, no hop folder yet), or "" once it runs
@@ -682,10 +682,12 @@ func (d *Door) connect(ctx context.Context) error {
 	if _, err := api.Call(ctx, "POST", "/api/v1/keys", map[string]string{"label": "Claude Code on " + cfg.Name}, &key); err != nil {
 		return fmt.Errorf("could not make a key for Claude Code: %w", err)
 	}
+	// The key goes in on stdin: anyone on this computer can read a command line.
+	entry, _ := json.Marshal(map[string]any{"type": "http", "url": strings.TrimRight(cfg.Server, "/") + "/mcp",
+		"headers": map[string]string{"Authorization": "Bearer " + key.Key}})
 	name := ""
 	for _, n := range names {
-		err = d.Exec(ctx, bin, "mcp", "add", "--transport", "http", "--scope", "user", n,
-			strings.TrimRight(cfg.Server, "/")+"/mcp", "--header", "Authorization: Bearer "+key.Key)
+		err = d.Exec(ctx, string(entry), bin, "mcp", "add-json", "--scope", "user", n, "-")
 		if err == nil {
 			name = n
 			break
@@ -748,7 +750,7 @@ func (d *Door) ensureDevice(ctx context.Context) {
 	}
 	for _, n := range names {
 		args := append([]string{bin, "mcp", "add", "--transport", "stdio", "--scope", "user", n}, env...)
-		err = d.Exec(ctx, append(args, "--", exe, "mcp")...)
+		err = d.Exec(ctx, "", append(args, "--", exe, "mcp")...)
 		if err == nil {
 			want.DeviceName = n
 			if err = d.saveDevice(want); err == nil {
@@ -818,7 +820,7 @@ func (d *Door) takeOut(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	err = d.Exec(ctx, bin, "mcp", "remove", "--scope", "user", name)
+	err = d.Exec(ctx, "", bin, "mcp", "remove", "--scope", "user", name)
 	if err == nil || strings.HasPrefix(err.Error(), "No ") && strings.Contains(err.Error(), "MCP server") { // the owner removed it
 		return nil
 	}
@@ -949,10 +951,12 @@ func (d *Door) saveAgent(change func(*agentEntry)) error {
 }
 
 // runCLI runs the Claude Code CLI for connect and disconnect.
-func runCLI(ctx context.Context, args ...string) error {
+func runCLI(ctx context.Context, stdin string, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, args[0], args[1:]...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		if line := firstLine(string(out)); line != "" {
 			return errors.New(line)

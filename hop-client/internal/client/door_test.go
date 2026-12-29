@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +28,7 @@ type doorTest struct {
 	srv     *httptest.Server
 	opened  []string
 	execs   [][]string
+	entry   string // the stdin of the last exec that had one
 	origin  string
 	noRedir *http.Client
 }
@@ -46,7 +48,13 @@ func newDoorTest(t *testing.T) *doorTest {
 		Settings: Settings{Home: t.TempDir(), Folder: "/Users/maya/Desktop/hop", App: app, ClaudeBin: claude, Sandbox: true},
 		Config:   Config{Server: f.URL, DeviceID: "c4e8a2f6", Ident: "hop@maya-macbook", Name: "MacBook", Username: "maya"},
 		Open:     func(target string) error { dt.opened = append(dt.opened, target); return nil },
-		Exec:     func(_ context.Context, args ...string) error { dt.execs = append(dt.execs, args); return nil }}
+		Exec: func(_ context.Context, stdin string, args ...string) error {
+			dt.execs = append(dt.execs, args)
+			if stdin != "" {
+				dt.entry = stdin
+			}
+			return nil
+		}}
 	dt.srv = httptest.NewServer(dt.d.Handler())
 	t.Cleanup(dt.srv.Close)
 	u, _ := url.Parse(dt.srv.URL)
@@ -231,9 +239,9 @@ func TestDoorPassesCallsOnAsTheDevice(t *testing.T) {
 // removes only the entry Connect added (GR8).
 func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
 	dt := newDoorTest(t)
-	dt.d.Exec = func(_ context.Context, args ...string) error {
+	dt.d.Exec = func(_ context.Context, _ string, args ...string) error {
 		dt.execs = append(dt.execs, args)
-		if args[2] == "add" && args[7] == "hop" {
+		if args[2] == "add-json" && args[5] == "hop" {
 			return errors.New("MCP server hop already exists in user config")
 		}
 		return nil
@@ -245,7 +253,7 @@ func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
 	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 || !strings.Contains(body, `"connected":true`) {
 		t.Fatalf("connect: %d %s", code, body)
 	}
-	if execs := httpOnly(dt.execs); len(execs) != 2 || execs[0][7] != "hop" || execs[1][7] != "hop-2" {
+	if execs := httpOnly(dt.execs); len(execs) != 2 || execs[0][5] != "hop" || execs[1][5] != "hop-2" {
 		t.Fatalf("ran %q", dt.execs)
 	}
 	if id, name := readEntry(dt.d.Settings.Home); id != "key-1" || name != "hop-2" {
@@ -259,7 +267,7 @@ func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
 	if code, _, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 {
 		t.Fatalf("connect again: %d", code)
 	}
-	if execs := httpOnly(dt.execs); len(execs) != 3 || !slices.Equal(execs[0][2:], []string{"remove", "--scope", "user", "hop-2"}) || execs[2][7] != "hop-2" {
+	if execs := httpOnly(dt.execs); len(execs) != 3 || !slices.Equal(execs[0][2:], []string{"remove", "--scope", "user", "hop-2"}) || execs[2][5] != "hop-2" {
 		t.Fatalf("ran %q", dt.execs)
 	}
 	if !slices.Equal(dt.f.revoked, []string{"key-1"}) {
@@ -277,7 +285,7 @@ func TestConnectLeavesAnEntryItDidNotAdd(t *testing.T) {
 	}
 	// Any other failure of the CLI is not a reason to try more names.
 	dt.execs = nil
-	dt.d.Exec = func(_ context.Context, args ...string) error {
+	dt.d.Exec = func(_ context.Context, _ string, args ...string) error {
 		dt.execs = append(dt.execs, args)
 		return errors.New("claude: not signed in")
 	}
@@ -342,10 +350,13 @@ func TestDoorStatusAndAgents(t *testing.T) {
 	if code != 200 || !strings.Contains(body, `"connected":true`) {
 		t.Fatalf("connect: %d %s", code, body)
 	}
-	add := []string{dt.d.Settings.ClaudeBin, "mcp", "add", "--transport", "http", "--scope", "user", "hop",
-		dt.f.URL + "/mcp", "--header", "Authorization: Bearer hop_0123456789abcdef"}
-	if execs := httpOnly(dt.execs); len(execs) != 1 || !slices.Equal(execs[0], add) {
+	// The key is only on stdin: anyone on this computer can read a command line.
+	add := []string{dt.d.Settings.ClaudeBin, "mcp", "add-json", "--scope", "user", "hop", "-"}
+	if execs := httpOnly(dt.execs); len(execs) != 1 || !slices.Equal(execs[0], add) || strings.Contains(fmt.Sprint(dt.execs), "hop_0123456789abcdef") {
 		t.Fatalf("ran %q", dt.execs)
+	}
+	if want := `{"headers":{"Authorization":"Bearer hop_0123456789abcdef"},"type":"http","url":"` + dt.f.URL + `/mcp"}`; dt.entry != want {
+		t.Fatalf("stdin %s, want %s", dt.entry, want)
 	}
 	if !slices.Equal(dt.f.keys, []string{"Claude Code on MacBook"}) {
 		t.Fatalf("keys %v", dt.f.keys)

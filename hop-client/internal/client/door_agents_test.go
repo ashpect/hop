@@ -29,10 +29,13 @@ type fakeClaude struct {
 	gate    func(name string) // called before an add, outside the lock
 }
 
-func (c *fakeClaude) exec(_ context.Context, args ...string) error {
+func (c *fakeClaude) exec(_ context.Context, stdin string, args ...string) error {
 	switch args[2] {
-	case "add":
-		name := args[7]
+	case "add", "add-json": // hop-device, and the http entry, whose JSON comes on stdin
+		name := args[5]
+		if args[2] == "add" {
+			name = args[7]
+		}
 		if c.gate != nil {
 			c.gate(name)
 		}
@@ -43,7 +46,7 @@ func (c *fakeClaude) exec(_ context.Context, args ...string) error {
 		if http || stdio {
 			return fmt.Errorf("MCP server %s already exists in user config", name)
 		}
-		if args[4] == "stdio" {
+		if args[2] == "add" {
 			var rec []string
 			for i := 8; i < len(args); i++ {
 				if args[i] == "-e" && i+1 < len(args) {
@@ -59,7 +62,11 @@ func (c *fakeClaude) exec(_ context.Context, args ...string) error {
 			c.stdio[name] = rec
 			return nil
 		}
-		c.entries[name] = strings.TrimPrefix(args[10], "Authorization: Bearer ")
+		var entry struct{ Headers map[string]string }
+		if err := json.Unmarshal([]byte(stdin), &entry); err != nil {
+			return err
+		}
+		c.entries[name] = strings.TrimPrefix(entry.Headers["Authorization"], "Bearer ")
 	case "remove":
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -283,9 +290,9 @@ func TestDisconnect_RemovesHopDevice(t *testing.T) {
 	c := &fakeClaude{entries: map[string]string{}}
 	dt, _ := rvDoor(t, c)
 	var calls [][]string
-	dt.d.Exec = func(ctx context.Context, args ...string) error {
+	dt.d.Exec = func(ctx context.Context, stdin string, args ...string) error {
 		calls = append(calls, args)
-		return c.exec(ctx, args...)
+		return c.exec(ctx, stdin, args...)
 	}
 	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
 	calls = nil
@@ -348,9 +355,9 @@ func TestSignOut_RemovesHopDevice(t *testing.T) {
 	dt.d.App = true
 	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
 	var calls [][]string
-	dt.d.Exec = func(ctx context.Context, args ...string) error {
+	dt.d.Exec = func(ctx context.Context, stdin string, args ...string) error {
 		calls = append(calls, args)
-		return c.exec(ctx, args...)
+		return c.exec(ctx, stdin, args...)
 	}
 	if code, body, _ := dt.call(t, "POST", "/local/v1/signout", "", nil); code != 200 {
 		t.Fatalf("sign out: %d %s", code, body)
@@ -389,13 +396,13 @@ func TestDisconnect_PageGoesAway(t *testing.T) {
 	dt, _ := rvDoor(t, c)
 	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
 	started := make(chan struct{}, 8)
-	dt.d.Exec = func(ctx context.Context, args ...string) error {
+	dt.d.Exec = func(ctx context.Context, stdin string, args ...string) error {
 		started <- struct{}{}
 		select {
 		case <-ctx.Done():
 			return ctx.Err() // killed
 		case <-time.After(150 * time.Millisecond):
-			return c.exec(ctx, args...)
+			return c.exec(ctx, stdin, args...)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -418,7 +425,7 @@ func TestDisconnect_TheCLIFails(t *testing.T) {
 	dt, k := rvDoor(t, c)
 	dt.d.App = true
 	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
-	dt.d.Exec = func(ctx context.Context, args ...string) error { return fmt.Errorf("the CLI broke") }
+	dt.d.Exec = func(ctx context.Context, stdin string, args ...string) error { return fmt.Errorf("the CLI broke") }
 	code, body, _ := dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil)
 	if code != 502 || body != "Claude Code could not remove hop-2: the CLI broke\n" || k.live["hop_secret_1"] {
 		t.Errorf("%d %s, its key works: %v", code, body, k.live["hop_secret_1"])
@@ -430,11 +437,11 @@ func TestDisconnect_TheCLIFails(t *testing.T) {
 	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 502 || !strings.HasPrefix(body, "Claude Code could not add hop: ") || readAgent(dt.d.Settings.Home) != known {
 		t.Errorf("Connect while it is broken: %d %s, hop knows %+v", code, body, readAgent(dt.d.Settings.Home))
 	}
-	dt.d.Exec = func(ctx context.Context, args ...string) error { // it adds, and cannot remove
+	dt.d.Exec = func(ctx context.Context, stdin string, args ...string) error { // it adds, and cannot remove
 		if args[2] == "remove" {
 			return fmt.Errorf("the CLI broke")
 		}
-		return c.exec(ctx, args...)
+		return c.exec(ctx, stdin, args...)
 	}
 	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 502 || body != "Claude Code could not add hop: MCP server hop-2 already exists in user config\n" ||
 		c.holds() != 3 || readAgent(dt.d.Settings.Home) != known {
@@ -455,11 +462,11 @@ func TestConnect_AHopDeviceThatStaysGetsNoSecond(t *testing.T) {
 	c := &fakeClaude{entries: map[string]string{}}
 	dt, _ := rvDoor(t, c)
 	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
-	dt.d.Exec = func(ctx context.Context, args ...string) error {
+	dt.d.Exec = func(ctx context.Context, stdin string, args ...string) error {
 		if args[2] == "remove" && args[len(args)-1] == "hop-device" {
 			return fmt.Errorf("the CLI broke")
 		}
-		return c.exec(ctx, args...)
+		return c.exec(ctx, stdin, args...)
 	}
 	code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
 	if e := readAgent(dt.d.Settings.Home); code != 200 || e.DeviceName != "hop-device" || len(c.stdio) != 1 || len(c.entries) != 1 {
@@ -511,8 +518,8 @@ func TestDisconnect_EntryRemovedByHand(t *testing.T) {
 	}
 	dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil)
 	c.entries, c.stdio = map[string]string{}, nil
-	dt.d.Exec = func(ctx context.Context, args ...string) error {
-		if err := c.exec(ctx, args...); err == nil || args[2] != "remove" {
+	dt.d.Exec = func(ctx context.Context, stdin string, args ...string) error {
+		if err := c.exec(ctx, stdin, args...); err == nil || args[2] != "remove" {
 			return err
 		}
 		return fmt.Errorf("nothing of that name")

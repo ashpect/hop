@@ -117,8 +117,8 @@ func TestChangeServerMovesTheDevice(t *testing.T) {
 		t.Fatalf("the old server was told %v", a.agents)
 	}
 	if execs := httpOnly(dt.execs); len(execs) != 3 || !slices.Equal(execs[1][2:], []string{"remove", "--scope", "user", "hop"}) ||
-		execs[2][7] != "hop" || execs[2][8] != b.URL+"/mcp" {
-		t.Fatalf("ran %q", dt.execs)
+		execs[2][5] != "hop" || !strings.Contains(dt.entry, `"url":"`+b.URL+`/mcp"`) {
+		t.Fatalf("ran %q, the last entry %s", dt.execs, dt.entry)
 	}
 	if id, name := readEntry(dt.d.Settings.Home); id == "" || name != "hop" {
 		t.Fatalf("agents.json: %q %q", id, name)
@@ -381,7 +381,7 @@ func startHopRun(t *testing.T, noBrowser ...bool) *hopRunTest {
 	h.s = Settings{Home: filepath.Join(root, "home"), Folder: filepath.Join(root, "hop"), Door: "127.0.0.1:0",
 		App: filepath.Join(root, "app"), ClaudeBin: filepath.Join(root, "claude"), FakeAgent: filepath.Join(root, "agent.json"),
 		NoBrowser: len(noBrowser) > 0 && noBrowser[0]}
-	os.WriteFile(h.s.ClaudeBin, []byte("#!/bin/sh\necho \"$@\" >> '"+h.claude+"'\n"), 0o755)
+	os.WriteFile(h.s.ClaudeBin, []byte("#!/bin/sh\nif [ \"$2\" = add-json ]; then echo \"$* $(cat)\"; else echo \"$*\"; fi >> '"+h.claude+"'\n"), 0o755)
 	os.WriteFile(h.s.FakeAgent, []byte(`{"answers": [{"when": "timeline", "text": "Client A launches on 14 March."},
 		{"when": "take your time", "sleep_seconds": 130}]}`), 0o600)
 	if _, err := SignIn(context.Background(), h.s, h.a.URL, "MacBook", nil, io.Discard); err != nil {
@@ -483,8 +483,8 @@ func TestHopRunGoesOnAtTheNewServer(t *testing.T) {
 	// Claude Code's entry was made again, for the new server, by the stand-in.
 	log, _ := os.ReadFile(h.claude)
 	lines := slices.DeleteFunc(strings.Split(strings.TrimSpace(string(log)), "\n"), func(l string) bool { return strings.Contains(l, " hop-device") })
-	if len(lines) != 3 || !strings.HasSuffix(lines[0], "hop "+a.URL+"/mcp --header Authorization: Bearer hop_0123456789abcdef") ||
-		lines[1] != "mcp remove --scope user hop" || !strings.Contains(lines[2], "hop "+b.URL+"/mcp") {
+	add := `mcp add-json --scope user hop - {"headers":{"Authorization":"Bearer hop_0123456789abcdef"},"type":"http","url":"`
+	if len(lines) != 3 || lines[0] != add+a.URL+`/mcp"}` || lines[1] != "mcp remove --scope user hop" || lines[2] != add+b.URL+`/mcp"}` {
 		t.Fatalf("Claude Code was told:\n%s", log)
 	}
 	a.mu.Lock()

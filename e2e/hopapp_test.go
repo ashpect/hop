@@ -54,8 +54,9 @@ func (w *world) hopAppClient(key string, port int) *hopClient {
 	for _, d := range []string{"user", "tmp"} {
 		os.MkdirAll(filepath.Join(c.dir, d), 0o700)
 	}
-	// Claude Code's stand-in keeps the arguments of each call, one call a line.
-	if err := os.WriteFile(filepath.Join(c.dir, "claude"), []byte("#!/bin/sh\necho \"$*\" >> \"$0.calls\"\n"), 0o700); err != nil {
+	// Claude Code's stand-in keeps the arguments of each call, one call a line,
+	// and after those of add-json the JSON from its stdin.
+	if err := os.WriteFile(filepath.Join(c.dir, "claude"), []byte("#!/bin/sh\nif [ \"$2\" = add-json ]; then echo \"$* $(cat)\"; else echo \"$*\"; fi >> \"$0.calls\"\n"), 0o700); err != nil {
 		w.t.Fatal(err)
 	}
 	return c
@@ -242,7 +243,7 @@ func (c *hopClient) claudeCalls() []string {
 // movedNotes is nina-notes.md once written at the hop folder's new place.
 const movedNotes = "Nina's notes, written after the move\n"
 
-var bearerIn = regexp.MustCompile(`^mcp add --transport http --scope user hop (\S+)/mcp --header Authorization: Bearer (hop_\S+)$`)
+var bearerIn = regexp.MustCompile(`^mcp add-json --scope user hop - \{"headers":\{"Authorization":"Bearer (hop_[^"]+)"\},"type":"http","url":"([^"]+)/mcp"\}$`)
 
 // claudeKey is the API key of the last entry hop added to Claude Code.
 func (c *hopClient) claudeKey() string {
@@ -251,8 +252,8 @@ func (c *hopClient) claudeKey() string {
 	calls := c.claudeCalls()
 	for i := len(calls) - 1; i >= 0; i-- {
 		if m := bearerIn.FindStringSubmatch(calls[i]); m != nil {
-			equal(t, "Claude Code's entry", m[1], c.w.url)
-			return m[2]
+			equal(t, "Claude Code's entry", m[2], c.w.url)
+			return m[1]
 		}
 	}
 	t.Fatalf("hop added nothing to Claude Code: %q", calls)
