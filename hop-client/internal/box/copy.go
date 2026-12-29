@@ -98,7 +98,7 @@ func Copy(ctx context.Context, src, dst string, limit int64) error {
 	})
 }
 
-// CopyAll copies the folder src to dst, which must not exist: everything in
+// CopyAll copies the file or folder src to dst, which must not exist: everything in
 // it, hidden files, .git and .env too, but never a link or anything else that
 // is not a plain file or folder, so nothing from outside src comes with it.
 // It stops with ErrTooBig past limit bytes, before it writes anything when

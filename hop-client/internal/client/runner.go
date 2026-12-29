@@ -342,7 +342,7 @@ func (r *Runner) hide(ctx context.Context, id, copied string, it Item) (string, 
 		// The box is on another disk: copy in under a name of its own, then rename.
 		tmp := filepath.Join(r.Folder, ".hop-saving-"+id+"."+name)
 		os.RemoveAll(tmp)
-		err := box.Copy(ctx, copied, tmp, r.MaxCopy)
+		err := box.CopyAll(ctx, copied, tmp, r.MaxCopy) // all of it: it was filtered on its way into the box
 		if err == nil {
 			err = os.Rename(tmp, dst)
 		}
