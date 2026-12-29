@@ -32,9 +32,12 @@ func HashToken(token string) string {
 // Handler serves /api/v1/devices and its routes.
 type Handler struct {
 	devices repository.DeviceRepository
+	added   *auth.Attempts // the tokens of device sign ins that added their device
 }
 
-func NewHandler(devices repository.DeviceRepository) *Handler { return &Handler{devices: devices} }
+func NewHandler(devices repository.DeviceRepository) *Handler {
+	return &Handler{devices: devices, added: auth.NewAttempts(1, auth.AddDeviceTTL)}
+}
 
 // Wire is a device as the owner's API shows it.
 func Wire(d *repository.Device) wire.Device {
@@ -74,8 +77,9 @@ func (h *Handler) Devices(w http.ResponseWriter, r *http.Request) {
 	h.register(w, r, id)
 }
 
-// register is POST /api/v1/devices, with a web session only: the device
-// credential is shown this once (4.1). A device_id of the caller's that is
+// register is POST /api/v1/devices, with a web session, or with the token of an
+// approved device sign in, which adds one device: the device credential is
+// shown this once (4.1). A device_id of the caller's that is
 // not removed signs that device in again; any other adds a new device, and
 // never says whether the id is someone else's.
 func (h *Handler) register(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -90,6 +94,10 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request, id *auth.Iden
 	name, ok := CleanName(req.Name)
 	if !ok {
 		http.Error(w, nameRule, http.StatusBadRequest)
+		return
+	}
+	if id.AddToken != "" && !h.added.Take(id.AddToken) {
+		http.Error(w, "this sign in is used up; start it again", http.StatusForbidden)
 		return
 	}
 	b := make([]byte, 32)

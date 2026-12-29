@@ -48,13 +48,13 @@ func TestAuthHandlerAcceptsSessionTokens(t *testing.T) {
 	}
 }
 
-// Google sign in's cookie is signed with the SAME secret as a web session, so
-// the only thing keeping it out of the protected API is the purpose claim.
-// This is the guard, tested against the worst case: a cookie of either
-// purpose that also carries a valid-looking hop user id (contract, part 6,
+// Google sign in's cookie and the token that adds a device are signed with the
+// SAME secret as a web session, so the only thing keeping them out of the
+// protected API is the purpose claim. This is the guard, tested against the
+// worst case: a token of each purpose that also carries a valid-looking hop user id (contract, part 6,
 // row 13).
 func TestAuthHandlerRejectsPurposeStampedTokens(t *testing.T) {
-	for _, purpose := range []string{google.PurposeStart, google.PurposeDone} {
+	for _, purpose := range []string{google.PurposeStart, google.PurposeDone, auth.PurposeAddDevice} {
 		loaded, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 			"purpose":  purpose,
 			"uid":      "u-1",
@@ -68,7 +68,7 @@ func TestAuthHandlerRejectsPurposeStampedTokens(t *testing.T) {
 
 		code, id := call(t, "Bearer "+loaded)
 		if code != http.StatusUnauthorized {
-			t.Fatalf("%s: status %d; the cookie opened a session as %+v", purpose, code, id)
+			t.Fatalf("%s: status %d; the token opened a session as %+v", purpose, code, id)
 		}
 		if id != nil {
 			t.Fatalf("%s: the protected handler ran with identity %+v", purpose, id)

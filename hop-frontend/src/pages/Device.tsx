@@ -92,6 +92,11 @@ export function Device() {
                     : infoErr.message}
               </div>
             )}
+            {valid && info.data?.elsewhere && (
+              <div className="say-amber" role="status">
+                This sign in was started on another network than the one you are on now. If you did not just start it yourself, click Deny.
+              </div>
+            )}
             <div style={{ display: "flex", gap: 10, marginTop: 22, flexWrap: "wrap" }}>
               <MainButton disabled={!valid || busy} onClick={() => decide.mutate(true)}>{busy ? "…" : "Approve this device"}</MainButton>
               <StopButton disabled={!valid || busy} onClick={() => decide.mutate(false)}>Deny</StopButton>

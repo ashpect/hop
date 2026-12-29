@@ -93,6 +93,20 @@ func AuthHandler(secret string, devices repository.DeviceRepository, handler htt
 	}
 }
 
+// AddDeviceHandler is AuthHandler for POST /api/v1/devices, the one route that
+// takes the token of an approved device sign in too.
+func AddDeviceHandler(secret string, devices repository.DeviceRepository, handler http.HandlerFunc) http.HandlerFunc {
+	owner := AuthHandler(secret, devices, handler)
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if id, err := auth.ParseAddDeviceToken(strings.TrimSpace(token), secret); err == nil {
+			handler(w, r.WithContext(auth.ContextWithIdentity(r.Context(), id)))
+			return
+		}
+		owner(w, r)
+	}
+}
+
 // DeviceHandler is AuthHandler for /api/v1/client/*: only a device
 // credential is taken (docs/internals.md, part 4).
 func DeviceHandler(secret string, devices repository.DeviceRepository, handler http.HandlerFunc) http.HandlerFunc {

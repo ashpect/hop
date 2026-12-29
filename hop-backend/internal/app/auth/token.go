@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 )
 
 // Identity is the authenticated caller, carried in the request context after
@@ -19,6 +20,9 @@ type Identity struct {
 	// DeviceID is set when the caller used a device credential (hopd_...):
 	// the device acts as its owner (docs/internals.md, 4.2).
 	DeviceID string
+	// AddToken is set when the caller used the token of an approved device sign
+	// in: that token's own id. It adds one device (ParseAddDeviceToken).
+	AddToken string
 }
 
 // Claims is the JWT payload. UserID is also mirrored into the standard
@@ -28,8 +32,8 @@ type Claims struct {
 	UserID   string `json:"uid"`
 	Username string `json:"username"`
 	// Purpose is EMPTY on a web session. Other short-lived tokens signed with
-	// the same secret (today: Google sign in's cookie) stamp it, and
-	// ParseToken refuses anything carrying one — a single-purpose credential
+	// the same secret (Google sign in's cookie, the token that adds a device)
+	// stamp it, and ParseToken refuses anything carrying one — a single-purpose credential
 	// must never be usable as a session (see PurposeSession).
 	Purpose string `json:"purpose,omitempty"`
 	jwt.RegisteredClaims
@@ -37,21 +41,38 @@ type Claims struct {
 
 // GenerateToken mints a signed HS256 JWT for a logged-in user.
 func GenerateToken(userID, username, secret string, ttl time.Duration) (string, error) {
+	signed, err := generate(userID, username, PurposeSession, "", secret, ttl)
+	if err != nil {
+		return "", fmt.Errorf("auth.GenerateToken: %w", err)
+	}
+	return signed, nil
+}
+
+// GenerateAddDeviceToken mints what an approved device sign in is given: a
+// token for one POST /api/v1/devices, and nothing else. Its id is how the
+// server knows it was used.
+func GenerateAddDeviceToken(userID, username, secret string) (string, error) {
+	signed, err := generate(userID, username, PurposeAddDevice, uuid.NewString(), secret, AddDeviceTTL)
+	if err != nil {
+		return "", fmt.Errorf("auth.GenerateAddDeviceToken: %w", err)
+	}
+	return signed, nil
+}
+
+func generate(userID, username, purpose, id, secret string, ttl time.Duration) (string, error) {
 	now := time.Now().UTC()
 	claims := Claims{
 		UserID:   userID,
 		Username: username,
+		Purpose:  purpose,
 		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        id,
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
 		},
 	}
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
-	if err != nil {
-		return "", fmt.Errorf("auth.GenerateToken: %w", err)
-	}
-	return signed, nil
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
 }
 
 // ParseToken validates a token's signature and expiry and returns its
@@ -60,31 +81,55 @@ func GenerateToken(userID, username, secret string, ttl time.Duration) (string, 
 // would never end.
 //
 // A token with ANY purpose claim is rejected: JWT_SECRET also signs
-// short-lived single-purpose tokens (Google sign in's cookie), and those must
-// not open a session. Such a token would already fail the uid check below,
-// since it carries no hop user id, but that is an accident of claim naming,
-// so the refusal is made explicit instead.
+// short-lived single-purpose tokens (Google sign in's cookie, the token that
+// adds a device), and those must not open a session.
 func ParseToken(tokenStr, secret string) (*Identity, error) {
+	claims, err := parse(tokenStr, secret, PurposeSession)
+	if err != nil {
+		return nil, fmt.Errorf("auth.ParseToken: %w", err)
+	}
+	return &Identity{UserID: claims.UserID, Username: claims.Username}, nil
+}
+
+// ParseAddDeviceToken is ParseToken for a token of GenerateAddDeviceToken, and
+// refuses any other.
+func ParseAddDeviceToken(tokenStr, secret string) (*Identity, error) {
+	claims, err := parse(tokenStr, secret, PurposeAddDevice)
+	if err != nil {
+		return nil, fmt.Errorf("auth.ParseAddDeviceToken: %w", err)
+	}
+	return &Identity{UserID: claims.UserID, Username: claims.Username, AddToken: claims.ID}, nil
+}
+
+// parse checks a token and that it was made for purpose.
+func parse(tokenStr, secret, purpose string) (*Claims, error) {
 	var claims Claims
 	_, err := jwt.ParseWithClaims(tokenStr, &claims, func(*jwt.Token) (any, error) {
 		return []byte(secret), nil
 	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
 	if err != nil {
-		return nil, fmt.Errorf("auth.ParseToken: %w", err)
+		return nil, err
 	}
-	if claims.Purpose != PurposeSession {
-		return nil, errors.New("auth.ParseToken: not a session token")
+	if claims.Purpose != purpose {
+		return nil, errors.New("the token is for something else")
 	}
 	if claims.UserID == "" {
-		return nil, errors.New("auth.ParseToken: token missing user id")
+		return nil, errors.New("token missing user id")
 	}
-	return &Identity{UserID: claims.UserID, Username: claims.Username}, nil
+	return &claims, nil
 }
 
 // PurposeSession is the purpose value of a web-session token: none. Tokens
 // signed with JWT_SECRET for anything else stamp their own purpose and are
 // refused by ParseToken.
 const PurposeSession = ""
+
+// PurposeAddDevice is the purpose of the token an approved device sign in is
+// given, and AddDeviceTTL its life: a client uses it at once.
+const (
+	PurposeAddDevice = "add device"
+	AddDeviceTTL     = 5 * time.Minute
+)
 
 // identityKey is the unexported context key for the authenticated Identity.
 type identityKey struct{}

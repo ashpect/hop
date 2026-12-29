@@ -35,7 +35,7 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	}
 	defer r.Body.Close()
 
-	resp, err := h.service.Start(req.Hostname, requestOrigin(r))
+	resp, err := h.service.Start(req.Hostname, auth.ClientAddr(r), requestOrigin(r))
 	if err != nil {
 		slog.Error("device start", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -48,8 +48,8 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 }
 
 // Approve handles POST /api/v1/device/approve (JWT-gated): bind the caller's
-// account to a pending code. A web session only: the poll then gives one, and
-// a device's credential, which a program holds, must not make itself one.
+// account to a pending code. A web session only: the poll then adds a device,
+// and a device's credential, which a program holds, must not add another.
 func (h *Handler) Approve(w http.ResponseWriter, r *http.Request) {
 	h.decide(w, r, "approved")
 }
@@ -99,7 +99,8 @@ func (h *Handler) decide(w http.ResponseWriter, r *http.Request, status string) 
 }
 
 // Poll handles POST /api/v1/device/poll (PUBLIC — the code+secret pair IS the
-// credential). 202 while pending, 200 with a real session once approved.
+// credential). 202 while pending, 200 with a token that adds one device once
+// approved.
 func (h *Handler) Poll(w http.ResponseWriter, r *http.Request) {
 	var req pollRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&req); err != nil {
@@ -143,7 +144,7 @@ func (h *Handler) Info(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error: unauthenticated request reached a protected handler", http.StatusInternalServerError)
 		return
 	}
-	resp, err := h.service.Info(id.UserID, r.URL.Query().Get("code"))
+	resp, err := h.service.Info(id.UserID, r.URL.Query().Get("code"), auth.ClientAddr(r))
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrEmptyCode):

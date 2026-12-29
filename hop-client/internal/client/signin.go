@@ -145,7 +145,7 @@ func startSignIn(ctx context.Context, server string) (deviceStart, error) {
 }
 
 // waitSignIn polls until the owner answers in the browser (step 3), and gives
-// the session an approval opens: the owner's username and a JWT.
+// what an approval gives: the owner's username and a token for one addDevice.
 func waitSignIn(ctx context.Context, server string, start deviceStart) (username, jwt string, err error) {
 	api := &API{Base: server}
 	var sess struct {
@@ -176,9 +176,9 @@ func waitSignIn(ctx context.Context, server string, start deviceStart) (username
 	}
 }
 
-// addDevice adds this device at the server with the session of its sign in
-// (step 4), and gives the config that keeps its credential. A deviceID of
-// this account's signs that device in again, as it is.
+// addDevice adds this device at the server (step 4) with the token of its sign
+// in, or with a web session, and gives the config that keeps its credential. A
+// deviceID of this account's signs that device in again, as it is.
 func addDevice(ctx context.Context, server, username, jwt, name, deviceID string) (Config, error) {
 	var reg wire.RegisterDeviceResponse
 	if _, err := (&API{Base: server, Token: jwt}).Call(ctx, "POST", "/api/v1/devices", wire.RegisterDeviceRequest{Name: name, DeviceID: deviceID}, &reg); err != nil {

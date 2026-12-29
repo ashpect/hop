@@ -37,14 +37,14 @@
       <ul>
         <li><b>Your account:</b> your username, name and email. A password only as a hash, never the password itself. With Continue with Google, only Google's id for your account, your name and your email: hop never sees your Google password and keeps nothing else from your Google account.</li>
         <li><b>Your connections,</b> and who asked whom.</li>
-        <li><b>Your devices:</b> each one's name (at first your Mac's own name), when it last called the server, and which agents it has, such as Claude Code. When a Mac signs in through the browser, its network name is kept for a little over an hour, so the page where you approve it can name it.</li>
+        <li><b>Your devices:</b> each one's name (at first your Mac's own name), when it last called the server, and which agents it has, such as Claude Code. When a Mac signs in through the browser, its network name and the internet address it signs in from are kept for a little over an hour, so the page where you approve it can name it and warn you when it is on another network.</li>
         <li><b>Your web agents,</b> such as Claude or ChatGPT: each one's name, where it goes back to, when you connected it, and when it last called and last asked. Each time one signs in is recorded too.</li>
         <li><b>What you share:</b> the names of the files and folders at the top of your hop folder, a size line such as "File · 14 KB", and which actions are on. Never where they live.</li>
         <li><b>Your rules,</b> with the sentence you typed, and your rule conversations.</li>
         <li><b>Requests:</b> who sent which request to whom and when, its question, instruction or inputs, and what happened. The answer to an ask is kept. Of a write, only the new version's name. The copy of a file from a read is deleted 1 hour after the asker gets its download link, or 24 hours after the read if they never get one.</li>
         <li><b>The keys of your devices and agents,</b> only as hashes, never the keys themselves. An agent's key also keeps its name and its first few characters, so you can tell keys apart.</li>
       </ul>
-      <p>The server's working log names accounts and devices, but holds no questions, passwords or keys. Old lines drop off as it fills. To count wrong passwords, new accounts and started sign ins, the server holds the internet address they come from in its memory only. No such address is in the database or the log. Your sign in on the website is kept in your own browser.</p>
+      <p>The server's working log names accounts and devices, but holds no questions, passwords or keys. Old lines drop off as it fills. To count wrong passwords, new accounts and started sign ins, the server holds the internet address they come from in its memory only. Except for the sign in of a Mac above, no such address is in the database, and none is in the log. Your sign in on the website is kept in your own browser.</p>
       <p><b>The files in your hop folder are not kept on the server.</b> They stay on your Mac until a request for one is let through, by you or by a rule you made. Then only what that action gives goes to the server: a copy for a read, an answer for an ask. A write saves the new version on your Mac, next to the original.</p>
 
       <h2>What leaves hop</h2>

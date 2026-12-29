@@ -360,3 +360,76 @@ func TestOldSignInsAndUnusedClientsAreSwept(t *testing.T) {
 	check(t, "a client with a sign in that waits", client(waits), 1)
 	check(t, "a client somebody allowed", client(allowed), 1)
 }
+
+// deviceToken approves a device sign in as a, and gives the token its poll gets.
+func (e *gateEnv) deviceToken(a account) string {
+	e.t.Helper()
+	started := e.post("/api/v1/device/start", map[string]string{"hostname": "studio"})
+	code := started.str("user_code")
+	e.post("/api/v1/device/approve", map[string]string{"user_code": code}, "Authorization", "Bearer "+a.jwt).str("status")
+	got := e.post("/api/v1/device/poll", map[string]string{"user_code": code, "device_secret": started.str("device_secret")})
+	check(e.t, "whose sign in it is", got.str("username"), a.username)
+	return got.str("token")
+}
+
+// What an approved device sign in hands over adds that one device, or signs the
+// owner's own in again, and opens nothing else: whoever started the sign in may
+// not be the owner.
+func TestD40_ADeviceSignInAddsOneDeviceAndNothingElse(t *testing.T) {
+	e := newGateEnv(t, false)
+	a := e.register()
+	token := []string{"Authorization", "Bearer " + e.deviceToken(a)}
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/me"},
+		{http.MethodGet, "/api/v1/devices"}, // the ids of the owner's devices
+		{http.MethodPost, "/api/v1/keys"},
+		{http.MethodPost, "/api/v1/device/approve"},
+		{http.MethodPost, "/api/v1/oauth/allow"},
+		{http.MethodGet, "/api/v1/client/me"},
+		{http.MethodPost, "/mcp"},
+	} {
+		if r := e.send(c.method, c.path, map[string]string{}, token...); r.status != http.StatusUnauthorized {
+			t.Errorf("%s %s with the token of a device sign in: %d, want 401", c.method, c.path, r.status)
+		}
+	}
+	if r := e.post("/api/v1/devices", map[string]string{"name": ""}, token...); r.status != http.StatusBadRequest {
+		t.Errorf("a device with no name: %d %q, want 400", r.status, r.text)
+	}
+	device := e.post("/api/v1/devices", map[string]string{"name": "Studio"}, token...)
+	if !strings.HasPrefix(device.str("token"), "hopd_") {
+		t.Errorf("no device credential in the answer")
+	}
+	if r := e.post("/api/v1/devices", map[string]string{"name": "Another"}, token...); r.status != http.StatusForbidden || r.text != "this sign in is used up; start it again" {
+		t.Errorf("a second device with one sign in: %d %q, want 403", r.status, r.text)
+	}
+
+	// hop init and Hop.app send the id of the device this computer had.
+	id := device.body["device"].(map[string]any)["id"]
+	again := e.post("/api/v1/devices", map[string]any{"name": "Studio", "device_id": id}, "Authorization", "Bearer "+e.deviceToken(a))
+	again.str("token")
+	check(t, "the device signed in again", again.body["device"].(map[string]any)["id"], id)
+
+	// A web session, as Hop.app's sign in with a password has, adds more than one.
+	for i := 0; i < 2; i++ {
+		e.post("/api/v1/devices", map[string]string{"name": "Web"}, "Authorization", "Bearer "+a.jwt).str("token")
+	}
+}
+
+// The approval page is told when a sign in was started on another network than
+// its own, and never from which address.
+func TestTheApprovalPageKnowsASignInStartedElsewhere(t *testing.T) {
+	e := newServerEnv(t, func(c *config.Config) { c.TrustForwardedFor = true }) // behind the front door
+	a := e.register()
+	host := "studio-" + uuid.NewString()
+	t.Cleanup(func() { e.conn.Exec(`DELETE FROM device_codes WHERE hostname = ?`, host) })
+	code := e.post("/api/v1/device/start", map[string]string{"hostname": host}, "X-Forwarded-For", "203.0.113.7").str("user_code")
+	info := func(from string) reply {
+		return e.send(http.MethodGet, "/api/v1/device/info?code="+code, nil, "Authorization", "Bearer "+a.jwt, "X-Forwarded-For", from)
+	}
+	if r := info("198.51.100.4"); r.status != http.StatusOK || r.body["elsewhere"] != true || strings.Contains(r.text, "203.0.113.7") {
+		t.Errorf("from another address: %d %s, want elsewhere and no address", r.status, r.text)
+	}
+	if r := info("203.0.113.7"); r.status != http.StatusOK || r.body["elsewhere"] != nil {
+		t.Errorf("from the address it was started at: %d %s, want no elsewhere", r.status, r.text)
+	}
+}

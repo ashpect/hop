@@ -42,14 +42,15 @@ type pendingResponse struct {
 	Status string `json:"status"` // always "pending"
 }
 
-// sessionResponse is the 200 body: EXACTLY the payload POST /api/v1/login
-// returns, so every client has one success branch. Embedded rather than
-// re-declared for the same reason.
+// sessionResponse is the 200 body: the shape POST /api/v1/login returns, but its
+// token only adds one device (auth.GenerateAddDeviceToken).
 type sessionResponse = user.Session
 
 // infoResponse is the display view the signed-in approval page fetches before
-// showing the approve/deny buttons. It names the machine, never an account.
+// showing the approve/deny buttons. It names the machine, never an account or
+// an address.
 type infoResponse struct {
 	Hostname  string `json:"hostname"`
-	ExpiresAt string `json:"expires_at"` // RFC3339, UTC
+	ExpiresAt string `json:"expires_at"`          // RFC3339, UTC
+	Elsewhere bool   `json:"elsewhere,omitempty"` // it was started on another network than the caller's
 }

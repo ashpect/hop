@@ -429,9 +429,9 @@ func InitDB(dsn string) (database *DB, err error) {
 	// CLI-login device flow (internal/app/device): `hop init` starts a login it
 	// cannot finish on its own — it holds a device_secret nobody else has — and
 	// the human approves the matching HOP-XXXXXX code in a browser that is
-	// already signed in. Claiming it mints a normal web session for the bound
-	// user, which is how an account with no password (made with Google) can
-	// set up a device at all.
+	// already signed in. Claiming it mints a token that adds one device to the
+	// bound user's account, which is how an account with no password (made with
+	// Google) can set up a device at all.
 	//
 	// Neither credential is stored in the clear (both SHA-256). user_id is NULL
 	// until an approval binds an account, and deliberately carries NO foreign
@@ -439,6 +439,8 @@ func InitDB(dsn string) (database *DB, err error) {
 	// insertable before any identity is known. Expiry (10 min) is enforced at
 	// touch time by the WHERE clauses, so the 'expired' enum value is only ever
 	// a label, never a written state. The janitor deletes a row an hour after it.
+	// started_from is the address of the computer that started it, for the
+	// approval page's warning; it is never shown.
 	_, err = conn.ExecContext(
 		context.Background(),
 		`CREATE TABLE IF NOT EXISTS device_codes (
@@ -455,6 +457,9 @@ func InitDB(dsn string) (database *DB, err error) {
 		)`,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err = ensureColumn(conn, "device_codes", "started_from", "VARCHAR(45) NOT NULL DEFAULT ''"); err != nil {
 		return nil, err
 	}
 	if err = ensureIndex(conn, "device_codes", "idx_device_codes_expires", "INDEX idx_device_codes_expires (expires_at)"); err != nil {

@@ -306,17 +306,21 @@ func (s *UserService) SuggestUsername(email string) (string, error) {
 	return "", nil
 }
 
-// SessionForUserID mints a web session for a known account id — the last step
-// of a credential-free sign-in that has ALREADY been authorized somewhere else
-// (today: the device-flow claim, where a signed-in browser approved the code).
-// It performs no authentication of its own, so callers must have established
-// the right to act as this user before reaching it.
-func (s *UserService) SessionForUserID(userID string) (*Session, error) {
+// AddDeviceSession is the /login payload with a token that adds one device to a
+// known account and opens nothing else: the last step of a device sign in that
+// a signed-in browser has ALREADY approved. It performs no authentication of
+// its own, so callers must have established the right to act as this user
+// before reaching it.
+func (s *UserService) AddDeviceSession(userID string) (*Session, error) {
 	u, err := s.userRepo.GetUserByID(userID)
 	if err != nil {
-		return nil, fmt.Errorf("user.UserService.SessionForUserID: %w", err)
+		return nil, fmt.Errorf("user.UserService.AddDeviceSession: %w", err)
 	}
-	return s.sessionFor(u)
+	token, err := auth.GenerateAddDeviceToken(u.ID, u.Username, s.jwtSecret)
+	if err != nil {
+		return nil, fmt.Errorf("user.UserService.AddDeviceSession: %w", err)
+	}
+	return session(u, token), nil
 }
 
 // sessionFor mints the web-session JWT and packages the /login payload.
@@ -325,13 +329,17 @@ func (s *UserService) sessionFor(u *db.User) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	return session(u, token), nil
+}
+
+func session(u *db.User, token string) *Session {
 	return &Session{
 		ID:       u.ID,
 		Username: u.Username,
 		Name:     u.Name,
 		Email:    u.Email,
 		Token:    token,
-	}, nil
+	}
 }
 
 // Login authenticates a user and returns user information. addr is the

@@ -307,8 +307,8 @@ export type GoogleSwapResponse =
   | { step: "username"; email: string; suggestion: string }
   | { step: "password"; email: string; username: string };
 
-// The browser half of a device's sign-in (hop init).
-export interface DeviceInfoResponse { hostname: string; expires_at: string }
+// The browser half of a device's sign-in (hop init). elsewhere: it was started on another network than this browser is on.
+export interface DeviceInfoResponse { hostname: string; expires_at: string; elsewhere?: boolean }
 export interface DeviceDecideResponse { status: "approved" | "denied" }
 
 // A web agent that waits for Allow (/allow?request=), and where the browser goes after the answer.

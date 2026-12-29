@@ -6,15 +6,16 @@
 // CLI that authenticates by asking for a password can never set them up. Here the CLI asks for nothing. It starts a login it cannot
 // finish, prints a short code, and waits; the human approves that code in a
 // browser that is already signed in — by whatever means they normally sign in
-// — and the CLI's next poll claims a normal session token.
+// — and the CLI's next poll claims a token that adds one device to the account
+// (POST /api/v1/devices) and opens nothing else.
 //
 // Shape (deliberately close to internal/app/pairing, which mints an API key
 // the same way): a short HOP-XXXXXX code the human reads, a 32-byte secret
 // only the waiting process holds, both SHA-256 at rest, a 10-minute TTL
 // enforced in SQL at touch time, and a single-use atomic claim. The pairing
 // code and this one are separate tables and separate flows: pairing mints an
-// agent's API key from an already-signed-in browser, device flow mints a WEB
-// SESSION for a CLI that has no credential at all.
+// agent's API key from an already-signed-in browser, device flow mints the
+// token that ADDS A DEVICE for a CLI that has no credential at all.
 package device
 
 import (
@@ -23,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -47,7 +49,7 @@ const (
 	codeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 	// secretBytes is the entropy of the device secret. The short code is
 	// guessable by design (a human types it); the secret is what actually
-	// protects the session, so a claim needs BOTH.
+	// protects the token, so a claim needs BOTH.
 	secretBytes = 32
 	// maxHostname matches the column width in characters; a display-only
 	// string is truncated rather than refused.
@@ -76,11 +78,11 @@ var (
 // within wrongCodeWindow (429).
 var ErrTooManyCodes = errors.New("Too many wrong codes. Try again in 15 minutes.")
 
-// SessionMinter mints the /login payload for an approved device. It is the
+// SessionMinter mints the payload for an approved device. It is the
 // user service — narrowed to the one method this package needs so the two stay
 // decoupled (and so the tests can drive the real thing over fake repos).
 type SessionMinter interface {
-	SessionForUserID(userID string) (*user.Session, error)
+	AddDeviceSession(userID string) (*user.Session, error)
 }
 
 type Service struct {
@@ -107,9 +109,10 @@ func NewService(repo repository.DeviceCodeRepository, sessions SessionMinter, pu
 // the bootstrap call, made by a process holding no credential whatsoever. What
 // it hands back is worth nothing until a human approves it.
 //
+// addr is the caller's address (auth.ClientAddr), kept for info's elsewhere.
 // originFallback is the request's own scheme://host, used to build verify_url
 // when PUBLIC_BASE_URL is unset (local dev).
-func (s *Service) Start(hostname, originFallback string) (*startResponse, error) {
+func (s *Service) Start(hostname, addr, originFallback string) (*startResponse, error) {
 	code, err := generateCode()
 	if err != nil {
 		return nil, fmt.Errorf("device.Service.Start: code: %w", err)
@@ -119,7 +122,7 @@ func (s *Service) Start(hostname, originFallback string) (*startResponse, error)
 		return nil, fmt.Errorf("device.Service.Start: secret: %w", err)
 	}
 	hostname = cleanHostname(hostname)
-	if err := s.repo.Create(uuid.New().String(), apikey.HashKey(code), apikey.HashKey(secret), hostname, codeTTL); err != nil {
+	if err := s.repo.Create(uuid.New().String(), apikey.HashKey(code), apikey.HashKey(secret), hostname, addr, codeTTL); err != nil {
 		return nil, fmt.Errorf("device.Service.Start: %w", err)
 	}
 	base := s.appBaseURL
@@ -195,12 +198,12 @@ func (s *Service) decide(userID, userCode, status string) (*decideResponse, erro
 	return nil, ErrCodeInvalid
 }
 
-// Poll is the waiting CLI's call: both halves of the handshake in, a session
-// out. PUBLIC — the code+secret pair IS the credential.
+// Poll is the waiting CLI's call: both halves of the handshake in, a token that
+// adds one device out. PUBLIC — the code+secret pair IS the credential.
 //
 // Returns ErrPending (202) while nobody has decided yet; the claim itself is a
 // single-use atomic flip, so two concurrent polls can never both walk away
-// with a session.
+// with a token.
 func (s *Service) Poll(userCode, deviceSecret string) (*user.Session, error) {
 	userCode = normalizeCode(userCode)
 	deviceSecret = strings.TrimSpace(deviceSecret)
@@ -238,7 +241,7 @@ func (s *Service) Poll(userCode, deviceSecret string) (*user.Session, error) {
 	}
 	if !claimed {
 		// Lost the race with a twin poll, or the TTL passed between the read
-		// and the UPDATE. Either way this caller gets no session.
+		// and the UPDATE. Either way this caller gets no token.
 		if fresh, ferr := s.repo.GetByHashes(codeHash, secretHash); ferr == nil && fresh.Status == "claimed" {
 			return nil, ErrCodeClaimed
 		}
@@ -247,7 +250,7 @@ func (s *Service) Poll(userCode, deviceSecret string) (*user.Session, error) {
 	if userID == "" {
 		return nil, ErrNoSession
 	}
-	sess, err := s.sessions.SessionForUserID(userID)
+	sess, err := s.sessions.AddDeviceSession(userID)
 	if err != nil {
 		// The code is spent either way — it must not be retryable after a
 		// successful claim. Surface an internal error, not a pending.
@@ -257,18 +260,19 @@ func (s *Service) Poll(userCode, deviceSecret string) (*user.Session, error) {
 }
 
 // Info is the browser's pre-approval display lookup: what machine is asking,
-// and how long is left. The caller is the signed-in account on the approval
+// how long is left, and whether it asks from another network than addr, the
+// caller's address. The caller is the signed-in account on the approval
 // page, and each call is a try on its count of wrong codes, as on approve.
-func (s *Service) Info(userID, userCode string) (*infoResponse, error) {
+func (s *Service) Info(userID, userCode, addr string) (*infoResponse, error) {
 	if !s.wrongCodes.Take(userID) {
 		return nil, ErrTooManyCodes
 	}
-	resp, err := s.info(userCode)
+	resp, err := s.info(userCode, addr)
 	s.keepWrongCode(userID, err)
 	return resp, err
 }
 
-func (s *Service) info(userCode string) (*infoResponse, error) {
+func (s *Service) info(userCode, addr string) (*infoResponse, error) {
 	userCode = normalizeCode(userCode)
 	if userCode == "" {
 		return nil, ErrEmptyCode
@@ -286,7 +290,20 @@ func (s *Service) info(userCode string) (*infoResponse, error) {
 	return &infoResponse{
 		Hostname:  dc.Hostname,
 		ExpiresAt: dc.ExpiresAt.UTC().Format(time.RFC3339),
+		Elsewhere: elsewhere(dc.StartedFrom, addr),
 	}, nil
+}
+
+// elsewhere reports whether a sign in started from one address was started on
+// another network than addr is on. Two local addresses are one network: a
+// server at home sees each computer there by an address of its own.
+func elsewhere(startedFrom, addr string) bool {
+	return startedFrom != "" && startedFrom != addr && !(local(startedFrom) && local(addr))
+}
+
+func local(addr string) bool {
+	a, err := netip.ParseAddr(addr)
+	return err == nil && (a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast())
 }
 
 // expired is the Go-side mirror of the SQL TTL check. The UPDATEs re-check it

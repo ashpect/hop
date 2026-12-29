@@ -23,8 +23,8 @@ import (
 
 // The session side is driven through the REAL user.UserService over an
 // in-memory repo (embed the interface, override only what the path touches). That is
-// deliberate — it is what proves a device login ends in the SAME session token
-// POST /login hands out, rather than a look-alike minted here.
+// deliberate — it is what proves a device login ends in a token that only adds
+// a device, and never in the session token POST /login hands out.
 
 const testJWTSecret = "test-jwt-secret"
 
@@ -43,7 +43,7 @@ func newFakeDeviceRepo() *fakeDeviceRepo {
 	return &fakeDeviceRepo{rows: map[string]*repository.DeviceCode{}}
 }
 
-func (f *fakeDeviceRepo) Create(id, userCodeHash, deviceSecretHash, hostname string, ttl time.Duration) error {
+func (f *fakeDeviceRepo) Create(id, userCodeHash, deviceSecretHash, hostname, startedFrom string, ttl time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rows[userCodeHash] = &repository.DeviceCode{
@@ -52,6 +52,7 @@ func (f *fakeDeviceRepo) Create(id, userCodeHash, deviceSecretHash, hostname str
 		DeviceSecretHash: deviceSecretHash,
 		Status:           "pending",
 		Hostname:         hostname,
+		StartedFrom:      startedFrom,
 		CreatedAt:        time.Now().UTC(),
 		ExpiresAt:        time.Now().UTC().Add(ttl),
 	}
@@ -226,8 +227,8 @@ func (h *harness) poll(t *testing.T, code, secret string) (int, map[string]any) 
 		map[string]string{"user_code": code, "device_secret": secret}, nil)
 }
 
-// assertSession checks the /login response shape and that the token it carries
-// really opens a session for the approving user.
+// assertSession checks the /login response shape, and that the token it carries
+// adds a device for the approving user and is no web session.
 func assertSession(t *testing.T, body map[string]any, wantUsername string) {
 	t.Helper()
 	for _, k := range []string{"id", "username", "name", "email", "token"} {
@@ -239,11 +240,14 @@ func assertSession(t *testing.T, body map[string]any, wantUsername string) {
 		t.Errorf("username: got %v want %q", body["username"], wantUsername)
 	}
 	token, _ := body["token"].(string)
-	id, err := auth.ParseToken(token, testJWTSecret)
-	if err != nil {
-		t.Fatalf("the device-flow token must be a usable session token: %v", err)
+	if id, err := auth.ParseToken(token, testJWTSecret); err == nil {
+		t.Fatalf("the device-flow token opens a web session: %+v", id)
 	}
-	if id.Username != wantUsername || id.UserID != body["id"] {
+	id, err := auth.ParseAddDeviceToken(token, testJWTSecret)
+	if err != nil {
+		t.Fatalf("the device-flow token must add a device: %v", err)
+	}
+	if id.Username != wantUsername || id.UserID != body["id"] || id.AddToken == "" {
 		t.Errorf("token identity %+v does not match body %v", id, body)
 	}
 }
@@ -312,8 +316,8 @@ func TestDeviceFlowHappyPath(t *testing.T) {
 	}
 }
 
-// Approve gives a web session at the poll, so a device's credential cannot: a
-// program that holds one would make itself a session. It may still deny.
+// Approve adds a device at the poll, so a device's credential cannot: a program
+// that holds one would add another. It may still deny.
 func TestADeviceCredentialDoesNotApprove(t *testing.T) {
 	h := newHarness(t)
 	device := &auth.Identity{UserID: "u-1", Username: "dana", DeviceID: "d-1"}
@@ -636,7 +640,7 @@ func TestWrongCodesAtOnceStillStopAtTen(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			switch _, err := h.handler.service.Info(sam.UserID, fmt.Sprintf("HOP-ZZ%04d", i)); {
+			switch _, err := h.handler.service.Info(sam.UserID, fmt.Sprintf("HOP-ZZ%04d", i), ""); {
 			case errors.Is(err, ErrCodeInvalid):
 				unknown.Add(1)
 			case errors.Is(err, ErrTooManyCodes):
@@ -662,5 +666,27 @@ func TestALongHostnameIsCutAtACharacter(t *testing.T) {
 	if status != http.StatusOK || !utf8.ValidString(got) || utf8.RuneCountInString(got) != maxHostname || !strings.HasSuffix(got, "é") {
 		t.Fatalf("hostname of %d characters: %d, stored %q (%d characters, valid UTF-8: %v)",
 			utf8.RuneCountInString(long), status, got, utf8.RuneCountInString(got), utf8.ValidString(got))
+	}
+}
+
+// Two computers at home reach a server at home from addresses of their own, and
+// are on one network. A row from before the address was kept says nothing.
+func TestElsewhereIsAnotherNetwork(t *testing.T) {
+	for _, c := range []struct {
+		startedFrom, addr string
+		want              bool
+	}{
+		{"203.0.113.7", "198.51.100.4", true},
+		{"203.0.113.7", "192.168.1.5", true},
+		{"192.168.1.5", "203.0.113.7", true},
+		{"203.0.113.7", "203.0.113.7", false},
+		{"192.168.1.5", "192.168.1.7", false},
+		{"127.0.0.1", "192.168.1.7", false},
+		{"fe80::1%en0", "192.168.1.7", false},
+		{"", "203.0.113.7", false},
+	} {
+		if got := elsewhere(c.startedFrom, c.addr); got != c.want {
+			t.Errorf("started from %q, looked at from %q: %v, want %v", c.startedFrom, c.addr, got, c.want)
+		}
 	}
 }

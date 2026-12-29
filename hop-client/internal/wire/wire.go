@@ -65,7 +65,8 @@ type Agent struct {
 	State string `json:"state"` // connected | not connected
 }
 
-// RegisterDeviceRequest is POST /api/v1/devices, made with a web session.
+// RegisterDeviceRequest is POST /api/v1/devices, made with a web session or
+// the token of an approved device sign in, which adds one device.
 // DeviceID names a device of the caller to sign in again: it gets a new
 // credential and is answered as it is. Any other id adds a new device.
 type RegisterDeviceRequest struct {

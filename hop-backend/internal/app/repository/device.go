@@ -21,6 +21,7 @@ type DeviceCode struct {
 	Status           string // pending | approved | denied | claimed | expired
 	UserID           *string
 	Hostname         string
+	StartedFrom      string // auth.ClientAddr of the start; "" before the column was there
 	CreatedAt        time.Time
 	ExpiresAt        time.Time
 	ApprovedAt       *time.Time
@@ -34,7 +35,7 @@ type DeviceCode struct {
 type DeviceCodeRepository interface {
 	// Create inserts a pending row with a SQL-computed expiry (NOW()+ttl),
 	// keeping the time invariant (never a Go-side timestamp vs NOW()).
-	Create(id, userCodeHash, deviceSecretHash, hostname string, ttl time.Duration) error
+	Create(id, userCodeHash, deviceSecretHash, hostname, startedFrom string, ttl time.Duration) error
 	// GetByUserCodeHash returns a row by the human code's hash, or ErrNotFound.
 	// Used by the browser-side routes, which see the code but never the secret.
 	GetByUserCodeHash(userCodeHash string) (*DeviceCode, error)
@@ -48,7 +49,7 @@ type DeviceCodeRepository interface {
 	Decide(userCodeHash, userID, status string) (ok bool, err error)
 	// Claim atomically flips an approved, unexpired row to claimed and returns
 	// the bound user. Single-use: exactly one of two racing polls sees
-	// claimed=true, so exactly one session is ever minted per code.
+	// claimed=true, so exactly one token is ever minted per code.
 	Claim(userCodeHash, deviceSecretHash string) (userID string, claimed bool, err error)
 }
 
@@ -60,12 +61,12 @@ func NewDeviceCodeRepository(database *db.DB) DeviceCodeRepository {
 	return &deviceCodeRepository{conn: database.Conn()}
 }
 
-func (r *deviceCodeRepository) Create(id, userCodeHash, deviceSecretHash, hostname string, ttl time.Duration) error {
+func (r *deviceCodeRepository) Create(id, userCodeHash, deviceSecretHash, hostname, startedFrom string, ttl time.Duration) error {
 	_, err := r.conn.ExecContext(
 		context.Background(),
-		`INSERT INTO device_codes (id, user_code_hash, device_secret_hash, hostname, expires_at)
-		 VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND));`,
-		id, userCodeHash, deviceSecretHash, hostname, int(ttl.Seconds()),
+		`INSERT INTO device_codes (id, user_code_hash, device_secret_hash, hostname, started_from, expires_at)
+		 VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND));`,
+		id, userCodeHash, deviceSecretHash, hostname, startedFrom, int(ttl.Seconds()),
 	)
 	return err
 }
@@ -81,7 +82,7 @@ func (r *deviceCodeRepository) GetByHashes(userCodeHash, deviceSecretHash string
 func (r *deviceCodeRepository) scanOne(where string, args ...any) (*DeviceCode, error) {
 	row := r.conn.QueryRowContext(
 		context.Background(),
-		`SELECT id, user_code_hash, device_secret_hash, status, user_id, hostname,
+		`SELECT id, user_code_hash, device_secret_hash, status, user_id, hostname, started_from,
 		        created_at, expires_at, approved_at
 		 FROM device_codes `+where+`;`,
 		args...,
@@ -90,7 +91,7 @@ func (r *deviceCodeRepository) scanOne(where string, args ...any) (*DeviceCode, 
 	var userID, approvedAt sql.NullString
 	var createdAt, expiresAt string
 	if err := row.Scan(&d.ID, &d.UserCodeHash, &d.DeviceSecretHash, &d.Status, &userID,
-		&d.Hostname, &createdAt, &expiresAt, &approvedAt); err != nil {
+		&d.Hostname, &d.StartedFrom, &createdAt, &expiresAt, &approvedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -131,7 +132,7 @@ func (r *deviceCodeRepository) Decide(userCodeHash, userID, status string) (bool
 }
 
 func (r *deviceCodeRepository) Claim(userCodeHash, deviceSecretHash string) (string, bool, error) {
-	// Read the bound owner first (the session must be minted for them), but the
+	// Read the bound owner first (the token must be minted for them), but the
 	// authoritative single-use guard is the conditional UPDATE below.
 	var userID sql.NullString
 	err := r.conn.QueryRowContext(
