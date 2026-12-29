@@ -4,7 +4,7 @@ Guidance for Claude Code when working in this repository.
 
 ## Read this first
 
-The product is "Version 1". The design of record is in `design/`: seven notes, and the design reference of the app:
+The product is "Version 1". The design of record is in `design/`: eight notes, and the design reference of the app:
 
 - `00-overview.md`: the product in four lines, the scope, and the numbered decisions 1 to 41. Start here.
 - `01-policy-addition.md`: how an owner creates a rule: the conversation, the checks, the card, how rules are stored.
@@ -13,6 +13,7 @@ The product is "Version 1". The design of record is in `design/`: seven notes, a
 - `04-grants.md`: how a request is decided, how a grant is made, and what each side sees.
 - `05-onboarding.md`: how a person sets hop up: devices, the first run, connecting an agent and a person, leaving.
 - `06-flow-diagram.md`: the four parts, the request flow and the connection flow as drawings.
+- `07-segregation.md`: the client as a daemon with a wrapper (hop CLI, hop Mac), what the website does and what stays on the device, and other people's clients. A draft of 2026-12-29 that Ashish has not answered yet; what was built from it is in `proposed-note-edits.md`, SG1 to SG8.
 - `hop-design.md`: the design reference for the owner's app: principles, words, tokens, components, every room.
 
 Where these notes disagree with the code or with any other doc, the notes win. Ashish edits them himself, so re-read a note before changing it. Do not edit `00-overview.md` without asking first, and show the exact lines before and after for any change to a note. A change a build needs goes into `design/proposed-note-edits.md` for him to answer, not into the note.
@@ -38,10 +39,10 @@ Every access check and decision is the server's. The client checks a run against
 |---|---|
 | `hop-backend/` | The server, Go: accounts, Google sign in, connections, devices, resources, requests, grants, rules and the rule conversation, the agents' drafts of custom resources, the free-text screen, `/mcp`, OAuth. Go commands for it run from here |
 | `hop-mac/` | The Mac app, `Hop.app`: a small Swift shell (the window, the menu bar item) with the client and the app's pages inside it. It starts `hop app` and shows its door. `build.sh` makes `build/Hop.app` and `build/Hop.dmg`. `hop-mac/README.md` |
-| `hop-client/` | The client, Go with the standard library only: one binary, `hop` (`hop app` inside the Mac app; `hop init`, `hop run`, `hop open` in a terminal; `hop mcp`, which Claude Code starts to set up custom resources, and `hop check-call`, the hook of a custom run), the box, the Claude Code connector, the local door that serves the app |
+| `hop-client/` | The client, Go with the standard library only: one binary, `hop`, for macOS and Linux (the daemon: `hop run`, and `hop app` inside the Mac app; hop CLI: `hop init`, `hop service`, `hop open`, and `hop status`, `connect`, `disconnect`, `link`, `unlink` and `signout`, which ask the hop run through its local door; `hop mcp`, which Claude Code starts to set up custom resources, and `hop check-call`, the hook of a custom run), the box, the Claude Code connector, the local door that serves the app |
 | `hop-frontend/` | The app: React, Vite, TypeScript. Through the client's door, on its own with a sign in, or with the sample world (`VITE_FIXTURES=1`) |
 | `e2e/` | The end to end run: a Go module, standard library only. A real server, real clients, every example of `04-grants.md` |
-| `design/` | What hop should be: the notes `00` to `06`, `hop-design.md`, `proposed-note-edits.md` (what the build assumed, and proposed line changes, for Ashish to answer), and `app-canvas/`, the screens of the app as designed. The app is built to them |
+| `design/` | What hop should be: the notes `00` to `07`, `hop-design.md`, `proposed-note-edits.md` (what the build assumed, and proposed line changes, for Ashish to answer), and `app-canvas/`, the screens of the app as designed. The app is built to them |
 | `docs/` | How it works today: `internals.md` (the fit between the parts: data, shapes, sentences), `contract.md` (every HTTP endpoint, with curl), `db.md` (the schema), `client.md` (the client, its files, the box, the connector, the door), `startup.md` (settings, running it all on one Mac, every test), `selfhost.md` (`deploy/dev`) |
 | `docs/research/` | Papers read for hop, and experiments. Background only |
 | `deploy/dev/` | Hop on your own Wi-Fi, to try it: `up.sh` starts the server, which serves the app, and MySQL in Docker, on plain http; `down.sh` stops it. `docs/selfhost.md` |
@@ -82,6 +83,7 @@ mysql -uroot -e "DROP DATABASE IF EXISTS hop_test; CREATE DATABASE hop_test"
 (cd hop-backend && export GOFLAGS=-mod=readonly TEST_DSN='root@tcp(127.0.0.1:3306)/hop_test?parseTime=false&time_zone=%27%2B00%3A00%27' &&
   go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./internal/app/repository -count=1)
 (cd hop-client && export GOFLAGS=-mod=readonly && go build ./... && go vet ./... && gofmt -l . && go test ./... -count=1 && go test -race ./... -count=1)
+docker run --rm --user 1000:1000 -e HOME=/tmp/home -e GOCACHE=/tmp/gocache -e GOFLAGS=-mod=readonly -v "$PWD/hop-client":/src:ro -w /src golang:1.25 go test ./... -count=1     # the client on Linux, as CI runs it
 (cd hop-frontend && npm run build && npx vitest run && npm run lint)
 hop-mac/build.sh --no-dmg && build/Hop.app/Contents/MacOS/Hop --check hop-mac/check-child.sh
 (cd e2e && E2E=1 go test -count=1 -v -timeout 40m .)     # about 7 minutes, ports 3951 to 3957

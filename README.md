@@ -17,7 +17,7 @@ For anyone who wants to use hop. Hop is one Mac app: it holds the client and the
 
 | What | Why |
 |---|---|
-| A Mac, macOS 14 or newer | On another computer you can still use the website to allow, deny and write rules, and to connect an agent that only asks (step 4) |
+| A Mac, macOS 14 or newer | On another computer you can still use the website to allow, deny and write rules, and to connect an agent that only asks (step 4). On Linux, hop is a command with no app ("In a terminal, without the app", below) |
 | [Claude Code](https://claude.com/claude-code), signed in | It sends your requests, and answers the ask and write requests of other people. Without it you can still share files to read |
 
 ### 1. Install the app
@@ -97,18 +97,51 @@ To remove hop from this Mac: on this device's page in Devices, disconnect Claude
 
 ### In a terminal, without the app
 
-The same client runs from a terminal, with the app's screens in your browser. Use one or the other: they share this Mac's sign in, and only one runs at a time. You build it from this repo, with Go 1.25 or newer and Node 22.12 or newer (with [Homebrew](https://brew.sh): `brew install go node`).
+The client is also a command, `hop`, with no app around it. On a Mac it shares this Mac's sign in with the app, and only one of the two runs at a time. On a Linux computer, such as a server, it is how hop runs: you answer requests on the website.
+
+**On Linux,** one line installs it into `~/.local/bin`. It is in the releases newer than 1.0.381; before that, build it as below.
+
+```bash
+curl -fsSL https://github.com/ashpect/hop/releases/latest/download/install-cli.sh | sh
+```
+
+Then:
+
+```bash
+hop init                  # asks for the server and your hop folder, then prints an address: open it in any browser and approve
+hop service install       # hop now runs in the background, and starts with the computer
+hop status                # what runs here, and what waits on you
+```
+
+| Command | What it does |
+|---|---|
+| `hop init` | Signs this device in and sets it up |
+| `hop run` | Runs hop in this terminal, until Ctrl-C |
+| `hop service install`, `hop service remove` | Keeps `hop run` going in the background, or stops that |
+| `hop status` | What runs here, and what waits on you |
+| `hop connect`, `hop disconnect` | Claude Code on this device: it can send your requests through hop |
+| `hop link <folder>`, `hop unlink <folder>` | Shares a folder from where it is, with read and ask |
+| `hop signout` | Signs this device out. Your hop folder stays as it is |
+
+A Linux device shares files to read today. Ask, write and custom actions do not run there yet: hop wraps them in macOS's sandbox, and has none for Linux so far.
+
+**From this repo,** on a Mac or on Linux, with Go 1.25 or newer (with [Homebrew](https://brew.sh): `brew install go`):
 
 ```bash
 git clone https://github.com/ashpect/hop.git
 cd hop
 (cd hop-client && GOFLAGS=-mod=readonly go build -o ../build/hop ./cmd/hop)
-(cd hop-frontend && npm ci && npm run build) && rm -rf build/app && cp -R hop-frontend/dist build/app
 build/hop init --server https://hop.ashpect.me
 build/hop run
 ```
 
-`hop init` opens a page in your browser: sign in, and click "Approve this device". Leave `hop run` open, and run `build/hop open` in a second terminal to open the app. `docs/client.md` has every command.
+`hop init` opens a page in your browser: sign in, and click "Approve this device". On a Mac, to have the app's screens in your browser too, build them with Node 22.12 or newer (`brew install node`), then leave `hop run` open and run `build/hop open` in a second terminal:
+
+```bash
+(cd hop-frontend && npm ci && npm run build) && rm -rf build/app && cp -R hop-frontend/dist build/app
+```
+
+`docs/client.md` has every command.
 
 ## The parts
 
@@ -116,7 +149,7 @@ build/hop run
 |---|---|
 | `hop-backend/` | The server, Go. Every decision is made here. Agents of other people reach it over MCP (`/mcp`) |
 | `hop-mac/` | The Mac app, Hop.app: a small native shell with the client and the app inside it |
-| `hop-client/` | The client, one Go binary named `hop`, for each of your devices. It registers your hop folder, runs requests, and serves the app |
+| `hop-client/` | The client, one Go binary named `hop`, for each of your devices, on macOS and Linux. `hop run` registers your hop folder, runs requests, and serves the app; the other commands set it up from a terminal |
 | `hop-frontend/` | The app, React. Home, Resources, People, Rules, Activity, Devices |
 | `e2e/` | The end to end run of all three |
 

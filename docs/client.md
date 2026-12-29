@@ -2,13 +2,15 @@
 
 Hop's own client for a device: one Go binary, `hop`, in `hop-client/`, with the Go standard library only. It replaces the old Python daemon (`hop-daemon/`, removed). The design is `03-client-execution.md` and `05-onboarding.md`; the exact wire is `docs/internals.md`, part 4.
 
+The one binary is two things (`design/07-segregation.md`). **The daemon** is `hop run`, and `hop app` inside Hop.app: it does all the work below. **hop CLI** is the other commands: they set the daemon up and look at it, through its local API, as the app's pages do. It runs on macOS and on Linux (below, "Linux").
+
 What it does, in one line each:
 
 - It signs the owner in on this device and keeps the device's credential.
 - It registers each item at the top of the hop folder as a resource with read, ask and write, every action on.
 - It registers each linked folder too: a folder that stays where it is on this Mac, with read and ask and no write (below, "Linked folders, and copying a folder in").
 - It runs the requests the server hands it, after checking each one itself.
-- It runs ask and write in a fresh box with Claude Code, wrapped in macOS's sandbox.
+- It runs ask and write in a fresh box with Claude Code, wrapped in macOS's sandbox. Off a Mac there is no sandbox yet, and it runs neither (below, "Linux").
 - It lets Claude Code on this Mac set up a custom resource (`hop mcp`, started by Claude Code as `hop-device`): it checks the draft, tries each action with every call stopped, keeps it, and sends a copy for the owner to approve anywhere. Once approved it registers it, and runs each request as one call of one tool, let through by its own check (`hop check-call`).
 - It serves the app on `127.0.0.1` and passes the app's calls on to the server as the owner: the local door.
 - It moves the device to another server when the owner asks in the app: Change server.
@@ -23,8 +25,13 @@ Call the binary by its path. On a Mac that still has the old daemon installed, `
 
 | Command | What it does |
 |---|---|
-| `hop init --server <url> [--name <name>] [--no-browser] [--use-folder]` | Signs this device in and sets it up (below). `--server` is required, `http` or `https`, with no name and password in it. `--name` defaults to the Mac's computer name, at most 60 characters. `--no-browser` prints the sign in address and does not open it |
-| `hop run [--door 127.0.0.1:<port>] [--app <folder>] [--no-browser]` | Registers the hop folder, runs requests, serves the app. Runs until Ctrl-C. `--no-browser` opens nothing on this Mac: Change server's sign in page is then only linked in the app, and "Add resource" cannot open the hop folder |
+| `hop init [--server <url>] [--name <name>] [--no-browser] [--use-folder]` | Signs this device in and sets it up (below). `--server` is `http` or `https`, with no name and password in it. At a terminal, `hop init` asks for the server and the hop folder it was not given; a script must give `--server`. `--name` defaults to the computer's name, at most 60 characters. `--no-browser` prints the sign in address and does not open it |
+| `hop run [--door 127.0.0.1:<port>] [--app <folder>] [--no-browser]` | The daemon. Registers the hop folder, runs requests, serves the app. Runs until Ctrl-C, or until `hop signout`. `--no-browser` opens nothing on this Mac: Change server's sign in page is then only linked in the app, and "Add resource" cannot open the hop folder |
+| `hop service install` or `remove` | Keeps `hop run` going in the background: it starts with the computer and starts again when it fails (below, "`hop service`") |
+| `hop status` | What runs here: the server, the account, the device, the hop folder, the linked folders, Claude Code, and how many things wait on the owner |
+| `hop connect` or `disconnect` | Connect and Disconnect of Claude Code on this device, as the app's button does them (below, "Connect and Disconnect") |
+| `hop link <folder>` or `unlink <folder>` | Links a folder where it is, with read and ask, or ends the link (below, "Linked folders, and copying a folder in") |
+| `hop signout` | Signs this device out, as Sign out in the Hop app does. `hop run` then ends |
 | `hop open [--door 127.0.0.1:<port>]` | Opens the app through the running `hop run`, in the browser |
 | `hop app [--door 127.0.0.1:<port>] [--app <folder>] [--no-browser]` | The client inside Hop.app: the door from the start, the sign in through the door, then the same work as `hop run`. Events on standard output; it ends when its standard input ends (below). `--no-browser` opens nothing on this Mac, as with `hop run`: the sign in page of step 1 in the browser is then only linked in the app. Hop.app never passes it; the end to end run does |
 | `hop mcp` | The MCP server Claude Code starts for this Mac, as `hop-device`: it sets up custom resources (below). JSON-RPC on standard input and output; it ends when standard input ends, or on SIGTERM or SIGINT. Not for a person to run |
@@ -32,6 +39,37 @@ Call the binary by its path. On a Mac that still has the old daemon installed, `
 | `hop help` | The commands |
 
 Every command takes `--home` (`HOP_CLIENT_HOME`) and `--folder` (`HOP_FOLDER`). The other settings are in `docs/startup.md`, "The client's settings". Before `hop init`, `hop run` says `This device is not set up yet. Run hop init first.`
+
+`hop run` ends with status 0 when it was stopped, when `hop signout` signed it out, and when it says that this device is not set up or was removed: there is nothing to try again until `hop init`. Any other end is 1. A service starts it again only after a 1.
+
+### hop CLI: the commands that ask the hop run
+
+`hop status`, `connect`, `disconnect`, `link`, `unlink` and `signout` do nothing by themselves. Each calls the local API of the `hop run` of this client home (below, "The local door") and prints its answer; a refusal is the door's own sentence. They take `--door` as `hop open` does: a `hop run` started with another door (`HOP_DOOR_ADDR`, which `hop service install` keeps) is found only with the same setting.
+
+- They find the door by `door-secret`, and get the door's key from `/open?k=<secret>&as=json`. So only this account can use them, and each command uses up one secret.
+- With no `hop run`: `hop is not running here. Start it with hop run, or keep it running with hop service install.` and `Where the Hop app runs hop, do this in the app.` The door of `hop app` keeps no `door-secret`, so these commands do not reach the hop inside Hop.app. `hop status` first says `This device is hop@maya-macbook on <server>.`
+- `hop status` prints `hop is running.` and a line each for Server, Account, Device, Hop folder, each Linked folder, Claude Code (`connected`, `not connected` or `not found on this device`) and Waiting (`nothing`, or `2 on you. Answer on the website, <server>`).
+- `hop link <folder>`: `<name> is linked, where it is. Your connections can request to read it or ask about it, and nothing is given until you allow it.` `hop unlink <folder>`: `<name> is not linked any more. The folder itself is as it was.`, or `That folder is not linked.`
+- `hop connect`: `Claude Code is connected to hop. Start a new session in it to use hop.` `hop disconnect`: `Claude Code is disconnected from hop.`
+- `hop signout`: `Signed out on this device, and hop run has ended. Nothing in your hop folder was touched. Sign in again with hop init.` The next `hop init` with the same account gets the same device back.
+- Off a Mac the CLI prints "this computer" where a sentence of the door says "this Mac". The door's own answers and the log are not changed.
+
+### `hop service`
+
+`hop service install` writes a service of this account that runs `hop run --no-browser`, and starts it. It needs `hop init` first.
+
+| | macOS | Linux |
+|---|---|---|
+| The file | `~/Library/LaunchAgents/me.ashpect.hop.run.plist` | `~/.config/systemd/user/hop.service` (under `XDG_CONFIG_HOME` when set) |
+| Started with | `launchctl bootstrap gui/<uid>` | `systemctl --user enable` and `restart` |
+| Starts | when the owner logs in | with the computer, once the account lingers: `hop service install` asks `loginctl enable-linger` for it, and where that needs an admin it says `It stops when you log out, until you run this once: sudo loginctl enable-linger <user>` |
+| The log | `<client home>/run.log` | `journalctl --user -u hop` |
+
+- The file is 0600 and holds the path of this `hop`, the `PATH` of the shell that installed it (so Claude Code is found), `HOP_CLIENT_HOME`, and `HOP_DOOR_ADDR`, `HOP_CLAUDE_BIN`, `HOP_CLAUDE_MODEL` and `HOP_SANDBOX` when they were set. Never a key or a token.
+- It starts `hop run` again 10 seconds after a failure, and not after an end with status 0.
+- On a Mac that has the Hop app it refuses: `The Hop app is on this Mac (<path>) and starts hop itself. Open it, and switch on "Open Hop when you log in" in its Settings.`
+- Where the account has no systemd, nothing is left behind and it says to start hop yourself: `hop run`.
+- `hop service remove` stops it and deletes the file. The device stays signed in.
 
 ### `hop init`
 
@@ -42,7 +80,7 @@ An address that is plain `http` and not on this Mac or a home network (`localhos
 1. It starts the device sign in at the server (`POST /api/v1/device/start`).
 2. It prints `To sign in, open <address>` and `and approve the code HOP-XXXXXX.`, and opens the address (unless `--no-browser`). The address is the app's page `/device?code=HOP-XXXXXX`. The owner signs in there, if needed, and clicks Approve. Nothing is typed: the code is in the address.
 3. It polls (`POST /api/v1/device/poll`) until the owner approves. Denied: `The sign in was denied in the browser.` Too late: `The code has expired. Run hop init again.`
-4. It adds the device (`POST /api/v1/devices`) and keeps its credential.
+4. It adds the device (`POST /api/v1/devices`) and keeps its credential. An account that was signed in on this client home before, such as after `hop signout`, sends the device id it kept and gets that device back. While a hop runs with this client home, `hop init` signs nothing in, since that would end the running hop's credential: `hop is running here, signed in. Stop it first: hop signout, or Ctrl-C where hop run runs, or quit the Hop app. Then run hop init again.`
 5. It makes the hop folder and prints `This device is hop@maya-macbook. Put a file or a folder in <hop folder> to share it: your connections can request it, and nothing is given until you allow it.`
 
 A device's identifier is `hop@<username>-<device name>`, fixed when it joins. A second device of the same name gets a number: `hop@maya-macbook-2`. Rename in the app changes the shown name only.
@@ -57,12 +95,12 @@ In the client's home (`HOP_CLIENT_HOME`, default `~/.hop-client`), made with mod
 | `door-secret` | The secret `hop open` puts in the address. A new one after each use. Removed when `hop run` ends |
 | `lock` | Held (an `flock`) by `hop run` and `hop app` while they run: one hop at a time with this home. Never removed |
 | `agents.json` | `{"claude-code": {"key_id": "...", "name": "hop", "device_name": "hop-device", "device_exe": "...", "device_home": "...", "device_folder": "...", "device_env": "..."}}`: the id of the API key made when Claude Code was connected, the name of the entry Connect added to Claude Code, and the `hop-device` entry it added with the hop binary, client home, hop folder and other settings it runs with (below; `device_env` is left out when there are none). Missing before the first Connect, `{}` after Disconnect. An entry that could not be removed keeps its name here |
-| `items/<device_id>.json` | What each item of the hop folder is known by, so a renamed one stays the same resource: `[{"key", "name", "ino", "born"}]`, the last two being the file's number on the disk and the moment it was made. Broken, hop sends nothing until it is put right or deleted. Deleted, each item is known by its name again, so a renamed one is a new resource, and a new file under its old name gets the old one's switches and grants: do not delete it |
+| `items/<device_id>.json` | What each item of the hop folder is known by, so a renamed one stays the same resource: `[{"key", "name", "ino", "born"}]`, the last two being the file's number on the disk and the moment it was made (on Linux read with `statx`; 0 on a disk that does not keep it, and the item is then known by its name only). Broken, hop sends nothing until it is put right or deleted. Deleted, each item is known by its name again, so a renamed one is a new resource, and a new file under its old name gets the old one's switches and grants: do not delete it |
 | `custom/<device_id>.json` | The custom resources of this device, the store: for each, its key `.custom-<12 hex>`, its name, its live definition and a draft that waits for the owner (below). Also the newest 5 drafts the owner denied. The folder is 0700. The device id is `config.json`'s, so another account, a removed device signed in again, or Change server starts a new, empty store; the old file stays, and an account that gets its device back has its store again |
 | `custom/<device_id>.side.json` | What the store must not lose: the salt of the marks the server is told (below), and for each proposal of a connector the claude.ai account Claude Code was signed in to when it was tried. In a file of its own, because a `hop mcp` from before an update, still running in an open Claude Code session, writes the store without the keys it does not know. Not there while there is nothing to keep; one that cannot be read counts as a store that cannot be read |
 | `custom/<device_id>.lock` | The lock of both (an `flock`), taken only around a read, change and write |
 
-The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` unless `--folder` or `HOP_FOLDER` says otherwise at `hop init`, which makes it and keeps its place, so `hop run` needs no `--folder`. `hop app` offers `~/Desktop/hop-shared` at step 2 of setting up, or takes another folder the owner picks there (below). Settings in Hop.app moves it: Change, then a folder, then "Move it" (`POST /local/v1/folder/move`, below). While the hop folder is missing (moved, renamed, or on a disk that is not connected), its resources stay on the list as they were at the last look, so every switch and grant stays as it is until the folder is back; linked folders and custom resources go on. A client that started without the folder does not know what was in it and sends no list at all, which leaves everything on the server as it is too. An empty hop folder is different: its resources have left, and go. A file or folder that gets another name in the hop folder stays the same resource, with its switches, grants and rules, also when hop did not run at that moment (`docs/internals.md`, 4.4).
+The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` (off a Mac, on a computer with no Desktop folder: `~/hop-shared`) unless `--folder` or `HOP_FOLDER` says otherwise at `hop init`, which makes it and keeps its place, so `hop run` needs no `--folder`. `hop app` offers `~/Desktop/hop-shared` at step 2 of setting up, or takes another folder the owner picks there (below). Settings in Hop.app moves it: Change, then a folder, then "Move it" (`POST /local/v1/folder/move`, below). While the hop folder is missing (moved, renamed, or on a disk that is not connected), its resources stay on the list as they were at the last look, so every switch and grant stays as it is until the folder is back; linked folders and custom resources go on. A client that started without the folder does not know what was in it and sends no list at all, which leaves everything on the server as it is too. An empty hop folder is different: its resources have left, and go. A file or folder that gets another name in the hop folder stays the same resource, with its switches, grants and rules, also when hop did not run at that moment (`docs/internals.md`, 4.4).
 
 ## What `hop run` does
 
@@ -292,6 +330,8 @@ The working folder is the box. The environment is built from nothing: `HOME`, `U
 
 `HOP_SANDBOX=off` leaves it out. It is a second wall, for the day the CLI's own limits fail. The profile is in `hop-client/internal/agent/claude.go`.
 
+The sandbox is macOS's. Off a Mac hop has none yet, and a run that would be wrapped in it (an ask, a write, a custom action, a draft) is refused before anything starts: `This device runs no ask, write or custom action yet: hop's sandbox is only on a Mac so far. Read works.` With `HOP_SANDBOX=off` the owner takes the run without it.
+
 | A run can | Only |
 |---|---|
 | Read | The box, its temp folder, the system, the CLI's own folder, `~/.claude` (but not `~/.claude/projects` or `~/.claude/history.jsonl`), `~/.claude.json`, the login keychain |
@@ -312,7 +352,7 @@ A run renews Claude Code's sign in when it ran out, every few hours, as Claude C
 | Host | Every call must have `Host: 127.0.0.1:<port>`, or 403 `wrong host`. A name that points at 127.0.0.1 is refused |
 | Origin | A call other than GET and HEAD must have `Origin: http://127.0.0.1:<port>`, or 403 `wrong origin`. A GET or HEAD that names another origin is refused too |
 | The secret | `hop run` writes a random secret to `door-secret`. `hop open` opens `/open?k=<secret>`. A secret works once: the door then writes a new one |
-| The key | `hop run` also makes a random key, held only in memory. `/open` hands it to the app, which keeps it in the page's own storage (`localStorage`, `hop_door`). Every `/api/` and `/local/` call needs it in the header `X-Hop-Door`, or 401 `run hop open to open hop`. It is never a cookie: a browser sends a cookie of 127.0.0.1 to every port of it |
+| The key | `hop run` also makes a random key, held only in memory. `/open` hands it to the app, which keeps it in the page's own storage (`localStorage`, `hop_door`). Asked with `&as=json`, `/open` answers `{"key": "<key>"}` instead of the page: that is how a command of hop CLI gets it. Every `/api/` and `/local/` call needs it in the header `X-Hop-Door`, or 401 `run hop open to open hop`. It is never a cookie: a browser sends a cookie of 127.0.0.1 to every port of it |
 | `/api/v1/*` | Passed on to the server with the same method, path, query and body. The browser's `Authorization`, `Cookie`, `Origin`, `Referer` and `X-Hop-Door` are dropped, and `Authorization: Bearer <device credential>` is added. `/api/v1/client/*` is not passed on (404) |
 | Other paths | The app's files, with no key. A path that is not a file gets the app's page, with `Cache-Control: no-cache`. No app folder: `The app is not installed.` |
 | Framing | Every reply has `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: no-referrer` |
@@ -628,7 +668,7 @@ curl -s -X POST $DOOR/local/v1/welcome/done -H "X-Hop-Door: $KEY" -H "Origin: $D
 
 Each step stays over a quit: `hop app` starts at step 2 again while it has a credential and no folder, and the app at `/welcome` while `welcome` is kept.
 
-Sign out, in the icon's menu or in Settings, only on the door of `hop app` (the door of `hop run` answers 404):
+Sign out, in the icon's menu or in Settings. The door of `hop run` takes it too, from `hop signout`; `hop run` then ends, with status 0, instead of waiting at step 1:
 
 ```bash
 curl -s -X POST $DOOR/local/v1/signout -H "X-Hop-Door: $KEY" -H "Origin: $DOOR"
@@ -671,9 +711,23 @@ Two more warnings are about the entries in Claude Code: `hop could not be taken 
 
 hop app logs `the newest Hop` (`version`) when the version it knows changes.
 
+## Linux
+
+The same `hop`, built for Linux (amd64 and arm64). `install-cli.sh` at the repo's root fetches it from the newest release into `~/.local/bin`; CI builds it and runs the client's tests on Linux on every push. What differs from a Mac:
+
+| | On Linux |
+|---|---|
+| The app | There is no Hop app. `hop init`, `hop run` or `hop service install`, and the commands of hop CLI. The owner answers requests on the website |
+| Ask, write and custom actions | Refused: there is no sandbox yet ("The sandbox", above). Read works. So does Connect, for Claude Code to send the owner's own requests |
+| The hop folder | `~/hop-shared` where there is no `~/Desktop` |
+| A renamed file | The same resource, as on a Mac. The moment a file was made is read with `statx`; a disk that does not keep it gives 0 |
+| Opening a page or a folder | With `xdg-open`, only where there is a desktop (`DISPLAY` or `WAYLAND_DISPLAY`). On a server `hop init` prints the address, to open in a browser anywhere; `hop open` says `this computer has no desktop to open it on` |
+| The device's name | The host name |
+| The door's sentences | They still say "this Mac"; hop CLI prints "this computer" |
+
 ## Its tests
 
-`docs/startup.md`, "Tests". The client's tests use a fake hop server and the fake agent; two of them run the real `/usr/bin/sandbox-exec` with harmless commands. The fake server records `running`, can answer `stop`, `taken` and `now`, and can leave them out as an old server does.
+`docs/startup.md`, "Tests". The client's tests use a fake hop server and the fake agent; two of them run the real `/usr/bin/sandbox-exec` with harmless commands. CI runs them on macOS and on Linux. `TestHopCLI` runs hop CLI's commands against a real `hop run`, to `hop signout` and the next `hop init`; `TestServiceOnLinux`, `TestServiceOnAMac` and `TestServiceRefuses` check the service's file and what it asks the system, with a stand-in for `launchctl` and `systemctl`; `TestAskInit` and `TestOffAMac` the questions of `hop init` and what differs off a Mac. The fake server records `running`, can answer `stop`, `taken` and `now`, and can leave them out as an old server does.
 
 The tests of the stop, the run limit, the hidden version and the cleaner, in `internal/client` and `internal/box`:
 

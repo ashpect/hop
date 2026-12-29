@@ -6,9 +6,13 @@ Hop's own client for a device (`03-client-execution.md`, `docs/internals.md` par
 cd hop-client
 go build -o bin/hop ./cmd/hop
 bin/hop init --server http://127.0.0.1:3931     # sign in in the browser, set this device up, make the hop folder
-bin/hop run                                     # register the hop folder, run requests, serve the app on 127.0.0.1:3941
+bin/hop run                                     # the daemon: register the hop folder, run requests, serve the app on 127.0.0.1:3941
+bin/hop status                                  # hop CLI: ask the hop run what runs here; also connect, link, unlink, signout
 bin/hop open                                    # open the app through the running hop run
+bin/hop service install                         # keep hop run going in the background
 ```
+
+The one binary is the daemon (`hop run`, and `hop app` inside Hop.app) and hop CLI, the commands that set the daemon up through its local API (`design/07-segregation.md`). It builds for macOS and Linux; `install-cli.sh` at the repo's root installs it on Linux from a release. `docs/client.md` has every command, the service, and what differs on Linux.
 
 Call the binary by its full path. The command name `hop` on this Mac's PATH belongs to the old daemon.
 

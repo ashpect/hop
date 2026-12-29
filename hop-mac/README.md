@@ -128,7 +128,7 @@ From any other place it cannot be switched on.
 ## Release
 
 A release is a tag. GitHub builds `Hop.dmg` from the tagged commit (`.github/workflows/release.yml`)
-and attaches it, with `install.sh` as it is in that commit, to a release of that tag. The same `install.sh` is inside the app, for Update Hop. The README's
+and attaches it, with `install.sh` as it is in that commit, to a release of that tag. It also attaches hop for Linux, the command with no app (`hop-linux-amd64`, `hop-linux-arm64`, built by the same job and not signed), and `install-cli.sh`, which fetches it. The same `install.sh` is inside the app, for Update Hop. The README's
 install line and its download link, and the website's front page (`hop-frontend/src/pages/Landing.tsx`), point at the newest release, so a change to either reaches
 people only with a release.
 The tag must be on `main` and must be the version the build gives that commit. The build refuses

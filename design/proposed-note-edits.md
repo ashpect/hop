@@ -93,6 +93,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PIN1, PIN2 | Proposed lines from the integrations build | see each |
 | PCF1, PCF2 | Proposed lines from the custom resource fixes | no |
 | WA1 to WA3 | Proposed lines from the web agents build | see each |
+| SG1 to SG8 | What the segregation build took as the answers of `07-segregation.md`, and what it left | yes, each but SG8 |
 
 ## 1. Assumptions
 
@@ -629,6 +630,49 @@ Line numbers as of 2026-12-27.
 - Proposed: yours. Read as you wrote it, Allow on an ask would cover that one question, and only a rule could let more through. It would hold for files too, and for a write's instruction, which is free text as well.
 - Why: it changes two numbered decisions and what Allow does on every file, so it is not part of this build.
 - Answered on 2026-12-27: keep it as it is, an ask is granted like any other action. His model: "rule can apply to anything (any action, allow or deny etc)", and "rules are like you answering". For version 2, a setting: "asks should be always asked in notifs", and with it whether a rule may answer an ask. Nothing changes in the notes or the code now.
+
+### From the segregation build
+
+The build of 2026-12-29 after `07-segregation.md`: the daemon and hop CLI on Linux, the commands of hop CLI over the local API, and `hop service`. The note is new and not answered yet, so each of its open points the build needed is here with the answer it took. `docs/client.md` has every command and sentence.
+
+**SG1. One binary, on macOS and Linux.** Changes the code.
+- Note: `07-segregation.md`, open points 1 and 2.
+- The build: as proposed. `hop` is one binary. `hop run` is the daemon; `hop status`, `connect`, `disconnect`, `link`, `unlink` and `signout` are hop CLI, and each only calls the local API of the `hop run` that runs. It builds for Linux, amd64 and arm64, and CI runs the client's tests there.
+- Not as the note's table says: hop CLI does not reach the hop inside Hop.app, whose door keeps no secret on disk. On a Mac with the app, the app is the wrapper.
+
+**SG2. Off a Mac nothing runs that needs the sandbox.** Changes the code.
+- Note: `07-segregation.md`, open point 4.
+- The build: as proposed, and wider. Not only an ask and a write of a file: a custom action and a draft are wrapped in the same sandbox, so on Linux they are refused too, with "This device runs no ask, write or custom action yet: hop's sandbox is only on a Mac so far. Read works." With `HOP_SANDBOX=off`, which only the owner sets on the device, they run without it.
+- Why: `03-client-execution.md`, "Boxed": nothing can leak outward. Without the sandbox that does not hold.
+- So today a Linux device serves reads, and its Claude Code can send the owner's own requests. That is all, until open point 3 of the note or a Linux sandbox.
+
+**SG3. The commands of hop CLI.** Changes the code.
+- Note: `07-segregation.md`, open point 7.
+- The build: the names proposed there. `hop init` also asks, at a terminal only, for the server (`https://hop.ashpect.me` offered) and the hop folder it was not given. A script must still give `--server`.
+
+**SG4. `hop service`, and the Hop app.** Changes the code.
+- Note: `07-segregation.md`, open point 8.
+- The build: as proposed. A LaunchAgent on macOS, a systemd user unit on Linux; it starts `hop run` again after a failure. On a Mac that has the Hop app, `hop service install` refuses and names the app's own switch.
+- On Linux a service of an account stops when its last session ends, unless the account lingers. `hop service install` asks for that; where it needs an admin, it prints the one line to run.
+
+**SG5. `hop signout`, and how `hop run` ends.** Changes the code.
+- Note: `07-segregation.md`, "The website and the device": signing a device out is done on the device.
+- The build: the door of `hop run` now takes the sign out that only `hop app` took, and `hop run` then ends. `hop run` ends with status 0 when it was signed out, when the device was removed on the website, and before `hop init`; a service leaves it ended then. Before, the last two ended with 1.
+
+**SG6. `hop init` gives an account its device back.** Changes the code.
+- Note: `05-onboarding.md`, "Leaving"; `proposed-note-edits.md`, the sign out that keeps the device.
+- The build: `hop init` on a client home where the same account was signed in before sends the device it kept, as the Hop app's sign in does. So `hop signout` and `hop init` leave one device, not two. While a hop runs with that client home, `hop init` refuses and says to stop it first: a new sign in would end the credential the running hop holds.
+
+**SG7. The hop folder off a Mac.** Changes the code.
+- Note: `02-resources.md`, open point 9: the hop folder is on the Desktop.
+- The build: on a computer that is not a Mac and has no `~/Desktop`, the hop folder offered is `~/hop-shared`.
+
+**SG8. Not built.**
+- The owner's own agent, called by the daemon (`07-segregation.md`, open point 3). It changes what an ask may do and what a grant on it means, so it waits for your answer.
+- A guide and an example for a standalone client.
+- A sandbox on Linux. hop Linux, the app. A repo of clients.
+- The website's "Add a device" page still offers only the Mac app. The install line for Linux is in the README.
+- The sentences of the door still say "this Mac" on Linux; only hop CLI's own printing says "this computer".
 
 ## 2. Gaps: where the build does less than a note says
 
