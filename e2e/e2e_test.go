@@ -970,7 +970,7 @@ func TestE2E(t *testing.T) {
 		if err := os.WriteFile(beside, []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		second := "project-atlas 2"
+		second := "project-atlas (2)"
 		eventually(t, 30*time.Second, "the second one is there", func() bool { return w.resource("maya", second) != nil })
 		same("project-atlas")
 		if err := os.Remove(beside); err != nil {

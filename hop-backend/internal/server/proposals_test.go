@@ -593,11 +593,11 @@ func TestProposals_TheNoteSaysTheNameItWillGet(t *testing.T) {
 	add := draft("add", ".custom-aaaaaaaaaaaa", "calendar") // the world has a Calendar on the MacBook
 	w.propose(w.home, add)
 	notes := func(id string) any { return w.as("maya").get("/api/v1/proposals/detail?id=" + id).body["notes"] }
-	check(t, "taken on another device", notes(add.ID), []any{"You already have calendar, so this one will be called calendar 2."})
+	check(t, "taken on another device", notes(add.ID), []any{"You already have calendar, so this one will be called calendar (2)."})
 	w.decideProposal(w.as("maya"), add.ID, "approve")
 	check(t, "answered", notes(add.ID), []any{})
 	w.sync(w.home, folder("project-atlas"), []wire.ClientResource{registered(add)})
-	check(t, "the name it got", w.resourceNamed("calendar 2")["name"], "calendar 2")
+	check(t, "the name it got", w.resourceNamed("calendar (2)")["name"], "calendar (2)")
 
 	free := draft("add", ".custom-bbbbbbbbbbbb", "Diary")
 	freeNotes, _ := w.approved(free)
@@ -605,9 +605,9 @@ func TestProposals_TheNoteSaysTheNameItWillGet(t *testing.T) {
 	w.register(registered(free))
 	change := draft("change", free.Key, "Calendar")
 	changeNotes, _ := w.approved(change)
-	check(t, "a change to a taken name", changeNotes.([]any)[1], "It will be called Calendar 3.")
+	check(t, "a change to a taken name", changeNotes.([]any)[1], "It will be called Calendar (3).")
 	w.register(registered(change))
-	check(t, "the name it got", w.resourceNamed("Calendar 3")["name"], "Calendar 3")
+	check(t, "the name it got", w.resourceNamed("Calendar (3)")["name"], "Calendar (3)")
 }
 
 // The owner's picks go with approve: what they cannot be is refused and

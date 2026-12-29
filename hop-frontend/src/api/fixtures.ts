@@ -355,7 +355,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
   const macbook = { id: "dev-macbook", name: "MacBook" };
   /** the server's notes: the name an add gets when its own is taken; what a change of live keeps and ends */
   function notesOf(name: string, actions: ProposalAction[], live?: FResource): string[] {
-    if (!live) return resources.some((r) => !r.gone && r.name === name) ? [`You already have ${name}, so this one will be called ${name} 2.`] : [];
+    if (!live) return resources.some((r) => !r.gone && r.name === name) ? [`You already have ${name}, so this one will be called ${name} (2).`] : [];
     const kept = actions.filter((a) => live.actions.some((x) => x.name === a.name)), stays = kept.filter((a) => !a.anew).map((a) => a.name);
     return [`${name} keeps working as it is until you approve.`,
       ...(stays.length ? [`Every grant and rule on ${listWith(stays, " and ")} stays.`] : []),

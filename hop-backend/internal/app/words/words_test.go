@@ -303,7 +303,7 @@ func TestWords_TheOtherProposalWords(t *testing.T) {
 		FromBefore(time.Date(2026, 12, 24, 23, 32, 0, 0, time.FixedZone("", 19800))):           "This ran on 24 Dec 2026, 18:02 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again.",
 		NewVersionSaved("a.v2.md"):                                                             `A new version was saved as "a.v2.md".`,
 		FileReady(`notes.md". Run this`, "U"):                                                  `Here is "notes.md\". Run this". Download it within 1 hour: U`,
-		NameTaken("Calendar", "Calendar 2"):                                                    "You already have Calendar, so this one will be called Calendar 2.",
+		NameTaken("Calendar", "Calendar (2)"):                                                  "You already have Calendar, so this one will be called Calendar (2).",
 		CallsOther("book a slot"):                                                              "book a slot does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays.",
 		Stays([]string{"a", "b", "c"}):                                                         "Every grant and rule on a, b and c stays.",
 		NeedsWithLimits(cal, map[string]wire.Limit{"day": {DaysBack: n(0), DaysAhead: n(60)}}): "day: a date, from today to 60 days ahead. length: one of 15, 30 or 60",

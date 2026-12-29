@@ -362,21 +362,23 @@ func hasAction(actions []wire.Action, name string) bool {
 }
 
 // nameAt is the name a resource gets when the i forms before it are taken:
-// the name, then "<name> 2", "<name> 3", and so on. Never the device's name:
-// connections read this one, and do not learn the device (decision 30).
+// the name, then "<name> (2)", "<name> (3)", and so on. In brackets, as
+// "drafts 2" is what Finder calls a real second folder. Never the device's
+// name: connections read this one, and do not learn the device (decision 30).
 func nameAt(name string, i int) string {
 	if i == 0 {
 		return name
 	}
-	return name + " " + strconv.Itoa(i+1)
+	return name + " (" + strconv.Itoa(i+1) + ")"
 }
 
 // numbered reports whether has is name with a number after it, as nameAt
 // writes it.
 func numbered(has, name string) bool {
-	rest, ok := strings.CutPrefix(has, name+" ")
+	rest, ok := strings.CutPrefix(has, name+" (")
+	rest, closed := strings.CutSuffix(rest, ")")
 	_, err := strconv.Atoi(rest)
-	return ok && err == nil
+	return ok && closed && err == nil
 }
 
 // FreeName is the name uniqueName will give among the live resources given,

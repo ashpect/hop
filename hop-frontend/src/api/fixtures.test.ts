@@ -123,7 +123,7 @@ describe("the agents' own requests (custom resources contract 7.10)", () => {
   it("an add whose name is taken says the name it gets, and one of a device that is away does not show yet", async () => {
     const api = world();
     expect(await api.proposal("p-home-calendar")).toMatchObject({ kind: "add", resource: null, tried_words: "Tried on Home server with sample values. Each call was stopped before it was sent.",
-      notes: ["You already have Calendar, so this one will be called Calendar 2."] });
+      notes: ["You already have Calendar, so this one will be called Calendar (2)."] });
     await api.decideProposal("p-home-calendar", "approve");
     expect((await api.resources()).resources.filter((r) => r.name.startsWith("Calendar")).map((r) => r.id)).toEqual(["res-calendar"]);
   });

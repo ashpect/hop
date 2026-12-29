@@ -821,7 +821,7 @@ func TestD30_OffersNoDevice(t *testing.T) {
 	for _, x := range got.People[0].Resources {
 		names = append(names, x.Name)
 	}
-	check(t, "by name, whatever the device", names, []string{"client-notes.md", "client-notes.md 2", "project-atlas", "README.md"})
+	check(t, "by name, whatever the device", names, []string{"client-notes.md", "client-notes.md (2)", "project-atlas", "README.md"})
 	stranger, none := w.offers("zed", w.p["maya"].username)
 	check(t, "a stranger", []any{stranger, len(none.People)}, []any{"You are not connected to this person.", 0})
 }

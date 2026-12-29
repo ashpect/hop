@@ -18,7 +18,7 @@ import (
 func TestResourceSync(t *testing.T) {
 	w := newWorld(t, nil)
 	held := w.sync(w.home, folder("project-atlas"), files("client-notes.md"))
-	check(t, "the second name", held[1].Name, "client-notes.md 2")
+	check(t, "the second name", held[1].Name, "client-notes.md (2)")
 	w.on("client-notes.md", "read")
 	cal := calendar()
 	cal[0].Actions = append(cal[0].Actions, wire.Action{Name: "book a slot", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}})
@@ -54,24 +54,24 @@ func TestResourceSync(t *testing.T) {
 	// first in the list.
 	w.sync(w.mac, []wire.ClientResource{file("one", "project-atlas")}) // the Home server has the plain name
 	both := w.sync(w.mac, []wire.ClientResource{file("two", "project-atlas"), file("one", "project-atlas")})
-	check(t, "names that carry a number", []any{both[0].Name, both[1].Name}, []any{"project-atlas 3", "project-atlas 2"})
-	// A folder whose own name ends in a number trades with the one of the plain
-	// name. By name, as a hop folder is listed, each has the other's at once; the
-	// other way round the numbered one has it at the next list.
-	w.sync(w.mac, []wire.ClientResource{file("one", "drafts"), file("two", "drafts 2")})
+	check(t, "names that carry a number", []any{both[0].Name, both[1].Name}, []any{"project-atlas (3)", "project-atlas (2)"})
+	// A folder whose own name ends in a number in brackets trades with the one of
+	// the plain name. By name, as a hop folder is listed, each has the other's at
+	// once; the other way round the numbered one has it at the next list.
+	w.sync(w.mac, []wire.ClientResource{file("one", "drafts"), file("two", "drafts (2)")})
 	numbers := func(what string, a, b wire.ClientResource, want ...any) {
 		t.Helper()
 		got := w.sync(w.mac, []wire.ClientResource{a, b})
 		check(t, what, []any{got[0].Name, got[1].Name}, want)
 	}
-	numbers("drafts and drafts 2 traded", file("two", "drafts"), file("one", "drafts 2"), "drafts", "drafts 2")
-	numbers("traded back, the numbered one first", file("two", "drafts 2"), file("one", "drafts"), "drafts 2 2", "drafts")
-	numbers("the next list", file("two", "drafts 2"), file("one", "drafts"), "drafts 2", "drafts")
+	numbers("drafts and drafts (2) traded", file("two", "drafts"), file("one", "drafts (2)"), "drafts", "drafts (2)")
+	numbers("traded back, the numbered one first", file("two", "drafts (2)"), file("one", "drafts"), "drafts (2) (2)", "drafts")
+	numbers("the next list", file("two", "drafts (2)"), file("one", "drafts"), "drafts (2)", "drafts")
 	w.sync(w.mac, renamed, calendar())
 	check(t, "the dropped action's grant", w.one(`SELECT end_reason FROM grants WHERE holder_id = ?`, w.p["dev"].id), "gone")
 	// The Home server drops its copy: it leaves the list.
 	w.sync(w.home, folder("project-atlas"))
-	if _, ok := byName["client-notes.md 2"]; !ok {
+	if _, ok := byName["client-notes.md (2)"]; !ok {
 		t.Error("the Home server's copy was not listed before")
 	}
 	after := w.as("maya").get("/api/v1/resources").body["resources"].([]any)
@@ -84,6 +84,17 @@ func TestResourceSync(t *testing.T) {
 	}
 }
 
+// "drafts 2" is what Finder calls a real second folder: it keeps its name when
+// another device has a drafts too, and the drafts beside it gets the number.
+func TestResourceSyncARealSecondFolder(t *testing.T) {
+	w := newWorld(t, nil)
+	w.sync(w.home, files("drafts"))
+	list := files("drafts", "drafts 2")
+	first := w.sync(w.mac, list)
+	check(t, "names", []string{first[0].Name, first[1].Name}, []string{"drafts (2)", "drafts 2"})
+	check(t, "the same list again", w.sync(w.mac, list), first)
+}
+
 // Names of one device that differ only by accents or case are two resources:
 // the keys are compared exactly, and the names are not, so the second one
 // gets a number.
@@ -92,7 +103,7 @@ func TestResourceSyncAccentsAndCase(t *testing.T) {
 	list := files("resume.md", "résumé.md", "Resume.md")
 	first := w.sync(w.mac, list)
 	check(t, "names", []string{first[0].Name, first[1].Name, first[2].Name},
-		[]string{"resume.md", "résumé.md 2", "Resume.md 3"})
+		[]string{"resume.md", "résumé.md (2)", "Resume.md (3)"})
 	check(t, "keys", []string{first[0].Key, first[1].Key, first[2].Key}, []string{"resume.md", "résumé.md", "Resume.md"})
 	if first[0].ID == first[1].ID || first[0].ID == first[2].ID || first[1].ID == first[2].ID {
 		t.Errorf("three resources, got the ids %s, %s and %s", first[0].ID, first[1].ID, first[2].ID)
@@ -103,7 +114,7 @@ func TestResourceSyncAccentsAndCase(t *testing.T) {
 	list = files("notes.md", "notes.md ")
 	list[1].Key = ".item-0123456789abcdef"
 	spaces := w.sync(w.mac, list)
-	check(t, "names with spaces around them", []string{spaces[0].Name, spaces[1].Name}, []string{"notes.md", "notes.md 2"})
+	check(t, "names with spaces around them", []string{spaces[0].Name, spaces[1].Name}, []string{"notes.md", "notes.md (2)"})
 	check(t, "the same list again", w.sync(w.mac, list), spaces)
 }
 

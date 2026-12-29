@@ -280,8 +280,8 @@ describe("a proposal", () => {
   });
   it("added here stays while its device sets it up, though it no longer waits", () => {
     expect(card("Launch list", { more: [[["approved"], [launch]]] }).words).toBe("L Launch list About half a minute. You can leave this page. Setting up…");
-    const there = [{ ...resources.find((r) => r.id === "res-uber")!, id: "res-l", name: "Launch list 2", setup: { ...resources.find((r) => r.setup)!.setup!, proposal_id: launch.id } }];
-    expect(card("Launch list 2", { resources: there, more: [[["approved"], [launch]]] }).words).toBe("L Launch list 2 Get ride status Added Open");
+    const there = [{ ...resources.find((r) => r.id === "res-uber")!, id: "res-l", name: "Launch list (2)", setup: { ...resources.find((r) => r.setup)!.setup!, proposal_id: launch.id } }];
+    expect(card("Launch list \\(2\\)", { resources: there, more: [[["approved"], [launch]]] }).words).toBe("L Launch list (2) Get ride status Added Open");
   });
   it("is there with its name while its actions are read, and says when they cannot be", () => {
     const slow = { ...launch, id: "p-slow", name: "Slow list" };

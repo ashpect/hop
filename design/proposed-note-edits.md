@@ -21,7 +21,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A02-5 | "Add resource" opens the hop folder | no |
 | A02-6 | A copy leaves out secrets, and files named like a key; no warning | yes (GR1, GR2) |
 | A02-7 | A write saves a new version; no keep or drop | yes (GR3) |
-| A02-8 | Unique names; a second gets a number | yes (G3, PR1, GR9): answered on 2026-12-30 |
+| A02-8 | Unique names; a second gets a number in brackets | yes (G3, PR1, GR9): answered on 2026-12-30 |
 | A02-9 | The hop folder is `hop` on the desktop | yes (PR2) |
 | A02-10 | What the server holds for an action | no |
 | A03-1 | A failed run: "The request could not be completed." | no (PT6) |
@@ -166,9 +166,9 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A02-8. Names.** Changes the code.
 - Note: `02-resources.md` line 269, open point 8.
 - As it is: "Proposed: a name is unique for an owner, and the second `drafts` shows as "drafts (Home server)". A renamed file is the same resource and keeps its grants and rules."
-- The build: names are unique (case and accents ignored), and a taken name gets a number: `drafts 2`, then `drafts 3`. A renamed file is the same resource, as the note says (G3, built on 2026-12-23).
-- Proposed: "... and the second `drafts` shows as "drafts 2". ..."
-- Answered on 2026-12-30, through PR1. The line in the note is yours to change.
+- The build: names are unique (case and accents ignored), and a taken name gets a number in brackets: `drafts (2)`, then `drafts (3)`. A renamed file is the same resource, as the note says (G3, built on 2026-12-23).
+- Proposed: "... and the second `drafts` shows as "drafts (2)". ..."
+- Answered on 2026-12-30, through PR1: number it. You were shown `drafts 2`; the brackets came after, because of a collision (PR1). The line in the note is yours to change.
 
 **A02-9. The hop folder on the desktop.** Changes the code.
 - Note: `02-resources.md` line 270, open point 9; and `05-onboarding.md` line 119, open point 6.
@@ -697,7 +697,7 @@ The build of 2026-12-29 after `07-segregation.md`: the daemon and hop CLI on Lin
 
 ### From the pen test fixes
 
-Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Four of your answers of 2026-12-30 are in PEN1, PEN2, PR1 and PEN17. What still needs you: PEN5, PEN7, PEN8, PEN11, PEN12, PEN14, and the warning of A02-6.
+Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Four of your answers of 2026-12-30 are in PEN1, PEN2, PR1 and PEN17. The number of PR1 is in brackets since, `drafts (2)`, not `drafts 2` as you were shown: a real second folder has that name (PR1). What still needs you: PEN5, PEN7, PEN8, PEN11, PEN12, PEN14, and the warning of A02-6.
 
 **PEN1. After a Revoke, nothing more goes out.** Changes the code.
 - Note: `04-grants.md` line 153, and lines 151 and 164; `00-overview.md` line 105, decision 28, and `04-grants.md` line 167. It answers AT6.
@@ -1043,7 +1043,7 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 **GR9. Two devices with the same name cannot be told apart.** Changes the code.
 - Note: `03-client-execution.md` line 248, open point 7; `02-resources.md` line 269, open point 8.
 - As it is: "A second "macbook" gets a number." and "the second `drafts` shows as "drafts (Home server)"".
-- The build: a second `hop init --name MacBook` joins as `hop@maya-macbook-2`, named "MacBook". Devices lists two "MacBook" rows, Resources two "MacBook" groups, and its `client-notes.md` becomes "client-notes.md 2" next to another `client-notes.md` (PR1).
+- The build: a second `hop init --name MacBook` joins as `hop@maya-macbook-2`, named "MacBook". Devices lists two "MacBook" rows, Resources two "MacBook" groups, and its `client-notes.md` becomes "client-notes.md (2)" next to another `client-notes.md`. You answered "number it" and were shown `drafts 2`; PR1 says why the number is in brackets.
 - Proposed: A03-7.
 - Why: review rev-app, finding 7.
 
@@ -1453,10 +1453,11 @@ Line numbers as of 2026-12-27. None of these is built. Each has the facts, the c
 **PR1. A second resource of the same name shows its device to connections.** Changes the code if you pick the second way.
 - Note: `02-resources.md` line 269, open point 8, against decision 30 (`00-overview.md` line 44) and `02-resources.md` line 154.
 - As it is: "the second `drafts` shows as "drafts (Home server)"" and "It never learns which device or which agent holds a resource." and "Which device holds the resource ... [is never seen]".
-- The build: a connection is offered `design-drafts 2`. It was `design-drafts (Home server)` until 2026-12-30.
+- The build: a connection is offered `design-drafts (2)`. It was `design-drafts (Home server)` until 2026-12-30.
 - Proposed: either add to decision 30 "except that a second resource of the same name carries its device's name", or number the second name with no device ("design-drafts 2").
 - Why: review rev-notes, F6. The two notes disagree.
-- Answered on 2026-12-30: number it. Your words: "other people never need to know your device name, only resources and actions etc right". Built: a second resource is `design-drafts 2`, and `hop_offers` lists resources by name, not by device, since that order showed which ones sit together. A name stored before changes when its device next sends its list, which is when the list changes or hop starts there.
+- Answered on 2026-12-30: number it. Your words: "other people never need to know your device name, only resources and actions etc right". Built: a second resource is `design-drafts (2)`, and `hop_offers` lists resources by name, not by device, since that order showed which ones sit together. A name stored before changes when its device next sends its list, which is when the list changes or hop starts there.
+- Not as you were shown: that was `drafts 2`, with no brackets. They were added the same day, because Finder calls a real second folder `drafts 2`. With a `drafts` on the Home server and both `drafts` and `drafts 2` on the MacBook, the MacBook's `drafts` was shown as `drafts 2` and the real `drafts 2` as `drafts 2 2`, so a rule or an Allow about `drafts 2` was about the wrong folder. A real folder named `drafts (2)` can still meet this, which is rarer.
 
 **PR2. The default hop folder may already exist.** The code already does this.
 - Note: `02-resources.md` line 270, open point 9.
