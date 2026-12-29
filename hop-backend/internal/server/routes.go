@@ -140,7 +140,7 @@ func (s *Server) registerRoutes() {
 	})))
 
 	// Public: these make the credential, so they take none.
-	mux.HandleFunc("/api/v1/register", CORSHandler(MethodHandler([]string{http.MethodPost}, userHandler.CreateUser)))
+	mux.HandleFunc("/api/v1/register", CORSHandler(MethodHandler([]string{http.MethodPost}, limitAddress(userHandler.CreateUser))))
 	mux.HandleFunc("/api/v1/login", CORSHandler(MethodHandler([]string{http.MethodPost}, userHandler.LoginUser)))
 	// Google sign in. Only "is it on" is CORS, so Hop.app's page can ask from
 	// the door's address; the other three are the browser's own, on this
@@ -195,7 +195,7 @@ func (s *Server) registerRoutes() {
 
 	// The device sign-in: start and poll are public, the terminal has no
 	// credential yet; info, approve and deny need the signed-in browser.
-	mux.HandleFunc("/api/v1/device/start", CORSHandler(MethodHandler(post, deviceCodeHandler.Start)))
+	mux.HandleFunc("/api/v1/device/start", CORSHandler(MethodHandler(post, limitAddress(deviceCodeHandler.Start))))
 	mux.HandleFunc("/api/v1/device/poll", CORSHandler(MethodHandler(post, deviceCodeHandler.Poll)))
 	mux.HandleFunc("/api/v1/device/info", protected(get, deviceCodeHandler.Info))
 	mux.HandleFunc("/api/v1/device/approve", protected(post, deviceCodeHandler.Approve))
@@ -231,9 +231,9 @@ func (s *Server) registerRoutes() {
 	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", CORSHandler(MethodHandler(get, oauthHandler.ProtectedResourceMetadata)))
 	mux.HandleFunc("/.well-known/oauth-authorization-server", CORSHandler(MethodHandler(get, oauthHandler.AuthServerMetadata)))
 	mux.HandleFunc("/.well-known/oauth-authorization-server/mcp", CORSHandler(MethodHandler(get, oauthHandler.AuthServerMetadata)))
-	mux.HandleFunc("/oauth/register", CORSHandler(MethodHandler(post, oauthHandler.Register)))
+	mux.HandleFunc("/oauth/register", CORSHandler(MethodHandler(post, limitAddress(oauthHandler.Register))))
 	mux.HandleFunc("/oauth/token", CORSHandler(MethodHandler(post, oauthHandler.Token)))
-	mux.HandleFunc("/oauth/authorize", MethodHandler(get, oauthHandler.Authorize))
+	mux.HandleFunc("/oauth/authorize", MethodHandler(get, limitAddress(oauthHandler.Authorize)))
 
 	// What a person's agent reads to connect itself.
 	mux.HandleFunc("/connect.txt", CORSHandler(MethodHandler([]string{http.MethodGet, http.MethodHead}, oauthHandler.ConnectText)))

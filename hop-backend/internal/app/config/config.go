@@ -38,8 +38,8 @@ type Config struct {
 	DevTrustHeader bool
 	// TrustForwardedFor (TRUST_X_FORWARDED_FOR=true): a front door, such as
 	// Caddy, is the only way to this server and writes the caller's address
-	// last in X-Forwarded-For, so the count of wrong passwords by address
-	// takes it (auth.ClientAddr). Unset, the header is the caller's own text,
+	// last in X-Forwarded-For, so what goes by the caller's address takes it
+	// (auth.ClientAddr). Unset, the header is the caller's own text,
 	// and the server drops it.
 	TrustForwardedFor bool
 	// RulesEnabled (RULES_ENABLED, default true): false, 0, off or no, in any

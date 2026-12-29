@@ -10,8 +10,8 @@ import (
 // 2): waiting requests lapse after 24 hours, allowed ones whose device
 // cannot be reached fail, runs whose device was not seen for 60 seconds or
 // past their deadline fail, results not fetched in 24 hours are not handed
-// over, and the files of results never handed over, expired files and old sign
-// ins of web agents go.
+// over, and the files of results never handed over, expired files, old sign
+// ins of devices and web agents, and OAuth clients nobody ever allowed go.
 const janitorEvery = 10 * time.Second
 
 // startJanitor runs the sweeps for the life of the process. A plain detached

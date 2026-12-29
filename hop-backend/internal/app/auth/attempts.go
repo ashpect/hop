@@ -22,6 +22,10 @@ const (
 // refused for too many wrong passwords.
 const TooManyPasswords = "Too many wrong passwords. Try again in 15 minutes."
 
+// TooManyTries is what an address is told after too many calls, within
+// PasswordWindow, of a public route that keeps a row for anyone.
+const TooManyTries = "Too many tries from this address. Try again in 15 minutes."
+
 // GoogleOnly is what a person sees who types a password for an account made
 // with Google, which has none.
 const GoogleOnly = "This account signs in with Google."

@@ -28,8 +28,9 @@ type DeviceCode struct {
 
 // DeviceCodeRepository persists the short-lived CLI-login codes. Every
 // state-changing method is a CONDITIONAL update that also re-checks the TTL in
-// SQL, so expiry needs no janitor: a row simply stops being actionable at
-// expires_at, whichever way it is touched.
+// SQL, so expiry does not wait for the janitor: a row simply stops being
+// actionable at expires_at, whichever way it is touched. The janitor deletes it
+// an hour later (RequestRepository.Sweep).
 type DeviceCodeRepository interface {
 	// Create inserts a pending row with a SQL-computed expiry (NOW()+ttl),
 	// keeping the time invariant (never a Go-side timestamp vs NOW()).

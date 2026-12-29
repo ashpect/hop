@@ -437,8 +437,8 @@ func InitDB(dsn string) (database *DB, err error) {
 	// until an approval binds an account, and deliberately carries NO foreign
 	// key: the row is a transient handshake, not a user relation, and must be
 	// insertable before any identity is known. Expiry (10 min) is enforced at
-	// touch time by the WHERE clauses, so there is no janitor and the 'expired'
-	// enum value is only ever a label, never a written state.
+	// touch time by the WHERE clauses, so the 'expired' enum value is only ever
+	// a label, never a written state. The janitor deletes a row an hour after it.
 	_, err = conn.ExecContext(
 		context.Background(),
 		`CREATE TABLE IF NOT EXISTS device_codes (
@@ -457,13 +457,17 @@ func InitDB(dsn string) (database *DB, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = ensureIndex(conn, "device_codes", "idx_device_codes_expires", "INDEX idx_device_codes_expires (expires_at)"); err != nil {
+		return nil, err
+	}
 
 	// oauth_clients --------
 	// OAuth 2.1 clients for /mcp (docs/contract.md): MCP hosts that authenticate
 	// with an access token instead of a static hop_ key — the only path the
 	// no-custom-header UIs (claude.ai connectors, ChatGPT) can take. Registered
 	// dynamically (RFC 7591 DCR); public clients (PKCE, no secret).
-	// redirect_uris is a JSON array.
+	// redirect_uris is a JSON array. The janitor deletes a client that nobody
+	// allowed in 30 days.
 	_, err = conn.ExecContext(
 		context.Background(),
 		`CREATE TABLE IF NOT EXISTS oauth_clients (
@@ -474,6 +478,9 @@ func InitDB(dsn string) (database *DB, err error) {
 		)`,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err = ensureIndex(conn, "oauth_clients", "idx_oauth_clients_created", "INDEX idx_oauth_clients_created (created_at)"); err != nil {
 		return nil, err
 	}
 

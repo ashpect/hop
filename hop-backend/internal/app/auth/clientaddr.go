@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// ClientAddr is the address a request comes from, to count password tries
-// by. When the server's direct peer is a loopback or private address, the peer
+// ClientAddr is the address a request comes from, to count tries by.
+// When the server's direct peer is a loopback or private address, the peer
 // is the front door of the container setup (Caddy), which writes the client's
 // address last in X-Forwarded-For, so that last address is the client's. From
 // any other peer the header is the client's own text and is ignored. The

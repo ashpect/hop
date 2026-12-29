@@ -30,7 +30,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       # Caddy is the only way in, and writes the caller's address last in
-      # X-Forwarded-For. So the count of wrong passwords counts each caller.
+      # X-Forwarded-For. So the counts of tries count each caller.
       TRUST_X_FORWARDED_FOR: "true"
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://phoenix:6006/v1/traces
       # The system key made in Phoenix (README). Without it Phoenix refuses the spans.

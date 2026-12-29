@@ -897,6 +897,13 @@ func (r *requestRepository) Sweep(deviceGone bool) (map[string]int64, error) {
 		{"files", `DELETE FROM result_files WHERE expires_at < NOW();`},
 		// Not at once: for a while its page still says that it has ended.
 		{"sign ins", `DELETE FROM oauth_requests WHERE expires_at < NOW() - INTERVAL 1 HOUR;`},
+		{"device sign ins", `DELETE FROM device_codes WHERE expires_at < NOW() - INTERVAL 1 HOUR;`},
+		// An agent remembers its client_id, so one that nobody has allowed yet
+		// keeps it a month. Every Allow leaves a code, and tokens and web agents
+		// come only from one.
+		{"unused clients", `DELETE FROM oauth_clients WHERE created_at < NOW() - INTERVAL 30 DAY
+			AND NOT EXISTS (SELECT 1 FROM oauth_codes c WHERE c.client_id = oauth_clients.client_id)
+			AND NOT EXISTS (SELECT 1 FROM oauth_requests q WHERE q.client_id = oauth_clients.client_id);`},
 	}
 	var errs []string
 	for _, s := range sweeps {

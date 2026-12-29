@@ -26,6 +26,25 @@ func MethodHandler(allowedMethods []string, handler http.HandlerFunc) http.Handl
 	}
 }
 
+// publicWrites is how many calls one address has within auth.PasswordWindow on
+// a public route that keeps a row for anyone: the number of Google sign in.
+// ponytail: claude.ai and ChatGPT register everybody's agent from a few
+// addresses of their own; raise it when that many people connect at once.
+const publicWrites = 30
+
+// limitAddress refuses an address its calls beyond publicWrites. Each route
+// it wraps has a count of its own.
+func limitAddress(handler http.HandlerFunc) http.HandlerFunc {
+	calls := auth.NewAttempts(publicWrites, auth.PasswordWindow)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !calls.Take(auth.ClientAddr(r)) {
+			http.Error(w, auth.TooManyTries, http.StatusTooManyRequests)
+			return
+		}
+		handler(w, r)
+	}
+}
+
 // identify reads the caller of an owner route: a web session JWT, or a
 // device credential (hopd_...) that acts as its owner with DeviceID set
 // (docs/internals.md, 4.2). On failure it answers and returns nil.

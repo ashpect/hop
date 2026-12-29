@@ -290,3 +290,73 @@ func TestDeviceInfoNeedsASignedInAccount(t *testing.T) {
 		t.Errorf("device info signed in, unknown code: %d %q, want 404", r.status, r.text)
 	}
 }
+
+// Each public route that keeps a row for anyone takes publicWrites calls from
+// one address in 15 minutes, good or broken, and has a count of its own.
+func TestOneAddressCallsAPublicWriteOnlySoOften(t *testing.T) {
+	e := newServerEnv(t, func(c *config.Config) { c.TrustForwardedFor = true }) // behind the front door
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/register"},
+		{http.MethodPost, "/api/v1/device/start"},
+		{http.MethodPost, "/oauth/register"},
+		{http.MethodGet, "/oauth/authorize"},
+	} {
+		// A JSON string is no body these take, so no call leaves a row.
+		call := func(from string) reply { return e.send(c.method, c.path, "broken", "X-Forwarded-For", from) }
+		for i := 0; i < publicWrites; i++ {
+			if r := call("198.51.100.4"); r.status != http.StatusBadRequest {
+				t.Fatalf("%s, call %d: %d %q, want 400", c.path, i+1, r.status, r.text)
+			}
+		}
+		if r := call("198.51.100.4"); r.status != http.StatusTooManyRequests || r.text != auth.TooManyTries {
+			t.Errorf("%s, one call more: %d %q, want 429 %q", c.path, r.status, r.text, auth.TooManyTries)
+		}
+		if r := call("203.0.113.7"); r.status != http.StatusBadRequest {
+			t.Errorf("%s from another address: %d %q, want 400", c.path, r.status, r.text)
+		}
+	}
+}
+
+// A device sign in goes an hour after its end, and not before. An OAuth client
+// goes after 30 days, unless somebody allowed it or a sign in of it waits.
+func TestOldSignInsAndUnusedClientsAreSwept(t *testing.T) {
+	e := newGateEnv(t, false)
+	a := e.register()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := e.conn.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func(q string, args ...any) (n int) {
+		t.Helper()
+		e.server.requests.Sweep()
+		if err := e.conn.QueryRow(q, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	host := "sweep-" + uuid.NewString()
+	t.Cleanup(func() { e.conn.Exec(`DELETE FROM device_codes WHERE hostname = ?`, host) })
+	e.post("/api/v1/device/start", map[string]string{"hostname": host}).str("user_code")
+	exec(`UPDATE device_codes SET expires_at = NOW() - INTERVAL 59 MINUTE WHERE hostname = ?`, host)
+	check(t, "a device sign in 59 minutes after its end", left(`SELECT COUNT(*) FROM device_codes WHERE hostname = ?`, host), 1)
+	exec(`UPDATE device_codes SET expires_at = NOW() - INTERVAL 61 MINUTE WHERE hostname = ?`, host)
+	check(t, "a device sign in 61 minutes after its end", left(`SELECT COUNT(*) FROM device_codes WHERE hostname = ?`, host), 0)
+
+	unused, waits, allowed := e.client(gateRedirect), e.client(gateRedirect), e.client(gateRedirect)
+	e.signIn(waits, gateRedirect, "v").requestID()
+	e.post("/api/v1/oauth/allow", map[string]string{"id": e.signIn(allowed, gateRedirect, "v").requestID()}, "Authorization", "Bearer "+a.jwt).str("redirect")
+	exec(`DELETE FROM oauth_requests WHERE client_id = ?`, allowed) // as its own sweep does
+	client := func(id string) int {
+		t.Helper()
+		return left(`SELECT COUNT(*) FROM oauth_clients WHERE client_id = ?`, id)
+	}
+	exec(`UPDATE oauth_clients SET created_at = NOW() - INTERVAL 29 DAY WHERE client_id = ?`, unused)
+	check(t, "a client nobody allowed, after 29 days", client(unused), 1)
+	exec(`UPDATE oauth_clients SET created_at = NOW() - INTERVAL 31 DAY WHERE client_id IN (?, ?, ?)`, unused, waits, allowed)
+	check(t, "a client nobody allowed, after 31 days", client(unused), 0)
+	check(t, "a client with a sign in that waits", client(waits), 1)
+	check(t, "a client somebody allowed", client(allowed), 1)
+}
