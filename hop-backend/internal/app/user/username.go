@@ -24,25 +24,28 @@ var usernameShape = regexp.MustCompile(`^[a-z][a-z0-9_-]{2,31}$`)
 var (
 	// ErrUsernameShape carries UsernameShapeRule as its message.
 	ErrUsernameShape = errors.New(UsernameShapeRule)
-	// ErrUsernameReserved: the name is grammar or platform vocabulary.
-	ErrUsernameReserved = errors.New("that username is reserved — it collides with the words policy sentences are written in")
+	// ErrUsernameReserved: the name is one of extraReservedUsernames or starts
+	// as hop's own would (UsernameReserved).
+	ErrUsernameReserved = errors.New("That username is reserved. Choose another one.")
 )
 
 // extraReservedUsernames are names a username must not squat: universal
 // quantifiers and generic senders ("no_one", "everyone", "user"), structural
-// words ("only", "group", "friends"), and "admin"/"hop", which would let an
-// account impersonate the broker in any prompt or connector doc.
+// words ("only", "group", "friends"), and names that would pass for hop, its
+// staff or the owner's own agent ("admin", "support", "claude").
 var extraReservedUsernames = map[string]bool{
 	"no_one": true, "no-one": true, "user": true, "users": true,
 	"only": true, "group": true, "groups": true, "admin": true, "hop": true,
 	"everyone": true, "nobody": true, "anyone": true, "all": true, "someone": true, "friends": true,
+	"administrator": true, "anthropic": true, "claude": true, "official": true, "root": true,
+	"security": true, "staff": true, "support": true, "system": true,
 }
 
 // UsernameReserved reports whether a (case-folded) username is reserved.
 // Exported so tests, tooling and the FE-facing docs can enumerate the rule.
 func UsernameReserved(name string) bool {
 	w := strings.ToLower(strings.TrimSpace(name))
-	return extraReservedUsernames[w]
+	return extraReservedUsernames[w] || strings.HasPrefix(w, "hop-") || strings.HasPrefix(w, "hop_")
 }
 
 // ValidateUsername normalizes and checks a username at creation time.

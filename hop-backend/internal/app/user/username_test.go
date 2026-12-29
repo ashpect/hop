@@ -62,6 +62,8 @@ func TestValidateUsernameReserved(t *testing.T) {
 		"only", "group", "groups",
 		"admin", "hop",
 		"everyone", "nobody", "anyone", "all", "someone", "friends",
+		"administrator", "anthropic", "claude", "official", "root", "security", "staff", "support", "system",
+		"hop-team", "hop_support",
 	}
 	for _, name := range reserved {
 		if _, err := ValidateUsername(name); !errors.Is(err, ErrUsernameReserved) {
@@ -74,7 +76,8 @@ func TestValidateUsernameReserved(t *testing.T) {
 
 	// Ordinary names that merely resemble grammar words must still pass —
 	// over-reserving would make the broker unusable.
-	for _, ok := range []string{"alice", "dana", "babysitter", "kiddo", "guestbook", "adminstrator", "onlyfan", "allison", "friendship"} {
+	for _, ok := range []string{"alice", "dana", "babysitter", "kiddo", "guestbook", "adminstrator", "onlyfan", "allison", "friendship",
+		"hopper", "hopkins", "supporter", "claudette"} {
 		if _, err := ValidateUsername(ok); err != nil {
 			t.Errorf("ValidateUsername(%q) rejected: %v", ok, err)
 		}
