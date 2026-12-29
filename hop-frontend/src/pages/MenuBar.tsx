@@ -29,7 +29,7 @@ function Row({ r, busy, onAnswer }: { r: WaitingRequest; busy: boolean; onAnswer
       <Avatar p={r.person} size={30} />
       <div className="mtext">
         <div className="mname">{nameOf(r.person)}</div>
-        <div className="mmeta"><em className="mact">{r.action}</em> · {r.resource.name} · {r.allow_words}</div>
+        <div className="mmeta"><em className="mact">{r.action}</em> · {r.resource.name} · {r.allow_words} · @{r.person.username}</div>
         {asked && (
           // an ask's question or a write's instruction: one clipped line, the whole of it on a click
           <button type="button" className={"mask" + (open ? " open" : "")} aria-expanded={open} title={open ? undefined : asked} onClick={() => setOpen(!open)}>

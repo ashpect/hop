@@ -40,7 +40,7 @@ describe("the menu bar popover", () => {
     expect(html).toContain('<a class="link small" href="/">Open hop</a>'); // Home
     expect(html.match(/class="mrow"/g)).toHaveLength(w.requests.length + 2); // the agents' requests are one row
     for (const r of w.requests) {
-      expect(words).toContain(`${r.action} · ${r.resource.name} · ${r.allow_words}`);
+      expect(words).toContain(`${r.action} · ${r.resource.name} · ${r.allow_words} · @${r.person.username}`);
       expect(html).toContain(`aria-label="Allow, ${r.allow_words}"`);
       expect(html).toContain(`class="clock ${r.period}"`);
     }
@@ -63,7 +63,7 @@ describe("the menu bar popover", () => {
     expect(html).toContain('class="mask" aria-expanded="false"');
     expect(html).toContain(`title="${ask!.inputs.question!.replace(/'/g, "&#x27;").replace(/"/g, "&quot;")}"`);
   });
-  it("never clips the action, the resource and the time", () => {
+  it("never clips the action, the resource, the time and the username", () => {
     expect(css).toMatch(/\.mmeta \{[^}]*overflow-wrap: anywhere; \}/);
     expect(css).not.toMatch(/\.mmeta \{[^}]*(nowrap|ellipsis)/);
   });

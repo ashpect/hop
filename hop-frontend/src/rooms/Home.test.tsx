@@ -126,8 +126,8 @@ const agents = W.proposals!.slice(0, 2); // Claude Code, Hermes: the newest firs
 const codex: ProposalCard = { ...agents[1], id: "p-codex-linear", agent: "Codex", kind: "add", name: "Linear", sentence: proposalSentence("Codex", "add", "Linear"),
   created_at: new Date(Date.now() - 5 * 864e5).toISOString() };
 const live = (await world.grants()).grants.find((g) => g.ends_at && Date.parse(g.ends_at) > Date.now())!;
-const DEV = "D Dev Mehta ’s agent is requesting to read project-atlas for 1 hour Home server · asked 2m ago Allow 1 hour Deny Set a rule";
-const SANA = "S Sana Kapoor ’s agent is requesting to get ride status on Uber for 2 hours MacBook · asked 14m ago Allow 2 hours Deny Set a rule";
+const DEV = "D Dev Mehta ’s agent is requesting to read project-atlas for 1 hour @dev · Home server · asked 2m ago Allow 1 hour Deny Set a rule";
+const SANA = "S Sana Kapoor ’s agent is requesting to get ride status on Uber for 2 hours @sana · MacBook · asked 14m ago Allow 2 hours Deny Set a rule";
 const CLAUDE = "C Claude Code is requesting to add Notion MacBook · 2h ago Read my project page Returns a short summary of the project page. Approve Review";
 const HERMES = "H Hermes is requesting to change Uber MacBook · 4 days ago Get ride status Returns the status of the current ride, and how far it is. " +
   "Book a cab Books a ride between two of the owner’s places. Off until you switch it on. In the call, stop_at is &quot;confirmation&quot;. Before: not there. " +
@@ -193,8 +193,8 @@ describe("Waiting on you", () => {
   it("after Show all: every card, newest first, then Show fewer", () => {
     const { words, html } = home({ waiting: reqs, proposals: agents, at: "/?waiting=people&all=1" });
     expect(waitingPart(words)).toBe(`Waiting on you · 6 From people 4 From your agents 2 ${DEV} ${SANA} ` +
-      `P Priya Nair ’s agent is requesting to read event titles on Calendar once MacBook · asked 31m ago day ${reqs[2].inputs.params!.day} Allow once Deny Set a rule ` +
-      "A Aditya Rao ’s agent is requesting to ask about client-notes.md once MacBook · asked 40m ago “What is client A’s timeline?” Allow once Deny Set a rule Show fewer");
+      `P Priya Nair ’s agent is requesting to read event titles on Calendar once @priya · MacBook · asked 31m ago day ${reqs[2].inputs.params!.day} Allow once Deny Set a rule ` +
+      "A Aditya Rao ’s agent is requesting to ask about client-notes.md once @aditya · MacBook · asked 40m ago “What is client A’s timeline?” Allow once Deny Set a rule Show fewer");
     expect(html).toContain('<div class="more" style="margin-left:-4px"><button type="button" class="link small" aria-expanded="true">Show fewer</button></div>');
     const theirs = home({ proposals: [...agents, codex], at: "/?waiting=agents&all=1" }).words;
     expect(waitingPart(theirs)).toBe(`Waiting on you · 3 From people 0 From your agents 3 ${CLAUDE} ${HERMES} C Codex is requesting to add Linear MacBook · 5 days ago Approve Review Show fewer`);
@@ -225,6 +225,10 @@ describe("Waiting on you", () => {
     const { html } = home({ proposals: [agents[1]], full: [{ ...p, kind: "add", actions: [{ ...p.actions[1], does: "Books a ride" }] }] });
     expect(html).toContain('<strong>Book a cab</strong><span>Books a ride</span><span class="note">Off until you switch it on.</span>');
     expect(css).toMatch(/\.acard-does \{.* overflow-wrap: anywhere; \}/);
+  });
+  it("two people with one display name give two different cards", () => {
+    const { words } = home({ waiting: [reqs[0], { ...reqs[0], id: "r-eve", person: { username: "eve", name: "Dev Mehta" } }] });
+    expect(waitingPart(words)).toBe(`Waiting on you · 2 From people 2 From your agents 0 ${DEV} ${DEV.replace("@dev", "@eve")}`);
   });
   it("a request card shows the typed values of a custom action, in the order sent", () => {
     const typed = { ...reqs[2], inputs: { params: { day: "2026-12-21", length: "30" } } };
