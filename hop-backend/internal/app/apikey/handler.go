@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/conscience-ai/netlayer/internal/app/auth"
+	"github.com/conscience-ai/netlayer/internal/app/repository"
 )
 
 // ApiKeyHandler holds dependencies for the API-key HTTP handlers.
@@ -106,6 +107,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errBadRequest), errors.Is(err, ErrLabelTooLong):
 		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, repository.ErrNotFound):
+		http.Error(w, "key not found", http.StatusNotFound)
 	default:
 		slog.Error("apikey handler", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

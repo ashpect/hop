@@ -417,6 +417,32 @@ func TestMCPGateAnswers401ForACredentialThatIsNoGood(t *testing.T) {
 	}
 }
 
+// A key that is not the caller's, or that nobody has, is a 404, and the other
+// person's key goes on working. The owner's own revoke is a 200, a second time
+// too (F-019).
+func TestRevokingAKeyThatIsNotYoursIs404(t *testing.T) {
+	e := newGateEnv(t, false)
+	a, b := e.register(), e.register()
+	key := e.post("/api/v1/keys", nil, "Authorization", "Bearer "+a.jwt)
+	revoke := func(who account, id string) reply {
+		return e.post("/api/v1/keys/revoke", map[string]string{"id": id}, "Authorization", "Bearer "+who.jwt)
+	}
+	for name, id := range map[string]string{"someone else's key": key.str("id"), "a key nobody has": uuid.NewString()} {
+		if r := revoke(b, id); r.status != http.StatusNotFound || r.text != "key not found" {
+			t.Errorf("%s: %d %q, want 404 %q", name, r.status, r.text, "key not found")
+		}
+	}
+	if got := e.caller("Authorization", "Bearer "+key.str("key")); got != a.id {
+		t.Errorf("the key after another account's revoke: the caller is %q, want %q", got, a.id)
+	}
+	for i := 1; i <= 2; i++ {
+		if r := revoke(a, key.str("id")); r.status != http.StatusOK {
+			t.Errorf("the owner's own revoke, time %d: %d %q", i, r.status, r.text)
+		}
+	}
+	e.refused("the revoked key", whyBadKey, "Authorization", "Bearer "+key.str("key"))
+}
+
 // With DEV_TRUST_HEADER on, X-Hop-Sender names the caller. It is no way around
 // the gate: an unknown name is refused, and so is a bad credential next to it.
 func TestMCPGateTakesTheDevHeaderWhenSwitchedOn(t *testing.T) {

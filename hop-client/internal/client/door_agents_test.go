@@ -256,6 +256,32 @@ func TestAFailedRevokeChangesNothing(t *testing.T) {
 	}
 }
 
+// A server where this account has no such key (another account signed in here
+// since, or the server was reset) answers the revoke with a 404. The key is no
+// good there, so Disconnect goes on to the end instead of getting stuck (F-019).
+func TestDisconnectGoesOnWhenTheServerHasNoSuchKey(t *testing.T) {
+	c := &fakeClaude{entries: map[string]string{}}
+	dt, _ := rvDoor(t, c)
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/connect", `{"id":"claude-code"}`, nil); code != 200 {
+		t.Fatalf("connect: %d %s", code, body)
+	}
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/keys/revoke" {
+			http.Error(w, "key not found", http.StatusNotFound)
+			return
+		}
+		writeJSON(w, 200, map[string]string{})
+	}))
+	defer other.Close()
+	dt.d.API.Base = other.URL
+	if code, body, _ := dt.call(t, "POST", "/local/v1/agents/disconnect", `{"id":"claude-code"}`, nil); code != 200 {
+		t.Fatalf("disconnect: %d %s", code, body)
+	}
+	if len(c.entries) != 0 || readKeyID(dt.d.Settings.Home) != "" {
+		t.Fatalf("after Disconnect, Claude Code holds %d entries and agents.json has the key id %q", len(c.entries), readKeyID(dt.d.Settings.Home))
+	}
+}
+
 // TestConnect_AddsHopDevice: Connect adds hop-device, the stdio entry that
 // runs this hop binary's hop mcp with this client's home and hop folder, and
 // keeps what it runs in agents.json beside the http entry.

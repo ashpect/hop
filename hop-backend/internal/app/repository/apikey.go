@@ -24,7 +24,8 @@ type ApiKeyRepository interface {
 	// the /mcp authentication lookup.
 	GetActiveByKeyHash(keyHash string) (*db.APIKey, error)
 	// Revoke marks a key dead, scoped to userID so a caller can only revoke
-	// their own. Idempotent: revoking an absent/already-revoked key is success.
+	// their own: ErrNotFound when the user has no such key. One revoked already
+	// is success.
 	Revoke(id, userID string) error
 	// TouchLastUsed records liveness after a successful authentication, at
 	// most once every 10 seconds: a task's poll authenticates twice.
@@ -103,13 +104,24 @@ func (r *apiKeyRepository) GetActiveByKeyHash(keyHash string) (*db.APIKey, error
 }
 
 func (r *apiKeyRepository) Revoke(id, userID string) error {
-	_, err := r.conn.ExecContext(
+	var one int
+	err := r.conn.QueryRowContext(context.Background(),
+		`SELECT 1 FROM api_keys WHERE id = ? AND user_id = ?;`, id, userID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("repository.ApiKeyRepository.Revoke: %w", err)
+	}
+	if _, err := r.conn.ExecContext(
 		context.Background(),
 		`UPDATE api_keys SET revoked_at = CURRENT_TIMESTAMP
 		 WHERE id = ? AND user_id = ? AND revoked_at IS NULL;`,
 		id, userID,
-	)
-	return err
+	); err != nil {
+		return fmt.Errorf("repository.ApiKeyRepository.Revoke: %w", err)
+	}
+	return nil
 }
 
 func (r *apiKeyRepository) TouchLastUsed(id string) error {

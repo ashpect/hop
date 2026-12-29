@@ -833,7 +833,9 @@ func (d *Door) disconnect(ctx context.Context) error {
 	id, name := d.entry()
 	if id != "" { // the key first: if it cannot be stopped, nothing has changed
 		_, api := d.server()
-		if _, err := api.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": id}, nil); err != nil {
+		_, err := api.Call(ctx, "POST", "/api/v1/keys/revoke", map[string]string{"id": id}, nil)
+		var he *HTTPError
+		if err != nil && !(errors.As(err, &he) && he.Status == http.StatusNotFound) { // a 404: this account has no such key
 			return fmt.Errorf("could not stop Claude Code's key: %w", err)
 		}
 	}

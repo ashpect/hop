@@ -109,7 +109,8 @@ func (s *ApiKeyService) List(userID string) ([]keyView, error) {
 	return views, nil
 }
 
-// Revoke kills one of the caller's keys. Idempotent (scoped to userID in SQL).
+// Revoke kills one of the caller's keys, also one revoked already.
+// repository.ErrNotFound when the caller has no such key.
 func (s *ApiKeyService) Revoke(userID, id string) error {
 	if strings.TrimSpace(id) == "" {
 		return errBadRequest
