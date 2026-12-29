@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -140,6 +141,13 @@ func (s *Server) HTTPHandler() http.Handler {
 			s.modern(w, r)
 			return
 		}
+		// The server caps the body; go-sdk answers one it cannot read with a 500.
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			answer(w, http.StatusBadRequest, nil, nil, &rpcError{Code: -32700, Message: "Parse error"})
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		sdk.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callKey{}, r.Context())))
 	})
 }
