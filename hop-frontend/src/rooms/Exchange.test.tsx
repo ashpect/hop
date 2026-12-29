@@ -64,6 +64,12 @@ describe("the exchange page's access line", () => {
     expect(accessLine(read(ref(1, false, 30)), [grant(3, "ask", 50)])).toBe("Dev Mehta can no longer read your project-atlas Ended Set a rule");
     expect(accessLine(read(ref(1, false, 30)), [])).toBe("Dev Mehta can no longer read your project-atlas Ended Set a rule");
   });
+  it("offers no rule about something the owner does not have", () => {
+    const text = "Dev Mehta's agent asked for something you do not share";
+    expect(accessLine({ ...read(null), resource: { id: null, name: "something you do not share" }, action: "request", act_phrase: "request",
+      state: "denied", reason: "action_off", basis: null, result: null, told: "Denied by the owner.", line: { text, parts: [{ t: text }] } }, []))
+      .toBe("Dev Mehta’s agent asked for something you do not share");
+  });
 });
 
 it("an answer of several lines keeps its lines", () => {

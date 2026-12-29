@@ -95,7 +95,7 @@ function Exchange({ id }: { id: string }) {
                 Revoke
               </StopButton>
             )}
-            <Link className="link" to="/rules" state={{ say }}>Set a rule</Link>
+            {mine && <Link className="link" to="/rules" state={{ say }}>Set a rule</Link>}
           </span>
         </div>
       )}

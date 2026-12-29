@@ -195,6 +195,9 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 		Line:       words.Line(side, it.State, answered, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds),
 		CreatedAt:  Stamp(it.CreatedAt), DecidedAt: StampOf(it.DecidedAt), DoneAt: StampOf(it.DoneAt)}
 	if side == "in" {
+		if it.ResourceID == "" { // the name or the action is the asker's own text
+			out.Resource.Name, out.Action, out.ActPhrase, out.Line = words.NotShared, "request", "request", words.AskedUnknown(person)
+		}
 		out.Resource.ID = optional(it.ResourceID)
 		out.Reason, out.Basis, out.QuestionNo, out.Detail = optional(it.Reason), optional(it.Basis), optional(it.QuestionNo), it.Detail
 		if it.DeviceID != "" {

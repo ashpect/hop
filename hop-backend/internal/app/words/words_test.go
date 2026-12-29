@@ -34,6 +34,7 @@ func TestTheContractsExamples(t *testing.T) {
 		Denied(true, sana, "read", "project-atlas").Text:                                   "Your rule denied Sana Kapoor read on project-atlas",
 		AskedIn(priya, "get ride status", "Uber").Text:                                     "Priya Nair's agent asked to get ride status on your Uber",
 		AskedIn(ashish, "ask", "client-notes.md").Text:                                     "Ashish Gupta's agent asked to ask about your client-notes.md",
+		AskedUnknown(dev).Text:                                                             "Dev Mehta's agent asked for something you do not share",
 		AskedOut("Claude Code", ashish, "ask", "design-notes.md").Text:                     "Your Claude Code asked to ask about Ashish Gupta's design-notes.md",
 		AskedOut("", ashish, "read", "design-notes.md").Text:                               "Your agent asked to read Ashish Gupta's design-notes.md",
 		Card(dev, true, "read", " your ", "project-atlas", nil, &at).Text:                  "Dev Mehta (dev) can read your project-atlas until [[2026-12-10T14:43:00Z]].",
@@ -84,8 +85,8 @@ func TestTold(t *testing.T) {
 		"timeout":       "The request ran out of time on the owner's device. Nothing was sent.",
 		"not_delivered": "The result was not picked up within 24 hours.",
 		"changed":       "This action has changed since you asked. Look at hop_offers again, then send a new request.",
-		"changing":      "The owner has changed this action, and their device does not have the change yet. Try again later.",
 		"too_many":      "You have too many requests waiting for this person. Try again when some of them are answered.",
+		"changing":      "The owner has changed this action, and their device does not have the change yet. Try again later.",
 		"no such":       "Denied by the owner.",
 	} {
 		if got := Told(reason, false); got != want {

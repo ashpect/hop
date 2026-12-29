@@ -363,7 +363,11 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 	var act *repository.Action
 	if x != nil {
 		act = x.Find(q.Action)
-		q.ResourceID = x.ID
+		// Any other action it does not have is the asker's own text, and the
+		// owner's log would show it as something of this resource (ItemOf).
+		if act != nil || slices.Contains([]string{"read", "ask", "write"}, q.Action) {
+			q.ResourceID = x.ID
+		}
 	}
 	if act == nil || !act.On {
 		return s.refuse(q, "action_off", ""), nil

@@ -46,6 +46,8 @@ export function done(action: string): string | null {
 /** the line of one thing that happened; me is the owner's username */
 export function latelyLine(i: ActivityItem, me: string): Sentence {
   if (i.basis === "owner" || i.basis === "rule") return i.line;
+  // it named nothing the owner has: the asker's words are not repeated
+  if (i.side === "in" && !i.resource.id) return join({ t: nameOf(i.person), m: "who" }, { t: " tried to use something you do not share" });
   const mine = i.side === "in" || i.person.username === me; // the owner's own agent may ask for the owner's own
   // a file nobody was handed was not read: taken back, not picked up, or not fetched yet
   const ran = i.state === "ran" && (i.action !== "read" || (i.result !== null && !i.reason));

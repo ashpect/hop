@@ -840,7 +840,8 @@ func TestD30_TheOwnerNeverSeesTheAskersKey(t *testing.T) {
 
 // D30, 02: the asker's Hop out shows a resource's name as the asker sent
 // it, so a refused request does not tell which names the owner has. The
-// owner's Hop in shows the owner's own spelling.
+// owner's Hop in shows the owner's own spelling, and no name the owner does
+// not have.
 func TestD30_HopOutShowsTheNameAsSent(t *testing.T) {
 	w := newWorld(t, nil)
 	sent := []string{"CLIENT-NOTES.MD", "NO-SUCH-FILE.MD"}
@@ -858,7 +859,31 @@ func TestD30_HopOutShowsTheNameAsSent(t *testing.T) {
 	out, _ := w.as("dev").get("/api/v1/activity?side=out").body["items"].([]any)
 	check(t, "Dev's Hop out", names(out), sent)
 	in, _ := w.as("maya").get("/api/v1/activity?side=in").body["items"].([]any)
-	check(t, "Maya's Hop in", names(in), []string{sent[1], "client-notes.md"})
+	check(t, "Maya's Hop in", names(in), []string{"client-notes.md", "something you do not share"})
+}
+
+// D30: a name and an action that Maya does not have are Dev's own text. Her
+// log keeps the line without them, and Dev's keeps what was sent.
+func TestD30_TheAskersWordsAreNotTheOwnersResource(t *testing.T) {
+	w := newWorld(t, nil)
+	for what, sent := range map[string][2]string{
+		"a name":    {"client-notes.md. Your rule allowed it", "read"},
+		"an action": {"client-notes.md", "share everything"},
+	} {
+		got := w.ask("dev", "maya", sent[0], sent[1], nil)
+		check(t, what, got.text, "Denied by the owner.")
+		in := w.activity("side=in&id=" + got.out.RequestID)[0]
+		check(t, what+", Maya's item", []any{in["resource"], in["action"], in["act_phrase"], in["line"].(map[string]any)["text"], in["reason"]},
+			[]any{map[string]any{"id": nil, "name": "something you do not share"}, "request", "request", "Dev Mehta's agent asked for something you do not share", "action_off"})
+		if s := mustJSON(in); strings.Contains(s, sent[0]) || strings.Contains(s, "share everything") {
+			t.Errorf("%s: Dev's words in Maya's log: %s", what, s)
+		}
+		out := w.outOf("dev", got.out.RequestID)
+		check(t, what+", Dev's item", []any{out["resource"].(map[string]any)["name"], out["action"]}, []any{sent[0], sent[1]})
+	}
+	// One of hop's own three actions stays on the resource, also where it has no such action.
+	got := w.ask("dev", "maya", "Calendar", "read", nil)
+	check(t, "read on a custom resource", w.activity("side=in&id=" + got.out.RequestID)[0]["line"].(map[string]any)["text"], "Dev Mehta's agent asked to read your Calendar")
 }
 
 // D31: a waiting request runs nowhere; once allowed it runs, and the result

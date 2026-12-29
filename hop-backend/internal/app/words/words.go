@@ -285,6 +285,15 @@ func AskedIn(asker wire.Person, action, resource string) Sentence {
 		plain(between(action, "your ")), mark(MarkRes, resource))
 }
 
+// NotShared stands for a resource or an action the owner does not have.
+const NotShared = "something you do not share"
+
+// AskedUnknown is a request of someone else that named nothing the owner
+// has. The asker's own words are not repeated: they would read as hop's.
+func AskedUnknown(asker wire.Person) Sentence {
+	return join(mark(MarkWho, Name(asker)), plain("'s agent asked for "+NotShared))
+}
+
 // AskedOut is a request of the owner's own agent: "Your Claude Code asked to
 // ask about Ashish Gupta's design-notes.md". agent "" reads "Your agent".
 func AskedOut(agent string, owner wire.Person, action, resource string) Sentence {

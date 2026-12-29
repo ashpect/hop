@@ -32,7 +32,7 @@ var ErrWithheld = errors.New("repository: result withheld")
 // An empty string or a zero stands for NULL.
 type Request struct {
 	ID, AskerID, OwnerID, Agent string
-	ResourceID                  string // "" when the name matched no live resource
+	ResourceID                  string // "" when it named no live resource, or an action it does not have
 	ResourceName, Action        string
 	Inputs                      wire.Inputs
 	SameKey                     string
