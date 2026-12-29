@@ -9,7 +9,8 @@ import (
 // Wrong passwords: after PasswordTries for one account from one client address
 // within PasswordWindow, /login and the link of a Google account refuse that
 // account's password from that address for a whole PasswordWindow from the
-// last of them, and after AccountPasswordTries from any addresses, from every
+// last of them, and after AccountPasswordTries from all the addresses that
+// have not signed in to the account since the server started, from every such
 // address. Both share the counts.
 const (
 	PasswordTries        = 10

@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -34,8 +36,25 @@ var (
 	ErrPasswordTooShort = errors.New("password must be at least 8 characters")
 	// bcrypt reads at most 72 bytes of a password and refuses a longer one.
 	ErrPasswordTooLong = errors.New("password must be at most 72 bytes (72 plain letters, fewer with accents or emoji)")
+	ErrPasswordEasy    = errors.New("password must not be your username or a common password")
 	ErrEmailTooLong    = errors.New("email must be at most 255 characters")
+	ErrEmailShape      = errors.New("email must be an address like name@example.com")
 )
+
+// commonPasswords are the first guesses against any account, in lower case:
+// only those the length rule lets through.
+// ponytail: a short list stops the first guesses, not a long word list.
+var commonPasswords = map[string]bool{
+	"password": true, "password1": true, "password12": true, "password123": true, "passw0rd": true, "p@ssw0rd": true, "p@ssword": true,
+	"12345678": true, "123456789": true, "1234567890": true, "87654321": true, "987654321": true, "0123456789": true, "123123123": true,
+	"11111111": true, "00000000": true, "88888888": true, "12341234": true, "11223344": true,
+	"qwertyui": true, "qwertyuiop": true, "qwerty12": true, "qwerty123": true, "qwerty1234": true, "asdfghjkl": true, "asdfasdf": true,
+	"1q2w3e4r": true, "1q2w3e4r5t": true, "1qaz2wsx": true, "q1w2e3r4": true, "zaq12wsx": true,
+	"abcd1234": true, "abc12345": true, "abcdefgh": true, "a1b2c3d4": true, "aa123456": true,
+	"iloveyou": true, "sunshine": true, "princess": true, "football": true, "baseball": true, "superman": true, "starwars": true,
+	"trustno1": true, "whatever": true, "computer": true, "internet": true, "welcome1": true, "welcome123": true,
+	"letmein1": true, "changeme": true, "admin123": true, "administrator": true,
+}
 
 // UserService handles user-related business logic. jwtSecret/jwtTTL are used
 // to mint a session token on successful login.
@@ -44,10 +63,11 @@ type UserService struct {
 	jwtSecret string
 	jwtTTL    time.Duration
 	// passwordFails counts password tries per account and client address, and
-	// accountFails per account alone, for /login and the link of a Google
-	// account alike; a right password clears both.
+	// accountFails per account alone, from the addresses not in signedIn, for
+	// /login and the link of a Google account alike (checkPassword).
 	passwordFails *auth.Attempts
 	accountFails  *auth.Attempts
+	signedIn      sync.Map // "<user id> <address>" of each right password
 }
 
 // NewUserService creates a new user service
@@ -80,8 +100,17 @@ func (s *UserService) CreateUser(req createUserRequest) (*createUserResponse, er
 	if len(req.Password) > 72 {
 		return nil, ErrPasswordTooLong
 	}
-	if utf8.RuneCountInString(req.Email) > 255 { // the column's width
+	if strings.EqualFold(req.Password, username) || commonPasswords[strings.ToLower(req.Password)] {
+		return nil, ErrPasswordEasy
+	}
+	email := strings.TrimSpace(req.Email)
+	if utf8.RuneCountInString(email) > 255 { // the column's width
 		return nil, ErrEmailTooLong
+	}
+	// ParseAddress also takes "Maya <maya@example.com>" and comments; only the
+	// bare address comes back equal.
+	if a, err := mail.ParseAddress(email); email != "" && (err != nil || a.Address != email) {
+		return nil, ErrEmailShape
 	}
 
 	// Check if user already exists
@@ -103,7 +132,7 @@ func (s *UserService) CreateUser(req createUserRequest) (*createUserResponse, er
 		ID:        userID,
 		Username:  username,
 		Name:      name,
-		Email:     req.Email,
+		Email:     email,
 		Password:  hashedPassword,
 		CreatedAt: time.Now().UTC(),
 	}
@@ -324,9 +353,14 @@ func (s *UserService) Login(req loginUserRequest, addr string) (*loginUserRespon
 // account and client address (addr) and per account alone: within
 // auth.PasswordWindow, after auth.PasswordTries without a right password from
 // one address it refuses that address with auth.ErrTooManyPasswords, and after
-// auth.AccountPasswordTries from any addresses it refuses every address. So a
-// stranger who knows a username shuts out only their own address. A right
-// password clears both counts.
+// auth.AccountPasswordTries from all the addresses that never signed in to the
+// account it refuses every such address. An address that did sign in has only
+// its own count, so strangers elsewhere cannot shut the owner out there. A
+// right password clears its address's count, and the account's only from a new
+// address: else each sign in of the owner would give strangers their guesses
+// back.
+// ponytail: signedIn is in memory, so a restart forgets it, and the owner at a
+// new address is still shut out while strangers keep trying.
 func (s *UserService) checkPassword(username, password, addr string) (*db.User, error) {
 	user, err := s.userRepo.GetUserByUsername(strings.TrimSpace(username))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -341,20 +375,26 @@ func (s *UserService) checkPassword(username, password, addr string) (*db.User, 
 	if !HasPassword(user) {
 		return nil, auth.ErrGoogleOnly
 	}
-	// The account's count first: while it is shut, no address gets a count.
-	if !s.accountFails.Take(user.ID) {
+	key := user.ID + " " + addr
+	_, known := s.signedIn.Load(key)
+	// The account's count first: while it is shut, no new address gets a count.
+	if !known && !s.accountFails.Take(user.ID) {
 		return nil, auth.ErrTooManyPasswords
 	}
-	key := user.ID + " " + addr
 	if !s.passwordFails.Take(key) {
-		s.accountFails.Give(user.ID) // this try was not made
+		if !known {
+			s.accountFails.Give(user.ID) // this try was not made
+		}
 		return nil, auth.ErrTooManyPasswords
 	}
 	if auth.CheckPassword(user.Password, password) != nil {
 		return nil, auth.ErrWrongPassword // its tries stay counted
 	}
 	s.passwordFails.Clear(key)
-	s.accountFails.Clear(user.ID)
+	if !known {
+		s.accountFails.Clear(user.ID)
+		s.signedIn.Store(key, true)
+	}
 	return user, nil
 }
 

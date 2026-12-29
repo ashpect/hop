@@ -55,13 +55,14 @@ func loginFrom(h *UserHandler, addr, username, pw string) *httptest.ResponseReco
 }
 
 // Sign-up takes a password of 8 characters up to 72 bytes, bcrypt's limit,
-// and an email that fits its column. Anything else is a 400 that says the
-// rule, and nothing is stored.
+// that is not the username or a common one, and an email that is an address
+// and fits its column, or none. Anything else is a 400 that says the rule, and
+// nothing is stored.
 func TestSignUpRefusesAPasswordOrEmailOutsideTheRule(t *testing.T) {
 	signUp := func(pw, email string) (*httptest.ResponseRecorder, *stubUserRepo) {
 		svc, users := newTestService()
 		return post(NewUserHandler(svc).CreateUser, "/api/v1/register", map[string]string{
-			"username": "alice", "name": "Alice", "email": email, "password": pw,
+			"username": "alice-2026", "name": "Alice", "email": email, "password": pw,
 		}), users
 	}
 	for _, c := range []struct{ pw, email, want string }{
@@ -70,21 +71,30 @@ func TestSignUpRefusesAPasswordOrEmailOutsideTheRule(t *testing.T) {
 		{"ééééééé", "a@example.com", ErrPasswordTooShort.Error()}, // 7 letters, 14 bytes
 		{strings.Repeat("a", 73), "a@example.com", ErrPasswordTooLong.Error()},
 		{strings.Repeat("é", 37), "a@example.com", ErrPasswordTooLong.Error()}, // 37 letters, 74 bytes
+		{"password", "a@example.com", ErrPasswordEasy.Error()},
+		{"QWERTY123", "a@example.com", ErrPasswordEasy.Error()},
+		{"Alice-2026", "a@example.com", ErrPasswordEasy.Error()}, // the username
 		{"eight888", strings.Repeat("e", 244) + "@example.com", ErrEmailTooLong.Error()},
+		{"eight888", "not-an-email", ErrEmailShape.Error()},
+		{"eight888", "a@b.c\r\nBcc: x@y.z", ErrEmailShape.Error()},
+		{"eight888", "Maya <m@x.org>", ErrEmailShape.Error()},
+		{"eight888", "<m@x.org>", ErrEmailShape.Error()},
 	} {
 		rec, users := signUp(c.pw, c.email)
 		if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != c.want || len(users.added) != 0 {
-			t.Errorf("password of %d bytes, email of %d: %d %q, %d stored; want 400 %q",
-				len(c.pw), len(c.email), rec.Code, rec.Body, len(users.added), c.want)
+			t.Errorf("password %q, email %q: %d %q, %d stored; want 400 %q",
+				c.pw, c.email, rec.Code, rec.Body, len(users.added), c.want)
 		}
 	}
 	for _, c := range []struct{ pw, email string }{
 		{"eight888", "a@example.com"},
 		{"éééééééé", "a@example.com"},
 		{strings.Repeat("a", 72), strings.Repeat("e", 243) + "@example.com"}, // 255 characters
+		{"eight888", ""},
+		{"eight888", " o'brien@example.com "}, // stored trimmed
 	} {
-		if rec, users := signUp(c.pw, c.email); rec.Code != http.StatusCreated || len(users.added) != 1 {
-			t.Errorf("password of %d bytes, email of %d: %d %q", len(c.pw), len(c.email), rec.Code, rec.Body)
+		if rec, users := signUp(c.pw, c.email); rec.Code != http.StatusCreated || len(users.added) != 1 || users.added[0].Email != strings.TrimSpace(c.email) {
+			t.Errorf("password %q, email %q: %d %q", c.pw, c.email, rec.Code, rec.Body)
 		}
 	}
 }
@@ -162,8 +172,8 @@ func TestTooManyWrongPasswordsAreRefused(t *testing.T) {
 
 // Wrong passwords spread over many addresses stay bounded: after
 // auth.AccountPasswordTries of them for one account, the account's password
-// sign-in is refused from every address, the right password too. Another
-// account is not touched.
+// sign-in is refused from every address that never signed in to it, the right
+// password too. Another account is not touched.
 func TestWrongPasswordsFromManyAddressesShutTheAccount(t *testing.T) {
 	svc, users := newTestService()
 	users.withPassword(t, "dana", "dana's password")
@@ -180,6 +190,32 @@ func TestWrongPasswordsFromManyAddressesShutTheAccount(t *testing.T) {
 	if _, err := svc.Login(loginUserRequest{Username: "sam", Password: "sam's password"}, "203.0.113.0"); err != nil {
 		t.Errorf("another account: %v", err)
 	}
+}
+
+// Strangers at many addresses shut the account for new addresses only: one
+// that signed in to it before answers to its own count (F-003). Its sign in
+// does not hand the strangers their tries back.
+func TestStrangersCannotShutOutAnAddressThatSignedIn(t *testing.T) {
+	svc, users := newTestService()
+	users.withPassword(t, "dana", "dana's password")
+	try := func(what, addr, pw string, want error) {
+		t.Helper()
+		if _, err := svc.Login(loginUserRequest{Username: "dana", Password: pw}, addr); !errors.Is(err, want) {
+			t.Fatalf("%s: %v, want %v", what, err, want)
+		}
+	}
+	try("the owner's first sign in", owner, "dana's password", nil)
+	for i := 0; i < auth.AccountPasswordTries; i++ {
+		try("a stranger's guess", fmt.Sprint("203.0.113.", i/auth.PasswordTries), "a guess", auth.ErrWrongPassword)
+	}
+	try("a new address while strangers keep trying", "198.18.0.9", "dana's password", auth.ErrTooManyPasswords)
+	try("the owner's address", owner, "dana's password", nil)
+	try("a new address after the owner got in", "198.18.0.9", "dana's password", auth.ErrTooManyPasswords)
+
+	for i := 0; i < auth.PasswordTries; i++ {
+		try("a wrong one from the owner's address", owner, "typo", auth.ErrWrongPassword)
+	}
+	try("the owner's address after its own ten", owner, "dana's password", auth.ErrTooManyPasswords)
 }
 
 // Wrong passwords sent at the same moment cannot pass the limit: each try is
@@ -225,7 +261,7 @@ func TestARightPasswordClearsTheCount(t *testing.T) {
 	}
 }
 
-// A right password clears the account's count too, so wrong tries spread over
+// A right password from a new address clears the account's count too, so wrong tries spread over
 // many addresses before it are forgiven: they and the ones after it do not
 // add up to auth.AccountPasswordTries.
 func TestARightPasswordClearsTheAccountsCount(t *testing.T) {

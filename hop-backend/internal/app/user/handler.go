@@ -50,7 +50,8 @@ func (h *UserHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		// Username, name, password and email validation — bad input, not a
 		// server fault. The message IS the rule, so the FE can show it verbatim.
 		if errors.Is(err, ErrUsernameShape) || errors.Is(err, ErrUsernameReserved) || errors.Is(err, ErrNameShape) ||
-			errors.Is(err, ErrPasswordTooShort) || errors.Is(err, ErrPasswordTooLong) || errors.Is(err, ErrEmailTooLong) {
+			errors.Is(err, ErrPasswordTooShort) || errors.Is(err, ErrPasswordTooLong) || errors.Is(err, ErrPasswordEasy) ||
+			errors.Is(err, ErrEmailTooLong) || errors.Is(err, ErrEmailShape) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
