@@ -87,6 +87,7 @@ Your mark, at the right of the top menu, opens a small menu: Settings, Open hop 
 | "Hop could not start." | The log says why: `~/Library/Logs/Hop/hop.log` |
 | Claude Code is "not found on this Mac" | Install Claude Code, then open Hop again |
 | "hop needs the native install of Claude Code" | The `claude` on this Mac is a script, as npm installs it. Install Claude Code with its own installer, then open Hop again |
+| "Claude Code could not add hop" | Update Claude Code (`claude update`), then click Connect again. If you started `hop run` from inside Claude Code, start it from a terminal of your own |
 | Claude Code does not know hop | Start a new session. `claude mcp list` should show `hop` as connected |
 
 ### Update, and remove

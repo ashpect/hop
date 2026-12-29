@@ -5,9 +5,9 @@ Hop on a server with a domain, in Docker. This is how `https://hop.ashpect.me` r
 Four containers on one network of their own:
 
 - `server`: Hop's Go server.
-- `web`: Caddy, the only way in. It serves the web app, passes Hop's own paths to the server, and gets the certificates by itself.
+- `web`: Caddy, the only way in. It serves the web app, passes Hop's own paths to the server, and gets the certificates by itself. It sends the same safety headers with the app as the server does (`appPolicy` in `hop-backend/internal/server/app.go`): an outside address the app loads from must be added in both places, or the browser refuses it.
 - `db`: MySQL 8.4, Hop's database.
-- `phoenix`: Phoenix, where you see the traces of the rule conversation (project `hop-rules`), on its own host name, with a sign-in.
+- `phoenix`: Phoenix, where you see the traces of the rule conversation (project `hop-rules`), on its own host name, with a sign-in. Anyone can reach that page, and its password is what guards it: make it a long one.
 
 Only Caddy's ports 80 and 443 are open. The server and the database are never published.
 
@@ -91,7 +91,9 @@ The server's log line "reachable on LAN" shows the container's own address. Igno
 
 `docker compose stop` stops the containers and keeps everything. `docker compose down` also removes the containers, and the data still stays. Never add `-v` to `down`, unless you want to delete all data. When Docker starts again, the containers start by themselves, unless you stopped them.
 
-The server counts wrong passwords for each account and for each caller's address. `compose.yaml` sets `TRUST_X_FORWARDED_FOR=true`, so it takes the caller's address from the `X-Forwarded-For` header that Caddy writes. Never set that on a server that is reached without a front door.
+The server counts wrong passwords, sign ups, device sign ins and agents' sign ins by the caller's address, and compares it on the device page. `compose.yaml` sets `TRUST_X_FORWARDED_FOR=true`, so it takes the caller's address from the `X-Forwarded-For` header that Caddy writes. Never set that on a server that is reached without a front door.
+
+If the machine has IPv6 and the Docker network has none, every caller over IPv6 may show as one address, Docker's own gateway, and share one count: 30 sign ups by anyone then shut sign up for all of them for 15 minutes. This was not tried. Before you give `HOP_HOST` an AAAA record, check which address the server sees for a caller over IPv6.
 
 ## Where the data is
 

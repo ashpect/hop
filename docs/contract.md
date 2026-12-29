@@ -2,7 +2,7 @@
 
 Every HTTP endpoint the server registers (`hop-backend/internal/server/routes.go`), as built, with a curl example of each. The full detail of each shape, and why, is `docs/internals.md`. Where the two differ, the code wins, and this file follows the code.
 
-The examples are one story, in order, and each block uses what the blocks before it made. They go on from `docs/startup.md`: the server runs on `127.0.0.1:3931` with the fake model, Maya has an account, and her MacBook runs `hop run` with `client-notes.md` and `project-atlas/` in its hop folder. Every example was run as written against such a server. The replies below are from that run, with ids and secrets shortened to `<uuid>`, `<token>` and the like, and long replies cut where they say `...`. They need bash, `curl` and `jq` (in zsh, `setopt interactive_comments` first: `docs/startup.md`).
+The examples are one story, in order, and each block uses what the blocks before it made. They go on from `docs/startup.md`: the server runs on `127.0.0.1:3931` with the fake model, Maya has an account, and her MacBook runs `hop run` with `client-notes.md` and `project-atlas/` in its hop folder. Every example was run as written against such a server. The replies below are from that run (the ones that the fixes of 2026-12-30 changed were written from the code, and not run again), with ids and secrets shortened to `<uuid>`, `<token>` and the like, and long replies cut where they say `...`. They need bash, `curl` and `jq` (in zsh, `setopt interactive_comments` first: `docs/startup.md`).
 
 ```bash
 HOP=http://127.0.0.1:3931
@@ -19,21 +19,24 @@ MAYA=$(curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 | The owner's device: a client, and the app through its door | `Authorization: Bearer hopd_<64 hex>`, the device credential from `POST /api/v1/devices` | The owner's routes, as the device's owner, except `POST /api/v1/devices`, `POST /api/v1/device/approve` and the answers of the page `/allow` (`POST /api/v1/oauth/allow` and `/deny`). And the client's routes `/api/v1/client/*`, which take nothing else (among them the drafts of custom resources, `/api/v1/client/proposals`) |
 | An asker's agent | `Authorization: Bearer hop_...` (an API key), or an OAuth access token of a web agent its owner has not disconnected | `/mcp` |
 | Anyone | none | `/` and the app, `/health`, register, login, the Google sign in, `device/start`, `device/poll`, the OAuth routes, `/connect.txt`, and a download link (the token in the address is the credential) |
+| A computer whose device sign in was just approved | `Authorization: Bearer <JWT>` from `POST /api/v1/device/poll`, good for 5 minutes | `POST /api/v1/devices`, once, and nothing else: every other route answers 401 `invalid or expired token` |
 
 ### What every route shares
 
 - The caller comes from the credential, never from the body or the query.
 - No credential: 401 `missing or malformed Authorization: Bearer <token>`. A bad or expired JWT: 401 `invalid or expired token`. A device credential that is unknown or removed: 401 `unknown or removed device`. A JWT on a client route: 403 `this route is for a device`.
 - A JWT lasts `JWT_EXPIRATION` hours (default 2). There is no refresh: sign in again.
-- Errors are plain text ending in a newline. Only `/oauth/register` and `/oauth/token` answer errors as JSON.
+- Errors are plain text ending in a newline. Only `/oauth/register` and `/oauth/token` answer errors as JSON, but for the 429 of the address limit, below, which is plain text.
 - A wrong method: 405 `Method not allowed`. On an owner route the credential is checked first.
 - CORS: the owner's routes, register, login, `GET /api/v1/auth/google` (not the other three Google routes, which only the server's own page calls), the device sign in, `/health`, `/connect.txt` and the OAuth metadata, register and token routes send `Access-Control-Allow-Origin: *` and answer `OPTIONS` with 200. `/` and the app, `/mcp`, `/oauth/authorize`, the download and the client's routes have none.
-- The server reads at most 1 MB of a body, except `PUT /api/v1/client/resources` (4 MB) and `POST /api/v1/client/results/{id}` (70 MB).
+- The server reads at most 1 MB of a body, except `PUT /api/v1/client/resources` (4 MB) and `POST /api/v1/client/results/{id}` (70 MB). A body over the 1 MB is a 400, on `/mcp` with -32700 `Parse error`; the other two answer 413.
+- `POST /api/v1/register`, `POST /api/v1/device/start`, `POST /oauth/register` and `GET /oauth/authorize` keep a row for anyone, so each takes 30 calls from one address in 15 minutes, good or refused, with a count of its own. After that it answers 429 `Too many tries from this address. Try again in 15 minutes.` until 15 minutes after the last counted call. The counts are in memory, and a restart clears them.
+- Where the server counts by address, a public IPv6 address counts by its /64. The address is the one the call comes from, or behind a front door with `TRUST_X_FORWARDED_FOR=true`, the last one in `X-Forwarded-For`.
 - Times are UTC, in RFC 3339.
 
 ## `GET /`, the app, and `GET /health`
 
-The server serves the built app from `APP_DIR`, by default the folder `app` next to its binary (`docs/startup.md`). Every `GET` outside the server's own paths then answers from the app: a file of the build as it is, and any other path with the app's page, `index.html`, sent with `Cache-Control: no-cache`. So the app's own pages, such as `/signin`, `/device?code=...` and `/allow?request=...`, open on the server's address. The app's answers carry `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. The server's own paths are `/api/`, `/mcp`, `/oauth/`, `/.well-known/`, `/health`, `/connect.txt` and `/connect/`: an unknown one is a 404, never the page. Other methods answer as before. With no app, `GET /` answers `Hello, World!` and every other unknown path 404.
+The server serves the built app from `APP_DIR`, by default the folder `app` next to its binary (`docs/startup.md`). Every `GET` outside the server's own paths then answers from the app: a file of the build as it is, and any other path with the app's page, `index.html`, sent with `Cache-Control: no-cache`. So the app's own pages, such as `/signin`, `/device?code=...` and `/allow?request=...`, open on the server's address. The app's answers carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` that lets the page run only the build's own scripts and call only this server (`appPolicy` in `internal/server/app.go`; Caddy in `deploy/prod` sends the same). The server's own paths are `/api/`, `/mcp`, `/oauth/`, `/.well-known/`, `/health`, `/connect.txt` and `/connect/`: an unknown one is a 404, never the page. Other methods answer as before. With no app, `GET /` answers `Hello, World!` and every other unknown path 404.
 
 The privacy page is one such file of the build: `GET /privacy.html`, from `hop-frontend/public/privacy.html`, a static page with no script that loads nothing from another site. Caddy (`deploy/prod`) and the client's door serve the same file. The sign in card and the landing page (`/`, signed out) link to it.
 
@@ -63,12 +66,12 @@ curl -s -X POST $HOP/api/v1/register -H "Content-Type: application/json" \
 
 | Field | Rule |
 |---|---|
-| `username` | Trimmed and lowercased, then 3 to 32 characters: a letter, then lowercase letters, digits, `-` or `_`. Not a reserved word (`hop`, `admin`, `everyone`, `nobody`, `all` and a few more). Unique |
+| `username` | Trimmed and lowercased, then 3 to 32 characters: a letter, then lowercase letters, digits, `-` or `_`. Not a reserved word (`hop` and anything that starts with `hop-` or `hop_`, `admin`, `support`, `claude`, `everyone`, `nobody`, `all` and a few more). Unique |
 | `name` | 1 to 60 characters: letters and their marks, digits, spaces, `.`, `'` and `-`. Spaces are tidied first |
-| `email` | At most 255 characters, unique. Empty is no email |
-| `password` | At least 8 characters, at most 72 bytes. Kept as a bcrypt hash |
+| `email` | Trimmed. An address like `name@example.com`, at most 255 characters, unique. Empty is no email |
+| `password` | At least 8 characters, at most 72 bytes, not the username and not a common password. Kept as a bcrypt hash. Checked at sign up only: a password from before stays |
 
-Errors: 400 `Invalid JSON payload`, 400 with the rule of the field that is wrong, 409 `This username is already taken`, 409 `This email is already registered`. A new account holds nothing: resources come from a client.
+Errors: 400 `Invalid JSON payload`, 400 with the rule of the field that is wrong (such as `That username is reserved. Choose another one.`, `email must be an address like name@example.com` or `password must not be your username or a common password`), 409 `This username is already taken`, 409 `This email is already registered`, 429 `Too many tries from this address. Try again in 15 minutes.` A new account holds nothing: resources come from a client.
 
 ### `POST /api/v1/login`
 
@@ -85,7 +88,7 @@ curl -s -X POST $HOP/api/v1/login -H "Content-Type: application/json" \
 # Invalid password      (401)
 ```
 
-Other errors: 404 `User not found`, 429 `Too many wrong passwords. Try again in 15 minutes.` (10 wrong from one address, or 100 from any, in 15 minutes; the address is the one the call comes from, or behind a front door with `TRUST_X_FORWARDED_FOR=true`, the last one in `X-Forwarded-For`), 403 `This account signs in with Google.` for an account made with Google, which has no password (no try is counted).
+Other errors: 404 `User not found`, 429 `Too many wrong passwords. Try again in 15 minutes.` (in 15 minutes, 10 wrong from one address, or 100 from all the addresses that have not signed in to the account since the server started; an address that has signed in to it answers only to its own 10), 403 `This account signs in with Google.` for an account made with Google, which has no password (no try is counted).
 
 ### `GET` and `PUT /api/v1/me`
 
@@ -179,7 +182,7 @@ curl -s -X POST $HOP/api/v1/connections/decline -H "Authorization: Bearer $MAYA"
 
 | Route | Does | Errors |
 |---|---|---|
-| `request` | Asks to connect. If they had asked you, it connects | 400 `you cannot connect with yourself` |
+| `request` | Asks to connect. If they had asked you, it connects | 400 `you cannot connect with yourself`, 429 `You have asked this person to connect too many times. Try again in 24 hours.` (after 3 new asks to one person within 24 hours, for 24 hours from the third; a repeat of an ask that still waits does not count, and an ask to someone who has asked you always connects) |
 | `accept` | Accepts their ask | 404 `connection request not found` |
 | `decline` | Declines their ask, or withdraws your own | 404 `connection request not found` |
 | `remove` | Ends the connection, at the end of this file | 404 `connection not found` |
@@ -210,7 +213,7 @@ curl -s -X POST $HOP/api/v1/device/start -H "Content-Type: application/json" \
 CODE=$(jq -r .user_code $OUT); DSECRET=$(jq -r .device_secret $OUT)
 ```
 
-`verify_url` is the app's page `<APP_BASE_URL>/device?code=...`. `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the page opens on the server itself, which serves the app. The code lasts 10 minutes.
+`verify_url` is the app's page `<APP_BASE_URL>/device?code=...`. `APP_BASE_URL` is `PUBLIC_BASE_URL` unless it is set, so the page opens on the server itself, which serves the app. The code lasts 10 minutes. The server keeps the address the sign in was started from, for the warning of `device/info` below, and deletes the row an hour after the code ends. After 30 starts from one address in 15 minutes: 429 `Too many tries from this address. Try again in 15 minutes.`
 
 ### `GET /api/v1/device/info`, `POST /api/v1/device/approve`, `POST /api/v1/device/deny` (the owner)
 
@@ -224,7 +227,9 @@ curl -s -X POST $HOP/api/v1/device/approve -H "Authorization: Bearer $MAYA" \
 # {"status":"approved"}
 ```
 
-Errors: 400 `code query parameter is required`, 404 for a code that is unknown, 410 for one that expired, 409 for one already answered, 429 `Too many wrong codes. Try again in 15 minutes.` Approve takes a web session only, since the poll then gives one: a device credential gets 403 `sign in with a web session to approve a device`. Deny takes the same body and answers `{"status":"denied"}`.
+The answer of `info` also holds `"elsewhere": true` when the sign in was started on another network than the caller is on: another address, and not both of them local (loopback, private or link-local). It is left out otherwise, and the address itself is never in the answer. The page then warns, and still lets the owner approve.
+
+Errors: 400 `code query parameter is required`, 404 for a code that is unknown, 410 for one that expired, 409 for one already answered, 429 `Too many wrong codes. Try again in 15 minutes.` Approve takes a web session only, since the poll then adds a device: a device credential gets 403 `sign in with a web session to approve a device`. Deny takes the same body and answers `{"status":"denied"}`.
 
 ### `POST /api/v1/device/poll` (anyone with the code and its secret)
 
@@ -232,10 +237,10 @@ Errors: 400 `code query parameter is required`, 404 for a code that is unknown, 
 curl -s -X POST $HOP/api/v1/device/poll -H "Content-Type: application/json" \
   -d "{\"user_code\": \"$CODE\", \"device_secret\": \"$DSECRET\"}" | tee $OUT | jq '.token |= "<jwt>"'
 # {"id": "<uuid>", "username": "maya", "name": "Maya Iyer", "email": "maya@example.com", "token": "<jwt>"}
-SESSION=$(jq -r .token $OUT)
+ADD=$(jq -r .token $OUT)
 ```
 
-200 gives Maya's web session, once. Before Approve: 202. Denied: 403. Expired or unknown: 410 or 404.
+200 gives, once, the shape of `/login` with a token that adds one device to Maya's account (`POST /api/v1/devices`, below) within 5 minutes and opens nothing else. Before Approve: 202. Denied: 403. Expired or unknown: 410 or 404. A code whose row was deleted, an hour after its end, is unknown too.
 
 A sign in that the owner denies:
 
@@ -252,10 +257,10 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST $HOP/api/v1/device/poll -H "Con
 
 ### `POST /api/v1/devices`: add a device
 
-With a web session only, such as the one the poll gave. The reply holds the device credential, shown this once.
+With a web session, or with the token the poll gave, which works once. The reply holds the device credential, shown this once.
 
 ```bash
-curl -s -X POST $HOP/api/v1/devices -H "Authorization: Bearer $SESSION" \
+curl -s -X POST $HOP/api/v1/devices -H "Authorization: Bearer $ADD" \
   -H "Content-Type: application/json" -d '{"name": "Studio"}' | tee $OUT | jq '.token |= "hopd_<64 hex>"'
 # {"device": {"id": "<uuid>", "ident": "hop@maya-studio", "name": "Studio", "online": false,
 #    "last_seen": null, "answer_requests": true, "agents": [], "resources": 0, "resources_on": 0,
@@ -264,7 +269,7 @@ curl -s -X POST $HOP/api/v1/devices -H "Authorization: Bearer $SESSION" \
 STUDIO=$(jq -r .token $OUT); STUDIO_ID=$(jq -r .device.id $OUT)
 ```
 
-Errors: 400 `name must be 1-60 characters`, 403 `sign in with a web session to add a device` (a device credential), 409 `you have 20 devices; remove one first`. The identifier is `hop@<username>-<name>`, fixed now; a taken one gets a number.
+Errors: 400 `name must be 1-60 characters`, 403 `sign in with a web session to add a device` (a device credential), 403 `this sign in is used up; start it again` (the poll's token a second time, also when the first call ended in the 409), 409 `you have 20 devices; remove one first`. The identifier is `hop@<username>-<name>`, fixed now; a taken one gets a number.
 
 The body may also hold `device_id`, to sign a device in again: a device of the caller that is not removed gets a new credential, the old one ends, and the reply is that device as it is. Any other id adds a new device, as with none. "Sign out on a device", at the end of this file, shows it.
 
@@ -315,7 +320,7 @@ curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -
 # {"resources":[{"key":"calendar","id":"<uuid>","name":"Calendar","actions":[{"name":"find a free slot","on":false}]}]}
 ```
 
-One call carries the whole list: a new key is a new resource, every action on (decision 37); a file or folder has read, ask and write, or read and ask alone (a linked folder: one that stays where it is on the device; the server holds no path and nothing else about it); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name, and what was given on it while its call stays the same (below, "A custom resource that Claude Code set up"). An action that is missing now goes, with its grants, its rules and its waiting requests. A name is unique among the owner's resources; a taken name gets the device's name after it, as `Calendar (Studio Mac)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
+One call carries the whole list: a new key is a new resource, every action on (decision 37); a file or folder has read, ask and write, or read and ask alone (a linked folder: one that stays where it is on the device; the server holds no path and nothing else about it); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name, and what was given on it while its call stays the same (below, "A custom resource that Claude Code set up"). An action that is missing now goes, with its grants, its rules and its waiting requests. A name is unique among the owner's resources; a taken name gets a number after it, as `Calendar 2`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
 
 | Part | Rule |
 |---|---|
@@ -467,7 +472,7 @@ curl -s -X POST $HOP/mcp -H "Authorization: Bearer $DEV_KEY" -H "Content-Type: a
 
 ### `hop_offers`: what a connection offers
 
-Input `{"person": "<username or name>"}`. Every resource of that person with an action on, with only those actions, and what each needs and gives. `needs_words` also says the limits the owner approved for a custom resource, as `day: a date, from today to 60 days ahead. length: one of 15, 30 or 60. Dates are in the owner's time zone`; one registered by hand, as Studio's Calendar here, has none. Never the device, the kind, a size or a path (decision 30).
+Input `{"person": "<username or name>"}`. Every resource of that person with an action on, with only those actions, and what each needs and gives. `needs_words` also says the limits the owner approved for a custom resource, as `day: a date, from today to 60 days ahead. length: one of 15, 30 or 60. Dates are in the owner's time zone`; one registered by hand, as Studio's Calendar here, has none. Never the device, the kind, a size or a path (decision 30). The resources come by name, case ignored, whatever device holds them.
 
 ```bash
 mcp $DEV_KEY hop_offers '{"person": "maya"}' | jq .
@@ -476,17 +481,17 @@ mcp $DEV_KEY hop_offers '{"person": "maya"}' | jq .
 #     {
 #       "username": "maya", "name": "Maya Iyer",
 #       "resources": [
-#         {"name": "client-notes.md", "actions": [
-#            {"action": "ask", "needs": {"kind": "question"}, "gives": {"kind": "text"},
-#             "needs_words": "A question", "gives_words": "An answer in text"},
-#            {"action": "write", ...}]},
-#         {"name": "project-atlas", "actions": [{"action": "read", ...}]},
 #         {"name": "Calendar", "actions": [{"action": "find a free slot",
 #            "needs": {"kind": "params", "params": [{"name": "day", "type": "date"},
 #                      {"name": "length", "type": "one_of", "choices": ["15 minutes", "30 minutes", "60 minutes"]}]},
 #            "gives": {"kind": "fields", ...},
 #            "needs_words": "day: a date. length: one of 15 minutes, 30 minutes or 60 minutes",
-#            "gives_words": "slots: a list of start and end times"}]}
+#            "gives_words": "slots: a list of start and end times"}]},
+#         {"name": "client-notes.md", "actions": [
+#            {"action": "ask", "needs": {"kind": "question"}, "gives": {"kind": "text"},
+#             "needs_words": "A question", "gives_words": "An answer in text"},
+#            {"action": "write", ...}]},
+#         {"name": "project-atlas", "actions": [{"action": "read", ...}]}
 #       ]
 #     }
 #   ]
@@ -506,7 +511,7 @@ The person is an exact username first, then the connections whose name, or one w
 | `params` | For an action that needs params: an object of strings |
 | `period` | How long access is wanted, in case it must be asked for: `once` (the default), `forever`, or a number and `m`, `h` or `d`, from 1 minute to 365 days |
 
-The reply is one sentence, or the result. The order of checks: who, the connection, the same request sent before, the daily limit (300), the resource and the action are on, the inputs fit what the action needs and the owner's limits, the free-text screen (only a question or an instruction), the question budget, a live grant, a rule, then the owner (`docs/internals.md` 5.4).
+The reply is one sentence, or the result. The order of checks: who, the connection, the same request sent before, the daily limit (300), the resource and the action are on, the inputs fit what the action needs and the owner's limits, the free-text screen (only a question or an instruction), the question budget, a live grant, a rule, then the owner, where at most 10 requests of one person wait at once (`docs/internals.md` 5.4).
 
 | When | The agent is told |
 |---|---|
@@ -525,13 +530,14 @@ The reply is one sentence, or the result. The order of checks: who, the connecti
 | A run of a custom resource failed, ran out of time or was taken back, and its call may have gone out | The sentence of the row, without `Nothing was sent.`, and then `It may have gone through, so check before you send it again.` |
 | The result was not fetched within 24 hours | `The result was not picked up within 24 hours.` |
 | The owner did not answer in 24 hours (newer protocol; on the older one the same request is then a new one) | `The owner did not answer in time. Nothing was shared.` |
-| A read ran | `Here is <name>. Download it within 1 hour: <link>` |
-| A write ran | `A new version was saved as <name>.` |
+| A read ran | `Here is "<name>". Download it within 1 hour: <link>` |
+| A write ran | `A new version was saved as "<name>".` |
 | An ask ran | the answer |
 | A custom action ran | its fields, as one JSON object |
 | A custom action ran, and gave back every field blank | `It ran on the owner's device, and gave back no words. Sending it again would run it again.` (also in `said`; the fields are in `result`) |
 | A result fetched more than a minute after it ran, by the same request sent again | `This ran on 20 Dec 2026, 10:00 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again.`, then the result on the next line |
 | 300 requests in 24 hours | `You have sent too many requests in the last 24 hours. Try again later.` |
+| 10 requests of this person already wait for this owner, and no grant or rule lets the new one through | `You have too many requests waiting for this person. Try again when some of them are answered.` |
 
 A request that waits is kept. When the owner allows it, the server makes the grant and hands the request to the device at once. An agent that takes MCP tasks gets a task, and is told the result by itself (below). Any other agent gets the result the next time it sends the same request (same person, resource, action and inputs; the period does not count), and nothing runs twice. After `The owner's device cannot be reached right now.`, when nothing ran, the same request is a new one. A request waits 24 hours, then lapses; a result waits 24 hours to be fetched. Every fetch gives the same answer, and for a read the same link.
 
@@ -574,7 +580,7 @@ curl -s $HOP/api/v1/requests -H "Authorization: Bearer $MAYA" | tee $OUT | jq '.
 REQ=$(jq -r '.requests[0].id' $OUT)
 ```
 
-`sentence` is the card's one sentence, with marks for the app's colours. `allow_words` is what the Allow button says: `1 hour`, `once` or `forever`.
+`sentence` is the card's one sentence, with marks for the app's colours. It names the asker by display name, which two people may share, so show `person.username` with it. `allow_words` is what the Allow button says: `1 hour`, `once` or `forever`.
 
 ### `POST /api/v1/requests/decide`: Allow or Deny
 
@@ -593,12 +599,12 @@ The MacBook takes the run at once and sends the folder back. Dev's agent sends t
 
 ```bash
 mcp $DEV_KEY hop_request '{"person": "maya", "resource": "project-atlas", "action": "read", "period": "1h"}' | tee $OUT
-# Here is project-atlas.zip. Download it within 1 hour: http://127.0.0.1:3931/api/v1/results/<token>
+# Here is "project-atlas.zip". Download it within 1 hour: http://127.0.0.1:3931/api/v1/results/<token>
 ```
 
 ### `GET /api/v1/results/{token}`: the download
 
-The token in the address is the credential. It works for one hour from the first fetch of the result, and every fetch, before or after that hour, gives the same link and the same text. A result nobody fetches within 24 hours of the run is not picked up: its bytes are deleted.
+The token in the address is the credential. It works for one hour from the first fetch of the result, and every fetch, before or after that hour, gives the same link and the same text. The link ends early, with the 404 `this link has expired`, when the grant is revoked, by the owner or by a rule, or when the connection between the two is removed; a result nobody fetched by then is never handed over. A result nobody fetches within 24 hours of the run is not picked up: its bytes are deleted.
 
 ```bash
 curl -s -o /tmp/hop-try/project-atlas.zip -w '%{http_code} %{content_type}\n' "$(grep -o 'http://[^ ]*' $OUT)"
@@ -639,7 +645,7 @@ REQ=$(curl -s $HOP/api/v1/requests -H "Authorization: Bearer $MAYA" | jq -r '.re
 curl -s -X POST $HOP/api/v1/requests/decide -H "Authorization: Bearer $MAYA" \
   -H "Content-Type: application/json" -d "{\"request_id\": \"$REQ\", \"answer\": \"allow\"}" > /dev/null
 mcp $DEV_KEY hop_request '{"person": "maya", "resource": "client-notes.md", "action": "write", "instruction": "add a line that you reviewed it"}'
-# A new version was saved as client-notes.v2.md.
+# A new version was saved as "client-notes.v2.md".
 ```
 
 The new version is a resource of its own on the MacBook, every action on. The original is not touched.
@@ -701,7 +707,7 @@ A result is one of:
 
 | `outcome` | Body |
 |---|---|
-| `ran` | `{"kind": "text", "text"}`, `{"kind": "fields", "fields": {...}}` (every field named, strings), `{"kind": "version", "name"}`, or `{"kind": "file", "name", "data_base64"}` (at most 50 MB). The kind must fit what the action gives |
+| `ran` | `{"kind": "text", "text"}`, `{"kind": "fields", "fields": {...}}` (every field named, strings), `{"kind": "version", "name"}`, or `{"kind": "file", "name", "data_base64"}` (at most 50 MB). The kind must fit what the action gives. A `name` is 1 to 255 characters, with no `/` and no control character; any other is the same 400 as a kind that does not fit |
 | `failed` | `{"reason", "detail"}`. `reason`: `halted` (the switch is off, or Claude Code is not connected: the asker is told the device cannot be reached), `refused` (a check before the run failed), `timeout` (the run ran out of time: the asker is told `The request ran out of time on the owner's device. Nothing was sent.`), or `run_failed`. `detail` is a plain sentence that the owner reads in Activity, at most 500 characters; the asker never gets it. `"no_call": true` on a custom run whose call did not go out |
 
 A `failed` gives a once grant its run back, since nothing went to the asker. A run of a custom resource is the exception: from the moment its device took it, its call may have gone out, so the once grant stays used, and the asker is told so, unless the device says `halted`, `refused` or `no_call`. A run that came back is for the same request sent again, and for no other. `halted` also takes the question out of the week's count; after `refused`, `timeout` or `run_failed` the question counts, since the device took the run.
@@ -789,7 +795,7 @@ In a change that waits, each action that differs from the one of its name that r
     "changed": ["Calls list_events in Google Calendar. Before: suggest_time in Google Calendar."], ... } ] }
 ```
 
-While the device has not registered the change approved before this one, the first note is `Studio Mac has not taken the change you approved before this one yet. What that one changes does not run until it does.` An add whose name another resource has gets a note too: `You already have Calendar, so this one will be called Calendar (Studio Mac).` The whole shape, every note and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. With approve, `on` names the actions the owner picked: those start on and the others off; without it every action starts on. It answers the proposal as detail does; the resource stays as it is until the device registers the change, but for the calls that stop at once (above).
+While the device has not registered the change approved before this one, the first note is `Studio Mac has not taken the change you approved before this one yet. What that one changes does not run until it does.` An add whose name another resource has gets a note too: `You already have Calendar, so this one will be called Calendar 2.` The whole shape, every note and the states are in `docs/internals.md`, 3.14. `POST /api/v1/proposals/decide` (the owner, on any device or the web): `approve` or `deny`. With approve, `on` names the actions the owner picked: those start on and the others off; without it every action starts on. It answers the proposal as detail does; the resource stays as it is until the device registers the change, but for the calls that stop at once (above).
 
 ```bash
 curl -s -X POST $HOP/api/v1/proposals/decide -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
@@ -869,7 +875,7 @@ Claude Code follows the task with `tasks/get` by itself, and tells its model the
 | Taken back by the asker | `cancelled` | `Taken back by the asker.`, and of a custom run that may have made its call `Taken back by the asker. It may have gone through, so check before you send it again.` | 2000 |
 | Every other ending | `completed`, with `result` | | 2000 |
 
-A `completed` task's `result` is a whole tool result: one text item with the result or the sentence, and `structuredContent` with `request_id`, `state` and `said`, and `result` for a run. A lapse is `state` `lapsed` with `The owner did not answer in time. Nothing was shared.`; a result that was not fetched within 24 hours is `state` `failed` with `The result was not picked up within 24 hours.` Never `failed` as a status, and never `isError`. `ttlMs` is always `null`: a task is kept as long as its request.
+A `completed` task's `result` is a whole tool result: one text item with the result or the sentence, and `structuredContent` with `request_id`, `state` and `said`, and `result` for a run. A lapse is `state` `lapsed` with `The owner did not answer in time. Nothing was shared.`; a result that was not fetched within 24 hours is `state` `failed` with `The result was not picked up within 24 hours.` A result whose grant was revoked, or whose connection was removed, before it was fetched is `state` `denied` with `Denied by the owner.` or `You are not connected to this person.`, also after the two connect again. Never `failed` as a status, and never `isError`. `ttlMs` is always `null`: a task is kept as long as its request.
 
 **Take it back.** `tasks/cancel` ends a request that waits or runs (the device is told to stop it), or a result not yet fetched. Its answer is always `{"resultType":"complete"}`; a request whose ending was already fetched stays as it was.
 
@@ -956,7 +962,7 @@ curl -s -X POST $HOP/api/v1/grants/revoke -H "Authorization: Bearer $MAYA" \
 # {"status":"revoked"}
 ```
 
-Only the owner of the resource; the holder cannot. A request already running finishes; one its device has not taken yet is refused. Errors: 400 `id is required`, 404 `grant not found`.
+Only the owner of the resource; the holder cannot. One its device has not taken yet is refused. A request already running finishes, but its answer stays with the owner, and so does a result nobody fetched yet; a download link ends. The asker is told `Denied by the owner.` Errors: 400 `id is required`, 404 `grant not found`.
 
 ## `GET /api/v1/activity`: the log
 
@@ -966,7 +972,7 @@ Every request, kept (decision 31). Query, all optional: `side` (`in`, the defaul
 curl -s "$HOP/api/v1/activity?resource=$ATLAS" -H "Authorization: Bearer $MAYA" | jq '.items[0] | .line |= .text'
 # {
 #   "id": "<uuid>", "side": "in",
-#   "person": {"username": "dev", "name": "Dev Mehta"}, "agent": "Dev laptop",
+#   "person": {"username": "dev", "name": "Dev Mehta"}, "agent": "",
 #   "resource": {"id": "<uuid>", "name": "project-atlas"},
 #   "action": "read", "act_phrase": "read", "inputs": {},
 #   "period": "span", "period_seconds": 3600, "time_words": "for 1 hour",
@@ -984,7 +990,9 @@ curl -s "$HOP/api/v1/activity?state=denied" -H "Authorization: Bearer $MAYA" | j
 # screen: Dev Mehta's agent asked to ask about your client-notes.md. Told: The question was refused.
 ```
 
-An item has `id`, `side`, `person`, `agent`, `resource`, `action`, `act_phrase`, `inputs`, `period`, `period_seconds`, `time_words`, `state`, `reason`, `basis`, `rule`, `grant`, `device`, `question_no` and `budget` (for an ask: "4th of 10 questions this week"), `result` (`{"kind": "text", "text"}`, `{"kind": "fields", "fields"}`, `{"kind": "version", "name"}`, `{"kind": "file", "name"}`), `told` (what the asker was told when it did not go through), `may_have_run` (a run of a custom resource that its device took, unless the device said that no call went out: when no answer came, hop cannot tell whether it ran), `detail` (only on `side=in`, and only when there is one: the device's own reason for a run that failed, or that the device had not taken an approved change yet), `line`, `created_at`, `decided_at`, `done_at`.
+An item has `id`, `side`, `person`, `agent` (`side=out` only: the label of a key can name the asker's device, so on `side=in` it is `""`), `resource`, `action`, `act_phrase`, `inputs`, `period`, `period_seconds`, `time_words`, `state`, `reason`, `basis`, `rule`, `grant`, `device`, `question_no` and `budget` (for an ask: "4th of 10 questions this week"), `result` (`{"kind": "text", "text"}`, `{"kind": "fields", "fields"}`, `{"kind": "version", "name"}`, `{"kind": "file", "name"}`), `told` (what the asker was told when it did not go through), `may_have_run` (a run of a custom resource that its device took, unless the device said that no call went out: when no answer came, hop cannot tell whether it ran), `detail` (only on `side=in`, and only when there is one: the device's own reason for a run that failed, or that the device had not taken an approved change yet), `line`, `created_at`, `decided_at`, `done_at`.
+
+A request to you that named nothing you have (no such resource, or an action it does not have) has `resource.id` null, `resource.name` `something you do not share`, `action` and `act_phrase` `request`, and the line `Dev Mehta's agent asked for something you do not share`: the asker's words are not repeated. On the asker's side it is named as sent. `read`, `ask` and `write` on a resource you have keep its name, also where it has no such action.
 
 On the asker's side (`side=out`), `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are null, there is no `detail`, `result` stays null until the asker's agent was handed it, and the resource is named as the asker sent it:
 
@@ -1008,7 +1016,7 @@ curl -s $HOP/api/v1/rules/conversation -H "Authorization: Bearer $MAYA"
 
 ### `POST /api/v1/rules/conversation/message`
 
-Body: `text` (at most 1000 characters), `time` (the app's own time, RFC 3339 with its UTC offset), and `replaces` (Edit on a saved rule: that rule's id). The reply is the conversation.
+Body: `text` (at most 1000 characters), `time` (the app's own time, RFC 3339 with its UTC offset), and `replaces` (Edit on a saved rule: that rule's id; an id that is not a rule of yours that still answers replaces nothing). The reply is the conversation.
 
 ```bash
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -1028,7 +1036,7 @@ curl -s -X POST $HOP/api/v1/rules/conversation/message -H "Authorization: Bearer
 CARD=$(jq -r '.conversation.messages[-1].card.id' $OUT)
 ```
 
-A card is `add` (Accept and Edit; "This is what will be saved") or `remove` (Revoke and Edit). `[[...]]` is a moment the app writes in the owner's own words. `notes` says what follows: a grant a deny ends or cuts, an older rule it overrides, on a remove card what answers next. Errors: 400 `text is required`, 400 `text must be at most 1000 characters`, 400 on a `time` that is not RFC 3339 with an offset, 400 `replaces must be the id of the rule Edit was clicked on`, 429 `you can send 200 rule messages in 24 hours, try again later`.
+A card is `add` (Accept and Edit; "This is what will be saved") or `remove` (Revoke and Edit). `[[...]]` is a moment the app writes in the owner's own words. `notes` says what follows: a grant a deny ends or cuts, an older rule it overrides, on a remove card what answers next. Errors: 400 `text is required`, 400 `text must be at most 1000 characters`, 400 on a `time` that is not RFC 3339 with an offset, 400 `replaces must be the id of the rule Edit was clicked on` (a negative number), 429 `you can send 200 rule messages in 24 hours, try again later`.
 
 ### `POST /api/v1/rules/conversation/edit` and `/accept`
 
@@ -1084,12 +1092,12 @@ The rule now answers Dev's read for Maya: a grant, capped at the rule's end, and
 
 ```bash
 mcp $DEV_KEY hop_request '{"person": "maya", "resource": "client-notes.md", "action": "read", "period": "1h"}'
-# Here is client-notes.md. Download it within 1 hour: http://127.0.0.1:3931/api/v1/results/<token>
+# Here is "client-notes.md". Download it within 1 hour: http://127.0.0.1:3931/api/v1/results/<token>
 ```
 
 ### `POST /api/v1/rules/revoke`
 
-Revokes the rule and ends the grants it made (decision 14). The reply says what hop answers from now on.
+Revokes the rule and ends the grants it made (decision 14). What those grants gave and was not handed over yet stays with the owner, as with a Revoke on a grant. The reply says what hop answers from now on.
 
 ```bash
 curl -s -X POST $HOP/api/v1/rules/revoke -H "Authorization: Bearer $MAYA" \
@@ -1124,7 +1132,7 @@ curl -s $HOP/.well-known/oauth-authorization-server | jq -c '{issuer, authorizat
 
 The same two documents are also at `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server/mcp`.
 
-`POST /oauth/register` registers a client. A redirect must be https on a host of `OAUTH_REDIRECT_HOSTS`, or any address on this computer. Any other one is left out of what is registered, which `redirect_uris` of the answer shows (VS Code and Cursor name their own sites next to this computer); with none left it is 400 `invalid_redirect_uri`:
+`POST /oauth/register` registers a client. A redirect must be https on a host of `OAUTH_REDIRECT_HOSTS`, or any address on this computer. Any other one is left out of what is registered, which `redirect_uris` of the answer shows (VS Code and Cursor name their own sites next to this computer); with none left it is 400 `invalid_redirect_uri`. After 30 calls from one address in 15 minutes it is the plain text 429. A client that nobody allowed within 30 days is deleted, and must register again:
 
 ```bash
 curl -s -X POST $HOP/oauth/register -H "Content-Type: application/json" \
@@ -1136,7 +1144,7 @@ CLIENT=$(jq -r .client_id $OUT)
 
 At sign in the redirect must be one the client registered, to the letter. Only the port of an http address on this computer (`127.0.0.1`, `[::1]` or `localhost`) may differ: an app there listens on the port it gets (RFC 8252, 7.3).
 
-`GET /oauth/authorize` is where the client sends the browser. It checks the request, keeps it for 10 minutes, and answers 302 to the app's page `<APP_BASE_URL>/allow?request=<id>`, where the person signs in, with a password or with Google, and presses Allow or Deny. An unknown client, or a redirect that does not fit, is a 400 page with `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, and nothing goes back to the redirect; any other fault goes back to it as `error` and `error_description` with the client's `state`. A server with no app (`APP_DIR`) and no `APP_BASE_URL` has no such page. With curl:
+`GET /oauth/authorize` is where the client sends the browser. It checks the request, keeps it for 10 minutes, and answers 302 to the app's page `<APP_BASE_URL>/allow?request=<id>`, where the person signs in, with a password or with Google, and presses Allow or Deny. An unknown client, or a redirect that does not fit, is a 400 page with `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, and nothing goes back to the redirect; any other fault goes back to it as `error` and `error_description` with the client's `state`. After 30 calls from one address in 15 minutes it is the plain text 429. A server with no app (`APP_DIR`) and no `APP_BASE_URL` has no such page. With curl:
 
 ```bash
 VERIFIER=$(openssl rand -hex 32)
@@ -1178,7 +1186,7 @@ curl -s -X POST $HOP/oauth/token -d grant_type=authorization_code -d client_id=$
   | tee $OUT | jq -c '{token_type, expires_in, access_token: "<token>", refresh_token: "<token>"}'
 # {"token_type":"Bearer","expires_in":3600,"access_token":"<token>","refresh_token":"<token>"}
 mcp $(jq -r .access_token $OUT) hop_offers '{"person": "maya"}' | jq -c '[.people[0].resources[].name]'
-# ["client-notes.md","project-atlas","Calendar"]
+# ["Calendar","client-notes.md","project-atlas"]
 curl -s -X POST $HOP/oauth/token -d grant_type=refresh_token -d client_id=$CLIENT \
   -d refresh_token=$(jq -r .refresh_token $OUT) | jq -c '{token_type, expires_in}'
 # {"token_type":"Bearer","expires_in":3600}
@@ -1204,7 +1212,7 @@ Disconnect works at once: every call of `/mcp` with an OAuth token looks the age
 
 ### `POST /api/v1/connections/revoke-everything`
 
-"Revoke everything" on a person's page (decision 25): every grant the person holds, and every allow rule about them. Deny rules stay.
+"Revoke everything" on a person's page (decision 25): every grant the person holds, and every allow rule about them. Deny rules stay. What the grants gave and was not handed over yet stays with the owner, as with a Revoke on a grant.
 
 ```bash
 curl -s -X POST $HOP/api/v1/connections/revoke-everything -H "Authorization: Bearer $MAYA" \
@@ -1221,6 +1229,8 @@ curl -s -X POST $HOP/api/v1/keys/revoke -H "Authorization: Bearer $DEV" \
 curl -s -o /dev/null -w '%{http_code}\n' -X POST $HOP/mcp -H "Authorization: Bearer $DEV_KEY" -H "Content-Type: application/json" -d '{}'
 # 401
 ```
+
+Errors: 400 `id is required`, 404 `key not found` (also a key of someone else's). A key revoked already answers as the first time.
 
 ### Sign out on a device: `POST /api/v1/client/signout`, then `POST /api/v1/devices` with `device_id`
 
@@ -1257,7 +1267,7 @@ curl -s $HOP/api/v1/client/me -H "Authorization: Bearer $STUDIO"
 
 ### `POST /api/v1/connections/remove`
 
-Both ways, at once (decision 28): the grants each holds on the other end, each one's rules about the other are revoked, and the requests that wait between them are refused.
+Both ways, at once (decision 28): the grants each holds on the other end, each one's rules about the other are revoked, and the requests that wait between them are refused. A request that is running finishes, but its result, and one that was not fetched yet, is never handed over, also when the two connect again, and the download links between them end. The owner keeps the answers in Activity.
 
 ```bash
 curl -s -X POST $HOP/api/v1/connections/remove -H "Authorization: Bearer $MAYA" \

@@ -78,9 +78,9 @@ First it looks at the hop folder. If one is already there and holds things, it s
 An address that is plain `http` and not on this Mac or a home network (`localhost`, a `.local` name, `127.x`, `10.x`, `172.16.x` to `172.31.x`, `192.168.x`) first gets `This address is not encrypted. Use it only on a network you trust.`, and the sign in goes on.
 
 1. It starts the device sign in at the server (`POST /api/v1/device/start`).
-2. It prints `To sign in, open <address>` and `and approve the code HOP-XXXXXX.`, and opens the address (unless `--no-browser`). The address is the app's page `/device?code=HOP-XXXXXX`. The owner signs in there, if needed, and clicks Approve. Nothing is typed: the code is in the address.
-3. It polls (`POST /api/v1/device/poll`) until the owner approves. Denied: `The sign in was denied in the browser.` Too late: `The code has expired. Run hop init again.`
-4. It adds the device (`POST /api/v1/devices`) and keeps its credential. An account that was signed in on this client home before, such as after `hop signout`, sends the device id it kept and gets that device back. While a hop runs with this client home, `hop init` signs nothing in, since that would end the running hop's credential: `hop is running here, signed in. Stop it first: hop signout, or Ctrl-C where hop run runs, or quit the Hop app. Then run hop init again.`
+2. It prints `To sign in, open <address>` and `and approve the code HOP-XXXXXX.`, and opens the address (unless `--no-browser`). The address is the app's page `/device?code=HOP-XXXXXX`. The owner signs in there, if needed, and clicks Approve. Nothing is typed: the code is in the address. The page warns when the sign in was started on another network than the browser's.
+3. It polls (`POST /api/v1/device/poll`) until the owner approves. The approval gives it a token that adds this one device within 5 minutes and opens nothing else. Denied: `The sign in was denied in the browser.` Too late: `The code has expired. Run hop init again.`
+4. It adds the device with that token (`POST /api/v1/devices`) and keeps its credential. An account that was signed in on this client home before, such as after `hop signout`, sends the device id it kept and gets that device back. While a hop runs with this client home, `hop init` signs nothing in, since that would end the running hop's credential: `hop is running here, signed in. Stop it first: hop signout, or Ctrl-C where hop run runs, or quit the Hop app. Then run hop init again.`
 5. It makes the hop folder and prints `This device is hop@maya-macbook. Put a file or a folder in <hop folder> to share it: your connections can request it, and nothing is given until you allow it.`
 
 A device's identifier is `hop@<username>-<device name>`, fixed when it joins. A second device of the same name gets a number: `hop@maya-macbook-2`. Rename in the app changes the shown name only.
@@ -180,7 +180,17 @@ A box holds two folders.
 | `box/` | The agent's working folder. It holds only a copy of the resource |
 | `tmp/` | The run's own temp folder, outside the copy |
 
-The copy leaves out `.git`, `.env` files (`.env`, `.env.*`, `*.env`), what the `.gitignore` files in the resource exclude, and links. It is at most 500 MB. The box is removed after the run, also when the run fails, runs out of time, or the server says stop.
+The copy leaves out:
+
+- `.git`;
+- `.env` files: every name that starts or ends with `.env`, so `.envrc` too;
+- files and folders whose name says they hold keys: `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, names that start with `id_rsa`, `id_dsa`, `id_ecdsa` or `id_ed25519`, and `*.pem`, `*.p12`, `*.pfx`;
+- what the `.gitignore` files in the resource exclude;
+- links.
+
+Upper and lower case count as the same in the names of the first three lines. It goes by names only: a key under an ordinary name, such as `credentials.json` or `server.key`, is still copied (`*.key` is also a Keynote presentation). A read's package, the "Folder · n files" count and the check whether a write changed anything leave out the same. A new version saved by a write does not hold the left-out files. A single file shared by itself is not filtered.
+
+The copy is at most 500 MB. The box is removed after the run, also when the run fails, runs out of time, or the server says stop.
 
 ### The cleaner at start
 
@@ -202,10 +212,14 @@ The connector is the small part of the client that knows one agent. Claude Code 
 The app's Connect (at step 3 of setting up Hop.app, or on the device's page) calls the door, and the door does two things: it makes an API key for the owner with the device's credential (`POST /api/v1/keys`, labelled `Claude Code on <device name>`), and it runs:
 
 ```text
-<claude> mcp add --transport http --scope user hop <server>/mcp --header "Authorization: Bearer <the new key>"
+<claude> mcp add-json --scope user hop -
 ```
 
-So the owner's Claude Code gets an MCP server named `hop`, and sends requests to the owner's connections with that key. The key's id and the entry's name go into `agents.json`. When `mcp add` fails, the key is revoked at once.
+The entry goes in on standard input: `{"headers":{"Authorization":"Bearer <the new key>"},"type":"http","url":"<server>/mcp"}`. The key is never on the command line, which any user of the computer can read.
+
+So the owner's Claude Code gets an MCP server named `hop`, and sends requests to the owner's connections with that key. The key's id and the entry's name go into `agents.json`. When `mcp add-json` fails, the key is revoked at once.
+
+Connect needs Claude Code 2.1.327 or newer, the first that reads the entry from standard input (by its changelog: the call was not tried yet with the real one). Claude Code refuses that inside a Claude Code session, so Connect also fails on a `hop run` that was started from inside one: start hop from a terminal of your own. There is no fallback that puts the key on the command line.
 
 A Claude Code that already has a server named `hop` which this client did not add keeps it: that entry is the owner's. Connect then takes the next free name, `hop-2` up to `hop-5`. Connect on a Claude Code that this client already connected removes its own entry and key first, so there is always one of each. When that entry cannot be removed, Connect tries only its name and never adds a second one beside it. A new key also ends the device's older key with the same label, at the server. Two Connects at once run one after the other, and a page that goes away in the middle stops neither a Connect nor a Disconnect. Nor does a quit: `hop run` and `hop app` wait up to 4 seconds for a Connect, a Disconnect, a sign out or a Change server that runs, before another hop may start, and start no new one. Hop.app kills hop 5 seconds after a quit, so one that takes longer is still cut off.
 
@@ -216,7 +230,7 @@ After the http entry, Connect adds a second one, `hop-device` (below). Disconnec
 <claude> mcp remove --scope user hop
 ```
 
-with the names Connect kept in `agents.json`, `hop-device` first. The key is revoked first: if that fails, nothing changes. It removes only the entry this client added. With no name kept (before any Connect, or an `agents.json` from an older client) it removes nothing from Claude Code. A name leaves `agents.json` only when Claude Code removed the entry, or says that it has none of that name. If the CLI cannot be found, the name stays, and the next Connect or Disconnect removes that entry. If the CLI fails, the name stays too, and Disconnect answers 502 `Claude Code could not remove hop: <the CLI's line>`; the key is stopped by then, and the app shows Claude Code as not connected. Removing the device in the app revokes the key too.
+with the names Connect kept in `agents.json`, `hop-device` first. The key is revoked first: if that fails, nothing changes. A 404, no such key on this account, counts as revoked. It removes only the entry this client added. With no name kept (before any Connect, or an `agents.json` from an older client) it removes nothing from Claude Code. A name leaves `agents.json` only when Claude Code removed the entry, or says that it has none of that name. If the CLI cannot be found, the name stays, and the next Connect or Disconnect removes that entry. If the CLI fails, the name stays too, and Disconnect answers 502 `Claude Code could not remove hop: <the CLI's line>`; the key is stopped by then, and the app shows Claude Code as not connected. Removing the device in the app revokes the key too.
 
 ### `hop-device` and `hop mcp`
 
@@ -296,8 +310,10 @@ A custom run and a dry run are one `claude -p`, built in one place (`agent.Claud
     --json-schema <the stated fields> --append-system-prompt <hop's words and the approved prompt> \
     --settings <the hook, and for a connector the deny list of the others> \
     [--disallowedTools <the server's other tools>] \
-    [--strict-mcp-config --mcp-config <a url server, named custom>]
+    [--strict-mcp-config --mcp-config <run temp>/mcp.json]
 ```
+
+For a url server, `mcp.json` (0600, in the run's own temp folder, gone with the run) names that one server as `custom`. Its address is in the file and not on the command line, since it can hold a key.
 
 The filled arguments come on standard input between marker lines, as data. hop's words also tell the model the date and the time on this Mac, with its time zone. The environment is a boxed run's, with `MCP_CONNECTION_NONBLOCKING=0` and `MCP_CONNECT_TIMEOUT_MS=30000` (20000 for a listing run: it connects every connector, and one that hangs would hold up the rest; Claude Code itself may take 12 seconds to fetch their list). No `--safe-mode` (it drops MCP servers) and no `--allowedTools`: the only way a call goes through is the hook, a `PreToolUse` hook in `--settings` whose program is this hop binary, `hop check-call`, with `"onFailure": "block"`. In a real run it lets through one call of the tool in `<run temp>/binding.json`, once, and puts the filled arguments of that file in place of the model's. A call of another tool, a second one, and one after the run's end (`until` in the same file, for a Mac that slept in between) are refused before they are sent. In a dry run (`check-call refuse`) every call is refused. The sandbox lets exactly that one file start (`(allow process-exec (literal (param "HOOK")))`), and a url server on this Mac its port. A hook that cannot start refuses too. Every refusal and every tool error still ends the run with `success`, so hop reads the record, not the last line, to tell them apart. A listing run has no `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`: with it Claude Code 2.1.357 calls an app connected that nobody signed in to at claude.ai, without it the app reads `needs-auth` (measured on 2026-12-27, each way every time).
 
@@ -472,7 +488,7 @@ A linked folder stays where it is on this Mac, such as a project folder, and is 
 - A linked folder's files are counted at most once a minute, and at once when it is linked; in between the last about line is kept. Project folders are the big ones.
 - A linked folder that is gone, or is no longer a folder (a link put in its place counts, and so does a parent that is now a file), leaves the list and `config.json`, so the server ends the resource and its grants, as for a file taken out of the hop folder. When its parent folder is missing too (a disk that is not there), it leaves the list but stays in `config.json`, and comes back by itself with the same key. One macOS keeps hop out of for now is kept the same way.
 - A server that does not take linked folders yet (one older than this build) refuses a list that holds one. The watcher then sends the list again without the linked folders, so the hop folder is registered as ever, and the links wait in `config.json`. Linking against such a server is refused, and the link is not kept: `This hop server does not take linked folders yet.`
-- Read and ask run exactly as on a folder in the hop folder, with the linked folder as the source: the same copy into a box, the same left-outs (`.git`, `.env` files, what `.gitignore` excludes), the same limits. The folder itself is never changed. A read whose folder is gone fails with `The linked folder is not there any more.`
+- Read and ask run exactly as on a folder in the hop folder, with the linked folder as the source: the same copy into a box, the same left-outs (`.git`, `.env` files, files and folders named like a key, what `.gitignore` excludes), the same limits. The folder itself is never changed. A read whose folder is gone fails with `The linked folder is not there any more.`
 - The links stay, with their keys, through a sign out and sign in with the same account (in the Hop app also when another account was signed in between), Change server, and a move of the hop folder. Another account on this Mac gets none of them, in the Hop app and with `hop init` alike. The hop folder cannot move into a linked folder: `That place is in a linked folder. Choose a place outside it.`
 
 The door's three routes, each only in the running state, with the key as every `/local/` call:
@@ -491,7 +507,7 @@ curl -s -X POST $DOOR/local/v1/copy -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
 
 Each looks at the folders at once before it answers, so the server has the change (when the server cannot be reached it still answers, and the next look registers it). The status has every linked folder with its place and the server's id, for the app on this Mac only: `"links": [{"folder": "/Users/maya/code/project-atlas", "name": "project-atlas", "resource_id": "<id, or empty until the first look>"}]`, an empty list when there are none.
 
-A copy takes everything in the folder, hidden files, `.git` and `.env` too, and skips links and anything that is not a plain file or folder. It is written under a hidden name in the hop folder (`.hop-saving-copy-<16 hex>`) and put in place when whole, so a half copy is never registered; one left by a hop that ended mid-copy is deleted at the next start. The hop folder cannot move while a copy runs.
+A copy takes everything in the folder, hidden files, `.git`, `.env` and files named like a key too, since it is the owner's own copy, and skips links and anything that is not a plain file or folder. It is written under a hidden name in the hop folder (`.hop-saving-copy-<16 hex>`) and put in place when whole, so a half copy is never registered; one left by a hop that ended mid-copy is deleted at the next start. The hop folder cannot move while a copy runs.
 
 A refusal is 400 with one sentence, which the app shows as it is:
 

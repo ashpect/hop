@@ -175,7 +175,7 @@ HOP_CLIENT_HOME=/tmp/hop-try/maya-client HOP_FOLDER=/tmp/hop-try/maya-hop \
 
 It prints `msg="hop is running" device=hop@maya-macbook hop_folder=/tmp/hop-try/maya-hop door=http://127.0.0.1:3941 sandbox=true model=haiku`. To run ask and write with Claude Code, and only when this is the one hop on this Mac, leave out `HOP_FAKE_AGENT`. Then connect Claude Code in the app first, on this device's page in Devices: before that, every ask and write ends with `The owner's device cannot be reached right now.` Disconnect it there before you delete `/tmp/hop-try`, or its entries stay in Claude Code.
 
-Connect changes the Claude Code settings of this Mac: it adds the entries `hop` and `hop-device`. And a client that has Claude Code connected keeps the entry `hop-device` up to date each time it starts: it points the entry at its own binary, home, hop folder and settings. So a second client on the same Mac, such as one for a test, must never run with the real CLI and your real Claude Code settings. One with a home of its own would add a second pair of entries (`hop-2`, `hop-device-2`), and one that runs on the home of the hop you use, or on a copy of it, would point your own `hop-device` at the test. Start it with `HOP_CLAUDE_BIN=/nonexistent`, or with a stand-in for the CLI, as the end to end run does.
+Connect changes the Claude Code settings of this Mac: it adds the entries `hop` and `hop-device`. It needs Claude Code 2.1.327 or newer, and a `hop run` that was not started from inside a Claude Code session. And a client that has Claude Code connected keeps the entry `hop-device` up to date each time it starts: it points the entry at its own binary, home, hop folder and settings. So a second client on the same Mac, such as one for a test, must never run with the real CLI and your real Claude Code settings. One with a home of its own would add a second pair of entries (`hop-2`, `hop-device-2`), and one that runs on the home of the hop you use, or on a copy of it, would point your own `hop-device` at the test. Start it with `HOP_CLAUDE_BIN=/nonexistent`, or with a stand-in for the CLI, as the end to end run does.
 
 ## 10. Open the app
 
@@ -225,7 +225,7 @@ The server reads the environment, and a `.env` in the folder it starts in. The e
 | Setting | Default | What it does |
 |---|---|---|
 | `PORT` | `8080` | The port, on every network interface |
-| `JWT_SECRET` | none | Required. Signs web sessions. Use a long random value on any shared server |
+| `JWT_SECRET` | none | Required. Signs web sessions, and the short token that adds a device after a device sign in. Use a long random value on any shared server |
 | `JWT_EXPIRATION` | `2` | A web session's life, in whole hours |
 | `ANTHROPIC_API_KEY` | none | Required unless `HOP_FAKE_MODEL` is set. The key for the free-text screen and the rule conversation |
 | `ANTHROPIC_MODEL` | `claude-haiku-4-5` | The free-text screen's model |
@@ -239,7 +239,7 @@ The server reads the environment, and a `.env` in the folder it starts in. The e
 | `APP_DIR` | the folder `app` next to the server's binary, when it holds `index.html` | The built app (`hop-frontend/dist`). The server serves it on every `GET` outside its own paths (`/api/`, `/mcp`, `/oauth/`, `/.well-known/`, `/health`, `/connect.txt`, `/connect/`), and a path that is no file gets `index.html`. Set, but with no `index.html` in it: the server does not start. No app: `/` answers `Hello, World!` and other paths 404, as before |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `DEV_TRUST_HEADER` | `false` | `true` lets `/mcp` take a bare `X-Hop-Sender: <username>` with no key. Anyone can then act as anyone. Local tests only. The server does not say at start that it is on |
-| `TRUST_X_FORWARDED_FOR` | `false` | `true` only when a front door, such as Caddy, is the only way to the server and writes the caller's address last in `X-Forwarded-For`: the count of wrong passwords by address then takes that address. Unset, the server drops the header, which any caller could write, and counts by the address the call comes from |
+| `TRUST_X_FORWARDED_FOR` | `false` | `true` only when a front door, such as Caddy, is the only way to the server and writes the caller's address last in `X-Forwarded-For`: what goes by the caller's address then takes that address. That is the count of wrong passwords, the limit on the four public routes and on Google sign in, and the warning on the device page. Unset, the server drops the header, which any caller could write, and goes by the address the call comes from. Behind a front door with this unset, everybody shares one count |
 | `OAUTH_SIGNING_KEY` | derived from `JWT_SECRET` | Signs OAuth access tokens for `/mcp` |
 | `OAUTH_REDIRECT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | Where an OAuth sign in may go back to, over https. `localhost`, `127.0.0.1` and `[::1]` are always allowed |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | "Continue with Google", run by this server with no outside sign-in service. On only when both are set; one alone is off, with a warning at start. Never logged. Google sends the browser back to `PUBLIC_BASE_URL` + `/api/v1/auth/google/callback`, which must be https, or http on `127.0.0.1` or `localhost`, so a server on a Wi-Fi address has no Google. The app must be on the server's own address (`APP_BASE_URL` unset), since the sign in's cookie belongs to the server's host |
@@ -295,10 +295,15 @@ Constants in the code, not settings.
 | A device runs 4 requests at a time; the rest wait on the server | client |
 | A read hands back at most 50 MB; a box copy is at most 500 MB | client |
 | A result waits 24 hours to be fetched, then it ends as not picked up | server |
-| A download link works 1 hour from the first fetch; every fetch gives the same link | server |
+| A download link works 1 hour from the first fetch, and ends early on a Revoke or a removed connection; every fetch gives the same link | server |
 | 300 requests from one asker in 24 hours | server |
+| 10 requests of one person wait on one owner at once; a new one past that is refused | server |
 | 200 rule messages from one owner in 24 hours | server |
-| 10 wrong passwords for one account from one address in 15 minutes, or 100 from any | server |
+| 10 wrong passwords for one account from one address in 15 minutes, or 100 from all the addresses that have not signed in to the account since the server started; a public IPv6 address counts by its /64 | server |
+| 30 sign ups, 30 started device sign ins, 30 OAuth client registrations and 30 agent sign ins from one address in 15 minutes, each counted alone | server |
+| 3 asks to connect from one person to another in 24 hours; the third shuts it for 24 hours | server |
+| The token of an approved device sign in adds one device, within 5 minutes | server |
+| A device sign in is deleted an hour after its end, and an OAuth client nobody allowed after 30 days | server |
 | The janitor sweeps every 10 seconds | server |
 | The client looks at the hop folder every 3 seconds | client |
 | 5 custom resources wait for the owner on one device; a device holds at most 20 custom resources, each with 1 to 8 actions | server; `hop mcp` |
