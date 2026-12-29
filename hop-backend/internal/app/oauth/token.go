@@ -75,12 +75,9 @@ func NewVerifier(signingKey, resource string) *Verifier {
 // access token, else an error.
 func (v *Verifier) Verify(token string) (userID, clientID string, issued time.Time, err error) {
 	var claims accessClaims
-	_, err = jwt.ParseWithClaims(token, &claims, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
-		}
+	_, err = jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) {
 		return []byte(v.signingKey), nil
-	}, jwt.WithAudience(v.resource), jwt.WithExpirationRequired())
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithAudience(v.resource), jwt.WithExpirationRequired())
 	if err != nil {
 		return "", "", time.Time{}, fmt.Errorf("oauth.Verify: %w", err)
 	}

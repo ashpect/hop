@@ -93,6 +93,20 @@ func TestAuthHandlerRejectsMissingAndForeignTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Right in all but the algorithm: hop signs with HS256 only.
+	signed := func(m jwt.SigningMethod) string {
+		tok, err := jwt.NewWithClaims(m, jwt.MapClaims{
+			"uid": "u-1", "username": "dana", "sub": "u-1", "exp": time.Now().Add(time.Hour).Unix(),
+		}).SignedString([]byte(middlewareSecret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	if code, _ := call(t, "Bearer "+signed(jwt.SigningMethodHS256)); code != http.StatusOK {
+		t.Fatalf("the same token with HS256: status %d", code)
+	}
+
 	for _, tc := range []struct{ name, authz string }{
 		{"missing", ""},
 		{"not bearer", "Basic abc"},
@@ -101,6 +115,8 @@ func TestAuthHandlerRejectsMissingAndForeignTokens(t *testing.T) {
 		{"foreign secret", "Bearer " + foreign},
 		{"expired", "Bearer " + expired},
 		{"no expiry", "Bearer " + endless},
+		{"HS384", "Bearer " + signed(jwt.SigningMethodHS384)},
+		{"HS512", "Bearer " + signed(jwt.SigningMethodHS512)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if code, id := call(t, tc.authz); code != http.StatusUnauthorized {

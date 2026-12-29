@@ -45,6 +45,20 @@ func TestVerifyRejectsWrongKeyAudienceAndAlg(t *testing.T) {
 		t.Fatal("wrong audience accepted")
 	}
 
+	// Right in all but the algorithm: hop signs with HS256 only.
+	for _, m := range []jwt.SigningMethod{jwt.SigningMethodHS256, jwt.SigningMethodHS384, jwt.SigningMethodHS512} {
+		tok, err := jwt.NewWithClaims(m, accessClaims{ClientID: "c", RegisteredClaims: jwt.RegisteredClaims{
+			Issuer: testIss, Subject: "u", Audience: jwt.ClaimStrings{testRsrc},
+			IssuedAt: jwt.NewNumericDate(time.Now()), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		}}).SignedString([]byte(testKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := NewVerifier(testKey, testRsrc).Verify(tok); (err == nil) != (m == jwt.SigningMethodHS256) {
+			t.Errorf("a token signed with %s: %v; only HS256 may pass", m.Alg(), err)
+		}
+	}
+
 	// A hop web-session-style token (different signing key, no aud) must NOT
 	// validate as an /mcp access token — the whole point of the split key.
 	webToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{

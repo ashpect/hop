@@ -55,7 +55,7 @@ func GenerateToken(userID, username, secret string, ttl time.Duration) (string, 
 }
 
 // ParseToken validates a token's signature and expiry and returns its
-// Identity. The signing method is pinned to HMAC so a token can't claim a
+// Identity. The signing method is pinned to HS256, so a token can't claim a
 // different (e.g. "none") algorithm. A token with no expiry is refused: it
 // would never end.
 //
@@ -66,12 +66,9 @@ func GenerateToken(userID, username, secret string, ttl time.Duration) (string, 
 // so the refusal is made explicit instead.
 func ParseToken(tokenStr, secret string) (*Identity, error) {
 	var claims Claims
-	_, err := jwt.ParseWithClaims(tokenStr, &claims, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
-		}
+	_, err := jwt.ParseWithClaims(tokenStr, &claims, func(*jwt.Token) (any, error) {
 		return []byte(secret), nil
-	}, jwt.WithExpirationRequired())
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, fmt.Errorf("auth.ParseToken: %w", err)
 	}
