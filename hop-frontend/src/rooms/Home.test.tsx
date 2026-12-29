@@ -272,8 +272,8 @@ describe("Lately", () => {
   const lines = (html: string) => [...html.matchAll(/<span class="line-text">(.*?)<\/span><a class="line-meta"/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
   it("says for 24 hours that a device joined, with no activity too, and the line opens the device's page", () => {
     const { html, words } = home({ people: [dev], resources: [notes], devices: [mac([]), studio(2)] });
-    expect(lines(html)).toEqual(["Studio joined your devices."]);
-    expect(html).toContain('<li class="opens"><span class="line-text"><span class="quiet"><span class="m-b m-who">Studio</span> joined your devices.</span></span><a class="line-meta" href="/devices/d2"');
+    expect(lines(html)).toEqual(["Studio joined your devices"]);
+    expect(html).toContain('<li class="opens"><span class="line-text"><span class="quiet"><span class="m-b m-who">Studio</span> joined your devices</span></span><a class="line-meta" href="/devices/d2"');
     expect(words).toContain("Maya. Nothing waits on you. No live grants. Waiting on you · 0 Nothing waits on you.");
     expect(home({ people: [dev], resources: [notes], devices: [mac([]), studio(25 * 60)] }).html).not.toContain("Lately</h2>");
   });
@@ -282,8 +282,8 @@ describe("Lately", () => {
     expect(items).toHaveLength(4);
     const at = (i: ActivityItem) => (Date.now() - Date.parse(i.decided_at ?? i.created_at)) / 60_000;
     const four = lines(home({ lately: items }).html);
-    expect(lines(home({ lately: items, devices: [studio(at(items[3]) + 5)] }).html)).toEqual([...four, "Studio joined your devices."]);
-    expect(lines(home({ lately: items, devices: [studio(at(items[0]) + 1)] }).html)).toEqual([four[0], "Studio joined your devices.", ...four.slice(1)]);
+    expect(lines(home({ lately: items, devices: [studio(at(items[3]) + 5)] }).html)).toEqual([...four, "Studio joined your devices"]);
+    expect(lines(home({ lately: items, devices: [studio(at(items[0]) + 1)] }).html)).toEqual([four[0], "Studio joined your devices", ...four.slice(1)]);
   });
 });
 

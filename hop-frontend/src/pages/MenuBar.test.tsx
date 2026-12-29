@@ -81,12 +81,12 @@ describe("the menu bar popover", () => {
     const studio = (min: number): Device => ({ ...mac, id: "d2", name: "Studio", created_at: new Date(Date.now() - min * 60_000).toISOString() });
     const none = { requests: [], connections: [], proposals: [] };
     const { html, words } = popover(none, client, [mac, studio(2)]);
-    expect(words).toMatch(/^Nothing waits on you\. Open hop Studio joined your devices\. \S.* Open$/);
+    expect(words).toMatch(/^Nothing waits on you\. Open hop Studio joined your devices \S.* Open$/);
     expect(html).toContain('<a class="link small" href="/devices/d2" aria-label="Open Studio">Open</a>');
     expect(html).not.toContain("<button");
     expect(popover(none, client, [mac, studio(25 * 60)]).words).toBe("Nothing waits on you. Open hop");
     const n = w.requests.length + w.connections.length + w.proposals!.length;
-    expect(popover(w, client, [mac, studio(2)]).words).toMatch(new RegExp(`^${n} waiting Open hop .* from your agents Review Studio joined your devices\\.`));
+    expect(popover(w, client, [mac, studio(2)]).words).toMatch(new RegExp(`^${n} waiting Open hop .* from your agents Review Studio joined your devices`));
   });
   it("says why there is nothing before this Mac is set up, or while another hop runs", () => {
     const setup: Mode = { kind: "setup", status: { app: true, setup: true, server: "https://hop.ashpect.me", username: "", message: "" } };

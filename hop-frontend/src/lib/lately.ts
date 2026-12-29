@@ -64,5 +64,5 @@ export function latelyLine(i: ActivityItem, me: string): Sentence {
 export const joinedLately = (devices: Device[], now: number): Device[] =>
   devices.filter((d) => now - Date.parse(d.created_at) < 24 * 60 * 60_000).reverse();
 
-/** "Studio joined your devices." */
-export const joinedLine = (d: Device): Sentence => join({ t: d.name, m: "who" }, { t: " joined your devices." });
+/** "Studio joined your devices" */
+export const joinedLine = (d: Device): Sentence => join({ t: d.name, m: "who" }, { t: " joined your devices" });
