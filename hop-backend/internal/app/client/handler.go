@@ -285,7 +285,7 @@ func (h *Handler) Result(w http.ResponseWriter, r *http.Request) {
 			b, _ := json.Marshal(res.Fields) // strings only: it always encodes
 			f.Text = string(b)
 		case "version", "file":
-			misfit = misfit || res.Name == ""
+			misfit = misfit || badName(res.Name, 255) // 255: the column
 		}
 		if misfit {
 			http.Error(w, "kind does not fit what "+run.Action+" gives", http.StatusBadRequest)

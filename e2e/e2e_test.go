@@ -538,7 +538,7 @@ func TestE2E(t *testing.T) {
 		})
 		text, out := completed(t, res)
 		first, _ := out["result"].(map[string]any)
-		contains(t, "told", text, "Here is resume-2026.pdf. Download it within 1 hour: ")
+		contains(t, "told", text, `Here is "resume-2026.pdf". Download it within 1 hour: `)
 		again, out2 := completed(t, w.taskGet("dev", tasksEx02))
 		second, _ := out2["result"].(map[string]any)
 		equal(t, "the same text", again, text)
@@ -876,7 +876,7 @@ func TestE2E(t *testing.T) {
 		if got.bad || got.State != "ran" || got.Res == nil || got.Res.Kind != "version" || got.Res.Name != "client-notes.v2.md" {
 			t.Fatalf("write: %+v", got)
 		}
-		equal(t, "told", got.text, "A new version was saved as client-notes.v2.md.")
+		equal(t, "told", got.text, `A new version was saved as "client-notes.v2.md".`)
 		equal(t, "the owner's version is never touched", readFile(t, filepath.Join(w.mac.hop, "client-notes.md")), notesText)
 		equal(t, "the new version", readFile(t, filepath.Join(w.mac.hop, "client-notes.v2.md")), notesText+"Reviewed by Dev.\n")
 		eventually(t, 15*time.Second, "the new version is its own resource", func() bool { return w.resource("maya", "client-notes.v2.md") != nil })
@@ -1126,8 +1126,8 @@ func TestE2E(t *testing.T) {
 			}
 		}
 		bad(map[string]any{"day": "tomorrow", "length": "30 minutes"}, "day must be a date such as 2026-12-18")
-		bad(map[string]any{"day": "2026-12-18", "length": "45 minutes"}, "length must be one of: 15 minutes, 30 minutes, 60 minutes")
-		bad(nil, "find a free slot needs these params: day (a date), length (one of 15 minutes, 30 minutes or 60 minutes)")
+		bad(map[string]any{"day": "2026-12-18", "length": "45 minutes"}, `length must be one of: "15 minutes", "30 minutes", "60 minutes"`)
+		bad(nil, `find a free slot needs these params: day (a date), length (one of "15 minutes", "30 minutes" or "60 minutes")`)
 		params := map[string]any{"day": "2026-12-18", "length": "30 minutes"}
 		o := w.request("dev", "maya", "Calendar", "find a free slot", map[string]any{"params": params, "period": "1h"})
 		told(t, o, "waiting", "Access request not approved yet.")
@@ -1502,7 +1502,7 @@ func ranFile(t *testing.T, o outcome, name string) {
 	if o.bad || o.State != "ran" || o.Res == nil || o.Res.Kind != "file" || o.Res.Name != name || o.Res.URL == "" {
 		t.Fatalf("want the file %s, got %+v (text %q)", name, o, o.text)
 	}
-	contains(t, "told", o.text, "Here is "+name+". Download it within 1 hour: ")
+	contains(t, "told", o.text, `Here is "`+name+`". Download it within 1 hour: `)
 }
 
 func ranText(t *testing.T, o outcome, text string) {

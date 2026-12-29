@@ -175,6 +175,12 @@ func TestClientResults(t *testing.T) {
 	if r := w.dev(w.mac).post("/api/v1/client/results/"+run.RequestID, wire.Result{Outcome: "ran", Kind: "file", Name: "x", DataBase64: "!!"}); r.status != http.StatusBadRequest {
 		t.Errorf("a file for a write: %d %q", r.status, r.text)
 	}
+	// A result's name goes into hop's own sentence and into the download's header.
+	for _, name := range []string{"", "../../evil.md", "a\r\nX-Injected: 1", strings.Repeat("a", 256)} {
+		if r := w.dev(w.mac).post("/api/v1/client/results/"+run.RequestID, wire.Result{Outcome: "ran", Kind: "version", Name: name}); r.status != http.StatusBadRequest || r.text != "kind does not fit what write gives" {
+			t.Errorf("a version named %q: %d %q", name, r.status, r.text)
+		}
+	}
 	w.exec(`UPDATE requests SET sent_at = NOW() - INTERVAL 151 SECOND WHERE id = ?`, run.RequestID)
 	w.e.server.requests.Sweep()
 	check(t, "past the deadline", w.one(`SELECT CONCAT(state, ' ', reason) FROM requests WHERE id = ?`, run.RequestID), "failed timeout")

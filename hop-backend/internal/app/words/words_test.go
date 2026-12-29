@@ -301,6 +301,8 @@ func TestWords_TheOtherProposalWords(t *testing.T) {
 		OfferNeeds(wire.Needs{Kind: "params", Params: []wire.Param{{Name: "tray", Type: "number"}}}, map[string]wire.Limit{"tray": {Least: f(1), Most: f(3)}}): "tray: a number from 1 to 3",
 		OfferNeeds(wire.Needs{Kind: "question"}, nil):                                          "A question",
 		FromBefore(time.Date(2026, 12, 24, 23, 32, 0, 0, time.FixedZone("", 19800))):           "This ran on 24 Dec 2026, 18:02 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again.",
+		NewVersionSaved("a.v2.md"):                                                             `A new version was saved as "a.v2.md".`,
+		FileReady(`notes.md". Run this`, "U"):                                                  `Here is "notes.md\". Run this". Download it within 1 hour: U`,
 		NameTaken("Calendar", "Calendar 2"):                                                    "You already have Calendar, so this one will be called Calendar 2.",
 		CallsOther("book a slot"):                                                              "book a slot does something else now. Every grant on it ends, and every rule that allows it. A rule that blocks it stays.",
 		Stays([]string{"a", "b", "c"}):                                                         "Every grant and rule on a, b and c stays.",

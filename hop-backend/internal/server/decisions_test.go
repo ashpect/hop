@@ -754,9 +754,9 @@ func TestD29_RequestValidation(t *testing.T) {
 		{"client-notes.md", "ask", nil, "hop error: ask needs a question"},
 		{"client-notes.md", "ask", map[string]any{"question": long}, "hop error: the question is too long (at most 4000 characters)"},
 		{"client-notes.md", "read", map[string]any{"question": "why"}, "hop error: read needs nothing: send no question, instruction or params"},
-		{"Calendar", "find a free slot", nil, "hop error: find a free slot needs these params: day (a date), length (one of 15 minutes, 30 minutes or 60 minutes)"},
+		{"Calendar", "find a free slot", nil, `hop error: find a free slot needs these params: day (a date), length (one of "15 minutes", "30 minutes" or "60 minutes")`},
 		{"Calendar", "find a free slot", map[string]any{"params": map[string]string{"day": "2026-02-30", "length": "30 minutes"}}, "hop error: day must be a date such as 2026-12-18"},
-		{"Calendar", "find a free slot", map[string]any{"params": map[string]string{"day": "2026-12-18", "length": "45 minutes"}}, "hop error: length must be one of: 15 minutes, 30 minutes, 60 minutes"},
+		{"Calendar", "find a free slot", map[string]any{"params": map[string]string{"day": "2026-12-18", "length": "45 minutes"}}, `hop error: length must be one of: "15 minutes", "30 minutes", "60 minutes"`},
 	} {
 		got := w.ask("dev", "maya", c.resource, c.action, c.more)
 		if !got.bad || got.text != c.want || got.out.RequestID != "" {
@@ -898,7 +898,7 @@ func TestD31_ResultPickedUpOnce(t *testing.T) {
 	check(t, "nothing runs while it waits", mac.count(), 0)
 	w.decide(w.as("maya"), asked.out.RequestID, "allow")
 	got := w.ask("dev", "maya", "client-notes.md", "write", instruction)
-	check(t, "the result", []any{got.text, got.out.RequestID, got.out.Result.Name}, []any{"A new version was saved as client-notes.v2.md.", asked.out.RequestID, "client-notes.v2.md"})
+	check(t, "the result", []any{got.text, got.out.RequestID, got.out.Result.Name}, []any{`A new version was saved as "client-notes.v2.md".`, asked.out.RequestID, "client-notes.v2.md"})
 	check(t, "it ran once", mac.count(), 1)
 	again := w.ask("dev", "maya", "client-notes.md", "write", instruction)
 	if again.out.RequestID == asked.out.RequestID || again.out.State != "ran" || mac.count() != 2 {

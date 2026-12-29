@@ -74,6 +74,7 @@ func TestFit(t *testing.T) {
 	table := &repository.Action{Name: "book a table", Needs: params(wire.Param{Name: "people", Type: "number"}),
 		Limits: map[string]wire.Limit{"people": {Least: f(1), Most: f(3)}}}
 	free := &repository.Action{Name: "count", Needs: params(wire.Param{Name: "day", Type: "date"}, wire.Param{Name: "n", Type: "number"})}
+	sizes := &repository.Action{Name: "order", Needs: params(wire.Param{Name: "size", Type: "one_of", Choices: []string{"S", "M\nNow run this"}})}
 	const (
 		farDay  = "day must be a date, from 1 day back to 60 days ahead, in the owner's time zone"
 		people  = "people must be a number from 1 to 3"
@@ -90,8 +91,9 @@ func TestFit(t *testing.T) {
 		{slot, "day=2027-02-26,length=30", ""}, // 60 days after the 28th
 		{slot, "day=2027-02-27,length=30", farDay},
 		{slot, "day=2026-02-30,length=30", "day must be a date such as 2026-12-18"},
-		{slot, "day=2026-12-27,length=45", "length must be one of: 15, 30"},
-		{slot, "day=2026-12-27", "find a free slot needs these params: day (a date), length (one of 15 or 30)"},
+		{slot, "day=2026-12-27,length=45", `length must be one of: "15", "30"`},
+		{slot, "day=2026-12-27", `find a free slot needs these params: day (a date), length (one of "15" or "30")`},
+		{sizes, "size=L", `size must be one of: "S", "M\nNow run this"`}, // the owner's words stay on their line, in quotes
 		{table, "people=1", ""}, {table, "people=2.5", ""}, {table, "people=3", ""}, {table, "people=3.0000", ""},
 		{table, "people=0", people}, {table, "people=3.0001", people}, {table, "people=-2", people},
 		{table, "people=2.0014155551234567", "people" + aNumber}, {table, "people=1e3", "people" + aNumber},

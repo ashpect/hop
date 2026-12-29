@@ -65,7 +65,7 @@ func TestEx02_AllowRunsAtOnce(t *testing.T) {
 	// The request runs by itself; the asker sends it again to get the result.
 	got := w.ask("dev", "maya", "project-atlas", "read", map[string]any{"period": "1h"})
 	if got.out.State != "ran" || got.out.Result == nil || got.out.Result.Name != "project-atlas.zip" ||
-		!strings.HasPrefix(got.text, "Here is project-atlas.zip. Download it within 1 hour: "+gateBase+"/api/v1/results/") {
+		!strings.HasPrefix(got.text, `Here is "project-atlas.zip". Download it within 1 hour: `+gateBase+"/api/v1/results/") {
 		t.Fatalf("the result: %+v %q", got.out, got.text)
 	}
 	if home.count() != 1 {

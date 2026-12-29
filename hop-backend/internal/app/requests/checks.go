@@ -97,7 +97,7 @@ func Fit(act *repository.Action, in wire.Inputs, now time.Time) string {
 			case "number":
 				w = "a number"
 			case "one_of":
-				w = "one of " + orList(p.Choices)
+				w = "one of " + orList(quoted(p.Choices))
 			}
 			takes = append(takes, p.Name+" ("+w+")")
 		}
@@ -141,7 +141,7 @@ func Fit(act *repository.Action, in wire.Inputs, now time.Time) string {
 				}
 			case "one_of":
 				if !slices.Contains(p.Choices, v) {
-					return p.Name + " must be one of: " + strings.Join(p.Choices, ", ")
+					return p.Name + " must be one of: " + strings.Join(quoted(p.Choices), ", ")
 				}
 			}
 		}
@@ -151,6 +151,16 @@ func Fit(act *repository.Action, in wire.Inputs, now time.Time) string {
 		return action + " needs nothing: send no question, instruction or params"
 	}
 	return ""
+}
+
+// quoted puts each choice in quotes it cannot close: a choice is the owner's
+// text, inside hop's own sentence to the asker's agent.
+func quoted(choices []string) []string {
+	out := make([]string, len(choices))
+	for i, c := range choices {
+		out[i] = strconv.Quote(c)
+	}
+	return out
 }
 
 // orList joins "a", "a or b", "a, b or c".

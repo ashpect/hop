@@ -459,7 +459,7 @@ func TestD19_TaskEndings(t *testing.T) {
 	ran := w.taskOf("dev", "maya", "project-atlas", "read", nil)
 	w.decide(w.as("maya"), ran, "allow")
 	text, out := ending(t, w.settled("dev", ran))
-	if !strings.HasPrefix(text, "Here is project-atlas.zip. Download it within 1 hour: ") || out["state"] != "ran" || out["said"] != "" ||
+	if !strings.HasPrefix(text, `Here is "project-atlas.zip". Download it within 1 hour: `) || out["state"] != "ran" || out["said"] != "" ||
 		out["request_id"] != ran || out["result"].(map[string]any)["kind"] != "file" {
 		t.Errorf("ran: %q %v", text, out)
 	}
@@ -583,7 +583,7 @@ func TestD31_SameRequestJoinsTheOpenTask(t *testing.T) {
 	check(t, "running: the same task", []any{got["taskId"], got["statusMessage"]}, []any{id, runningThere})
 	w.post(w.home, id, answer(run))
 	text, out := ending(t, w.taskAsk("dev", "maya", "project-atlas", "read", forever))
-	check(t, "ran: the result at once", []any{out["request_id"], strings.HasPrefix(text, "Here is project-atlas.zip."), w.row(id)},
+	check(t, "ran: the result at once", []any{out["request_id"], strings.HasPrefix(text, `Here is "project-atlas.zip".`), w.row(id)},
 		[]any{id, true, "ran - told -"})
 	got = w.taskAsk("dev", "maya", "project-atlas", "read", forever)
 	if got["taskId"] == nil || got["taskId"] == id || got["statusMessage"] != waitingForTurn {

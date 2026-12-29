@@ -49,8 +49,7 @@ func Check(list []wire.ClientResource) string {
 			return fmt.Sprintf("resource %d: key %q is used twice", n, c.Key)
 		}
 		keys[c.Key] = true
-		if l := utf8.RuneCountInString(c.Name); l < 1 || l > 180 || strings.Contains(c.Name, "/") ||
-			strings.ContainsFunc(c.Name, unicode.IsControl) {
+		if badName(c.Name, 180) {
 			return fmt.Sprintf(`resource %d: name must be 1-180 characters with no "/"`, n)
 		}
 		if r := []rune(c.About); len(r) > 100 {
@@ -91,6 +90,13 @@ func Check(list []wire.ClientResource) string {
 		}
 	}
 	return ""
+}
+
+// badName says whether a name is empty, longer than most characters, or holds
+// a "/" or a control character.
+func badName(s string, most int) bool {
+	n := utf8.RuneCountInString(s)
+	return n < 1 || n > most || strings.Contains(s, "/") || strings.ContainsFunc(s, unicode.IsControl)
 }
 
 func named(name string) func(wire.Action) bool {

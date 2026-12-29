@@ -50,8 +50,11 @@ const (
 	MayHaveRun      = "It may have gone through, so check before you send it again."
 )
 
-// NewVersionSaved is the asker's result of a write (02-resources.md, open point 7).
-func NewVersionSaved(name string) string { return "A new version was saved as " + name + "." }
+// NewVersionSaved is the asker's result of a write (02-resources.md, open
+// point 7). The name is the owner's text, so it is in quotes it cannot close.
+func NewVersionSaved(name string) string {
+	return fmt.Sprintf("A new version was saved as %q.", name)
+}
 
 // FromBefore is said with a result that waited for the asker: it answers the
 // request sent before, and this call ran nothing.
@@ -61,7 +64,7 @@ func FromBefore(ran time.Time) string {
 
 // FileReady is the asker's result of a read: one link that works for an hour.
 func FileReady(name, url string) string {
-	return "Here is " + name + ". Download it within 1 hour: " + url
+	return fmt.Sprintf("Here is %q. Download it within 1 hour: %s", name, url)
 }
 
 // Told is the sentence for a request that did not go through, by its reason
