@@ -27,7 +27,7 @@ For more details, read :
 | Rules about one named person, no sense of rules on groups yet | Rules for groups. Sets defined can be everyone, friends, group etc or can be created. A group rule is a rule applied to many people.|
 | Policies written till fixed time. Eg : "Allow/deny till xyz time and date" | Repeating hours ("every night"), and other general recurring rules and with them daylight saving |
 | The server takes any resource with any actions, files and custom alike, through the same endpoints | |
-| Hop's own client: files and folders, run boxed | The client side of custom resources: how an agent defines one, and open runs |
+| Hop's own client: files and folders, run boxed; custom resources that Claude Code sets up on the same Mac, each action one call of one tool, run scoped | Custom resources from other agents, and open runs with the whole agent |
 | The Mac app, with Claude Code as the agent | Other systems. The other agents. A phone, first as a place to allow and deny |
 
 ## Decisions
@@ -110,7 +110,7 @@ For more details, read :
 38. A resource lives on one device, and its requests run there. Any device of the owner can answer a request. When the device that holds the resource cannot be reached, nothing runs, and the asker is told so. The asker's agent sends the request again later.
 39. Ask sends back only an answer, and the file never leaves. With a grant on ask, questions are answered without asking the owner each time. Each person has a weekly budget of questions, and every question and answer is in the owner's Activity.
 40. A device joins when the owner installs Hop on it and signs in. That sets it up. A device may hold no resources and be used only to allow and deny.
-41. The server takes files and custom resources from Version 1, through the same endpoints. Hop's own client runs files and folders only, boxed. The client side of custom resources comes later: how an agent defines one, and open runs.
+41. The server takes files and custom resources from Version 1, through the same endpoints. Hop's own client runs files and folders, boxed, and custom resources that Claude Code proposes and the owner approves: each action one call of one tool, run scoped. Open runs with the whole agent come later.
 
 ## Who does what, so the parts can be swapped
 
@@ -121,7 +121,7 @@ Hop has four parts: the owner's agent, the client, the UI for the client, and th
 | Server | Hop Main | Keeps accounts, connections, devices, requests, grants and rules, and what others may see of each resource. Decides every request. Runs the rule conversation. Sends an allowed request to the device that holds the resource, and the result back to the asker. Tells every client of a person what waits on them | Runs an action. Holds a file path, or the prompt of an action |
 | Client | Each device of the owner | Signs the owner in. Registers the device as `hop@username-devicename`. Makes the hop folder. Runs the requests the server sends it, on this device's resources. Sends the result back | Decides who may do what. Runs an action that is switched off or is not on this device |
 | UI for the client | Each device of the owner | The app: Home, Requests, Resources, People, Rules, Activity, Devices. An answer given on one device counts on all | Decides anything by itself |
-| Owner's agent | The owner's device | Does the thinking in a run when the client invokes it. Sends the owner's own requests to other people | Switches an action on. Only the owner does that |
+| Owner's agent | The owner's device | Does the thinking in a run when the client invokes it. Sends the owner's own requests to other people. Proposes custom resources on its own device, through hop-device | Switches an action on, or approves its own proposal. Only the owner does that |
 | Asker's agent | The asker's machine | Reads what a connection offers, sends requests, gets results | Learns which device or agent holds a resource |
 
 The server takes any resource with any actions. Which kinds a client can define and run is the client's own matter. Hop's own client starts with files and folders, boxed.

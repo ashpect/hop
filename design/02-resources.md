@@ -10,7 +10,7 @@ The short version of the whole product is in `00-overview.md`. How an action is 
 - A resource has **actions**: the named things another person may request on it. A file has read, ask and write. A cab app can have "get ride status" and "book a cab".
 - Every request, grant and rule names the same three things: a person, a resource and an action.
 - A resource has two halves. The **server half** says what the resource is and what may be done with it. The **device half** never leaves the device: where the resource lives and how an action is run.
-- Three steps stand between a thing and another person. Nothing is a resource until the owner adds it. Nothing can be requested until the owner switches an action on. Nothing is given until a grant exists.
+- Three steps stand between a thing and another person. Nothing is a resource until the owner adds it. What the owner adds can be requested by their connections, unless the owner switches the action off. Nothing is given until a grant exists.
 
 ## Words used here
 
@@ -21,7 +21,7 @@ The short version of the whole product is in `00-overview.md`. How an action is 
 - **Device half:** what stays on the device: the path of a file, the prompt of an action, how it is run.
 - **Hop folder:** the folder the client makes on a device. Whatever is put in it becomes a resource.
 - **Device:** a computer the owner signed in to Hop on. A resource lives on one device. A phone comes later.
-- **Boxed, open:** the two ways an action runs. Boxed runs on a copy inside a throwaway box. Open runs with the owner's agent.
+- **Boxed, scoped, open:** the ways an action runs. Boxed runs on a copy inside a throwaway box. Scoped makes exactly one call of one tool, with arguments hop fills, and nothing else. Open runs with the owner's agent, later.
 - **Proposal:** an agent's draft of a new resource, or of a change to one, waiting for the owner's yes.
 
 ## What a resource is
@@ -35,11 +35,11 @@ The short version of the whole product is in `00-overview.md`. How an action is 
 |---|---|---|---|
 | File | The owner puts it in the hop folder | read, ask, write | Boxed |
 | Folder | The owner puts it in the hop folder | read, ask, write | Boxed |
-| Custom | Client side, later and not decided. The design so far: an agent the owner connected proposes it, and the owner approves | Whatever the agent defined | Open (client side, later) |
+| Custom | Claude Code proposes it on the device that will run it, and the owner approves it on any device or the web | Whatever the agent defined | Scoped |
 
 **To the server a resource is a name and a list of actions.** It does not tell a file from something an agent set up. Requests, grants and rules work the same on both. So the server takes custom resources from Version 1, through the same endpoints as files.
 
-**What Version 1 leaves out is on the client.** Hop's own client knows files and folders only, and runs them boxed. How a client lets an agent define a custom resource, and how it runs one open, comes later and is not decided. The sections on that below are marked "client side, later". They hold the design so far, as the app canvas shows it.
+**What Version 1 leaves out is on the client.** Hop's own client runs files and folders boxed, and custom resources that Claude Code sets up, scoped. Custom resources from other agents, and open runs, come later.
 
 ## Actions
 
@@ -65,17 +65,17 @@ The three actions of a file or a folder:
 
 This is the short version. `03-client-execution.md` has the whole of it.
 
-| | Boxed | Open (client side, later) |
-|---|---|---|
-| Used for | Files and folders: read, ask, write | Custom resources |
-| How it runs | For ask and write, the device makes a throwaway box that holds a copy of that one resource and nothing else, with no network. The run happens there, and the box is destroyed after. A read runs nothing: the device hands back a copy | The device hands the prompt the owner approved to the agent that set the resource up. The agent runs it |
-| What the run can reach | Only the copy | Whatever that agent can reach |
-| What holds it in | The box itself | The approved prompt, typed parameters and a stated response |
+| | Boxed | Scoped | Open (client side, later) |
+|---|---|---|---|
+| Used for | Files and folders: read, ask, write | Custom resources that Claude Code set up | Custom resources |
+| How it runs | For ask and write, the device makes a throwaway box that holds a copy of that one resource and nothing else, with no network. The run happens there, and the box is destroyed after. A read runs nothing: the device hands back a copy | The device starts the agent with one MCP server and one tool, fills the call's arguments itself from the asker's values, and lets only that call through, once. The agent writes the stated fields from what the call gave back | The device hands the prompt the owner approved to the agent that set the resource up. The agent runs it |
+| What the run can reach | Only the copy | One call of one tool | Whatever that agent can reach |
+| What holds it in | The box itself | The exact call the owner approved, hop's check of the call, typed parameters with limits, and the stated fields | The approved prompt, typed parameters and a stated response |
 
 - A boxed run is safe by how it is built. Whatever the request says, there is nothing else in the box to reach.
 - An open run is as safe as its prompt and its agent. A calendar or a cab app is a live account, and it cannot be copied into a box.
 - The device and the server use three messages for all of this: the device registers what it has, the server sends one allowed request to execute, and the device sends the result. They are the same for both kinds.
-- The asker never learns which of the two ran.
+- The asker never learns which of them ran.
 
 ## On and off
 
@@ -151,7 +151,7 @@ A connection's agent can read what the owner offers: every resource that has an 
 What it never sees:
 
 - An action that is off. Read and write on client-notes.md are off, so they do not appear above.
-- Which device holds the resource, which agent serves it, and whether a run is boxed or open.
+- Which device holds the resource, which agent serves it, and whether a run is boxed, scoped or open.
 - The path of a file, or the prompt of an action.
 - The contents, the size, or a preview.
 - Who answered. A refusal says "Denied by the owner." whether a rule or the owner refused.
@@ -181,7 +181,7 @@ Clicking a resource opens its page. It has three parts:
 
 Some things cannot be put in a folder: a calendar, a cab app, reminders. They are live accounts that an agent already knows how to use.
 
-The server's part of this is in Version 1: it holds a custom resource's name, its actions, what each needs and what each gives back, and it decides requests for them like any other. The client's part, which is the prompt and the run, is later.
+The server's part of this is in Version 1: it holds a custom resource's name, its actions, what each needs and what each gives back, and it decides requests for them like any other. The client's part, the draft and the run, is in Version 1 for Claude Code.
 
 - In the design so far, a custom resource is set up by an agent the owner connected to Hop. The app shows who: "Set up by Claude Code".
 - The agent defines the actions. They do not have to be read or write. "Find a free slot" is an action.
@@ -211,9 +211,9 @@ More examples from the app:
 | Reminders | See my reminders | day: a date | reminders: a list of titles |
 | Reminders | Mark one as done | which: one of the reminders due today | result: done or not found |
 
-## How an agent registers a resource: the proposal (client side, later)
+## How an agent registers a resource: the proposal
 
-Not decided. This is the design so far, from the design conversation and the canvas. The server's endpoint that takes the finished resource is in Version 1. Everything before it, on the device, is later.
+Claude Code does it through hop-device on the device that will run it. Other agents come later.
 
 The same four steps hold for a person and for an agent. That is why this is a protocol and not only a screen.
 
@@ -248,7 +248,7 @@ Rules that hold for every proposal:
 | | In Version 1 | Later |
 |---|---|---|
 | The server | Any resource with any actions, files and custom alike, through the same endpoints. Requests, grants and rules for all of them | |
-| Hop's own client | Files and folders in the hop folder, with read, ask and write, run boxed | Custom resources: how an agent defines one, and how an open run works. Not decided yet |
+| Hop's own client | Files and folders in the hop folder, with read, ask and write, run boxed. Custom resources that Claude Code sets up, run scoped | Custom resources from other agents, and open runs |
 | Adding a resource | The owner puts a file or a folder in the hop folder | An agent proposes a resource and the owner confirms |
 
 Because the server already takes both kinds, a client written by someone else can register custom resources against the Version 1 server.
