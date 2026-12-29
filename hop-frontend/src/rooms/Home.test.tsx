@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeWorld } from "../api/fixtures";
-import type { ActivityItem, ConnectionRow, Device, Grant, LocalStatus, Proposal, ProposalCard, Resource, WaitingRequest, WaitingResponse } from "../api/types";
+import type { ActivityItem, ConnectionRow, Device, Grant, JoinedDevice, LocalStatus, Proposal, ProposalCard, Resource, WaitingRequest, WaitingResponse } from "../api/types";
 import type { Mode } from "../lib/mode";
 import { openTab } from "../lib/queries";
 import { renderPage } from "../lib/testPage";
@@ -55,13 +55,13 @@ const details = await Promise.all((await world.waiting()).proposals!.map((p) => 
 const LATELY = { side: "all", state: "allowed,denied,lapsed,ran,failed", limit: 4 };
 
 function home(o: { mode?: Mode; local?: LocalStatus; waiting?: WaitingRequest[]; proposals?: ProposalCard[]; grants?: Grant[]; lately?: ActivityItem[];
-  people?: ConnectionRow[]; resources?: Resource[]; devices?: Device[]; full?: Proposal[]; at?: Parameters<typeof renderPage>[3] } = {}) {
+  people?: ConnectionRow[]; resources?: Resource[]; devices?: Device[]; joined?: JoinedDevice[]; full?: Proposal[]; at?: Parameters<typeof renderPage>[3] } = {}) {
   const mode = o.mode ?? { kind: "client", status: o.local ?? local };
   return renderPage(<Home />, mode, [
     [["me"], me], ...(mode.kind === "standalone" ? [] : [[["local"], o.local ?? local] as [unknown[], unknown]]), [["requests"], { requests: o.waiting ?? [], connections: [], proposals: o.proposals }],
     [["grants", {}], { grants: o.grants ?? [] }], [["activity", LATELY], { items: o.lately ?? [] }],
     [["connections"], { connections: o.people ?? [] }], [["resources"], { resources: o.resources ?? [] }],
-    [["devices"], { devices: o.devices ?? [mac([{ name: "Claude Code", state: "connected" }])] }],
+    [["devices"], { devices: o.devices ?? [mac([{ name: "Claude Code", state: "connected" }])], joined: o.joined }],
     ...(o.full ?? details).map((p): [unknown[], unknown] => [["proposal", p.id], p]),
   ], o.at);
 }
@@ -276,6 +276,16 @@ describe("Lately", () => {
     expect(html).toContain('<li class="opens"><span class="line-text"><span class="quiet"><span class="m-b m-who">Studio</span> joined your devices</span></span><a class="line-meta" href="/devices/d2"');
     expect(words).toContain("Maya. Nothing waits on you. No live grants. Waiting on you · 0 Nothing waits on you.");
     expect(home({ people: [dev], resources: [notes], devices: [mac([]), studio(25 * 60)] }).html).not.toContain("Lately</h2>");
+  });
+  it("says it of a device that was removed since too, and that line opens Devices", () => {
+    const { id, name, created_at } = studio(2);
+    const { html, words } = home({ people: [dev], resources: [notes], devices: [mac([])], joined: [{ id, name, created_at, removed: true }] });
+    expect(lines(html)).toEqual(["Studio joined your devices"]);
+    expect(html).toContain('<span class="m-b m-who">Studio</span> joined your devices</span></span><a class="line-meta" href="/devices"');
+    expect(words).toMatch(/Your devices Devices MacBook online$/);
+    // the server's list is the one that counts: nothing else is added to it
+    expect(lines(home({ people: [dev], resources: [notes], devices: [studio(2)], joined: [] }).html)).toEqual([]);
+    expect(home({ people: [dev], resources: [notes], devices: [studio(2)], joined: [{ id, name, created_at, removed: false }] }).html).toContain('href="/devices/d2"');
   });
   it("puts a device that joined among the four lines of activity by its time, and four newer ones do not push it out", async () => {
     const { items } = await world.activity(LATELY as Parameters<typeof world.activity>[0]);

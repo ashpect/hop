@@ -71,7 +71,22 @@ func (h *Handler) Devices(w http.ResponseWriter, r *http.Request) {
 		for _, d := range list {
 			out = append(out, Wire(d))
 		}
-		requests.WriteJSON(w, map[string]any{"devices": out})
+		joined, err := h.devices.Joined(id.UserID)
+		if err != nil {
+			requests.Internal(w, "devices handler", err)
+			return
+		}
+		type item struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			CreatedAt string `json:"created_at"`
+			Removed   bool   `json:"removed"`
+		}
+		lately := []item{}
+		for _, d := range joined {
+			lately = append(lately, item{d.ID, d.Name, requests.Stamp(d.CreatedAt), d.Removed})
+		}
+		requests.WriteJSON(w, map[string]any{"devices": out, "joined": lately})
 		return
 	}
 	h.register(w, r, id)

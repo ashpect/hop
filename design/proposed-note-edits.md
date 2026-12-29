@@ -712,16 +712,16 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 **PEN2. Hop says that a device joined.** Changes the code.
 - Note: `hop-design.md` lines 343 and 344 (5.6), 391 to 395 (5.11), 466 and 467 (6.1), 699 and 700 (6.9) and 801 (section 7); `05-onboarding.md` after line 66.
 - You were asked whether hop should tell you that a device joined your account, with the sample line "Studio joined your devices 2 minutes ago. Not you? Remove it." Your answer: "notice nicely but not not you? remove, just normal that a device joined".
-- The build: for 24 hours, a line in "Lately" on Home and a quiet last row in the menu bar's popover, "Studio joined your devices", with the time under it. Your own first device has it too, once Home is no longer the first Home.
+- The build: for 24 hours, a line in "Lately" on Home and a quiet last row in the menu bar's popover, "Studio joined your devices", with the time under it. Your own first device has it too, once Home is no longer the first Home. A device that was removed again within the day keeps its line, word for word: one that adds itself, acts and removes itself would leave no trace otherwise. Its line opens Devices, since a removed device has no page.
 - As it is, lines 343 and 344: "A quiet sentence (14px) with the time under it. Hairlines between lines. In a side column the list is unboxed. On Home a line opens its exchange in Activity."
-- Proposed, added at their end: "On Home a device that joined in the last 24 hours has a line too, "Studio joined your devices", which opens the device's page. It is plain news: no question, no warning, no button."
-- Proposed, after line 395, a new paragraph: "A device that joined in the last 24 hours has a quiet last row: "Studio joined your devices", the time under it, and the link "Open" to its page. It is not counted in "N waiting", and with nothing else there "Nothing waits on you." still stands above it."
+- Proposed, added at their end: "On Home a device that joined in the last 24 hours has a line too, "Studio joined your devices", which opens the device's page. One that was removed since has the same line, and it opens Devices. It is plain news: no question, no warning, no button."
+- Proposed, after line 395, a new paragraph: "A device that joined in the last 24 hours has a quiet last row: "Studio joined your devices", the time under it, and the link "Open" to its page, or to Devices once it is removed. It is not counted in "N waiting", and with nothing else there "Nothing waits on you." still stands above it."
 - As it is, lines 466 and 467: "- Right column, unboxed: "Lately" (four sentences, link "All activity") and "Your devices" (dot, name, state; link "Devices")."
 - Proposed: "- Right column, unboxed: "Lately" (four sentences, and one more for each device that joined in the last 24 hours, by time; link "All activity") and "Your devices" (dot, name, state; link "Devices"). A device that joined does not end the first Home."
 - As it is, lines 699 and 700: "The popover: "N waiting", a link "Open hop", then notification rows (5.11) for people, and one line linking to the agents' requests."
 - Proposed: "The popover: "N waiting", a link "Open hop", then notification rows (5.11) for people, one line linking to the agents' requests, and a quiet row for a device that joined."
 - As it is, line 801: "| Home | A line of "Lately" | Its exchange, opened in Activity |"
-- Proposed: "| Home | A line of "Lately" | Its exchange, opened in Activity; for a device that joined, the device's page |"
+- Proposed: "| Home | A line of "Lately" | Its exchange, opened in Activity; for a device that joined, the device's page, or Devices once it is removed |"
 - Proposed, `05-onboarding.md`, a new line after line 66: "- For a day, Home and the menu bar say so on every device: "Studio joined your devices". It is news, not a question."
 - Why: decision 40 lets a device join with no yes from another device, and nothing told the owner afterwards (F-007).
 

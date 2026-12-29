@@ -290,7 +290,7 @@ curl -s -X POST $HOP/api/v1/devices/switch -H "Authorization: Bearer $MAYA" \
 # {"name":"Studio Mac","answer_requests":true}
 ```
 
-A device item: `id`, `ident`, `name`, `online` (it called in the last 60 seconds), `last_seen`, `answer_requests` (the "Answer requests" switch), `agents` (`[{"name", "state"}]`), `resources`, `resources_on`, `last_request_at`, `created_at`. The list is the devices not removed, oldest first. Rename changes the shown name only. Switch off: nothing runs on it, and what was handed to it fails as "cannot be reached". Errors: 400 `name must be 1-60 characters`, 404 `device not found`. Remove is at the end of this file.
+A device item: `id`, `ident`, `name`, `online` (it called in the last 60 seconds), `last_seen`, `answer_requests` (the "Answer requests" switch), `agents` (`[{"name", "state"}]`), `resources`, `resources_on`, `last_request_at`, `created_at`. `devices` is the devices not removed, oldest first. `joined` is the ones that joined in the last 24 hours, newest first, also those removed since: `id`, `name`, `created_at`, `removed`. A device that signed in again did not join anew. Rename changes the shown name only. Switch off: nothing runs on it, and what was handed to it fails as "cannot be reached". Errors: 400 `name must be 1-60 characters`, 404 `device not found`. Remove is at the end of this file.
 
 ## The client's routes
 
@@ -1255,7 +1255,7 @@ Errors of the sign out: 401 for a credential that ended, 403 `this route is for 
 
 ### `POST /api/v1/devices/remove`
 
-The device's credential stops, the API keys it made are revoked, its resources leave the list and their grants end. Nothing on the device is deleted.
+The device's credential stops, the API keys it made are revoked, its resources leave the list and their grants end. Nothing on the device is deleted. It leaves `devices`, and stays in `joined` until 24 hours after it joined.
 
 ```bash
 curl -s -X POST $HOP/api/v1/devices/remove -H "Authorization: Bearer $MAYA" \
@@ -1263,6 +1263,8 @@ curl -s -X POST $HOP/api/v1/devices/remove -H "Authorization: Bearer $MAYA" \
 # {"status":"removed"}
 curl -s $HOP/api/v1/client/me -H "Authorization: Bearer $STUDIO"
 # unknown or removed device      (401)
+curl -s $HOP/api/v1/devices -H "Authorization: Bearer $MAYA" | jq -c ".joined[] | select(.id == \"$STUDIO_ID\") | {name, removed}"
+# {"name":"Studio Mac","removed":true}
 ```
 
 ### `POST /api/v1/connections/remove`

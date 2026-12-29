@@ -9,17 +9,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeWorld } from "../api/fixtures";
-import type { Device, WaitingResponse } from "../api/types";
+import type { Device, JoinedDevice, WaitingResponse } from "../api/types";
 import { ModeContext, type Mode } from "../lib/mode";
 import css from "../ui/hop.css?raw";
 import { MenuBar } from "./MenuBar";
 
 const client: Mode = { kind: "fixtures" };
 
-function popover(waiting: WaitingResponse | null, mode: Mode = client, devices: Device[] = []) {
+function popover(waiting: WaitingResponse | null, mode: Mode = client, devices: Device[] = [], joined?: JoinedDevice[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   if (waiting) qc.setQueryData(["requests"], waiting);
-  qc.setQueryData(["devices"], { devices });
+  qc.setQueryData(["devices"], { devices, joined });
   const html = renderToStaticMarkup(
     <ModeContext.Provider value={mode}>
       <QueryClientProvider client={qc}>
@@ -87,6 +87,12 @@ describe("the menu bar popover", () => {
     expect(popover(none, client, [mac, studio(25 * 60)]).words).toBe("Nothing waits on you. Open hop");
     const n = w.requests.length + w.connections.length + w.proposals!.length;
     expect(popover(w, client, [mac, studio(2)]).words).toMatch(new RegExp(`^${n} waiting Open hop .* from your agents Review Studio joined your devices`));
+  });
+  it("says it of a device that was removed since too, and its Open opens Devices", () => {
+    const created_at = new Date(Date.now() - 2 * 60_000).toISOString();
+    const { html, words } = popover({ requests: [], connections: [] }, client, [], [{ id: "d2", name: "Studio", created_at, removed: true }]);
+    expect(words).toMatch(/^Nothing waits on you\. Open hop Studio joined your devices \S.* Open$/);
+    expect(html).toContain('<a class="link small" href="/devices" aria-label="Open Studio">Open</a>');
   });
   it("says why there is nothing before this Mac is set up, or while another hop runs", () => {
     const setup: Mode = { kind: "setup", status: { app: true, setup: true, server: "https://hop.ashpect.me", username: "", message: "" } };

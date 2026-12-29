@@ -787,7 +787,10 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       return resourceItem(r);
     },
 
-    devices: async () => ({ devices: devices.filter((d) => !d.removed).map(deviceItem) }),
+    devices: async () => ({
+      devices: devices.filter((d) => !d.removed).map(deviceItem),
+      joined: devices.filter((d) => clock() - Date.parse(d.created_at) < D * 60_000).reverse().map(({ id, name, created_at, removed }) => ({ id, name, created_at, removed })),
+    }),
 
     renameDevice: async (id, name) => {
       const d = devOf(id);

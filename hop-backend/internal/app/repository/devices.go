@@ -34,6 +34,13 @@ type Device struct {
 	CreatedAt                time.Time
 }
 
+// JoinedDevice is a device that joined an owner's devices, removed since or not.
+type JoinedDevice struct {
+	ID, Name  string
+	CreatedAt time.Time
+	Removed   bool
+}
+
 // DeviceCaller is who a device credential belongs to.
 type DeviceCaller struct {
 	DeviceID, OwnerID, Username string
@@ -51,6 +58,9 @@ type DeviceRepository interface {
 	// seen. ErrNotFound for an unknown or removed device.
 	Authenticate(tokenHash string) (*DeviceCaller, error)
 	List(ownerID string) ([]*Device, error)
+	// Joined is the devices that joined in the last 24 hours, newest first,
+	// removed ones too: one that joins and removes itself still shows.
+	Joined(ownerID string) ([]*JoinedDevice, error)
 	Get(ownerID, id string) (*Device, error)
 	Rename(ownerID, id, name string) error
 	// Switch sets "Answer requests". Off fails the requests allowed for the
@@ -208,6 +218,27 @@ func (r *deviceRepository) List(ownerID string) ([]*Device, error) {
 			return nil, fmt.Errorf("repository.DeviceRepository.List: %w", err)
 		}
 		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (r *deviceRepository) Joined(ownerID string) ([]*JoinedDevice, error) {
+	rows, err := r.conn.QueryContext(context.Background(),
+		`SELECT id, name, UNIX_TIMESTAMP(created_at), removed_at IS NOT NULL FROM devices
+		 WHERE owner_id = ? AND created_at > NOW() - INTERVAL 24 HOUR ORDER BY created_at DESC, id DESC;`, ownerID)
+	if err != nil {
+		return nil, fmt.Errorf("repository.DeviceRepository.Joined: %w", err)
+	}
+	defer rows.Close()
+	out := []*JoinedDevice{}
+	for rows.Next() {
+		var d JoinedDevice
+		var created int64
+		if err := rows.Scan(&d.ID, &d.Name, &created, &d.Removed); err != nil {
+			return nil, fmt.Errorf("repository.DeviceRepository.Joined: %w", err)
+		}
+		d.CreatedAt = fromUnix(created)
+		out = append(out, &d)
 	}
 	return out, rows.Err()
 }

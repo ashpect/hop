@@ -120,6 +120,14 @@ describe("the agents' own requests (custom resources contract 7.10)", () => {
     expect((await api.waiting()).proposals!.map((p) => p.id)).toEqual(["p-home-calendar"]);
     expect((await api.proposal("p-claude-notion")).state).toBe("gone");
   });
+  it("a device that joined in the last 24 hours stays in joined once it is removed, and older ones are not there", async () => {
+    const { api, state } = makeWorld({ now: () => NOW });
+    state.devices[2].created_at = new Date(NOW - 23 * 60 * 60_000).toISOString();
+    await api.removeDevice("dev-iphone");
+    const { devices, joined } = await api.devices();
+    expect(devices.map((d) => d.name)).toEqual(["MacBook", "Home server"]);
+    expect(joined).toEqual([{ id: "dev-iphone", name: "iPhone", created_at: state.devices[2].created_at, removed: true }]);
+  });
   it("an add whose name is taken says the name it gets, and one of a device that is away does not show yet", async () => {
     const api = world();
     expect(await api.proposal("p-home-calendar")).toMatchObject({ kind: "add", resource: null, tried_words: "Tried on Home server with sample values. Each call was stopped before it was sent.",

@@ -74,7 +74,8 @@ var (
 	sResources = shape{"resources": list{sResource}}
 	sDevices   = shape{"devices": list{shape{"id": "string", "ident": "string", "name": "string", "online": "bool",
 		"last_seen": "string|null", "answer_requests": "bool", "agents": list{shape{"name": "string", "state": "string"}},
-		"resources": "number", "resources_on": "number", "last_request_at": "string|null", "created_at": "string"}}}
+		"resources": "number", "resources_on": "number", "last_request_at": "string|null", "created_at": "string"}},
+		"joined?": list{shape{"id": "string", "name": "string", "created_at": "string", "removed": "bool"}}}
 	// Web agents, and the page /allow (WebAgentsResponse, OAuthRequest, OAuthAnswer).
 	sWebAgents = shape{"agents": list{shape{"id": "string", "name": "string", "host": "string", "local": "bool",
 		"created_at": "string", "last_asked_at": "string|null"}}}

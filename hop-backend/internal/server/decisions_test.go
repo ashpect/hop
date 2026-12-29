@@ -1194,6 +1194,45 @@ func TestD40_RegisterDevice(t *testing.T) {
 	check(t, "who am I", me.body["owner"], map[string]any{"username": w.p["maya"].username, "name": "Maya Iyer"})
 }
 
+// D40: "joined" keeps a device that joined in the last 24 hours when it is
+// removed, so one that adds and removes itself leaves a trace. One that signs
+// in again did not join anew, and another account's never shows.
+func TestD40_JoinedKeepsARemovedDevice(t *testing.T) {
+	w := newWorld(t, nil)
+	names := func(who, list string) []string {
+		out := []string{}
+		items, ok := w.as(who).get("/api/v1/devices").body[list].([]any)
+		if !ok {
+			t.Fatalf("GET /api/v1/devices has no list %q", list)
+		}
+		for _, d := range items {
+			out = append(out, d.(map[string]any)["name"].(string))
+		}
+		return out
+	}
+	w.exec(`UPDATE devices SET created_at = NOW() - INTERVAL 25 HOUR WHERE id = ?`, w.mac.id)
+	w.exec(`UPDATE devices SET created_at = NOW() - INTERVAL 23 HOUR WHERE id = ?`, w.home.id)
+	old := w.addDevice("Old Mac")
+	w.exec(`UPDATE devices SET created_at = NOW() - INTERVAL 25 HOUR WHERE id = ?`, old.id)
+	w.dev(old).post("/api/v1/devices/remove", map[string]string{"id": old.id})
+	studio := w.addDevice("Studio")
+	if r := w.dev(studio).post("/api/v1/devices/remove", map[string]string{"id": studio.id}); r.status != http.StatusOK {
+		t.Fatalf("a device removes itself: %d %s", r.status, r.text)
+	}
+	w.as("maya").post("/api/v1/devices", map[string]string{"name": "MacBook", "device_id": w.mac.id}).str("token")
+
+	check(t, "devices", names("maya", "devices"), []string{w.mac.name, w.home.name})
+	check(t, "joined", names("maya", "joined"), []string{"Studio", w.home.name})
+	first := w.as("maya").get("/api/v1/devices").body["joined"].([]any)[0].(map[string]any)
+	created, err := time.Parse(time.RFC3339, first["created_at"].(string))
+	if err != nil || time.Since(created).Abs() > time.Minute {
+		t.Errorf("created_at: %v", first["created_at"])
+	}
+	delete(first, "created_at")
+	check(t, "the removed one", first, map[string]any{"id": studio.id, "name": "Studio", "removed": true})
+	check(t, "Dev's joined", names("dev", "joined"), []string{})
+}
+
 // D40: a second device of the same name gets a number, the identifier is
 // fixed when it joins, and Rename changes only the name.
 func TestD40_IdentNumbered(t *testing.T) {

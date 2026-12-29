@@ -10,7 +10,7 @@ import type { Period, WaitingRequest } from "../api/types";
 import { errorText } from "../api/http";
 import { toast } from "../components/Toast";
 import { useSession } from "../lib/auth";
-import { joinedLately, joinedLine } from "../lib/lately";
+import { joinedLately, joinedLine, joinedPath } from "../lib/lately";
 import { openPage, postHeight, useMode } from "../lib/mode";
 import { useChange, useDecide, useDevices, useWaiting } from "../lib/queries";
 import { when } from "../lib/time";
@@ -55,7 +55,7 @@ export function MenuBar() {
   const navigate = useNavigate();
   const ready = mode.kind !== "setup" && mode.kind !== "busy" && !(mode.kind === "standalone" && !session);
   const waiting = useWaiting(ready);
-  const joined = joinedLately(useDevices(ready).data?.devices ?? [], now);
+  const joined = joinedLately(useDevices(ready).data, now);
   const decide = useDecide();
   const accept = useChange((u: string) => api.acceptConnection(u), (p) => toast(`${nameOf(p)} is now a connection.`, "ok"));
   const decline = useChange((u: string) => api.declineConnection(u));
@@ -124,7 +124,7 @@ export function MenuBar() {
                 <div className="mquiet"><Sentence s={joinedLine(d)} quiet /></div>
                 <div className="mmeta">{when(d.created_at, now)}</div>
               </div>
-              <a className="link small" href={`/devices/${d.id}`} aria-label={`Open ${d.name}`} onClick={open(`/devices/${d.id}`)}>Open</a>
+              <a className="link small" href={joinedPath(d)} aria-label={`Open ${d.name}`} onClick={open(joinedPath(d))}>Open</a>
             </li>
           ))}
         </ul>

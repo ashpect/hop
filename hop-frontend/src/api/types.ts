@@ -173,7 +173,9 @@ export interface Device {
   resources: number; resources_on: number;
   last_request_at: string | null; created_at: string;
 }
-export interface DevicesResponse { devices: Device[] }
+// A device that joined in the last 24 hours, also one removed since: it is not in devices then.
+export interface JoinedDevice { id: string; name: string; created_at: string; removed: boolean }
+export interface DevicesResponse { devices: Device[]; joined?: JoinedDevice[] } // joined: newest first; absent from an older server
 
 // A web agent: connected straight to the server, with no device. It only asks.
 // host is where it runs ("claude.ai"), "" with local for one on the owner's computer.

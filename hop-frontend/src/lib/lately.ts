@@ -4,7 +4,7 @@
 // ran reads as done; any other reads "tried to". What the owner or a rule
 // answered keeps the server's sentence: "You allowed ...". A device that joined
 // has a line too, on Home and in the menu bar's popover.
-import type { ActivityItem, Device, Sentence } from "../api/types";
+import type { ActivityItem, DevicesResponse, JoinedDevice, Sentence } from "../api/types";
 import { join, joiner, nameOf } from "./words";
 
 /** verbs whose past is not just -ed */
@@ -62,9 +62,13 @@ export function latelyLine(i: ActivityItem, me: string): Sentence {
   );
 }
 
-/** the devices that joined in the last 24 hours, newest first: the server lists the oldest first */
-export const joinedLately = (devices: Device[], now: number): Device[] =>
-  devices.filter((d) => now - Date.parse(d.created_at) < 24 * 60 * 60_000).reverse();
+/** the devices that joined in the last 24 hours, newest first. An older server
+    sends no joined: then the ones that are still there, which it lists oldest first */
+export const joinedLately = (r: DevicesResponse | undefined, now: number): JoinedDevice[] =>
+  r?.joined ?? (r?.devices ?? []).filter((d) => now - Date.parse(d.created_at) < 24 * 60 * 60_000).reverse().map((d) => ({ ...d, removed: false }));
 
 /** "Studio joined your devices" */
-export const joinedLine = (d: Device): Sentence => join({ t: d.name, m: "who" }, { t: " joined your devices" });
+export const joinedLine = (d: JoinedDevice): Sentence => join({ t: d.name, m: "who" }, { t: " joined your devices" });
+
+/** where its line opens: a removed device has no page */
+export const joinedPath = (d: JoinedDevice): string => d.removed ? "/devices" : `/devices/${d.id}`;
