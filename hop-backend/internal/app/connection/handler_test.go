@@ -138,6 +138,36 @@ func TestRequestAnswersTheStateReadBack(t *testing.T) {
 	}
 }
 
+// A person who was declined can ask again, but not without end (F-013).
+func TestAsksToOnePersonAreLimited(t *testing.T) {
+	conns := &fakeConns{} // no row, as after each decline
+	h := newHandler(conns)
+	ask := func(username string, status int) {
+		t.Helper()
+		rec := call(h.Request, `{"username":"`+username+`"}`, true)
+		if rec.Code != status || status == http.StatusTooManyRequests && strings.TrimSpace(rec.Body.String()) != ErrTooManyAsks.Error() {
+			t.Errorf("asking %s: %d %q, want %d", username, rec.Code, rec.Body, status)
+		}
+	}
+	// A repeat of an ask that still waits does not count.
+	conns.row = &db.Connection{Status: db.ConnectionStatusPending, RequestedBy: "alice-id"}
+	for range 5 {
+		ask("bob", http.StatusOK)
+	}
+	conns.row, conns.calls = nil, nil
+	for range 3 {
+		ask("bob", http.StatusOK)
+	}
+	ask("bob", http.StatusTooManyRequests)
+	if len(conns.calls) != 3 {
+		t.Errorf("asks written: %v, want 3", conns.calls)
+	}
+	ask("mallory", http.StatusOK)
+	// Answering their ask is never shut out.
+	conns.row = &db.Connection{Status: db.ConnectionStatusPending, RequestedBy: "bob-id"}
+	ask("bob", http.StatusOK)
+}
+
 // The search answers username, name and state, and never an email or an id.
 func TestLookupGivesTheStateAndNoEmail(t *testing.T) {
 	for _, tc := range []struct {

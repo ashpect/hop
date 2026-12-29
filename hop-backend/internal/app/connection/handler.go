@@ -41,6 +41,8 @@ func writeError(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, ErrYourself):
 		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, ErrTooManyAsks):
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
 	default:
 		slog.Error("connection handler", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

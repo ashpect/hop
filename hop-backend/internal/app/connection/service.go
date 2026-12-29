@@ -5,9 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/conscience-ai/netlayer/internal/app/auth"
 	"github.com/conscience-ai/netlayer/internal/app/db"
 	"github.com/conscience-ai/netlayer/internal/app/repository"
+)
+
+// askTries asks to connect from one person to another within askWindow shut
+// that person for a whole askWindow, so a declined one cannot keep asking.
+const (
+	askTries  = 3
+	askWindow = 24 * time.Hour
 )
 
 // The service's errors carry the exact HTTP error texts.
@@ -16,6 +25,7 @@ var (
 	ErrYourself     = errors.New("you cannot connect with yourself")
 	ErrNoRequest    = errors.New("connection request not found")
 	ErrNotConnected = errors.New("connection not found")
+	ErrTooManyAsks  = errors.New("You have asked this person to connect too many times. Try again in 24 hours.")
 )
 
 // Service is the connections flow. Every method takes the caller's id from
@@ -25,10 +35,11 @@ type Service struct {
 	users  repository.UserRepository
 	conns  repository.ConnectionRepository
 	grants repository.GrantRepository
+	asks   *auth.Attempts // new asks, by "<asker's id> <other's id>"
 }
 
 func NewService(users repository.UserRepository, conns repository.ConnectionRepository, grants repository.GrantRepository) *Service {
-	return &Service{users: users, conns: conns, grants: grants}
+	return &Service{users: users, conns: conns, grants: grants, asks: auth.NewAttempts(askTries, askWindow)}
 }
 
 // RevokeEverything ends the named person's access to the caller's
@@ -109,7 +120,8 @@ func (s *Service) List(callerID string) ([]Row, error) {
 }
 
 // Request asks to connect, and answers with the state read back: sent, or
-// connected when the other person had already asked the caller.
+// connected when the other person had already asked the caller. Past askTries
+// new asks to one person it is ErrTooManyAsks.
 func (s *Service) Request(callerID, username string) (*Person, error) {
 	u, err := s.other(username)
 	if err != nil {
@@ -118,10 +130,18 @@ func (s *Service) Request(callerID, username string) (*Person, error) {
 	if u.ID == callerID {
 		return nil, ErrYourself
 	}
+	st, err := s.state(callerID, u.ID)
+	if err != nil {
+		return nil, fmt.Errorf("connection.Service.Request: %w", err)
+	}
+	// Only a new ask counts: a repeat of a waiting one changes nothing, and answering theirs connects.
+	if st == StateNone && !s.asks.Take(callerID+" "+u.ID) {
+		return nil, ErrTooManyAsks
+	}
 	if err := s.conns.Request(callerID, u.ID); err != nil {
 		return nil, fmt.Errorf("connection.Service.Request: %w", err)
 	}
-	st, err := s.state(callerID, u.ID)
+	st, err = s.state(callerID, u.ID)
 	if err != nil {
 		return nil, fmt.Errorf("connection.Service.Request: %w", err)
 	}
