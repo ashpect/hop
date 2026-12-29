@@ -1,8 +1,8 @@
 // /menu, the popover of the Hop app's menu bar item (hop-design.md 5.11 and
 // 6.9, design/app-canvas/Notif.dc.html): what waits, each with its answer,
 // one line for the agents' own requests with Review (custom resources
-// contract 7.9), and "Open hop". No menu and no page around the card. The shell sizes the
-// popover to the height this page posts (postHeight, lib/mode.ts).
+// contract 7.9), a quiet row for a device that joined, and "Open hop". No menu
+// and no page around the card. The shell sizes the popover to the height this page posts (postHeight, lib/mode.ts).
 import { useEffect, useState, type MouseEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { api } from "../api";
@@ -10,12 +10,15 @@ import type { Period, WaitingRequest } from "../api/types";
 import { errorText } from "../api/http";
 import { toast } from "../components/Toast";
 import { useSession } from "../lib/auth";
+import { joinedLately, joinedLine } from "../lib/lately";
 import { openPage, postHeight, useMode } from "../lib/mode";
-import { useChange, useDecide, useWaiting } from "../lib/queries";
+import { useChange, useDecide, useDevices, useWaiting } from "../lib/queries";
+import { when } from "../lib/time";
+import { useNow } from "../lib/useTick";
 import { nameOf } from "../lib/words";
 import { Avatar } from "../ui/marks";
 import { MainButton, StopButton } from "../ui/parts";
-import { Words } from "../ui/Sentence";
+import { Sentence, Words } from "../ui/Sentence";
 
 /** the small clock before Allow: a ring with a dot for once, a part-filled
     circle for a time, a full accent disc for forever (5.11) */
@@ -46,11 +49,13 @@ function Row({ r, busy, onAnswer }: { r: WaitingRequest; busy: boolean; onAnswer
 }
 
 export function MenuBar() {
+  const now = useNow();
   const mode = useMode();
   const session = useSession();
   const navigate = useNavigate();
   const ready = mode.kind !== "setup" && mode.kind !== "busy" && !(mode.kind === "standalone" && !session);
   const waiting = useWaiting(ready);
+  const joined = joinedLately(useDevices(ready).data?.devices ?? [], now);
   const decide = useDecide();
   const accept = useChange((u: string) => api.acceptConnection(u), (p) => toast(`${nameOf(p)} is now a connection.`, "ok"));
   const decline = useChange((u: string) => api.declineConnection(u));
@@ -91,7 +96,7 @@ export function MenuBar() {
           Open hop
         </a>
       </div>
-      {n > 0 && (
+      {n + joined.length > 0 && (
         <ul className="mlist">
           {reqs.map((r) => (
             <Row key={r.id} r={r} busy={busy} onAnswer={(answer) => decide.mutate({ id: r.id, answer })} />
@@ -113,6 +118,15 @@ export function MenuBar() {
               <a className="link small" href="/?waiting=agents" onClick={open("/?waiting=agents")}>Review</a>
             </li>
           )}
+          {joined.map((d) => (
+            <li key={d.id} className="mrow">
+              <div className="mtext">
+                <div className="mquiet"><Sentence s={joinedLine(d)} quiet /></div>
+                <div className="mmeta">{when(d.created_at, now)}</div>
+              </div>
+              <a className="link small" href={`/devices/${d.id}`} aria-label={`Open ${d.name}`} onClick={open(`/devices/${d.id}`)}>Open</a>
+            </li>
+          ))}
         </ul>
       )}
     </div>

@@ -2,10 +2,11 @@
 // on you, in two tabs: From people (a request card each) and From your agents
 // (an agent's own request each), the first two of each, then Show all. Live
 // grants (every live grant, soonest to end first, decision 21 and 36), Lately
-// (short lines, each opens its exchange in Activity), and the devices. ?waiting=agents opens From your agents; the tab picked and
-// Show all stay in the address. The tab that opens by itself stays open while
-// it has cards. While nothing waits, nothing is live, nothing
-// happened lately, and either nobody is connected or nothing is on, Home is
+// (short lines, each opens its exchange in Activity, or the page of a device
+// that joined), and the devices. ?waiting=agents opens From your agents; the
+// tab picked and Show all stay in the address. The tab that opens by itself
+// stays open while it has cards. While nothing waits, nothing is live, nothing
+// happened lately but a device that joined, and either nobody is connected or nothing is on, Home is
 // the first Home (design: OnbHome), and the first time after setting up, "hop in
 // six lines" over it (ui/SixLines.tsx). Both end with the three ways into the
 // learn pages. While setting up the Hop app is not done (the door's status
@@ -16,7 +17,7 @@ import { api } from "../api";
 import type { Device, Grant, Me } from "../api/types";
 import { hasDoor, useMode } from "../lib/mode";
 import { useActivity, useChange, useConnections, useDevices, useGrants, useLocal, useMe, useResources, useRevokeGrant, useWaiting, openTab, soonestFirst } from "../lib/queries";
-import { latelyLine } from "../lib/lately";
+import { joinedLately, joinedLine, latelyLine } from "../lib/lately";
 import { isOn } from "../lib/resources";
 import { folderName } from "../lib/server";
 import { greeting, isLive, when } from "../lib/time";
@@ -142,6 +143,12 @@ export function Home() {
   if (people && resources && !n && !open.length && !lately.length && (!people.some((c) => c.state === "connected") || !somethingOn))
     return <FirstHome me={me} now={now} somethingOn={somethingOn} devices={devices} />;
 
+  // the devices are not among the four asked for, so no burst of requests pushes one out
+  const lines = [
+    ...lately.map((i) => ({ id: i.id, s: latelyLine(i, me.username), ruleId: i.rule?.id, at: i.decided_at ?? i.created_at, to: `/activity?side=${i.side}&open=${i.id}`, room: "Activity" })),
+    ...joinedLately(devices, now).map((d) => ({ id: d.id, s: joinedLine(d), ruleId: undefined, at: d.created_at, to: `/devices/${d.id}`, room: "Devices" })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+
   const picked = params.get("waiting");
   const opens = openTab(opened, reqs.length, agents.length);
   if (opens !== opened) setOpened(opens); // kept: the next poll must not swap the cards
@@ -204,14 +211,14 @@ export function Home() {
           <LearnRows />
         </div>
         <aside aria-label="Lately and your devices" className="col-side">
-          {lately.length > 0 && (
+          {lines.length > 0 && (
             <section aria-label="Lately" className="section tight">
               <SectionHead label="Lately" to="/activity" link="All activity" />
               <ul className="lines">
-                {lately.map((i) => (
-                  <li key={i.id} className="opens">
-                    <span className="line-text"><Sentence s={latelyLine(i, me.username)} quiet ruleId={i.rule?.id} /></span>
-                    <Link className="line-meta" to={`/activity?side=${i.side}&open=${i.id}`}>{when(i.decided_at ?? i.created_at, now)}<span className="sr-only">, open in Activity</span></Link>
+                {lines.map((l) => (
+                  <li key={l.id} className="opens">
+                    <span className="line-text"><Sentence s={l.s} quiet ruleId={l.ruleId} /></span>
+                    <Link className="line-meta" to={l.to}>{when(l.at, now)}<span className="sr-only">, open in {l.room}</span></Link>
                   </li>
                 ))}
               </ul>

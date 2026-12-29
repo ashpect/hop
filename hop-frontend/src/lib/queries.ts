@@ -17,7 +17,7 @@ export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, refetch
 export const useWaiting = (enabled = true) => useQuery({ queryKey: ["requests"], queryFn: api.waiting, enabled });
 export const useGrants = (q: GrantsQuery = {}, enabled = true) => useQuery({ queryKey: ["grants", q], queryFn: () => api.grants(q), enabled });
 export const useResources = () => useQuery({ queryKey: ["resources"], queryFn: api.resources });
-export const useDevices = () => useQuery({ queryKey: ["devices"], queryFn: api.devices });
+export const useDevices = (enabled = true) => useQuery({ queryKey: ["devices"], queryFn: api.devices, enabled });
 /** oldest first, as they came. An older server has no such list: then there is no data, only an error */
 export const useWebAgents = (every = 5000) =>
   useQuery({ queryKey: ["web-agents"], queryFn: api.webAgents, refetchInterval: every, select: oldestFirst });

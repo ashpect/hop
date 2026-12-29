@@ -2,8 +2,9 @@
 // and no device; the whole story is in Activity. "Priya Nair got ride status
 // on your Uber", "You read Ashish Gupta's launch-plan.md". Only a request that
 // ran reads as done; any other reads "tried to". What the owner or a rule
-// answered keeps the server's sentence: "You allowed ...".
-import type { ActivityItem, Sentence } from "../api/types";
+// answered keeps the server's sentence: "You allowed ...". A device that joined
+// has a line too, on Home and in the menu bar's popover.
+import type { ActivityItem, Device, Sentence } from "../api/types";
 import { join, joiner, nameOf } from "./words";
 
 /** verbs whose past is not just -ed */
@@ -58,3 +59,10 @@ export function latelyLine(i: ActivityItem, me: string): Sentence {
     { t: i.resource.name, m: "res" },
   );
 }
+
+/** the devices that joined in the last 24 hours, newest first: the server lists the oldest first */
+export const joinedLately = (devices: Device[], now: number): Device[] =>
+  devices.filter((d) => now - Date.parse(d.created_at) < 24 * 60 * 60_000).reverse();
+
+/** "Studio joined your devices." */
+export const joinedLine = (d: Device): Sentence => join({ t: d.name, m: "who" }, { t: " joined your devices." });

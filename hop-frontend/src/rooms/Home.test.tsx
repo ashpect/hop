@@ -41,6 +41,8 @@ const mac = (agents: Device["agents"]): Device => ({
   id: "d1", ident: "hop@maya-macbook", name: "MacBook", online: true, last_seen: new Date().toISOString(), answer_requests: true,
   agents, resources: 0, resources_on: 0, last_request_at: null, created_at: "2026-12-01T10:00:00Z",
 });
+/** Studio, which joined that many minutes ago */
+const studio = (min: number): Device => ({ ...mac([]), id: "d2", ident: "hop@maya-studio", name: "Studio", created_at: new Date(Date.now() - min * 60_000).toISOString() });
 const local: LocalStatus = {
   server: "https://hop.ashpect.me", username: "maya", device: { id: "d1", ident: "hop@maya-macbook", name: "MacBook" },
   hop_folder: "/Users/maya/Desktop/hop-shared", agents: [], app: true,
@@ -114,6 +116,11 @@ describe("the first Home", () => {
       expect(words).toContain("Waiting on you");
       expect(words).toContain(ROWS); // Home ends its main column with the same rows
     }
+  });
+  it("stays when all that happened is that a device joined", () => {
+    const { words } = home({ devices: [studio(2)] });
+    expect(words).toContain(`${FIRST} Share something. ${IMPORT}`);
+    expect(words).not.toContain("joined your devices");
   });
   it("is /welcome while setting up is not done", () => {
     expect(home({ local: { ...local, welcome: true } }).html).toBe("");
@@ -260,6 +267,23 @@ describe("Lately", () => {
     expect(html).toContain('href="/activity?side=in&amp;open=h-priya-uber"');
     expect(html).toContain('href="/activity?side=out&amp;open=o-ashish-design"');
     expect(html).toContain('href="/rules?rule=7"'); // "Your rule" still opens the rule
+  });
+  /** the lines, top to bottom, without their times */
+  const lines = (html: string) => [...html.matchAll(/<span class="line-text">(.*?)<\/span><a class="line-meta"/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
+  it("says for 24 hours that a device joined, with no activity too, and the line opens the device's page", () => {
+    const { html, words } = home({ people: [dev], resources: [notes], devices: [mac([]), studio(2)] });
+    expect(lines(html)).toEqual(["Studio joined your devices."]);
+    expect(html).toContain('<li class="opens"><span class="line-text"><span class="quiet"><span class="m-b m-who">Studio</span> joined your devices.</span></span><a class="line-meta" href="/devices/d2"');
+    expect(words).toContain("Maya. Nothing waits on you. No live grants. Waiting on you · 0 Nothing waits on you.");
+    expect(home({ people: [dev], resources: [notes], devices: [mac([]), studio(25 * 60)] }).html).not.toContain("Lately</h2>");
+  });
+  it("puts a device that joined among the four lines of activity by its time, and four newer ones do not push it out", async () => {
+    const { items } = await world.activity(LATELY as Parameters<typeof world.activity>[0]);
+    expect(items).toHaveLength(4);
+    const at = (i: ActivityItem) => (Date.now() - Date.parse(i.decided_at ?? i.created_at)) / 60_000;
+    const four = lines(home({ lately: items }).html);
+    expect(lines(home({ lately: items, devices: [studio(at(items[3]) + 5)] }).html)).toEqual([...four, "Studio joined your devices."]);
+    expect(lines(home({ lately: items, devices: [studio(at(items[0]) + 1)] }).html)).toEqual([four[0], "Studio joined your devices.", ...four.slice(1)]);
   });
 });
 

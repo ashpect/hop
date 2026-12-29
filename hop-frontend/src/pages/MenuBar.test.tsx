@@ -1,23 +1,25 @@
 // /menu, the menu bar popover (hop-design.md 5.11, 6.9): a row for each
 // request with Allow (its clock) and Deny, the question of an ask, a row for
 // each person who asks to connect, one row for the agents' own requests with
-// Review (custom resources contract 7.9), and one quiet line when nothing waits.
+// Review (custom resources contract 7.9), a quiet row for a device that joined,
+// and one quiet line when nothing waits.
 // The shell's bridge (Open hop, the height) is in lib/mode.test.ts.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeWorld } from "../api/fixtures";
-import type { WaitingResponse } from "../api/types";
+import type { Device, WaitingResponse } from "../api/types";
 import { ModeContext, type Mode } from "../lib/mode";
 import css from "../ui/hop.css?raw";
 import { MenuBar } from "./MenuBar";
 
 const client: Mode = { kind: "fixtures" };
 
-function popover(waiting: WaitingResponse | null, mode: Mode = client) {
+function popover(waiting: WaitingResponse | null, mode: Mode = client, devices: Device[] = []) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   if (waiting) qc.setQueryData(["requests"], waiting);
+  qc.setQueryData(["devices"], { devices });
   const html = renderToStaticMarkup(
     <ModeContext.Provider value={mode}>
       <QueryClientProvider client={qc}>
@@ -71,6 +73,20 @@ describe("the menu bar popover", () => {
     const { html, words } = popover({ requests: [], connections: [] });
     expect(words).toBe("Nothing waits on you. Open hop");
     expect(html).not.toContain("mrow");
+  });
+  it("says for 24 hours that a device joined, in a quiet last row that does not count as waiting", async () => {
+    const { api } = makeWorld();
+    const w = await api.waiting();
+    const [mac] = (await api.devices()).devices; // joined days ago
+    const studio = (min: number): Device => ({ ...mac, id: "d2", name: "Studio", created_at: new Date(Date.now() - min * 60_000).toISOString() });
+    const none = { requests: [], connections: [], proposals: [] };
+    const { html, words } = popover(none, client, [mac, studio(2)]);
+    expect(words).toMatch(/^Nothing waits on you\. Open hop Studio joined your devices\. \S.* Open$/);
+    expect(html).toContain('<a class="link small" href="/devices/d2" aria-label="Open Studio">Open</a>');
+    expect(html).not.toContain("<button");
+    expect(popover(none, client, [mac, studio(25 * 60)]).words).toBe("Nothing waits on you. Open hop");
+    const n = w.requests.length + w.connections.length + w.proposals!.length;
+    expect(popover(w, client, [mac, studio(2)]).words).toMatch(new RegExp(`^${n} waiting Open hop .* from your agents Review Studio joined your devices\\.`));
   });
   it("says why there is nothing before this Mac is set up, or while another hop runs", () => {
     const setup: Mode = { kind: "setup", status: { app: true, setup: true, server: "https://hop.ashpect.me", username: "", message: "" } };
