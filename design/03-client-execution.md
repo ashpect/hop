@@ -29,7 +29,7 @@ The first three boxes are the owner's. The server is shared by everyone. The las
 | Part | Where it is | What it does |
 |---|---|---|
 | Server | Hop Main | Keeps accounts, connections, devices and the server half of every resource. Keeps every request. Decides each request by a grant, a rule, or the owner's answer. Tells every client of the owner what is waiting. Hands an allowed request to the device that holds the resource, and passes the result back |
-| Client | One on each device | Signs the owner in. Registers the device. Makes the hop folder. Keeps the device half of each resource. Runs actions, boxed or open. Sends results back |
+| Client | One on each device | Signs the owner in. Registers the device. Makes the hop folder. Keeps the device half of each resource. Runs actions, boxed or scoped. Sends results back |
 | UI for the client | With the client, on each device | The rooms: Home, Requests, Resources, People, Rules, Activity, Devices. Takes the owner's clicks: Allow, Deny, a switch, Accept |
 | Agent, owner's side | On the device, for example Claude Code | Does the thinking in a run when the client invokes it. Can propose custom resources. Also sends the owner's own requests to other people |
 | Agent, asker's side | Anywhere | Talks to the server over MCP. It never learns the device, the path or the agent on the other side |
@@ -112,12 +112,12 @@ The agent acts for one account. It gets that when its owner connects it to Hop (
 
 ## Two ways an action runs
 
-| | Boxed | Open (client side, later) |
+| | Boxed | Scoped |
 |---|---|---|
-| Used for | Files and folders: read, ask, write | Custom resources: the actions an agent set up |
-| What the run can reach | A copy of that one resource. No network | Whatever the agent can reach on that device |
-| What holds it in | The box | The prompt the owner approved, typed parameters, and a stated response |
-| Who thinks | Nobody for read: the client hands back a copy. The agent for ask and write, with its hands inside the box | The agent that set the resource up |
+| Used for | Files and folders: read, ask, write | Custom resources that Claude Code set up |
+| What the run can reach | A copy of that one resource. No network | One call of one tool of one MCP server, with the arguments hop filled |
+| What holds it in | The box | hop's check of the call, the approved prompt, typed parameters with limits, and stated fields |
+| Who thinks | Nobody for read: the client hands back a copy. The agent for ask and write, with its hands inside the box | The agent, which may make only that call and write the fields |
 | After the run | The box is destroyed | Nothing is kept from the run |
 
 The asker never learns which of the two was used.
@@ -150,6 +150,17 @@ What a box does not solve:
 - Many answers add up to the file. That is why ask has a question budget (`02-resources.md`).
 
 **The result passes through the server** on its way to the asker: the file of a read, the answer of an ask. The server does not run anything, but it does carry what leaves.
+
+## Scoped
+
+A calendar is a live account and cannot be copied into a box. A custom action runs scoped:
+
+1. The client checks the request against its own definition and the limits.
+2. It fills the tool's arguments from the asker's values.
+3. It starts the agent with only that MCP server and that tool, and a check of its own that lets exactly that call through, once, before it is sent.
+4. It checks the run's record and sends back only the stated fields.
+
+What it does not give: what the call returns passes through the agent, which writes the fields.
 
 ## Open (client side, later)
 
@@ -203,7 +214,7 @@ One connection does both jobs: it lets the agent send the owner's requests to ot
 - Connecting adds Hop to Claude Code, so it can send requests to other people.
 - For a run, the client starts Claude Code by itself, without a window, for that one request.
 - Boxed: its commands run in the box.
-- Open, later: the run gets only the tools that action needs.
+- Scoped: the run gets only the one tool its action calls.
 
 The first-run screen also lists Hermes, Codex and OpenClaw. Their connectors follow the same table.
 
@@ -222,7 +233,7 @@ The first-run screen also lists Hermes, Codex and OpenClaw. Their connectors fol
 - **Answer requests.** Each device has this switch. The app: "On. Requests for this device run." and "Off. Everything on this device is halted." The device list then shows "requests halted".
 - **Any device approves, one device runs.** The owner can click Allow on one device for a file that lives on another. The run happens where the file lives.
 - **A device that cannot be reached.** When the device that holds the resource is offline or halted, nothing runs. The asker is told so, and their agent sends the request again later. Hop does not queue the run (`00-overview.md`, decision 38).
-- **Agents on a device.** The device's page lists them, each with its state. An agent can be disconnected there. What an agent serves, as in the canvas's "connected · serves Calendar, Reminders", is the client side of custom resources, which comes later.
+- **Agents on a device.** The device's page lists them, each with its state. An agent can be disconnected there. What an agent serves, as in the canvas's "connected · serves Calendar, Reminders", is not shown yet.
 - **Removing a device** takes its resources off the list, and the ones its agents serve. "Nothing on the device is deleted."
 
 ## Version 1 and later
@@ -230,7 +241,7 @@ The first-run screen also lists Hermes, Codex and OpenClaw. Their connectors fol
 | | In Version 1 | Later |
 |---|---|---|
 | The server | The whole contract, for any resource with any actions | |
-| Hop's own client | macOS. Files and folders: read, and boxed runs for ask and write | Custom resources and open runs, not decided yet. Other systems |
+| Hop's own client | macOS. Files and folders: read, and boxed runs for ask and write. Custom resources that Claude Code sets up, run scoped | Other agents, open runs. Other systems |
 | Agents | Claude Code | The other agents on the first-run screen |
 
 Version 1 keeps the client small on purpose: one kind of resource and one way to run, so there is less to test.

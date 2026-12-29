@@ -128,7 +128,7 @@ The asker names the period. The owner's button repeats it: "Allow 1 hour", "Allo
 - Grants and rules are shown as separate lists, as the two are stored.
 - "What you hold of Ashish" has no Revoke. Those grants are his to revoke.
 - A request that did not go through shows in Activity with what the asker was told, and "Nothing ran and nothing went back."
-- "From your agents" is for an agent's proposal to add or change a custom resource. That is the client side of custom resources, which comes later (`02-resources.md`). With Hop's own client in Version 1 the list stays empty.
+- "From your agents" is for an agent's proposal to add or change a custom resource (`02-resources.md`, "the proposal"): the sentence, the device, Approve and Review. Any device or the web can answer it.
 
 ## What the person asking sees
 
@@ -202,7 +202,6 @@ Maya is the owner. project-atlas is a folder on her Home server. The other files
 - A notification when someone is refused. For now it is a line in the log.
 - Access that repeats ("every night"), and access for a group or for everyone.
 - Changing the period on the card. The card allows what was asked, or the owner sets a rule.
-- Running a custom action in Hop's own client. The server already takes custom resources, and decides requests for them like any other.
 
 ## Open points
 

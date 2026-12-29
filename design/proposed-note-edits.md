@@ -574,6 +574,7 @@ Line numbers as of 2026-12-23.
   - `05-onboarding.md` line 36: "it can answer for you only inside what you switch on later." Proposed: "it can answer for you only inside what is on, and only when you allow it."
   - `05-onboarding.md` line 47: "Its three switches are off." Proposed: "Its three switches are on."
   - `hop-design.md` lines 583 and 584: the first Home's "They see only what you switch on." Proposed: "They see what is on in Resources and can request it."
+- Answered on 2026-12-29 ("new file switches are all on by default, not off. I think this is something which we decided, and if needed, update the doc"): changed as proposed: `02-resources.md` line 13, and `05-onboarding.md` lines 23, 36 and 47. Still waiting: `02-resources.md` line 229, whose proposed words are older than decision 37's line on the actions an owner did not pick. `hop-design.md` no longer has the two lines.
 - Known limits: (1) a renamed file keeps its switches (G3), but when two things happen to it between two looks of hop's client it can be a new resource, and it comes on again even if you had switched the old one off (`docs/internals.md`, 4.4). (2) "Use another folder" on a folder that already holds many things offers all of their names to every connection at once; step 2 says so before the folder is taken. (3) `hop_offers` lists everything that is on, so a folder with thousands of items makes a very long answer for an agent. (4) The new version a write saves is a resource of its own, so it too starts on for every connection.
 - Why: your words above. On is not access: only a grant lets a request through (decision 37 as it now reads), so starting off was a second lock that left a new connection's agent with nothing to ask for.
 
@@ -1346,6 +1347,14 @@ Line numbers as of 2026-12-20. Each is from this build.
 ### From the custom resources build
 
 Line numbers as of 2026-12-20. Each is from this build; "As it is" is copied from the note as it stands.
+
+Answered on 2026-12-29 ("custom resources are also built, so update the docs as well"), for the lines that called custom resources "later":
+
+- Changed as proposed: PCR5; PCR8, but not its lines 12 and 90; PCR9.
+- Changed with less than proposed: PCR5's line 184 ends after "for Claude Code", with no word on where the prompt is kept (PCR4). PCR8's section "Scoped" stands above the section "Open (client side, later)", which is kept as it was, not replaced. PCR10 has no room's name (PHR4 waits) and no last sentence ("Add a custom resource" is "Add resources" now).
+- Changed as proposed in `00-overview.md`, on his yes to the three lines shown to him ("Apply all three"): PCR2, PCR3 and PCR12.
+- Still waiting, because each carries an answer of its own (ACR2, ACR3, ACR4): PCR1, PCR4, PCR6, PCR7, PCR11, and lines 12 and 90 of PCR8.
+- Not in any entry, and still as they were: `02-resources.md` line 252 ("An agent proposes a resource and the owner confirms" under Later) and line 273 (the open points "for later"); `03-client-execution.md` line 3 ("Nothing here is built or tested yet.") and line 247 ("one kind of resource and one way to run"); `04-grants.md` line 7 ("because that is what Hop's own client runs in Version 1").
 
 **PCR1. The server shows a custom action's prompt to its owner.**
 - Note: `00-overview.md` line 121, the Server row's last cell (what it does not do).

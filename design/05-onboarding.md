@@ -20,7 +20,7 @@ What a resource is: `02-resources.md`. What the client does on a device: `03-cli
 | 3. The device | Nothing | Registers this Mac as a device, `hop@username-devicename`, and makes the hop folder (its place is open point 6) | Nothing |
 | 4. Connect an agent | Clicks Connect next to an agent Hop found | Connects it, for both jobs | Nothing |
 | 5. Add a resource | Puts a file or a folder in the hop folder | Lists it in Resources, with read, ask and write, all on | Nothing |
-| 6. Switch an action on | Flips one switch | That action can now be requested | Nothing yet |
+| 6. Switch an action off, if wanted | Flips one switch | That action is hidden and cannot be requested | Nothing yet |
 | 7. Connect a person | Searches a username and asks to connect. The other person accepts | Keeps the connection | Nothing yet |
 | 8. The first request | Clicks Allow on the request card | Makes a grant, and the request runs | That one action, for the time on the card |
 
@@ -33,7 +33,7 @@ Hop looks on the Mac and lists the agents it finds. The first-run screen:
 - "Connect your agent. One connection does both jobs: sending your asks, and answering your friends'. hop looked on this Mac and found four. One click each. Nothing to copy, nothing to install."
 - It lists Claude Code, Hermes, Codex and OpenClaw, each with Connect. Version 1 connects Claude Code. The others come later (`00-overview.md`, scope).
 - Under "Other agents": "Not found on this Mac. hop looks again each time you open it."
-- "Connecting shares nothing. Your agent can ask through hop, and it can answer for you only inside what you switch on later."
+- "Connecting shares nothing. Your agent can ask through hop, and it can answer for you only inside what is on, and only when you allow it."
 
 After the click:
 
@@ -44,9 +44,9 @@ After the click:
 ## Steps 5 and 6: the first resource
 
 - "Nothing is shared yet. Drop in a file or a folder when you're ready."
-- Whatever is put in the hop folder shows in Resources under this device. Its three switches are off.
+- Whatever is put in the hop folder shows in Resources under this device. Its three switches are on.
 - Switching one on makes that action requestable. Nobody holds it yet. The app says: "Nobody yet. Switching an action on only makes it requestable."
-- Hop's own client does not add a custom resource, such as a calendar, in Version 1. How a client lets an agent set one up is later and not decided. The design so far: the owner asks their agent to set it up, and approves its proposal (`02-resources.md`, "the proposal").
+- A custom resource, such as a calendar, is set up by Claude Code: the owner asks it, it drafts the resource with them and tries it on this Mac, and the owner approves its proposal (`02-resources.md`, "the proposal").
 
 ## Step 7: connect a person
 
