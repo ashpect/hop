@@ -92,7 +92,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PHR1 to PHR5 | Proposed lines from the build that put Requests into Home | see each |
 | PIN1, PIN2 | Proposed lines from the integrations build | see each |
 | PCF1, PCF2 | Proposed lines from the custom resource fixes | no |
-| WA1 to WA4 | Proposed lines from the web agents build | see each |
+| WA1 to WA3 | Proposed lines from the web agents build | see each |
 
 ## 1. Assumptions
 
@@ -1517,9 +1517,3 @@ You approved the screens ("lgtm"). An agent can be connected straight to the ser
 - As it is: "| The Mac app, with Claude Code as the agent | Other systems. The other agents. A phone, first as a place to allow and deny |"
 - Proposed: "| The Mac app, with Claude Code as the agent that asks and answers. Any agent that takes an MCP server, as a web agent that only asks | Other systems. The other agents on a device. A phone, first as a place to allow and deny |"
 - Why: a web agent is in Version 1, and only asks. Which agents answer does not change.
-
-**WA4. The privacy page does not name web agents.**
-- Not a note: `hop-frontend/public/privacy.html`. It is a public promise, so the build left it. It should change before the server with web agents goes live, with a new date in both places.
-- Proposed, under "What hop keeps about you", after "Your devices": "**Your web agents,** such as Claude or ChatGPT: each one's name, where it goes back to, when you connected it, and when it last called and last asked. Each time one signs in is recorded too."
-- Proposed, under "How long, and how to leave", after "Remove a device": "**Disconnect a web agent:** it cannot ask as you any more, at once. The record stays."
-- Why: the server keeps these now, and the page is meant to be the whole list.
