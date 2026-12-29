@@ -705,6 +705,7 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - You were asked what happens to a result that ran and was not picked up when you revoke, or a rule of yours ends the grant. You picked "Nothing more goes out": the result is withheld and the download link dies at once; a run that is going on finishes on your device, but its answer stays with you; they are told "Denied by the owner."
 - The build: so for Revoke, Revoke everything, a revoked or an edited rule and the grants it made, and a deny rule that ends a grant now. A removed connection does the same, and they are told "You are not connected to this person.", also after the two connect again. The answer is in your Activity. A deny rule that starts later, and a grant or a rule that ends by itself, take nothing back.
 - Proposed, line 153, after "It finishes.": "When the grant it ran on was revoked, its answer stays with the owner." Line 167 and decision 28, at the end: "What ran and was not picked up is not handed over."
+- In your Activity a file that was withheld reads "client-notes.md was not handed over.", with the reason under it (PJ1 has "Handed over ..." for one that was). It reads so too for one that was taken back or not picked up.
 - What stays: a write that was running still saves its new version. An answer in text that the asker had already can be read again by their agent. A deny rule takes back what the grants it ends gave, not what an older grant gave that had run out before. A once grant that you allowed by mistake has no Revoke of its own once it is used: Revoke everything, Remove or a deny rule reaches it.
 - Why: Allow by mistake and then Revoke is the moment Revoke has to work (F-011).
 
@@ -824,7 +825,7 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Note: `05-onboarding.md` lines 31 to 36, step 4.
 - The build: the key is on no command line any more, where any user of the computer could read it, and neither is the address of a custom resource's server. Connect needs Claude Code 2.1.327 or newer for that, and a `hop run` that was not started from inside Claude Code. An older one ends in "Claude Code could not add hop: ...", and an entry that is there keeps working.
 - Proposed: nothing in the notes.
-- What stays: it was not tried with the real Claude Code yet. `hop open` still passes the door's one-time secret on the command line; it works once.
+- What stays: it was not tried with the real Claude Code yet. `hop open` still passes the door's one-time secret on the command line; it works once. The address of a device sign in, with its code, is on the command line of `open` or `xdg-open` too: someone else who uses the same computer could read the code and approve it into their own account first. To close both, hop would say which account approved and wait for your yes, which changes the sign in, so it is yours to decide.
 - Why: F-008.
 
 **PEN17. Looked at and kept.** No change.

@@ -196,7 +196,8 @@ func (s *Server) registerRoutes() {
 
 	// The device sign-in: start and poll are public, the terminal has no
 	// credential yet; info, approve and deny need the signed-in browser.
-	mux.HandleFunc("/api/v1/device/start", CORSHandler(MethodHandler(post, limitAddress(deviceCodeHandler.Start))))
+	// No CORS: a page could start one from the owner's own browser, and read its secret.
+	mux.HandleFunc("/api/v1/device/start", MethodHandler(post, limitAddress(deviceCodeHandler.Start)))
 	mux.HandleFunc("/api/v1/device/poll", CORSHandler(MethodHandler(post, deviceCodeHandler.Poll)))
 	mux.HandleFunc("/api/v1/device/info", protected(get, deviceCodeHandler.Info))
 	mux.HandleFunc("/api/v1/device/approve", protected(post, deviceCodeHandler.Approve))

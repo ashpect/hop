@@ -99,18 +99,23 @@ func (w *world) takesBack(next string, end func()) {
 	}
 }
 
-// takesBackTheOlder checks that end also takes back an answer that Dev got on a
-// grant whose time ran out, and that the grant made after it closed.
+// takesBackTheOlder checks that end also takes back what a grant gave whose time
+// ran out, and that the grant made after it closed: an answer that ran, and a
+// request that its device has not taken yet.
 func (w *world) takesBackTheOlder(end func()) {
 	w.t.Helper()
 	w.on("client-notes.md", "ask")
 	question := map[string]any{"question": "When is the launch?", "period": "1h"}
 	id := w.ranUnfetched("dev", "client-notes.md", "ask", question, w.mac)
+	queued := w.taskOf("dev", "maya", "client-notes.md", "ask", map[string]any{"question": "What is the budget?", "period": "1h"})
 	w.exec(`UPDATE grants SET ends_at = NOW() - INTERVAL 1 MINUTE WHERE holder_id = ?`, w.p["dev"].id)
-	w.ranUnfetched("dev", "client-notes.md", "ask", map[string]any{"question": "Who is client A?", "period": "1h"}, w.mac)
+	if newer := w.taskAsk("dev", "maya", "client-notes.md", "ask", map[string]any{"question": "Who is client A?", "period": "1h"}); newer["statusMessage"] == notApproved {
+		w.decide(w.as("maya"), newer["taskId"].(string), "allow")
+	}
 	check(w.t, "the older grant", w.one(`SELECT end_reason FROM grants WHERE request_id = ?`, id), "ran_out")
 	end()
 	check(w.t, "the older answer", w.row(id), "ran revoked told 1")
+	check(w.t, "the queued one", w.row(queued), "denied revoked untold -")
 	if again := w.taskAsk("dev", "maya", "client-notes.md", "ask", question); again["taskId"] == id || again["statusMessage"] != notApproved {
 		w.t.Errorf("the same question again: %v", again)
 	}

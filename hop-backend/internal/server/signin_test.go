@@ -314,6 +314,13 @@ func TestOneAddressCallsAPublicWriteOnlySoOften(t *testing.T) {
 		if r := call("203.0.113.7"); r.status != http.StatusBadRequest {
 			t.Errorf("%s from another address: %d %q, want 400", c.path, r.status, r.text)
 		}
+		// Another site's page cannot use up its visitor's own calls.
+		for i := 0; i <= publicWrites; i++ {
+			e.send(c.method, c.path, "broken", "X-Forwarded-For", "203.0.113.99", "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "iframe")
+		}
+		if r := call("203.0.113.99"); r.status != http.StatusBadRequest {
+			t.Errorf("%s after a page's calls: %d %q, want 400", c.path, r.status, r.text)
+		}
 	}
 }
 
@@ -422,7 +429,12 @@ func TestTheApprovalPageKnowsASignInStartedElsewhere(t *testing.T) {
 	a := e.register()
 	host := "studio-" + uuid.NewString()
 	t.Cleanup(func() { e.conn.Exec(`DELETE FROM device_codes WHERE hostname = ?`, host) })
-	code := e.post("/api/v1/device/start", map[string]string{"hostname": host}, "X-Forwarded-For", "203.0.113.7").str("user_code")
+	start := e.post("/api/v1/device/start", map[string]string{"hostname": host}, "X-Forwarded-For", "203.0.113.7")
+	code := start.str("user_code")
+	// Else a page could start one from the owner's own browser, read its secret, and show no warning.
+	if got := start.header.Get("Access-Control-Allow-Origin"); got != "" {
+		t.Errorf("another site's page may read the start: %q", got)
+	}
 	info := func(from string) reply {
 		return e.send(http.MethodGet, "/api/v1/device/info?code="+code, nil, "Authorization", "Bearer "+a.jwt, "X-Forwarded-For", from)
 	}

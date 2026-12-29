@@ -176,17 +176,17 @@ func endGiven(ctx context.Context, ex execer, reason, ownerID, resourceID string
 }
 
 // endGrantsDenying ends the open grants that match where with reason, and
-// first, with the reason revoked, denies the requests allowed on them that
-// their device has not taken yet and withholds what the others gave (part 2,
-// "A grant is revoked or ended by a rule"). It returns how many live grants it
-// ended.
+// first, with the reason revoked, denies the requests allowed on any that match
+// that their device has not taken yet and withholds what the others gave (part
+// 2, "A grant is revoked or ended by a rule"). It returns how many live grants
+// it ended.
 func endGrantsDenying(ctx context.Context, ex execer, reason, where string, args ...any) (int64, error) {
-	if err := deny(ctx, ex, "revoked",
-		`r.state = 'allowed' AND r.grant_id IN (SELECT g.id FROM grants g WHERE g.ended_at IS NULL AND (`+where+`))`, args...); err != nil {
+	// Not of the open ones only: makeGrant closes a grant whose time ran out.
+	given := `r.grant_id IN (SELECT g.id FROM grants g WHERE ` + where + `)`
+	if err := deny(ctx, ex, "revoked", `r.state = 'allowed' AND `+given, args...); err != nil {
 		return 0, err
 	}
-	// Not of the open ones only: makeGrant closes a grant whose time ran out.
-	if err := withhold(ctx, ex, "revoked", `r.grant_id IN (SELECT g.id FROM grants g WHERE `+where+`)`, args...); err != nil {
+	if err := withhold(ctx, ex, "revoked", given, args...); err != nil {
 		return 0, err
 	}
 	var n int64

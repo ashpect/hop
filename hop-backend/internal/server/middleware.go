@@ -37,7 +37,13 @@ const publicWrites = 30
 func limitAddress(handler http.HandlerFunc) http.HandlerFunc {
 	calls := auth.NewAttempts(publicWrites, auth.PasswordWindow)
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !calls.Take(auth.ClientAddr(r)) {
+		key := auth.ClientAddr(r)
+		// What another site's page makes a browser send counts apart, so it cannot
+		// use up its visitor's calls. A web agent's sign in opens as a page of its own.
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" && (r.Method != http.MethodGet || r.Header.Get("Sec-Fetch-Dest") != "document") {
+			key += " page"
+		}
+		if !calls.Take(key) {
 			http.Error(w, auth.TooManyTries, http.StatusTooManyRequests)
 			return
 		}
