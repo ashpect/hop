@@ -362,6 +362,10 @@ func InitDB(dsn string) (database *DB, err error) {
 			return nil, err
 		}
 	}
+	// A Revoke looks the requests up by their grant.
+	if err = ensureIndex(conn, "requests", "idx_requests_grant", "INDEX idx_requests_grant (grant_id)"); err != nil {
+		return nil, err
+	}
 	// A custom run taken before those columns were there has no gives, which is
 	// always written with the mark: its call may have gone out too.
 	if _, err = conn.ExecContext(context.Background(), `UPDATE requests r JOIN resources x ON x.id = r.resource_id SET r.may_have_run = 1
