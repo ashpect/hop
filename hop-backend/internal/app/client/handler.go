@@ -161,6 +161,7 @@ func (h *Handler) Work(w http.ResponseWriter, r *http.Request) {
 	held := runIDs(q.Get("running"))
 	sub := h.hub.Subscribe("device:" + id.DeviceID)
 	defer h.hub.Unsubscribe("device:"+id.DeviceID, sub)
+	h.hub.Wake("poll:" + id.DeviceID)
 	deadline := time.Now().Add(wait)
 	for {
 		d, err := h.devices.Get(id.UserID, id.DeviceID)

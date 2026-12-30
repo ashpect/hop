@@ -264,9 +264,14 @@ func TestSelfHost(t *testing.T) {
 		if g := w.grantOf("dev", "client-notes.md", "read"); g == nil || g.ID != grantID {
 			t.Fatalf("Dev's grant after the restart: %+v", g)
 		}
-		// The client came back by itself, and the grant still lets a read through.
-		eventually(t, 90*time.Second, "the MacBook is online again", func() bool { return w.deviceNamed(mac.ident).Online })
-		ranFile(t, w.request("dev", "maya", "client-notes.md", "read", period("1h")), "client-notes.md")
+		// The client comes back by itself, up to 30 seconds after the server, and
+		// cannot be reached until then. The grant still lets a read through.
+		var o outcome
+		eventually(t, 90*time.Second, "the MacBook can be reached again", func() bool {
+			o = w.request("dev", "maya", "client-notes.md", "read", period("1h"))
+			return o.State != "failed"
+		})
+		ranFile(t, o, "client-notes.md")
 	})
 
 	step("Backup_ComesBackAfterAWipe", func(t *testing.T) {

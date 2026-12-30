@@ -57,6 +57,10 @@ const (
 // Claude Code waits for a first byte.
 const RunWait = 45 * time.Second
 
+// LiveTry is how long a run waits for a device with no work poll open: more
+// than the gap between two polls, and than a device's first wait after an error.
+const LiveTry = 3 * time.Second
+
 // The service's errors carry the exact HTTP texts.
 var (
 	ErrNotFound  = errors.New("request not found")
@@ -97,6 +101,7 @@ type Service struct {
 	now     func() time.Time
 	started time.Time     // when the server started, for the device gone sweep
 	runWait time.Duration // how long a call may take for a run's outcome, from its start
+	liveTry time.Duration // how long a run waits for its device to open a poll
 	tick    time.Duration // how often a waiting call reads the request again
 }
 
@@ -114,11 +119,14 @@ func NewService(users repository.UserRepository, conns repository.ConnectionRepo
 	resources repository.ResourceRepository, reqs repository.RequestRepository, scr screen.Screener, cfg Config) *Service {
 	return &Service{users: users, conns: conns, resources: resources, reqs: reqs, screen: scr,
 		rulesOn: cfg.RulesEnabled, maxOpen: cfg.MaxOpen, baseURL: strings.TrimRight(cfg.PublicBaseURL, "/"),
-		linkKey: cfg.LinkKey, Hub: NewHub(), now: time.Now, started: time.Now(), runWait: RunWait, tick: time.Second}
+		linkKey: cfg.LinkKey, Hub: NewHub(), now: time.Now, started: time.Now(), runWait: RunWait, liveTry: LiveTry, tick: time.Second}
 }
 
 // SetRunWait changes how long a call may take for a run, for tests.
 func (s *Service) SetRunWait(d time.Duration) { s.runWait = d }
+
+// SetLiveTry changes how long a run waits for its device to open a poll, for tests.
+func (s *Service) SetLiveTry(d time.Duration) { s.liveTry = d }
 
 // SetStarted changes when the server started, for tests.
 func (s *Service) SetStarted(t time.Time) { s.started = t }
@@ -574,16 +582,41 @@ func (s *Service) capOf(t *repository.RequestTx, q *repository.Request, ruleEnd 
 // handOff sends an allowed request to its device (part 2): when the device
 // cannot be reached it fails at once, and a grant that was made stays.
 func (s *Service) handOff(q *repository.Request) {
-	failed, err := s.reqs.HandOff(q.ID)
-	if err != nil {
-		slog.Error("run hand-off", "request_id", q.ID, "err", err)
-		return
-	}
-	if failed {
-		s.Hub.Wake("request:" + q.ID)
+	if s.unreachable(q.ID, false) {
 		return
 	}
 	s.Hub.Wake("device:" + q.DeviceID)
+	go s.tryLive(q.ID, q.DeviceID)
+}
+
+// tryLive fails a run that its device is not there to take, also when it was
+// heard from a moment ago: it has no poll open, and opens none within liveTry.
+// A poll that opened counts also when it has ended again, as those of a busy
+// device do.
+func (s *Service) tryLive(id, deviceID string) {
+	opened := s.Hub.Subscribe("poll:" + deviceID)
+	defer s.Hub.Unsubscribe("poll:"+deviceID, opened)
+	if s.Hub.Waits("device:" + deviceID) {
+		return
+	}
+	select {
+	case <-opened:
+	case <-time.After(s.liveTry):
+		s.unreachable(id, true)
+	}
+}
+
+// unreachable fails a run not taken yet whose device cannot be reached, or
+// is gone, wakes the asker's call, and says whether it did.
+func (s *Service) unreachable(id string, gone bool) bool {
+	failed, err := s.reqs.HandOff(id, gone)
+	if err != nil {
+		slog.Error("run hand-off", "request_id", id, "err", err)
+	}
+	if failed {
+		s.Hub.Wake("request:" + id)
+	}
+	return failed
 }
 
 // await is step 13 on the old path: the hand-off, then the call waits for

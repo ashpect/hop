@@ -100,7 +100,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PEN4 | The page warns about a sign in started on another network | yes |
 | PEN5 | At most 10 requests of one person wait for you at once, and at most 10 run; one number in Settings sets both; no weekly budget of questions | yes: your answers |
 | PEN6 | A request that names nothing you have does not repeat the asker's words | yes |
-| PEN7 | A device counts as there for 60 seconds after its last call | only if you say no |
+| PEN7 | A request is tried on the device at once, and dropped when the device is not there | yes: your answer |
 | PEN8 | Who may hold an email that Google verified: noted, no change for now | no: your answer |
 | PEN9 | Strangers cannot shut out an address you signed in from; easy passwords are refused | yes |
 | PEN10 | Usernames that look like hop, its staff or Claude are reserved | yes |
@@ -791,13 +791,16 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Proposed, a new line after line 130: "- A request that names nothing the owner has reads "Dev Mehta's agent asked for something you do not share". The asker's own words are not repeated."
 - Why: the text the asker typed stood in your log as the name of something of yours, and could read like one of hop's own sentences (F-015).
 
-**PEN7. A device counts as there for 60 seconds after its last call.** Changes the code if you say no.
-- Note: `03-client-execution.md` line 235.
-- As it is: "Hop does not queue the run (`00-overview.md`, decision 38)."
-- The build: a request allowed in the first minute after a device went away waits for it. It runs if the device calls again, and else ends as "cannot be reached" within about 70 seconds.
-- The question: is that minute fine?
-- Proposed, if yes: "Hop does not queue the run (`00-overview.md`, decision 38): a device that was heard from in the last 60 seconds counts as there, and a request it has not taken by then ends the same way."
-- Why: a device asks for work in calls of up to 25 seconds, and waits up to 30 seconds after an error, so a shorter time would refuse requests of a device that is there (F-016). The numbers beside it, in AT2, PT2 and GR4, have no answer yet either.
+**PEN7. A request is tried on the device at once, and dropped when the device is not there.** Changes the code. Answered on 2026-12-30.
+- Note: `03-client-execution.md` line 235. It stays as it is: "Hop does not queue the run (`00-overview.md`, decision 38)."
+- Until then: a device counted as there for 60 seconds after its last call, so a request allowed in the first minute after it went away waited for it, and ran late if it came back.
+- You were asked whether that minute is fine. Your answer of 2026-12-30: "when a request comes, even though hop thinks device is active, one live request t tries sending right, so it will show device not available, so we can drop it."
+- The build: the server cannot call a device; the device keeps a call open and the server answers it with the run. So the live try is that call. When it is open, the run goes out on it. When it is not, the device has 3 seconds to open one, for the gap between two calls. After that the request ends as "The owner's device cannot be reached right now.", the grant stays, and nothing runs when the device is back. Your click on Allow does not wait for it: the request shows as allowed, and as failed up to 3 seconds later.
+- What stays at 60 seconds: "online" in the app, and the sweep that ends a run whose device went away in the middle.
+- What stays open: a device that vanished without closing its call (a lid closed, a network gone) looks there until that call ends, up to 25 seconds. A run sent into it is lost, never sent twice, and ends within about 70 seconds, a custom action's within 160. And a request that waits for its turn on a busy device that then goes away still runs if the device is back within the minute.
+- The cost: after the server starts again, a device can take up to 30 seconds to call. A request in that time is told "cannot be reached", and their next send goes through on the grant.
+- Proposed: nothing in the notes.
+- Why: F-016. The numbers beside it, in AT2, PT2 and GR4, have no answer yet.
 
 **PEN8. Who may hold an email that Google verified.** No change for now. Answered on 2026-12-30.
 - Note: no note says that an account has an email. It is beside A05-15.

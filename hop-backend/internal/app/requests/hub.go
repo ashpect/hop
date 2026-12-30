@@ -3,10 +3,11 @@ package requests
 import "sync"
 
 // Hub wakes the calls that wait on a key: a device's work poll
-// ("device:<id>") when a run is allowed for it, or an asker's call that
-// waits for a request's outcome ("request:<id>"). It only cuts the wait, in
-// this process: what a woken call does comes from the database, which the
-// waiters also read on a short tick.
+// ("device:<id>") when a run is allowed for it, an asker's call that waits
+// for a request's outcome ("request:<id>"), or a run that waits for its
+// device to open a poll ("poll:<id>"). What a woken call does comes from the
+// database, which the first two also read on a short tick. It knows the polls
+// of this process only, so hop runs as one server process.
 type Hub struct {
 	mu   sync.Mutex
 	subs map[string]map[chan struct{}]struct{}
@@ -34,6 +35,13 @@ func (h *Hub) Unsubscribe(key string, ch chan struct{}) {
 	if len(h.subs[key]) == 0 {
 		delete(h.subs, key)
 	}
+}
+
+// Waits says whether someone waits on key.
+func (h *Hub) Waits(key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs[key]) > 0
 }
 
 // Wake wakes every waiter on key. A waiter that was already woken stays so.

@@ -131,9 +131,10 @@ type RequestRepository interface {
 	Get(id string) (*Request, error)
 	// Tx runs f in one transaction with the steps that decide a request.
 	Tx(f func(t *RequestTx) error) error
-	// HandOff fails an allowed request at once when its device cannot be
-	// reached (part 2, "The run hand-off"), and says whether it did.
-	HandOff(id string) (failed bool, err error)
+	// HandOff fails an allowed request that its device has not taken, when the
+	// device cannot be reached (part 2, "The run hand-off") or, with gone, also
+	// when it was heard from a moment ago, and says whether it did.
+	HandOff(id string, gone bool) (failed bool, err error)
 	// Tell records that the asker was handed the ending, in one transaction
 	// with the row locked. For a file, tokenHash is the SHA-256 of the
 	// link's token, kept at the first hand-over, for an hour from it.
@@ -418,13 +419,13 @@ func (t *RequestTx) Save(q *Request) error {
 	return nil
 }
 
-func (r *requestRepository) HandOff(id string) (bool, error) {
+func (r *requestRepository) HandOff(id string, gone bool) (bool, error) {
 	ctx := context.Background()
 	res, err := r.conn.ExecContext(ctx,
 		`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
 		 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), g.used_at = NULL
 		 WHERE r.id = ? AND r.state = 'allowed' AND r.sent_at IS NULL
-		   AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id AND `+reachable+`);`, id)
+		   AND (? OR NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id AND `+reachable+`));`, id, gone)
 	if err != nil {
 		return false, fmt.Errorf("repository.RequestRepository.HandOff: %w", err)
 	}

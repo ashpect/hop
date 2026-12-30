@@ -346,7 +346,7 @@ At most 10. `state` is `connected` or `not connected`. Errors: 400 `at most 10 a
 
 ### `GET /api/v1/client/work`: poll for work
 
-A long poll. `wait` is 0 to 25 seconds (default 25), `max` 0 to 4 (default 4); a value out of range is clamped. `running` names the runs the device holds, and the new versions that wait for the server's word, comma separated, no spaces; the server reads at most 50 ids of 1 to 64 characters and ignores the rest. It answers at once when there is work, or a `stop` or a `taken`. Every poll makes the device online.
+A long poll. `wait` is 0 to 25 seconds (default 25), `max` 0 to 4 (default 4); a value out of range is clamped. `running` names the runs the device holds, and the new versions that wait for the server's word, comma separated, no spaces; the server reads at most 50 ids of 1 to 64 characters and ignores the rest. It answers at once when there is work, or a `stop` or a `taken`. Every poll makes the device online. The server never calls a device, so a request let through while the device has no poll open, and opens none within 3 seconds, fails as "cannot be reached": open the next poll at once.
 
 ```bash
 curl -s "$HOP/api/v1/client/work?wait=0" -H "Authorization: Bearer $STUDIO"
@@ -592,7 +592,7 @@ curl -s -X POST $HOP/api/v1/requests/decide -H "Authorization: Bearer $MAYA" \
 # {"state":"allowed","basis":"owner","grant":{"period":"span","made_by":"owner","live":true},"line":"You allowed Dev Mehta to read project-atlas"}
 ```
 
-The reply is the request as an Activity item (below). When the device cannot be reached it already says `"state": "failed", "reason": "unreachable"`, and the grant stays (decision 38). When a deny rule answers by the time of the Allow, the rule answers it: `denied`, no grant. Errors: 400 `request_id is required`, 400 `answer must be allow or deny`, 404 `request not found`, 409 `The request was taken back.` (the asker's agent took it back), 409 `this request was already answered`.
+The reply is the request as an Activity item (below). When the device cannot be reached it already says `"state": "failed", "reason": "unreachable"`, and the grant stays (decision 38). For a device that called in the last minute but has no work poll open, the reply says `allowed`, and the request fails in the same way when no poll opens within 3 seconds. When a deny rule answers by the time of the Allow, the rule answers it: `denied`, no grant. Errors: 400 `request_id is required`, 400 `answer must be allow or deny`, 404 `request not found`, 409 `The request was taken back.` (the asker's agent took it back), 409 `this request was already answered`.
 
 The MacBook takes the run at once and sends the folder back. Dev's agent sends the same request again and gets it:
 
@@ -670,7 +670,7 @@ The asker is told the same words whatever refused it: it never learns whether a 
 
 ### A custom resource, answered by its device
 
-Dev's agent asks Studio's Calendar for a free slot. Studio polls first, so it is online when Maya allows.
+Dev's agent asks Studio's Calendar for a free slot. Studio polls first, so it is online when Maya allows, and polls again within 3 seconds of the Allow, or nothing runs: run the block in one go.
 
 ```bash
 mcp $DEV_KEY hop_request '{"person": "maya", "resource": "Calendar", "action": "find a free slot", "params": {"day": "2026-12-18", "length": "30 minutes"}}'

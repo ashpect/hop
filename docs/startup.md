@@ -288,6 +288,7 @@ Constants in the code, not settings.
 | A request waits for the owner 24 hours, then lapses | server |
 | An allowed request that its device has not taken fails as "cannot be reached" when the device is not reachable, or after 10 minutes | server |
 | A device is online when it called in the last 60 seconds | server |
+| A request let through for an online device that has no work poll open, and opens none within 3 seconds, fails as "cannot be reached" | server |
 | The asker's call answers within 45 seconds of its start, for an agent with no MCP tasks; an agent that takes MCP tasks gets a task at once, with no wait | server |
 | The device stops a run at 2 minutes, or 30 seconds before the server's deadline when that is sooner | client |
 | The server ends a run 150 seconds after handing it out, or 60 seconds after it last heard from the device (not in the first 90 seconds after the server starts, and never a custom action's run), and tells the device to stop | server |

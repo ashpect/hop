@@ -1239,6 +1239,88 @@ func TestD38_GrantStaysWhenUnreachable(t *testing.T) {
 	check(t, "on the grant, once it is back", []any{got.out.State, home.count()}, []any{"ran", 1})
 }
 
+// D38: hop does not queue a run. The Home server called a moment ago and has no
+// work poll open: what is allowed then fails once it opens none in time, all
+// that one Allow lets through too, the grants stay, and nothing runs when it is
+// back.
+func TestD38_NoPollOpenNothingRunsLate(t *testing.T) {
+	w := newWorld(t, nil)
+	w.e.server.requests.SetLiveTry(500 * time.Millisecond)
+	w.on("project-atlas", "read", "ask")
+	question := func(q string) map[string]any { return map[string]any{"question": q, "period": "1h"} }
+	var ids []string
+	for _, q := range []string{"One?", "Two?", "Three?"} {
+		ids = append(ids, w.taskOf("dev", "maya", "project-atlas", "ask", question(q)))
+	}
+	r := w.decide(w.as("maya"), ids[0], "allow")
+	item, _ := r.body["request"].(map[string]any)
+	check(t, "Allow does not wait for the device", []any{r.status, item["state"]}, []any{http.StatusOK, "allowed"})
+	for _, id := range ids {
+		text, out := ending(t, w.settled("dev", id))
+		check(t, "a task is told", []any{text, out["state"]}, []any{unreachable, "failed"})
+	}
+	got := w.ask("dev", "maya", "project-atlas", "ask", question("Four?"))
+	check(t, "a call that waits is told", []any{got.text, got.out.State}, []any{unreachable, "failed"})
+	check(t, "the grant stays", len(w.grants("maya", "")), 1)
+	got = w.ask("maya", "me", "project-atlas", "read", nil)
+	check(t, "the owner is told", []any{got.text, got.out.State}, []any{unreachable, "failed"})
+	once := w.taskOf("sana", "maya", "project-atlas", "read", nil)
+	w.decide(w.as("maya"), once, "allow")
+	w.settled("sana", once)
+	check(t, "a once grant is live again", w.onceRun(once), "back")
+
+	check(t, "back within the minute: nothing runs late", w.dev(w.home).get("/api/v1/client/work?wait=0&max=4").body["runs"], []any{})
+	home := w.serve(w.home)
+	got = w.ask("dev", "maya", "project-atlas", "ask", question("One?"))
+	check(t, "the next send runs on the grant", []any{got.out.State, home.count()}, []any{"ran", 1})
+}
+
+// D38: a device with a poll open, or that opens one in time, is there: what is
+// allowed waits for its turn as long as it takes, also when that poll had no
+// room for it or has ended since. A request that ended meanwhile stays as it is.
+func TestD38_ADeviceThatPollsIsThere(t *testing.T) {
+	w := newWorld(t, nil)
+	svc := w.e.server.requests
+	w.on("project-atlas", "read")
+	allow := func(who string) string {
+		id := w.taskOf(who, "maya", "project-atlas", "read", nil)
+		w.decide(w.as("maya"), id, "allow")
+		return id
+	}
+	const try = 500 * time.Millisecond
+	svc.SetLiveTry(try)
+	poll := func(query string) chan reply {
+		done := make(chan reply, 1)
+		go func() { done <- w.dev(w.home).get("/api/v1/client/work?" + query) }()
+		for !svc.Hub.Waits("device:" + w.home.id) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		return done
+	}
+
+	open := poll("wait=10&max=4")
+	id := allow("dev")
+	runs, _ := (<-open).body["runs"].([]any)
+	time.Sleep(2 * try)
+	check(t, "a poll open takes it", []any{len(runs), w.row(id)}, []any{1, "allowed - untold -"})
+
+	open = poll("wait=3&max=0")
+	id = allow("sana")
+	<-open
+	check(t, "a busy device has it wait for its turn", w.row(id), "allowed - untold -")
+	check(t, "and takes it then", w.claim(w.home).RequestID, id)
+
+	svc.SetLiveTry(3 * time.Second)
+	id = allow("aditya")
+	w.dev(w.home).get("/api/v1/client/work?wait=0&max=0") // open and ended again, before the time is up
+	back := allow("priya")
+	w.takeBack("priya", back)
+	time.Sleep(3*time.Second + try)
+	check(t, "a poll that opened in time", w.row(id), "allowed - untold -")
+	check(t, "taken back meanwhile", w.row(back), "failed taken_back told -")
+	check(t, "taken later", w.claim(w.home).RequestID, id)
+}
+
 // D39: with a grant on ask every question runs without asking Maya, however
 // many there are, and every question and its answer is in Activity. A question
 // refused by the weekly budget, removed on 2026-12-30, still says so there,
