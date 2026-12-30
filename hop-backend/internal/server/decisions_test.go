@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/conscience-ai/netlayer/internal/app/config"
+	"github.com/conscience-ai/netlayer/internal/app/repository"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
@@ -1245,7 +1246,7 @@ func TestD38_GrantStaysWhenUnreachable(t *testing.T) {
 // back.
 func TestD38_NoPollOpenNothingRunsLate(t *testing.T) {
 	w := newWorld(t, nil)
-	w.e.server.requests.SetLiveTry(500 * time.Millisecond)
+	w.e.server.requests.SetLiveTry(time.Second)
 	w.on("project-atlas", "read", "ask")
 	question := func(q string) map[string]any { return map[string]any{"question": q, "period": "1h"} }
 	var ids []string
@@ -1303,6 +1304,8 @@ func TestD38_ADeviceThatPollsIsThere(t *testing.T) {
 	runs, _ := (<-open).body["runs"].([]any)
 	time.Sleep(2 * try)
 	check(t, "a poll open takes it", []any{len(runs), w.row(id)}, []any{1, "allowed - untold -"})
+	failed, err := repository.NewRequestRepository(w.e.server.DB).HandOff(id, true)
+	check(t, "a run that was sent is left alone", []any{failed, err, w.row(id)}, []any{false, nil, "allowed - untold -"})
 
 	open = poll("wait=3&max=0")
 	id = allow("sana")

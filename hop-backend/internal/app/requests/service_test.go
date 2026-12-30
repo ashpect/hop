@@ -13,8 +13,8 @@ func TestRunWaitIsUnderSixtySeconds(t *testing.T) {
 	if RunWait != 45*time.Second || RunWait >= 60*time.Second {
 		t.Errorf("RunWait is %s, want 45 seconds", RunWait)
 	}
-	if s := NewService(nil, nil, nil, nil, nil, Config{}); s.runWait != RunWait {
-		t.Errorf("a new service waits %s, want RunWait", s.runWait)
+	if s := NewService(nil, nil, nil, nil, nil, Config{}); s.runWait != RunWait || s.liveTry != LiveTry {
+		t.Errorf("a new service waits %s for a run and %s for a poll, want RunWait and LiveTry", s.runWait, s.liveTry)
 	}
 }
 

@@ -476,7 +476,8 @@ Hop does not queue a run (decision 38), and a device that was heard from in the 
 - **A busy device** is there: with all four slots taken it holds polls of 5 seconds with `max=0`. A poll that opened within the 3 seconds counts also when it has ended again.
 - **"Online", `last_seen` and the sweeps** keep their 60 seconds. The sweep "Unreachable" ends what this check does not see: a request that was allowed when the server stopped, and one that waits for its turn on a busy device that then goes. Such a one still runs when the device is back before the sweep.
 - **After the server starts again**, a device may take up to 30 seconds to be back, its longest back off. What is allowed for it until then fails, and the next send goes through on the grant.
-- **A connection that died without closing** (a lid closed, a network gone) looks like an open poll until that poll ends, for up to 25 seconds. A run handed to it is lost: it counts as sent, is never sent again, and ends by the sweeps "Device gone" or "Run time".
+- **A connection that died without closing** (a lid closed, a network gone) looks like an open poll until that poll ends, for up to 25 seconds. A run handed to it counts as sent and is never sent again. It is lost, and ends by the sweeps "Device gone" or "Run time"; or it still arrives, and runs late, when the device wakes first.
+- **A device that woke, or whose network changed,** can hang on its dead poll for 45 seconds or more (the client gives a poll 20 seconds past its `wait`) while its other calls keep it "online". What is allowed for it until its next poll fails.
 - The server knows the polls of its own process only, like the pair's lock (5.6): hop runs as one server process.
 
 ### Stored results
