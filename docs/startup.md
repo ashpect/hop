@@ -295,7 +295,7 @@ Constants in the code, not settings.
 | A device runs 4 requests at a time; the rest wait on the server | client |
 | A read hands back at most 50 MB; a box copy is at most 500 MB | client |
 | A result waits 24 hours to be fetched, then it ends as not picked up | server |
-| A download link works 1 hour from the first fetch, and ends early on a Revoke or a removed connection; every fetch gives the same link | server |
+| A download link works 1 hour from the first fetch, and ends early on a Revoke, a removed connection, an action switched off, or a resource, an action or a device that goes; every fetch gives the same link | server |
 | 300 requests from one asker in 24 hours | server |
 | 10 requests of one person wait on one owner at once; a new one past that is refused | server |
 | 200 rule messages from one owner in 24 hours | server |
