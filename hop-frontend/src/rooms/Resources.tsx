@@ -41,7 +41,7 @@ function Row({ r, view, now, inner, place }: { r: Resource; view: View; now: num
       <Link className={"row-name" + (live || view === "off" ? "" : " off")} to={`/resources/${r.id}`} title={r.name}>{r.name}</Link>
       {isLinked(r) && <span className="pill down tag">Linked</span>}
       {/* The column is narrow: a linked folder says the folder it sits in ("in ~/code"); the whole place is on its page. */}
-      <span className="row-meta" title={place ? `Shared from ${place}` : undefined}>{place ? `in ${place.slice(0, place.lastIndexOf("/")) || "/"}` : r.about}</span>
+      <span className="row-meta" title={place ? `Shared from ${place}` : r.about}>{place ? `in ${place.slice(0, place.lastIndexOf("/")) || "/"}` : r.about}</span>
     </div>
   );
   if (view === "off")

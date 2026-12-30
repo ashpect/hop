@@ -106,14 +106,18 @@ func Scan(folder string) ([]Item, error) {
 }
 
 // folderAbout is what a folder is, "Folder · 128 files": the files a copy
-// of it would hold.
+// of it would hold. It warns the owner when one is named like a secret.
 func folderAbout(dir string) string {
-	n := box.Count(dir)
+	n, secrets := box.Count(dir)
 	files := "files"
 	if n == 1 {
 		files = "file"
 	}
-	return fmt.Sprintf("Folder · %d %s", n, files)
+	about := fmt.Sprintf("Folder · %d %s", n, files)
+	if secrets {
+		about += " · may hold secrets"
+	}
+	return about
 }
 
 // shareable says whether an item at the top of the hop folder is a resource.

@@ -141,6 +141,10 @@ describe("a linked folder's row", () => {
     expect(words).toContain("design-drafts Folder · 128 files Read");
     expect(words.match(/Linked/g)).toHaveLength(1);
   });
+  it("has the whole of a line that the narrow column cuts, on hover", () => {
+    const about = "Folder · 128 files · may hold secrets";
+    expect(page("/resources", { kind: "fixtures" }, [{ ...drafts, about }], local).html).toContain(`<span class="row-meta" title="${about}">${about}</span>`);
+  });
   it("on the website and on another Mac: the pill, and no place", () => {
     const web = page("/resources", { kind: "standalone" }, two).words;
     expect(web).toContain("project-atlas-site Linked Folder · 64 files Read");

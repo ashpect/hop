@@ -125,6 +125,19 @@ func TestWatcherFollowsTheHopFolder(t *testing.T) {
 		t.Fatalf("a nested folder is part of its folder: %q", about)
 	}
 
+	// The owner's line warns while something in the folder is named like a secret.
+	deeper := filepath.Join(dir, "atlas", "more", "deeper")
+	os.Rename(filepath.Join(deeper, "x.md"), filepath.Join(deeper, "secrets.yaml"))
+	step("a secret in a folder", "atlas", "new.txt")
+	if about := f.lastSync()[0].About; about != "Folder · 3 files · may hold secrets" {
+		t.Fatalf("a folder that holds a secret: %q", about)
+	}
+	os.Rename(filepath.Join(deeper, "secrets.yaml"), filepath.Join(deeper, "x.md"))
+	step("the secret gone", "atlas", "new.txt")
+	if about := f.lastSync()[0].About; about != "Folder · 3 files" {
+		t.Fatalf("a folder whose secret is gone: %q", about)
+	}
+
 	// The hop folder itself is gone, as when it was moved: nothing is sent, so
 	// no resource, switch or grant is lost, and it goes on when it is back.
 	away := dir + "-moved"

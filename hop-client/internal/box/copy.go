@@ -20,10 +20,10 @@ import (
 var ErrTooBig = errors.New("too big")
 
 // Walk calls fn for every file and folder under the folder root that a copy
-// keeps, outer before inner. It leaves out .git, .env files, what is named
-// like a key (leftOut), what the .gitignore files exclude, and anything that
-// is not a plain file or folder, such as a link: a link could point outside
-// the resource. A folder inside that cannot be read is skipped.
+// keeps, outer before inner. It leaves out .git, .env files, what the
+// .gitignore files exclude, and anything that is not a plain file or folder,
+// such as a link: a link could point outside the resource. A folder inside
+// that cannot be read is skipped.
 func Walk(root string, fn func(rel string, d fs.DirEntry) error) error {
 	return walk(root, "", nil, fn)
 }
@@ -162,16 +162,17 @@ func copyFile(src, dst string, mode fs.FileMode) error {
 	return out.Close()
 }
 
-// Count gives the number of files a copy of the folder would hold.
-func Count(folder string) int {
-	n := 0
+// Count gives the number of files a copy of the folder would hold, and
+// whether something in that copy is named like a key or a password.
+func Count(folder string) (n int, secrets bool) {
 	Walk(folder, func(_ string, d fs.DirEntry) error {
 		if !d.IsDir() {
 			n++
 		}
+		secrets = secrets || secret(d)
 		return nil
 	})
-	return n
+	return n, secrets
 }
 
 // Zip packs the folder as one zip, its entries under name/, leaving out what

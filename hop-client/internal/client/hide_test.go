@@ -8,15 +8,14 @@ import (
 )
 
 // A box on another disk than the hop folder is copied in, not renamed: what the
-// run made is all saved, also what its own .gitignore names and a file named
-// like a key.
+// run made is all saved, also what its own .gitignore names and a .env file.
 func TestHideAcrossDisksKeepsEveryFile(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root renames out of any folder")
 	}
 	parent, r := t.TempDir(), &Runner{Folder: t.TempDir(), MaxCopy: 1 << 20}
 	copied := filepath.Join(parent, "site")
-	files := map[string]string{".gitignore": "*.csv\n", "a.csv": "1", "ca.pem": "public", "README.md": "site"}
+	files := map[string]string{".gitignore": "*.csv\n", "a.csv": "1", ".env.example": "KEY=", "README.md": "site"}
 	if err := os.Mkdir(copied, 0o700); err != nil {
 		t.Fatal(err)
 	}

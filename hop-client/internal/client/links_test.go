@@ -481,8 +481,9 @@ func TestLinkThatComesBack(t *testing.T) {
 		t.Fatalf("its disk back: registered %v", got)
 	}
 
-	// Counted once a minute: a new file shows in the about line later.
-	os.WriteFile(filepath.Join(folder, "b.jpg"), []byte("b"), 0o644)
+	// Counted once a minute: a new file, and the warning of a secret, show in
+	// the about line later.
+	os.WriteFile(filepath.Join(folder, "id_rsa"), []byte("b"), 0o644)
 	lt.w.Once(context.Background())
 	if about := lt.f.lastSync()[1].About; about != "Folder · 1 file" {
 		t.Fatalf("counted again within the minute: %q", about)
@@ -490,7 +491,7 @@ func TestLinkThatComesBack(t *testing.T) {
 	defer func(every time.Duration) { linkCountEvery = every }(linkCountEvery)
 	linkCountEvery = 0
 	lt.w.Once(context.Background())
-	if about := lt.f.lastSync()[1].About; about != "Folder · 2 files" {
+	if about := lt.f.lastSync()[1].About; about != "Folder · 2 files · may hold secrets" {
 		t.Fatalf("counted after the minute: %q", about)
 	}
 

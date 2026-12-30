@@ -105,7 +105,7 @@ The hop folder holds what the owner shares. It is `~/Desktop/hop-shared` (off a 
 ## What `hop run` does
 
 - It calls the server once (`GET /api/v1/client/me`). A credential the server no longer knows (the device was removed) stops it.
-- Every 3 seconds it looks at the top of the hop folder and, when the list changed, sends the whole list (`PUT /api/v1/client/resources`). Each file or folder is one resource with read, ask and write. A file says `File · 14 KB`, a folder `Folder · 3 files`, counting what a copy would hold. Hidden items (a name that starts with a dot), links, and names longer than 180 characters are never resources. A file taken out of the folder leaves the list; its grants end and the rules about it stay and answer nothing (02, open point 4). While the hop folder itself is missing, its resources stay on the list (above).
+- Every 3 seconds it looks at the top of the hop folder and, when the list changed, sends the whole list (`PUT /api/v1/client/resources`). Each file or folder is one resource with read, ask and write. A file says `File · 14 KB`, a folder `Folder · 3 files`, counting what a copy would hold, with ` · may hold secrets` after it when a name in it says so ("The box", below). Hidden items (a name that starts with a dot), links, and names longer than 180 characters are never resources. A file taken out of the folder leaves the list; its grants end and the rules about it stay and answer nothing (02, open point 4). While the hop folder itself is missing, its resources stay on the list (above).
 - The whole list also holds this device's live custom resources, from the store, each with the id of its proposal. At each look, also while the hop folder is missing, it first asks the server how its waiting drafts were answered (`GET /api/v1/client/proposals?ids=`) and makes an approved one live, so it is registered at that look, with the actions the owner picked on. A store that cannot be read sends nothing that round, but stops no run of a file, and when the server refuses a list with custom resources it sends the files with the custom resources it took last: the files are never sent without the custom resources the server holds, which would make those go with their grants.
 - It tells the server which agents are on this device (`PUT /api/v1/client/agents`), when it finds Claude Code. While Claude Code is connected, it makes sure at its first round that Claude Code has `hop-device` with this binary, home, hop folder and settings (below).
 - It polls for work (`GET /api/v1/client/work?wait=25&max=<free slots>&running=<id>,<id>`) and runs at most 4 requests at a time. The rest wait on the server. `running` names what the device holds, and the server answers which to stop (below).
@@ -180,15 +180,16 @@ A box holds two folders.
 | `box/` | The agent's working folder. It holds only a copy of the resource |
 | `tmp/` | The run's own temp folder, outside the copy |
 
-The copy leaves out:
+The copy leaves out `.git`, `.env` files (`.env`, `.env.*`, `*.env`), what the `.gitignore` files in the resource exclude, and links. A read's package, the "Folder · n files" count and the check whether a write changed anything leave out the same. A new version saved by a write does not hold the left-out files. A single file shared by itself is not filtered.
 
-- `.git`;
-- `.env` files: every name that starts or ends with `.env`, so `.envrc` too;
-- files and folders whose name says they hold keys: `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, names that start with `id_rsa`, `id_dsa`, `id_ecdsa` or `id_ed25519`, and `*.pem`, `*.p12`, `*.pfx`;
-- what the `.gitignore` files in the resource exclude;
-- links.
+Everything else goes out, keys and passwords too: what the owner shares is shared. The owner is warned instead. A folder's line ends in ` · may hold secrets`, as in `Folder · 13 files · may hold secrets`, when a file or a folder that a copy would hold has one of these names, upper and lower case the same:
 
-Upper and lower case count as the same in the names of the first three lines. It goes by names only: a key under an ordinary name, such as `credentials.json` or `server.key`, is still copied (`*.key` is also a Keynote presentation). A read's package, the "Folder · n files" count and the check whether a write changed anything leave out the same. A new version saved by a write does not hold the left-out files. A single file shared by itself is not filtered.
+- `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`;
+- `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.pem`, `*.p12`, `*.pfx`;
+- `credentials.json`, `service-account*.json`, `secrets.yaml`, `secrets.yml`, `secrets.json`;
+- `*.key`, only a file under 16 KB: a Keynote presentation is a `.key` file too, and larger.
+
+`*.pub` is no secret. It goes by names only and opens no file, so a key under another name is not seen, and `.envrc` and `.ENV` go out with no warning. Only the owner sees the line: `hop_offers` never carries it.
 
 The copy is at most 500 MB. The box is removed after the run, also when the run fails, runs out of time, or the server says stop.
 
@@ -485,10 +486,10 @@ A linked folder stays where it is on this Mac, such as a project folder, and is 
 
 - `config.json` keeps the linked folders in `links`, each with its real absolute path (links in the path are resolved when it is linked) and its key. At most 20.
 - At every look the list holds one folder for each of them: its name is the folder's own name, its about line counts what a copy would hold, as for a folder in the hop folder, and its key is `.link-` and 16 random hex characters, made when the folder is linked and kept with it. The key has nothing of the path in it, so nobody can work the path out from what the server holds. The path itself never leaves this Mac: not in the key, the name, the about line or a failure's detail (which says `the linked folder`). A hop folder item never starts with a dot and a custom resource's key starts `.custom-`, so the three never meet.
-- A linked folder's files are counted at most once a minute, and at once when it is linked; in between the last about line is kept. Project folders are the big ones.
+- A linked folder's files are counted at most once a minute, and at once when it is linked; in between the last about line is kept, its warning of secrets too. Project folders are the big ones.
 - A linked folder that is gone, or is no longer a folder (a link put in its place counts, and so does a parent that is now a file), leaves the list and `config.json`, so the server ends the resource and its grants, as for a file taken out of the hop folder. When its parent folder is missing too (a disk that is not there), it leaves the list but stays in `config.json`, and comes back by itself with the same key. One macOS keeps hop out of for now is kept the same way.
 - A server that does not take linked folders yet (one older than this build) refuses a list that holds one. The watcher then sends the list again without the linked folders, so the hop folder is registered as ever, and the links wait in `config.json`. Linking against such a server is refused, and the link is not kept: `This hop server does not take linked folders yet.`
-- Read and ask run exactly as on a folder in the hop folder, with the linked folder as the source: the same copy into a box, the same left-outs (`.git`, `.env` files, files and folders named like a key, what `.gitignore` excludes), the same limits. The folder itself is never changed. A read whose folder is gone fails with `The linked folder is not there any more.`
+- Read and ask run exactly as on a folder in the hop folder, with the linked folder as the source: the same copy into a box, the same left-outs (`.git`, `.env` files, what `.gitignore` excludes), the same limits. The folder itself is never changed. A read whose folder is gone fails with `The linked folder is not there any more.`
 - The links stay, with their keys, through a sign out and sign in with the same account (in the Hop app also when another account was signed in between), Change server, and a move of the hop folder. Another account on this Mac gets none of them, in the Hop app and with `hop init` alike. The hop folder cannot move into a linked folder: `That place is in a linked folder. Choose a place outside it.`
 
 The door's three routes, each only in the running state, with the key as every `/local/` call:
@@ -507,7 +508,7 @@ curl -s -X POST $DOOR/local/v1/copy -H "X-Hop-Door: $KEY" -H "Origin: $DOOR" \
 
 Each looks at the folders at once before it answers, so the server has the change (when the server cannot be reached it still answers, and the next look registers it). The status has every linked folder with its place and the server's id, for the app on this Mac only: `"links": [{"folder": "/Users/maya/code/project-atlas", "name": "project-atlas", "resource_id": "<id, or empty until the first look>"}]`, an empty list when there are none.
 
-A copy takes everything in the folder, hidden files, `.git`, `.env` and files named like a key too, since it is the owner's own copy, and skips links and anything that is not a plain file or folder. It is written under a hidden name in the hop folder (`.hop-saving-copy-<16 hex>`) and put in place when whole, so a half copy is never registered; one left by a hop that ended mid-copy is deleted at the next start. The hop folder cannot move while a copy runs.
+A copy takes everything in the folder, hidden files, `.git` and `.env` too, since it is the owner's own copy, and skips links and anything that is not a plain file or folder. It is written under a hidden name in the hop folder (`.hop-saving-copy-<16 hex>`) and put in place when whole, so a half copy is never registered; one left by a hop that ended mid-copy is deleted at the next start. The hop folder cannot move while a copy runs.
 
 A refusal is 400 with one sentence, which the app shows as it is:
 

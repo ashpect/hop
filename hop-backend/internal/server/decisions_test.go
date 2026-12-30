@@ -807,9 +807,14 @@ func TestD30_OffersNoDevice(t *testing.T) {
 	w := newWorld(t, nil)
 	w.on("project-atlas", "read")
 	w.on("client-notes.md", "ask")
-	w.sync(w.home, folder("project-atlas"), files("client-notes.md", "README.md"))
+	atlas := folder("project-atlas")
+	atlas[0].About += " · may hold secrets" // the client's warning, for the owner only
+	w.sync(w.home, atlas, files("client-notes.md", "README.md"))
+	check(t, "Maya's own list warns", strings.Contains(w.as("maya").get("/api/v1/resources").text, "Folder · 128 files · may hold secrets"), true)
 	text, got := w.offers("dev", "maya") // a word of her name
-	for _, never := range []string{"MacBook", "Home server", "hop@", "folder", "custom", "File ·", "Folder ·", w.mac.id, w.home.id} {
+	_, raw, _ := w.mcp("dev", "hop_offers", map[string]any{"person": "maya"})
+	text += string(raw)
+	for _, never := range []string{"MacBook", "Home server", "hop@", "folder", "custom", "File ·", "Folder ·", "secrets", w.mac.id, w.home.id} {
 		if strings.Contains(text, never) {
 			t.Errorf("hop_offers shows %q: %s", never, text)
 		}

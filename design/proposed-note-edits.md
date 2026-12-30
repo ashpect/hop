@@ -19,7 +19,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A02-3 | An action switched off: grants stay, "Denied by the owner." | no |
 | A02-4 | A resource that goes away: its grants end, its rules stay | no |
 | A02-5 | "Add resource" opens the hop folder | no |
-| A02-6 | A copy leaves out secrets, and files named like a key; no warning | yes (GR1, GR2) |
+| A02-6 | What you share goes out, keys too, and your line of the folder warns | yes (GR2): answered on 2026-12-30 |
 | A02-7 | A write saves a new version; no keep or drop | yes (GR3) |
 | A02-8 | Unique names; a second gets a number in brackets | yes (G3, PR1, GR9): answered on 2026-12-30 |
 | A02-9 | The hop folder is `hop` on the desktop | yes (PR2) |
@@ -151,10 +151,14 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A02-6. Folders that hold secrets.** Changes the code.
 - Note: `02-resources.md` line 267, open point 6.
 - As it is: "Proposed: a read, and the box of an ask or a write, leave out what `.gitignore` excludes, and Hop warns when a folder looks like it holds secrets."
-- The build: a read's package and every box copy leave out `.git`, `.env` files (every name that starts or ends with `.env`), what the `.gitignore` files exclude, and links. Since 2026-12-30 also files and folders whose name says they hold keys: `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.pem`, `*.p12`, `*.pfx`, upper and lower case the same. It goes by names only: `credentials.json`, `service-account.json`, `secrets.yaml` and `server.key` still go out. There is no warning (GR1). Three `.gitignore` forms are read differently from git (GR2).
-- Proposed: keep the note; the warning and GR2 are work still to do. Or drop "and Hop warns" if you do not want it.
-- Why: the leaving out is built; the warning has no design yet.
-- Asked again on 2026-12-30, from the penetration test (F-009): should Hop warn? The cheapest form is on the line only you see, `Folder · 13 files · may hold secrets`, for the ordinary names above; nothing on the server changes. If you do not want it, "and Hop warns" goes from the note. To know before you answer: what is left out goes missing with no word, also from the new version a write saves, and a write that changes only such a file ends as "The run changed nothing, so no new version was saved."
+- The build: a read's package and every box copy leave out `.git`, `.env` files (`.env`, `.env.*`, `*.env`), what the `.gitignore` files exclude, and links. Three `.gitignore` forms are read differently from git (GR2). Everything else goes out.
+- Answered on 2026-12-30. You were told that a shared folder no longer hands over files named like keys, but that `credentials.json`, `secrets.yaml`, `service-account.json` and `server.key` still go out with no warning. Your answer: "Why not sharing this ? If owner chooses to share we should share. And warn". So `.ssh`, `id_rsa`, `.npmrc`, `*.pem` and the like, which the pen test fixes held back (on their branch only, never on the live site), go out again (F-009).
+- The warning: the line of a folder that only you see ends in it, `Folder · 13 files · may hold secrets`, when a file or a folder that would go out has a name that says it holds a key or a password. The names are in `docs/client.md`, "The box". Names only, nothing is opened, so a key under another name gets no warning. A linked folder has it too, within a minute. Other people never see it.
+- Where you see it: whole on the folder's page. In the list of Resources the narrow column can cut it, and hovering shows it. On the Mac that holds a linked folder, its row in the list says where it is ("in ~/code") in place of that line, so there the warning is on its page only.
+- Not asked: what `.gitignore` excludes, and `.env` files, stay left out, as before the pen test. They go missing with no word, also from the new version a write saves, and a write that changes only such a file ends as "The run changed nothing, so no new version was saved."
+- Proposed: "6. **Folders that hold secrets.** A code project carries `.env` files, keys and git history. A read, and the box of an ask or a write, leave out `.git`, `.env` files and what `.gitignore` excludes. Everything else goes out, keys too: what the owner shares is shared, and Hop warns when a folder looks like it holds secrets, on the line of the folder that only the owner sees."
+- Also line 167. As it is: "- The app shows it under its device, with what it is: "File · 14 KB" or "Folder · 128 files"." Proposed: "- The app shows it under its device, with what it is: "File · 14 KB", "Folder · 128 files", or "Folder · 128 files · may hold secrets" when a name in it looks like a key or a password."
+- Why: the owner chooses what to share, and can only choose well when Hop says what is in there.
 
 **A02-7. A new version after a write.** Changes the code.
 - Note: `02-resources.md` line 268, open point 7.
@@ -697,7 +701,7 @@ The build of 2026-12-29 after `07-segregation.md`: the daemon and hop CLI on Lin
 
 ### From the pen test fixes
 
-Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Four of your answers of 2026-12-30 are in PEN1, PEN2, PR1 and PEN17. The number of PR1 is in brackets since, `drafts (2)`, not `drafts 2` as you were shown: a real second folder has that name (PR1). What still needs you: PEN5, PEN7, PEN8, PEN11, PEN12, PEN14, and the warning of A02-6.
+Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Four of your answers of 2026-12-30 are in PEN1, PEN2, PR1 and PEN17. The number of PR1 is in brackets since, `drafts (2)`, not `drafts 2` as you were shown: a real second folder has that name (PR1). What still needs you: PEN5, PEN7, PEN8, PEN11, PEN12 and PEN14. A02-6 is answered too.
 
 **PEN1. After a Revoke, nothing more goes out.** Changes the code.
 - Note: `04-grants.md` line 153, and lines 151 and 164; `00-overview.md` line 105, decision 28, and `04-grants.md` line 167. It answers AT6.
@@ -991,7 +995,7 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Note: `02-resources.md` line 267, open point 6.
 - As it is: "... and Hop warns when a folder looks like it holds secrets."
 - The build: no warning anywhere.
-- Proposed: A02-6.
+- Since 2026-12-30: built, as a part of the folder's own line (A02-6). Nothing to answer.
 - Why: review rev-notes, F10.
 
 **GR2. A copy keeps some files that git ignores.** Changes the code.
@@ -1359,7 +1363,7 @@ Line numbers as of 2026-12-27. None of these is built. Each has the facts, the c
 - Note: `02-resources.md` line 164, "Files and folders: the hop folder".
 - As it is: "Anything put into it becomes a resource with three actions: read, write and ask."
 - Proposed: "Anything put into it becomes a resource with three actions: read, write and ask. Hidden items (a name that starts with a dot) and links do not."
-- Why: a link can point anywhere on the Mac, and hidden items are files like `.DS_Store`. The same holds inside a folder: a copy or a package leaves links out, beside `.git`, `.env` files, files and folders named like a key, and what `.gitignore` excludes.
+- Why: a link can point anywhere on the Mac, and hidden items are files like `.DS_Store`. The same holds inside a folder: a copy or a package leaves links out, beside `.git`, `.env` files and what `.gitignore` excludes.
 
 ### From the app (`hop-frontend/`)
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -62,16 +63,6 @@ func project(t *testing.T) string {
 		".env":             "KEY=1",
 		".env.local":       "KEY=2",
 		"sub/prod.env":     "KEY=3",
-		"sub/PROD2.ENV":    "KEY=4",
-		".envrc":           "export KEY=5",
-		"sub/id_rsa":       "a private key",
-		"id_ed25519_work":  "a private key",
-		".ssh/config":      "Host x",
-		".aws/credentials": "[default]",
-		".netrc":           "machine x password y",
-		".npmrc":           "//registry/:_authToken=x",
-		"sub/server.pem":   "a private key",
-		"deck.key":         "kept, a Keynote presentation",
 		".gitignore":       "# build output\n*.log\nbuild/\n/rootonly.txt\n!keep.log\n**/cache/\n",
 		"app.log":          "log",
 		"keep.log":         "kept",
@@ -92,7 +83,7 @@ func project(t *testing.T) string {
 	return dir
 }
 
-var kept = []string{".gitignore", "deck.key", "keep.log", "notes.md", "secret.txt", "sub/.gitignore", "sub/deep.txt", "sub/rootonly.txt"}
+var kept = []string{".gitignore", "keep.log", "notes.md", "secret.txt", "sub/.gitignore", "sub/deep.txt", "sub/rootonly.txt"}
 
 func TestCopyLeavesOut(t *testing.T) {
 	src := project(t)
@@ -106,8 +97,63 @@ func TestCopyLeavesOut(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dst, "empty")); err != nil {
 		t.Fatalf("an empty folder is kept: %v", err)
 	}
-	if n := Count(src); n != len(kept) {
-		t.Fatalf("Count = %d, want %d", n, len(kept))
+	if n, secrets := Count(src); n != len(kept) || secrets {
+		t.Fatalf("Count = %d %v, want %d and no secrets", n, secrets, len(kept))
+	}
+}
+
+// A file or folder named like a key or a password goes out, and Count says so.
+// What is left out, a public key and a Keynote deck are no secret.
+func TestSecretsGoOutWithAWarning(t *testing.T) {
+	small, deck := strings.Repeat("k", 16<<10-1), strings.Repeat("k", 16<<10)
+	cases := []struct {
+		name, body string
+		goes, warn bool
+	}{
+		{".ssh/config", "x", true, true},
+		{"sub/.aws/credentials", "x", true, true},
+		{".gnupg/", "", false, true}, // an empty folder is in the copy, with no file
+		{".netrc", "x", true, true},
+		{".npmrc", "x", true, true},
+		{".pypirc", "x", true, true},
+		{".git-credentials", "x", true, true},
+		{"sub/deep/id_rsa", "x", true, true},
+		{"id_dsa.old", "x", true, true},
+		{"id_ecdsa", "x", true, true},
+		{"id_ed25519_work", "x", true, true},
+		{"ID_RSA", "x", true, true},
+		{"server.pem", "x", true, true},
+		{"Server.PEM", "x", true, true},
+		{"cert.p12", "x", true, true},
+		{"cert.pfx", "x", true, true},
+		{"credentials.json", "x", true, true},
+		{"service-account.json", "x", true, true},
+		{"service-account-prod.json", "x", true, true},
+		{"secrets.yaml", "x", true, true},
+		{"secrets.yml", "x", true, true},
+		{"secrets.json", "x", true, true},
+		{"server.key", small, true, true},
+		{"deck.key", deck, true, false},
+		{"old-deck.key/index.apxl", "x", true, false}, // a deck can be a folder
+		{"id_rsa.pub", "x", true, false},
+		{"my-credentials.json", "x", true, false},
+		{"secrets.md", "x", true, false},
+		{"ignored/id_rsa", "x", false, false},
+		{".git/id_rsa", "x", false, false},
+		{".env", "x", false, false},
+	}
+	for _, c := range cases {
+		src, dst := t.TempDir(), filepath.Join(t.TempDir(), "copy")
+		write(t, src, map[string]string{".gitignore": "ignored/\n", c.name: c.body})
+		if err := Copy(context.Background(), src, dst, 1<<20); err != nil {
+			t.Fatal(err)
+		}
+		if got := files(t, dst); slices.Contains(got, c.name) != c.goes {
+			t.Errorf("%s: the copy holds %v, want it there: %v", c.name, got, c.goes)
+		}
+		if _, secrets := Count(src); secrets != c.warn {
+			t.Errorf("%s: warned %v, want %v", c.name, secrets, c.warn)
+		}
 	}
 }
 

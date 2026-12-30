@@ -1,34 +1,41 @@
 package box
 
 import (
+	"io/fs"
 	"path"
 	"strings"
 )
 
 // leftOut reports whether a name is never copied out of a resource: .git,
-// .env files, and files and folders whose name says they hold keys
-// (02-resources.md, open point 6).
-//
-// ponytail: names only; a key under an ordinary name (credentials.json,
-// server.key) still goes out until the warning of that open point is decided.
-// *.key is not here: it is also a Keynote presentation.
+// and .env files (02-resources.md, open point 6).
 func leftOut(name string) bool {
-	name = strings.ToLower(name) // a Mac's disk does not tell .ENV from .env
+	return name == ".git" || name == ".env" || strings.HasPrefix(name, ".env.") || strings.HasSuffix(name, ".env")
+}
+
+// secret reports whether d is named like a key or a password. It goes out all
+// the same, and the owner is warned. Names only: nothing is opened.
+func secret(d fs.DirEntry) bool {
+	name := strings.ToLower(d.Name())
 	switch name {
-	case ".git", ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".git-credentials":
+	case ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
+		"credentials.json", "secrets.yaml", "secrets.yml", "secrets.json":
 		return true
 	}
-	for _, p := range []string{".env", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"} {
+	switch path.Ext(name) {
+	case ".pub":
+		return false
+	case ".pem", ".p12", ".pfx":
+		return true
+	case ".key": // a Keynote deck is one too, and larger
+		info, err := d.Info()
+		return err == nil && info.Mode().IsRegular() && info.Size() < 16<<10
+	}
+	for _, p := range []string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"} {
 		if strings.HasPrefix(name, p) {
 			return true
 		}
 	}
-	for _, s := range []string{".env", ".pem", ".p12", ".pfx"} {
-		if strings.HasSuffix(name, s) {
-			return true
-		}
-	}
-	return false
+	return strings.HasPrefix(name, "service-account") && strings.HasSuffix(name, ".json")
 }
 
 // rule is one line of a .gitignore file.
