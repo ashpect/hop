@@ -96,6 +96,8 @@ func Scan(folder string) ([]Item, error) {
 		it := Item{Name: name, Folder: e.IsDir(), About: "File · " + sizeWords(info.Size()), id: idOf(filepath.Join(folder, name), info)}
 		if it.Folder {
 			it.About = folderAbout(filepath.Join(folder, name))
+		} else if box.Secret(e) {
+			it.About += mayHoldSecrets
 		}
 		items = append(items, it)
 	}
@@ -104,6 +106,9 @@ func Scan(folder string) ([]Item, error) {
 	}
 	return items, nil
 }
+
+// mayHoldSecrets ends the owner's line of what is named like a secret.
+const mayHoldSecrets = " · may hold secrets"
 
 // folderAbout is what a folder is, "Folder · 128 files": the files a copy
 // of it would hold. It warns the owner when one is named like a secret.
@@ -115,7 +120,7 @@ func folderAbout(dir string) string {
 	}
 	about := fmt.Sprintf("Folder · %d %s", n, files)
 	if secrets {
-		about += " · may hold secrets"
+		about += mayHoldSecrets
 	}
 	return about
 }

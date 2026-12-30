@@ -169,7 +169,7 @@ func Count(folder string) (n int, secrets bool) {
 		if !d.IsDir() {
 			n++
 		}
-		secrets = secrets || secret(d)
+		secrets = secrets || Secret(d)
 		return nil
 	})
 	return n, secrets

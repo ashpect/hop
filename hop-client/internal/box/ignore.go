@@ -12,9 +12,9 @@ func leftOut(name string) bool {
 	return name == ".git" || name == ".env" || strings.HasPrefix(name, ".env.") || strings.HasSuffix(name, ".env")
 }
 
-// secret reports whether d is named like a key or a password. It goes out all
+// Secret reports whether d is named like a key or a password. It goes out all
 // the same, and the owner is warned. Names only: nothing is opened.
-func secret(d fs.DirEntry) bool {
+func Secret(d fs.DirEntry) bool {
 	name := strings.ToLower(d.Name())
 	switch name {
 	case ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
@@ -30,7 +30,8 @@ func secret(d fs.DirEntry) bool {
 		info, err := d.Info()
 		return err == nil && info.Mode().IsRegular() && info.Size() < 16<<10
 	}
-	for _, p := range []string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"} {
+	// .env: one that leftOut does not name, such as .envrc or .ENV
+	for _, p := range []string{".env", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"} {
 		if strings.HasPrefix(name, p) {
 			return true
 		}

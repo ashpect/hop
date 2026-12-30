@@ -142,6 +142,7 @@ func TestSecretsGoOutWithAWarning(t *testing.T) {
 		{"ignored/id_rsa", "x", false, false},
 		{".git/id_rsa", "x", false, false},
 		{".env", "x", false, false},
+		{".envrc", "x", true, true},
 	}
 	for _, c := range cases {
 		src, dst := t.TempDir(), filepath.Join(t.TempDir(), "copy")

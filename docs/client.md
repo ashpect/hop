@@ -189,7 +189,7 @@ Everything else goes out, keys and passwords too: what the owner shares is share
 - `credentials.json`, `service-account*.json`, `secrets.yaml`, `secrets.yml`, `secrets.json`;
 - `*.key`, only a file under 16 KB: a Keynote presentation is a `.key` file too, and larger.
 
-`*.pub` is no secret. It goes by names only and opens no file, so a key under another name is not seen, and `.envrc` and `.ENV` go out with no warning. Only the owner sees the line: `hop_offers` never carries it.
+`*.pub` is no secret. It goes by names only and opens no file, so a key under another name is not seen. A name that starts with `.env` and is not left out, such as `.envrc` or `.ENV`, warns too, and so does such a file shared by itself: `File · 2 KB · may hold secrets`. Only the owner sees the line: `hop_offers` never carries it.
 
 The copy is at most 500 MB. The box is removed after the run, also when the run fails, runs out of time, or the server says stop.
 

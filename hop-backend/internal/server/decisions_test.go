@@ -67,9 +67,9 @@ func (w *world) takesBack(reason, next string, end func()) {
 	goesOn := w.taken("dev", "client-notes.md", "ask", about("When is the launch?"), w.mac)
 	fails := w.taken("dev", "client-notes.md", "ask", about("Who is client A?"), w.mac)
 	const answered = "Client A's launch is planned for 14 March."
-	othersRow, othersText, othersLink := "ran - untold 1", answered, 200
+	othersRow, othersText, othersLink := "ran - untold -", answered, 200
 	if reason != "revoked" {
-		othersRow, othersText, othersLink = "ran "+reason+" told 1", "Denied by the owner.", 404
+		othersRow, othersText, othersLink = "ran "+reason+" told -", "Denied by the owner.", 404
 	}
 	check(t, "the links before", []int{w.fetches(link), w.fetches(priyas)}, []int{200, 200})
 
@@ -1148,7 +1148,7 @@ func TestD37_SwitchedOnAgainGivesNothingBack(t *testing.T) {
 	ask := w.ranUnfetched("dev", "client-notes.md", "ask", map[string]any{"question": "When is the launch?"}, w.mac)
 	w.off("read")
 	w.on("client-notes.md", "read")
-	check(t, "the rows", []string{w.row(read), w.row(ask)}, []string{"ran action_off told -", "ran - untold 1"})
+	check(t, "the rows", []string{w.row(read), w.row(ask)}, []string{"ran action_off told -", "ran - untold -"})
 	text, _ := ending(t, w.taskGet("dev", read))
 	check(t, "told", text, "Denied by the owner.")
 	if again := w.taskAsk("dev", "maya", "client-notes.md", "read", forever); again["taskId"] == read || again["statusMessage"] != waitingForTurn {

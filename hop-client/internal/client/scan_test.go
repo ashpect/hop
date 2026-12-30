@@ -112,6 +112,16 @@ func TestWatcherFollowsTheHopFolder(t *testing.T) {
 	os.Remove(filepath.Join(dir, "notes.md"))
 	step("remove", "atlas", "new.txt")
 
+	// The owner's line of a file named like a key warns.
+	key := filepath.Join(dir, "server.pem")
+	os.WriteFile(key, []byte("key"), 0o600)
+	step("a key by itself", "atlas", "new.txt", "server.pem")
+	if about := f.lastSync()[2].About; about != "File · 3 bytes · may hold secrets" {
+		t.Fatalf("a key by itself: %q", about)
+	}
+	os.Remove(key)
+	step("the key gone", "atlas", "new.txt")
+
 	os.Rename(filepath.Join(dir, "new.txt"), filepath.Join(dir, "renamed.txt"))
 	step("rename", "atlas", "new.txt")
 	if name := f.lastSync()[1].Name; name != "renamed.txt" {
