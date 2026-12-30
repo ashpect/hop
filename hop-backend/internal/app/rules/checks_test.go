@@ -147,6 +147,8 @@ func TestCheck(t *testing.T) {
 		{name: "GR5 person: nor drop the owner's @", change: func(p *preset.Preset) { p.Name = "maya" },
 			words: []string{"Block @maya from my calendar until 6pm"}, conns: twoMayas,
 			fails: []Failure{fails("person", `"maya" is not a name the owner typed`)}},
+		{name: "GR5 person yes: an @ inside a word starts a new one", change: func(p *preset.Preset) { p.Name = "Sara" },
+			words: []string{"Block sara@khan.com from my calendar until 6pm"}, username: "sara_k"},
 		{name: "GR5 person no: an @ is never a word of a name", change: func(p *preset.Preset) { p.Name = "@maya" },
 			words: []string{"Block @maya from my calendar until 6pm"}, conns: plus("eve", "Maya Iyer"),
 			fails: []Failure{fails("person", `no connection is named "@maya"`)}},
@@ -304,6 +306,37 @@ func TestCheck(t *testing.T) {
 				t.Errorf("failures\n got  %q\n want %q", gotFails, tc.fails)
 			}
 		})
+	}
+}
+
+// Edit on a saved rule puts its sentence, with the name it was saved with, in
+// the chat box. When that person changed their name and another connection has
+// the old one, the bare name could move the rule to the other: Hop asks.
+func TestCheckEditOfARuleWhoseNameMoved(t *testing.T) {
+	const sentence = "Maya Iyer (maya) cannot read or write your calendar, with no end."
+	maya := &repository.ConnectionWithUser{Username: "maya", Name: "Maya Rao", Status: db.ConnectionStatusAccepted}
+	eve := &repository.ConnectionWithUser{Username: "eve", Name: "Maya Iyer", Status: db.ConnectionStatusAccepted}
+	both := []Failure{{Part: "person", Reason: `several connections match "Maya Iyer": @eve (Maya Iyer), @maya (Maya Rao). Ask the owner which one, or copy the @username they typed`, Choices: []string{"@eve", "@maya"}}}
+	for _, tc := range []struct {
+		name     string
+		conns    []*repository.ConnectionWithUser
+		replaces int64
+		username string
+		fails    []Failure
+	}{
+		{"Maya Iyer", []*repository.ConnectionWithUser{maya, eve}, 7, "", both},
+		{"@maya", []*repository.ConnectionWithUser{maya, eve}, 7, "maya", nil},
+		{"@eve", []*repository.ConnectionWithUser{maya, eve}, 7, "eve", nil},
+		{"Maya Iyer", []*repository.ConnectionWithUser{maya}, 7, "maya", nil},     // nobody else has it
+		{"Maya Iyer", []*repository.ConnectionWithUser{maya, eve}, 0, "eve", nil}, // not an Edit
+	} {
+		env := Env{Resources: Resources, OwnerWords: []string{"Change this rule: Maya Iyer (@maya) cannot read or write your calendar, with no end.", "@eve"},
+			Connections: tc.conns, Now: nov19, Typed: typedAt, Replaces: tc.replaces,
+			Rules: []*repository.RuleWithNames{{ID: 7, Username: "maya", Name: "Maya Rao", Resource: "calendar", Action: "read", Access: "deny", Status: "active", CardSentence: sentence}}}
+		got, fs := Check(preset.Preset{Name: tc.name, Resource: "calendar", Action: "read", Access: "deny", Until: preset.Forever}, env)
+		if got.Username != tc.username || !reflect.DeepEqual(fs, tc.fails) {
+			t.Errorf("%s, replaces %d, of %d: %q %+v", tc.name, tc.replaces, len(tc.conns), got.Username, fs)
+		}
 	}
 }
 

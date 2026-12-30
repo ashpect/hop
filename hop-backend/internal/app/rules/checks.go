@@ -73,7 +73,19 @@ func Check(p preset.Preset, env Env) (preset.Preset, []Failure) {
 		slices.ContainsFunc(nameWords, func(w string) bool { return !slices.Contains(typed, w) }) {
 		fail("person", fmt.Sprintf("%q is not a name the owner typed", p.Name))
 	} else {
-		switch found := matches(p.Name, env.Connections); len(found) {
+		found := matches(p.Name, env.Connections)
+		// Edit puts the rule's sentence in the chat box. Its person goes by the
+		// name in it too, or a bare name moves the rule to whoever has it now.
+		if old := ruleOf(env.Rules, env.Replaces, env.Now); old != nil {
+			if name, _, ok := strings.Cut(old.CardSentence, " ("+old.Username+")"); ok && fits(strings.Join(nameWords, " "), "", name) {
+				for _, c := range matches("@"+old.Username, env.Connections) {
+					if !slices.Contains(found, c) {
+						found = append(found, c)
+					}
+				}
+			}
+		}
+		switch len(found) {
 		case 0:
 			fail("person", fmt.Sprintf("no connection is named %q", p.Name))
 		case 1:

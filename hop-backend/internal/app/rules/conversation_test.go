@@ -1471,6 +1471,9 @@ func TestRuleConversationAUsernameSettlesACopiedName(t *testing.T) {
 	if got := v.Messages[len(v.Messages)-2]; got.Role != "owner" || got.Text != title {
 		t.Errorf("the chat shows the answer as %+v", got)
 	}
+	if got := w.fake.lastTexts(); len(got) != 1 || !strings.HasSuffix(got[0], "\n\n@"+maya) {
+		t.Errorf("Claude reads the answer as %q", got)
+	}
 	w.expect(w.decide("accept", card.ID), "saved", "done", "hop will refuse "+title+"'s read and write requests on calendar for you.")
 	old := w.saved()[0]
 	if old.Username != maya || old.TypedSentence != strings.Join([]string{said, name, "@" + maya}, "\n") {
