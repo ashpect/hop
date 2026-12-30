@@ -1065,7 +1065,7 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Fixed on 2026-12-30, on your answer: "Connections first. All three rules with tests, in the PR; reply wording stays as it is". (1) The connections come first, by username or by name, with your own username. (2) When the text fits more than one, hop asks which; `@iyer` is always the username. (3) Someone who is no connection is looked at only when none fits, and the agent is told what it was told before.
 - One small thing in a reply: the list of those a text fits gives each username with its `@`, as in "@iyer (Eve Stone), @maya (Maya Iyer)". A bare username may be a word of another's name, so without it the agent could be asked again. Both tools now tell the agent to write `@username`.
 - What stays: a connection can take a name that holds somebody's username, and then the bare username is asked about. `@username` always works. It belongs with the copied names (PEN12).
-- The rule conversation has the same clash, from before: when a connection takes your other connection's whole name, hop asks which one, and naming the username does not settle it, so no rule about either can be made until one of them changes their name. It never picks the wrong one. Not changed (PEN12).
+- The rule conversation has the same clash, from before: when a connection takes your other connection's whole name, hop asks which one, and naming the username does not settle it where that username is a word of the name: with `maya` and `eve` both named Maya Iyer, no new rule about `maya` can be made until one of them changes their name, and one about `eve` can. It never picks the wrong one. Not changed (PEN12).
 - Proposed: no change to the note.
 - Why: review rev-notes, F7.
 

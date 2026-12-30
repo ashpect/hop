@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/conscience-ai/netlayer/internal/app/db"
@@ -192,11 +193,15 @@ func areConnected(ctx context.Context, ex execer, a, b, lock string) (bool, erro
 }
 
 func (r *connectionRepository) Named(userID, text string, username bool) ([]*db.User, error) {
+	if strings.ContainsAny(text, `%_\`) { // a name holds none of them, and LIKE would read them
+		username = true
+	}
+	// LIKE and not LOCATE, which on MySQL 8.4 does not find "José" for "jose".
 	rows, err := r.conn.QueryContext(context.Background(),
 		`SELECT u.id, u.username, u.name FROM connections c
 		 JOIN users u ON u.id = IF(c.user_low = ?, c.user_high, c.user_low)
 		 WHERE (c.user_low = ? OR c.user_high = ?) AND c.status = 'accepted'
-		   AND (u.username = ? OR NOT ? AND LOCATE(CONCAT(' ', ?, ' '), CONCAT(' ', u.name, ' ')) > 0)
+		   AND (u.username = ? OR NOT ? AND CONCAT(' ', u.name, ' ') LIKE CONCAT('% ', ?, ' %'))
 		 ORDER BY u.username;`, userID, userID, userID, text, username, text)
 	if err != nil {
 		return nil, fmt.Errorf("repository.ConnectionRepository.Named: %w", err)

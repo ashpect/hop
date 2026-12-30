@@ -475,6 +475,10 @@ func TestAsker_ConnectionsComeBeforeAStranger(t *testing.T) {
 		check(t, "an accent: "+text, w.ask("dev", text, "client-notes.md", "read", nil).bad, true)
 	}
 
+	for _, text := range []string{"%", "@%", nick[:7] + "%", nick[:7]} { // a wildcard, or a part of a word
+		check(t, "nobody fits "+text, w.ask("dev", text, "client-notes.md", "read", nil).text, "You are not connected to this person.")
+	}
+
 	// Her own username is also Maya's name: her request is never sent to Maya unasked.
 	check(t, "one's own username", w.ask("eve", nick, "client-notes.md", "read", nil).bad, true)
 	check(t, "one's own, meant", []any{offered("eve", "@"+nick), offered("eve", "me")}, []any{[]string{nick}, []string{nick}})
