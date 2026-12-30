@@ -2,8 +2,8 @@
 // Open, and in the Hop app's window Change (the system's folder picker, then
 // a question in place, then the door moves it); and This Mac, Open Hop when
 // you log in and the way to this device's page. Always: the account with Sign
-// out, how many requests one person can have open at once, and the server,
-// which through the client can change (Change server).
+// out, how many requests one person can have waiting, and running, at once, and
+// the server, which through the client can change (Change server).
 // The version line only in the Hop app.
 import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -101,7 +101,7 @@ function OpenPart({ max }: { max: number }) {
   return (
     <section aria-label="Requests at once" className="dbox">
       <h2 className="label">Requests at once</h2>
-      <p id="set-open" className="meta-line">How many requests one person can have open with you at once, waiting or running.</p>
+      <p id="set-open" className="meta-line">How many requests one person can have waiting for you at once, and how many running.</p>
       <form className="rename" onSubmit={send}>
         <input className="input" type="number" min={1} max={300} required aria-label="Requests at once" aria-describedby="set-open"
           value={typed ?? max} onChange={(e) => setTyped(e.target.value)} />

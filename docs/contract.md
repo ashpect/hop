@@ -100,7 +100,7 @@ curl -s -X PUT $HOP/api/v1/me -H "Authorization: Bearer $MAYA" -H "Content-Type:
 # {"id":"<uuid>","username":"maya","name":"Maya Iyer","email":"maya@example.com","timezone":"Asia/Kolkata","max_open":10}
 ```
 
-`PUT` takes `name`, `timezone` and `max_open`, each optional. Errors: 400 `unknown timezone (want an IANA name like Asia/Kolkata)`, 400 the name rule, 400 `Requests at once must be a whole number from 1 to 300.` The timezone is only shown back: every time hop stores is UTC. `max_open` is how many requests one person may have open with this account at once, waiting or running: the account's own number once it set one, and until then the server's (`MAX_OPEN_REQUESTS`, 10).
+`PUT` takes `name`, `timezone` and `max_open`, each optional. Errors: 400 `unknown timezone (want an IANA name like Asia/Kolkata)`, 400 the name rule, 400 `Requests at once must be a whole number from 1 to 300.` The timezone is only shown back: every time hop stores is UTC. `max_open` is how many requests one person may have waiting for this account at once, and how many let through and not finished, each counted on its own: the account's own number once it set one, and until then the server's (`MAX_OPEN_REQUESTS`, 10).
 
 ### Sign in with Google: `/api/v1/auth/google`
 
@@ -511,7 +511,7 @@ The person is an exact username first, then the connections whose name, or one w
 | `params` | For an action that needs params: an object of strings |
 | `period` | How long access is wanted, in case it must be asked for: `once` (the default), `forever`, or a number and `m`, `h` or `d`, from 1 minute to 365 days |
 
-The reply is one sentence, or the result. The order of checks: who, the connection, the same request sent before, the daily limit (300), the requests this person has open with the owner (the owner's `max_open`, 10 unless they changed it), the resource and the action are on, the inputs fit what the action needs and the owner's limits, the free-text screen (only a question or an instruction), a live grant, a rule, then the owner (`docs/internals.md` 5.4).
+The reply is one sentence, or the result. The order of checks: who, the connection, the same request sent before, the daily limit (300), the resource and the action are on, the inputs fit what the action needs and the owner's limits, the requests this person has open with the owner (the owner's `max_open`, 10 unless they changed it), the free-text screen (only a question or an instruction), a live grant, a rule, then the owner (`docs/internals.md` 5.4). Two counts are held against `max_open`: for a request that a live grant or an allow rule would let through, this person's requests that are let through and not finished; for one that would wait for the owner, those that wait. So requests the owner did not answer never hold back what a grant or a rule lets through.
 
 | When | The agent is told |
 |---|---|
@@ -536,7 +536,7 @@ The reply is one sentence, or the result. The order of checks: who, the connecti
 | A custom action ran, and gave back every field blank | `It ran on the owner's device, and gave back no words. Sending it again would run it again.` (also in `said`; the fields are in `result`) |
 | A result fetched more than a minute after it ran, by the same request sent again | `This ran on 20 Dec 2026, 10:00 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again.`, then the result on the next line |
 | 300 requests in 24 hours | `You have sent too many requests in the last 24 hours. Try again later.` |
-| This person already has as many requests open with this owner, waiting or running, as the owner lets one person have (`max_open`). Nothing is stored | `You have too many open requests with this person. Try again when some of them are done.` |
+| It would wait for the owner, and as many of this person's requests wait already as the owner lets one person have (`max_open`). Or a grant or a rule would let it through, and as many are let through and not finished already. Nothing is stored: it is in nobody's Activity, has no request id, and does not count for the 300 | `You have too many open requests with this person. Try again when some of them are done.` |
 
 A request that waits is kept. When the owner allows it, the server makes the grant and hands the request to the device at once. An agent that takes MCP tasks gets a task, and is told the result by itself (below). Any other agent gets the result the next time it sends the same request (same person, resource, action and inputs; the period does not count), and nothing runs twice. After `The owner's device cannot be reached right now.`, when nothing ran, the same request is a new one. A request waits 24 hours, then lapses; a result waits 24 hours to be fetched. Every fetch gives the same answer, and for a read the same link.
 

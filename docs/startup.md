@@ -232,7 +232,7 @@ The server reads the environment, and a `.env` in the folder it starts in. The e
 | `RULES_MODEL` | `claude-haiku-5-5` | The rule conversation's model |
 | `HOP_FAKE_MODEL` | none | The absolute path of a fake model's script. The screen and the rule conversation then answer from it. For trying and tests only. A script that cannot be read stops the start |
 | `RULES_ENABLED` | `true` | `false`, `0`, `off` or `no` switch rules off: every request with no live grant goes to the owner, and the rule routes answer 503 `rules are off` |
-| `MAX_OPEN_REQUESTS` | `10` | Requests one person may have open with one owner at once, waiting or running, 1 to 300. An owner can set their own number in Settings |
+| `MAX_OPEN_REQUESTS` | `10` | How many requests one person may have waiting for one owner at once, and how many let through and not finished, 1 to 300. One number for both, each counted on its own. An owner can set their own number in Settings |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306`, `root`, empty, `netlayer` | The MySQL database. It must exist |
 | `PUBLIC_BASE_URL` | `http://127.0.0.1:<PORT>` | How others reach this server: the asker's download links, the OAuth issuer, the `/mcp` sign in challenge, the address in `/connect.txt`, and the pages of the row below unless `APP_BASE_URL` is set |
 | `APP_BASE_URL` | `PUBLIC_BASE_URL` | Where the app is, for the device sign in page (`<APP_BASE_URL>/device?code=...`) and the page where a person allows an agent (`<APP_BASE_URL>/allow?request=...`). Leave it unset when the server serves the app |
@@ -297,7 +297,7 @@ Constants in the code, not settings.
 | A result waits 24 hours to be fetched, then it ends as not picked up | server |
 | A download link works 1 hour from the first fetch, and ends early on a Revoke, a removed connection, an action switched off, or a resource, an action or a device that goes; every fetch gives the same link | server |
 | 300 requests from one asker in 24 hours | server |
-| 10 requests of one person are open with one owner at once, waiting or running; a new one past that is refused. `MAX_OPEN_REQUESTS` changes the 10, and each owner can set their own number in Settings | server |
+| 10 requests of one person wait for one owner at once, and 10 are let through and not finished, each counted on its own; a new one past its 10 is refused and not stored, so it does not count for the 300. `MAX_OPEN_REQUESTS` changes the 10, and each owner can set their own number in Settings | server |
 | 200 rule messages from one owner in 24 hours | server |
 | 10 wrong passwords for one account from one address in 15 minutes, or 100 from all the addresses that have not signed in to the account since the server started; a public IPv6 address counts by its /64 | server |
 | 30 sign ups, 30 started device sign ins, 30 OAuth client registrations and 30 agent sign ins from one address in 15 minutes, each counted alone | server |

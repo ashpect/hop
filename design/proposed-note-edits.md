@@ -98,14 +98,14 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PEN2 | Hop says for a day that a device joined: a line in "Lately" and in the menu bar | yes: your answer |
 | PEN3 | An approved device sign in adds one device and opens nothing else | yes |
 | PEN4 | The page warns about a sign in started on another network | yes |
-| PEN5 | At most 10 requests of one person are open with you at once, a number you can change in Settings; no weekly budget of questions | yes: your answer |
+| PEN5 | At most 10 requests of one person wait for you at once, and at most 10 run; one number in Settings sets both; no weekly budget of questions | yes: your answers |
 | PEN6 | A request that names nothing you have does not repeat the asker's words | yes |
 | PEN7 | A device counts as there for 60 seconds after its last call | only if you say no |
-| PEN8 | Who may hold an email that Google verified | only if you say yes |
+| PEN8 | Who may hold an email that Google verified: noted, no change for now | no: your answer |
 | PEN9 | Strangers cannot shut out an address you signed in from; easy passwords are refused | yes |
 | PEN10 | Usernames that look like hop, its staff or Claude are reserved | yes |
-| PEN11 | 3 asks to connect to one person in 24 hours; no Block | yes: needs your answer |
-| PEN12 | The asker's username on a request card and in the menu bar row | yes: two questions left |
+| PEN11 | 3 asks to connect to one person in 24 hours; no Block for now | yes: your answer |
+| PEN12 | The asker's username on a request card and in the menu bar row | yes: on hold at your word |
 | PEN13 | You never see the name of the asker's device | yes: from your answer to PR1 |
 | PEN14 | An action switched off, or a resource, an action or a device that goes, takes back what ran | yes: your answer; one question left |
 | PEN15 | A name from your side stands in quotes, and the asker's agent is told whose words they are | yes |
@@ -209,7 +209,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: four at a time; the rest wait on the server. But a request still waiting its turn 10 minutes after it was allowed fails as "cannot be reached", also on a device that is online (GR4).
 - Proposed: keep the note; GR4 is a fault.
 - Why: the 10 minute sweep is meant for a device that went quiet.
-- Since 2026-12-30: one person's requests that wait their turn count as open, and with 10 open the next one is refused (PEN5).
+- Since 2026-12-30: with 10 of one person's requests let through and not finished, those that wait their turn among them, the next one is refused (PEN5).
 
 **A03-4. What the server keeps of a result.** Changes the code.
 - Note: `03-client-execution.md` line 245, open point 4.
@@ -708,7 +708,7 @@ The build of 2026-12-29 after `07-segregation.md`: the daemon and hop CLI on Lin
 
 ### From the pen test fixes
 
-Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Your answers of 2026-12-30 are in PEN1, PEN2, PEN5, PEN14, PEN17, PR1 and A02-6. The number of PR1 is in brackets since, `drafts (2)`, not `drafts 2` as you were shown: a real second folder has that name (PR1). What still needs you: PEN7, PEN8, PEN11, PEN12, and one question left in PEN5 and in PEN14.
+Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Your answers of 2026-12-30 are in PEN1, PEN2, PEN5, PEN8, PEN11, PEN14, PEN17, PR1 and A02-6. The number of PR1 is in brackets since, `drafts (2)`, not `drafts 2` as you were shown: a real second folder has that name (PR1). What still needs you: PEN7, PEN12, which is on hold until you want to talk it through, and one question left in PEN14.
 
 **PEN1. After a Revoke, nothing more goes out.** Changes the code.
 - Note: `04-grants.md` line 153, and lines 151 and 164; `00-overview.md` line 105, decision 28, and `04-grants.md` line 167. It answers AT6.
@@ -749,26 +749,29 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - What stays: no warning when the other one is on your own network, and a false one with a VPN.
 - Why: F-007.
 
-**PEN5. At most 10 requests of one person are open with you at once, and no weekly budget of questions.** Changes the code. Answered on 2026-12-30.
-- Note: `00-overview.md` line 38, decision 2, lines 45 and 51, decisions 31 and 34, and line 111, decision 39; `04-grants.md` lines 63, 90 and 105; `03-client-execution.md` line 255; and every line on the budget, below. It overtakes A02-1, G2, AT4, P4 and P-S1.
+**PEN5. At most 10 requests of one person wait for you at once, and at most 10 run, and no weekly budget of questions.** Changes the code. Answered on 2026-12-30.
+- Note: `00-overview.md` line 38, decision 2, lines 45 and 51, decisions 31 and 34, and line 111, decision 39; `04-grants.md` lines 50, 63, 90 and 105; `03-client-execution.md` line 255; and every line on the budget, below. It overtakes A02-1, G2, AT4, P4 and P-S1.
 - You were asked whether at most 10 requests of one person may wait for you at once, as an exception to decision 2. It was to match the budget of 10 questions a week on one resource. Your answer of 2026-12-30: "Delete the cap of 10 questions a week. Just add a rate limit variable which I can change from settings as well for me. 10 requests waiting for grant or total 10 in the system is rate limited."
-- How "10 requests waiting for grant or total 10 in the system" was read: one number, for one person and one owner. It counts what is open, that is what waits for your Allow plus what was let through and is not finished (it waits for its turn on the device, or it runs). What is done, refused or lapsed does not count, and what one person has open with somebody else does not either. Correct it here if you meant all people together, or two numbers.
-- The build, the limit: a new request past it is refused before hop looks at the resource or calls a model, and it is not stored, so it has no card and no line in Activity. They are told: "You have too many open requests with this person. Try again when some of them are done." An open request sent again still joins the open one. Your own requests are never limited. The limit of 300 requests a day is as it was.
-- The build, the number: 10 on the server, from `MAX_OPEN_REQUESTS` (1 to 300). In Settings, on the website and in the Hop app, "Requests at once" sets your own number. It counts for you alone, and other owners keep the server's.
+- "10 requests waiting for grant or total 10 in the system" can be one number for all that is open, or two. It was built as one first, and you were asked. You picked "Count them separately" on 2026-12-30: at most 10 waiting for your answer, and at most 10 running; requests you did not answer never block what you already granted; one number in Settings sets both.
+- How it was read: two counts, each for one person and one owner. One is what waits for your Allow. The other is what was let through and is not finished: it waits for its turn on the device, or it runs. What is done, refused or lapsed is in neither, and what one person has with somebody else is not either.
+- The build, the limit: it is checked after the connection, the resource and the values, and before the free-text screen, so a refused one costs no call of the model. A request that a live grant or an allow rule would let through is refused when 10 are let through and not finished; no once grant is used up and no grant is made for it. A request that would wait for you is refused when 10 wait. A deny rule still answers for itself. They are told at once: "You have too many open requests with this person. Try again when some of them are done." An open request sent again still joins the open one.
+- A refused one is not kept, as one past the 300 a day is not: it has no card and no line in your Activity, and it does not count for their 300 a day. So you do not see that they tried.
+- Never refused for it: your own requests, your Allow, and a request that waited already and that a new rule or another Allow of yours lets through. So when ten run and you allow ten that waited, twenty are let through. The device still runs four at a time.
+- The build, the number: 10 on the server, from `MAX_OPEN_REQUESTS` (1 to 300). In Settings, on the website and in the Hop app, "Requests at once" sets your own number, one for both counts. It counts for you alone, and other owners keep the server's.
 - The build, the budget: gone, with "No questions left this week.", the count "4th of 10 questions this week" and the setting `ASK_BUDGET_PER_WEEK`. A question that was refused for it before still says so in Activity.
 - What goes with the budget: `02-resources.md` line 59 gave it because "With enough questions a person can rebuild most of a file." With a grant on ask that has no end, a person can now ask up to 300 questions a day, and rebuild the file from the answers. Each of them is also a run of your Claude Code, which you pay for (A03-5). What is left against it: a grant with an end, Revoke, and Activity, which keeps every question and answer.
-- More exceptions than the one you were asked about: with 10 open, a request that a live grant or an allow rule would let through is refused too (decision 34), also when the ten only wait for their turn on a busy device (`03-client-execution.md` line 255). And a refused one is not kept (decision 31), as one past the 300 a day is not.
-- As it is, `04-grants.md` line 54: "- **Free text is screened.**" is the last of "Three checks come before anything else". Proposed, line 50: "Four checks come before anything else:", and a new line after line 53: "- **One person has at most 10 requests open with the owner**, waiting or running. A new one past that is refused, and the owner is not asked. The owner can change the number in Settings."
-- Proposed, `04-grants.md`, a row after line 141: "| They have 10 requests open with this owner already | "You have too many open requests with this person. Try again when some of them are done." |"
-- As it is, `00-overview.md` line 38, decision 2: "With no rule, the owner is asked, as in classic Hop: Allow makes a grant, and Deny refuses the request and logs it." Proposed, after it: "One person has at most 10 requests open with an owner at once, waiting or running, and a new one past that is refused; the owner can change the number."
+- What it changes beside decision 2: with 10 let through and not finished, a request that a live grant or an allow rule would let through is refused too (decision 34), also when the ten only wait for their turn on a busy device (`03-client-execution.md` line 255). And a refused one is not kept (decision 31, and `04-grants.md` line 105).
+- As it is, `04-grants.md` line 50: "Three checks come before anything else:". Proposed: "Four checks come before anything else:", and a new line after line 53, before "- **Free text is screened.**", which is where the build checks it: "- **One person has at most 10 requests waiting for the owner, and at most 10 let through and not finished.** A new one past its 10 is refused, and the owner is not asked. The two are counted on their own, so requests the owner did not answer never hold back what a grant or a rule lets through. The owner can change the number in Settings."
+- Proposed, `04-grants.md`, a row after line 141: "| 10 of their requests wait for this owner already, or 10 are let through and not finished | "You have too many open requests with this person. Try again when some of them are done." |"
+- As it is, `00-overview.md` line 38, decision 2: "With no rule, the owner is asked, as in classic Hop: Allow makes a grant, and Deny refuses the request and logs it." Proposed, after it: "One person has at most 10 requests waiting for an owner at once, and at most 10 let through and not finished, and a new one past that is refused; the owner can change the number."
 - As it is, `00-overview.md` line 45, decision 31: "The server keeps every request." Proposed: "The server keeps every request, but not one refused for a limit on how many a person sends."
-- As it is, `00-overview.md` line 51, decision 34: "While it lasts, every request from that person for that action goes through on it, and no new grant is made." Proposed, after it: "Only the limit on open requests (decision 2) still holds."
-- As it is, `04-grants.md` line 90: "- **While a grant lasts, every request from that person for that action goes through on it.** No new grant is made, whatever period a later request names." Proposed, after it: "Only the limit on open requests still holds."
+- As it is, `00-overview.md` line 51, decision 34: "While it lasts, every request from that person for that action goes through on it, and no new grant is made." Proposed, after it: "Only the limit on requests let through and not finished (decision 2) still holds."
+- As it is, `04-grants.md` line 90: "- **While a grant lasts, every request from that person for that action goes through on it.** No new grant is made, whatever period a later request names." Proposed, after it: "Only the limit on requests let through and not finished still holds."
 - As it is, `04-grants.md` line 105: "- Each request is kept, marked waiting, allowed or denied." Proposed: "- Each request is kept, marked waiting, allowed or denied, but not one refused for a limit on how many a person sends."
-- As it is, `03-client-execution.md` line 255, open point 3: "Proposed: a device runs a few at a time, the rest wait their turn, and nobody is refused for that." Proposed, after it: "But one person has at most 10 requests open with an owner, and those that wait their turn count."
+- As it is, `03-client-execution.md` line 255, open point 3: "Proposed: a device runs a few at a time, the rest wait their turn, and nobody is refused for that." Proposed, after it: "But one person has at most 10 requests let through and not finished with an owner, and those that wait their turn count."
 - As it is, `00-overview.md` line 111, decision 39: "Each person has a weekly budget of questions, and every question and answer is in the owner's Activity." Proposed: "Every question and answer is in the owner's Activity."
 - As it is, `02-resources.md` line 59: "With enough questions a person can rebuild most of a file. So each person has a weekly budget of questions, and every question and answer is kept in the owner's Activity. The log shows the count: "4th of 10 questions this week"." Proposed: "With enough questions a person can rebuild most of a file. Every question and answer is kept in the owner's Activity, and the owner can revoke the grant."
-- As it is, `02-resources.md` line 262, open point 1: "**The question budget.** The canvas shows "10 questions this week". Proposed: 10 a week for each person on each resource, and the owner can change the number on the resource's page." Proposed: "**The question budget.** Settled on 2026-12-30: there is none. One person has at most 10 requests open with an owner at once, and the owner can change the number in Settings."
+- As it is, `02-resources.md` line 262, open point 1: "**The question budget.** The canvas shows "10 questions this week". Proposed: 10 a week for each person on each resource, and the owner can change the number on the resource's page." Proposed: "**The question budget.** Settled on 2026-12-30: there is none. One person has at most 10 requests waiting for an owner at once, and at most 10 let through and not finished, and the owner can change the number in Settings."
 - As it is, `02-resources.md` line 263, open point 2: "Proposed: the switch reads "Sends back only an answer. Each person has a weekly budget of questions."" Proposed: "Proposed: the switch reads "Sends back only an answer.""
 - As it is, `03-client-execution.md` line 150: "- Many answers add up to the file. That is why ask has a question budget (`02-resources.md`)." Proposed: "- Many answers add up to the file. Every question and answer is in the owner's Activity (`02-resources.md`)."
 - As it is, `03-client-execution.md` line 257, open point 5: "Proposed: accept this for Version 1, with the time limit and the question budget." Proposed: "Proposed: accept this for Version 1, with the time limit."
@@ -776,9 +779,9 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - As it is, `04-grants.md` line 112: "The app shows the count, "4th of 10 questions this week", and the line "The file itself never left."" Proposed: "The app shows the line "The file itself never left.""
 - As it is, `04-grants.md` line 192, the row of the example: "Runs in a box. Only the answer goes back. Logged as the 4th of 10 questions this week". Proposed: "Runs in a box. Only the answer goes back. Logged".
 - As it is, `04-grants.md` line 213, open point 4: "**Sentences for the asker's agent** in four cases." and ""No questions left this week." past the budget." Proposed: "in three cases", without that sentence.
-- As it is, `06-flow-diagram.md` line 60: "- With a grant on ask, a question past the person's weekly budget is refused (`00-overview.md`, decision 39)." Proposed: "- A request of a person who has 10 open with this owner already is refused, and the owner is not asked."
-- As it is, `07-segregation.md` line 116: "the free-text screen, the question budget, Activity." Proposed: "the free-text screen, the limit on open requests, Activity."
-- As it is, `hop-design.md` lines 706 to 708 (6.10): "Four boxes: "Hop folder" (its place, Open, Change), "This Mac" (the login switch, and a link to this Mac's page in Devices), "Account" (name, username, email, Sign out) and "Server" (which one, Change server)." Proposed: "Five boxes: ... "Account" (name, username, email, Sign out), "Requests at once" (how many one person can have open with you, a number field, Save) and "Server" (which one, Change server)." No line of `hop-design.md` shows a budget. The canvas does (`design/app-canvas/`): under Ask on `Resources`, `File`, `Action` and `ResourceCalendar`, and as a count in `Activity` and `ActivityExchange`. It was left as drawn.
+- As it is, `06-flow-diagram.md` line 60: "- With a grant on ask, a question past the person's weekly budget is refused (`00-overview.md`, decision 39)." Proposed: "- With a grant or an allow rule, a request is refused while 10 of this person's are let through and not finished. With neither, it is refused while 10 of theirs wait for the owner, and the owner is not asked."
+- As it is, `07-segregation.md` line 116: "the free-text screen, the question budget, Activity." Proposed: "the free-text screen, the limits on open requests, Activity."
+- As it is, `hop-design.md` lines 706 to 708 (6.10): "Four boxes: "Hop folder" (its place, Open, Change), "This Mac" (the login switch, and a link to this Mac's page in Devices), "Account" (name, username, email, Sign out) and "Server" (which one, Change server)." Proposed: "Five boxes: ... "Account" (name, username, email, Sign out), "Requests at once" (how many one person can have waiting for you, and how many running, one number field, Save) and "Server" (which one, Change server)." No line of `hop-design.md` shows a budget. The canvas does (`design/app-canvas/`): under Ask on `Resources`, `File`, `Action` and `ResourceCalendar`, and as a count in `Activity` and `ActivityExchange`. It was left as drawn.
 - Why: one connection could put 299 cards on Home in a day (F-014).
 
 **PEN6. A request that names nothing you have.** Changes the code.
@@ -796,10 +799,10 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Proposed, if yes: "Hop does not queue the run (`00-overview.md`, decision 38): a device that was heard from in the last 60 seconds counts as there, and a request it has not taken by then ends the same way."
 - Why: a device asks for work in calls of up to 25 seconds, and waits up to 30 seconds after an error, so a shorter time would refuse requests of a device that is there (F-016). The numbers beside it, in AT2, PT2 and GR4, have no answer yet either.
 
-**PEN8. Who may hold an email that Google verified.** Changes the code if you say yes.
+**PEN8. Who may hold an email that Google verified.** No change for now. Answered on 2026-12-30.
 - Note: no note says that an account has an email. It is beside A05-15.
 - The build: sign up takes only something that looks like an address, and nobody proves that it is theirs, as before. So someone can sign up with your address before you do. Then you cannot use that email, and "Continue with Google" asks you for their password.
-- The question: when Google has verified the address, should hop take it off that other account and let you make your own? It would never sign you in to the other account, because whoever made it knows its password.
+- You were asked: when Google has verified the address, should hop take it off that other account and let you make your own? It would never sign you in to the other account, because whoever made it knows its password. Your answer of 2026-12-30: "note it down, we are not doing email verification right now". So it stays as it is, and this entry is the note.
 - Proposed: nothing in the notes.
 - Why: F-002.
 
@@ -816,15 +819,15 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Proposed: nothing in the notes.
 - Why: a username is what tells two people apart now (PEN12), so it must not pass for hop itself (F-005).
 
-**PEN11. Asking to connect, again and again.** Changes the code. Needs your answer.
+**PEN11. Asking to connect, again and again.** Changes the code. Answered on 2026-12-30.
 - Note: `05-onboarding.md` line 117, open point 4, and `00-overview.md` line 104, decision 27.
 - As it is: "Connecting works like social media: search a username, ask to connect, and the other person accepts."
 - The build: a person can send the same person 3 new asks in 24 hours. The third shuts it for 24 hours: "You have asked this person to connect too many times. Try again in 24 hours." Asking again after a decline, a withdraw or a removal counts. Accepting their ask, or asking someone who asked you, never does. The count is in memory, so a restart clears it.
-- The question: should hop have a Block for people? If yes: where does it show, how is it undone, and what is the other person told?
+- You were asked whether hop should have a Block for people. Your answer of 2026-12-30: "Not now". There is none, and the limit of 3 asks stays.
 - Proposed, line 117, at the end: "The same person can be asked 3 times in 24 hours."
 - Why: a declined person could ask without end and fill your People room and the menu bar (F-013). The limit slows that down; only a Block ends it.
 
-**PEN12. The asker's username on a request card and in the menu bar row.** Changes the code. Two questions left.
+**PEN12. The asker's username on a request card and in the menu bar row.** Changes the code. On hold since 2026-12-30.
 - Note: `00-overview.md` line 46, decision 32; `04-grants.md` lines 44 and 172; `hop-design.md` lines 326, 391 and 701.
 - The build: under the card's sentence stands "@dev · Home server · asked 2m ago", and the second line of the menu bar's row is "read · project-atlas · 1 hour · @dev". The sentence is as it was.
 - As it is, line 46: "With it: the device that holds the resource, when it was asked, and the question if it is an ask." Proposed: "With it: the asker's username, the device that holds the resource, when it was asked, and the question if it is an ask." (ACR14 proposes an edit to the end of the same sentence.)
@@ -832,7 +835,8 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - As it is, `04-grants.md` line 172: "- The card names that device: "Home server · asked 2m ago"." Proposed: "- The card names that device: "@dev · Home server · asked 2m ago"."
 - As it is, `hop-design.md` line 326: "a meta line ("Home server · asked 2m ago")". Proposed: "a meta line ("@dev · Home server · asked 2m ago")". Line 391: "on the second "action · resource · time"". Proposed: "on the second "action · resource · time · @username"". Line 701: "name, the three facts, Allow, Deny." Proposed: "name and username, the three facts, Allow, Deny."
 - Line 391 is also GCF2's line. The menu bar half was built ahead of your answer there, so you can say no to it alone.
-- The questions: (a) should the sentence itself name the username, "Dev Mehta (dev)'s agent is requesting to ...", as a rule's card does? (b) Should the username stand beside the Revoke buttons too? Live grants on Home, "Shared with" on a resource's page and an exchange's page show only the name today.
+- On hold: "lets discuss about this in detail, hold it", your words of 2026-12-30. What is built stays as it is, and nothing more is built before you talked it through.
+- The questions that wait for that talk: (a) should the sentence itself name the username, "Dev Mehta (dev)'s agent is requesting to ...", as a rule's card does? (b) Should the username stand beside the Revoke buttons too? Live grants on Home, "Shared with" on a resource's page and an exchange's page show only the name today.
 - What stays: a look-alike username (`dev_` against `dev`) can still fool an owner who does not know the real one. Nobody is told when a connection changes their name.
 - Why: two connections can have one display name, and anyone can change theirs at any time, so two cards could be word for word the same (F-012).
 

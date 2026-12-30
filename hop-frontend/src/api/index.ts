@@ -32,7 +32,7 @@ const post = <T>(path: string, body?: unknown, keepalive?: boolean) => call<T>("
 const V1 = "/api/v1";
 
 const real = {
-  /* who the owner is, and how many requests one person may have open with them (3.1) */
+  /* who the owner is, and how many requests one person may have waiting for them, and running (3.1) */
   me: () => get<Me>(`${V1}/me`),
   setMaxOpen: (max_open: number) => call<Me>("PUT", `${V1}/me`, { max_open }),
 

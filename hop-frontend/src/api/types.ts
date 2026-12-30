@@ -23,7 +23,7 @@ export type Period = "once" | "span" | "forever";
 export type RequestState = "waiting" | "allowed" | "denied" | "lapsed" | "ran" | "failed";
 export type Basis = "own" | "grant" | "rule" | "owner";
 
-export interface Me { id: string; username: string; name: string; email: string; timezone: string; max_open?: number } // max_open: requests one person may have open at once; absent from an older server
+export interface Me { id: string; username: string; name: string; email: string; timezone: string; max_open?: number } // max_open: requests one person may have waiting at once, and running at once; absent from an older server
 
 export interface ConnectionRow {
   username: string; name: string;

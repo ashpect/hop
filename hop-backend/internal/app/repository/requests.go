@@ -123,9 +123,6 @@ type Finished struct {
 type RequestRepository interface {
 	// CountLastDay counts the asker's requests over the last 24 hours.
 	CountLastDay(askerID string) (int, error)
-	// CountOpen counts the asker's requests with one owner that wait, or were
-	// let through and are not finished.
-	CountOpen(askerID, ownerID string) (int, error)
 	// Same returns the newest request with this key that the asker was not
 	// told the outcome of and that did not lapse, or ErrNotFound (5.6). An
 	// ending nobody fetched joins it for 24 hours, but not that its device
@@ -190,16 +187,6 @@ func (r *requestRepository) CountLastDay(askerID string) (int, error) {
 		`SELECT COUNT(*) FROM requests WHERE asker_id = ? AND created_at > NOW() - INTERVAL 24 HOUR;`, askerID).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("repository.RequestRepository.CountLastDay: %w", err)
-	}
-	return n, nil
-}
-
-func (r *requestRepository) CountOpen(askerID, ownerID string) (int, error) {
-	var n int
-	err := r.conn.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM requests WHERE owner_id = ? AND asker_id = ? AND state IN ('waiting', 'allowed');`, ownerID, askerID).Scan(&n)
-	if err != nil {
-		return 0, fmt.Errorf("repository.RequestRepository.CountOpen: %w", err)
 	}
 	return n, nil
 }
@@ -328,6 +315,14 @@ func (t *RequestTx) UseOnce(grantID int64) (bool, error) { return useOnce(t.ctx,
 // MakeGrant makes a grant, or for one with a time returns the live one of the
 // same person, resource and action.
 func (t *RequestTx) MakeGrant(g NewGrant) (int64, string, error) { return makeGrant(t.ctx, t.tx, g) }
+
+// CountIn counts the asker's requests with one owner that are in a state.
+func (t *RequestTx) CountIn(askerID, ownerID, state string) (int, error) {
+	var n int
+	err := t.tx.QueryRowContext(t.ctx,
+		`SELECT COUNT(*) FROM requests WHERE owner_id = ? AND asker_id = ? AND state = ?;`, ownerID, askerID, state).Scan(&n)
+	return n, err
+}
 
 // RuleAnswer is the newest active rule that covers now, or ErrNotFound.
 func (t *RequestTx) RuleAnswer(ownerID, senderID, resourceID, action string) (*RuleAnswer, error) {

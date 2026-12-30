@@ -46,7 +46,7 @@ The server's MySQL schema, as built in `hop-backend/internal/app/db/db.go`. Why 
 | `password` | `VARCHAR(255)` | bcrypt hash. Empty for an account made with Google, which signs in only with Google |
 | `timezone` | `VARCHAR(64)`, default `UTC` | Shown back by `/api/v1/me` only |
 | `google_sub` | `VARCHAR(255)` ascii, case-sensitive (`ascii_bin`), unique (`uniq_users_google_sub`), NULL | The Google account linked to the account (the ID token's `sub`). NULL when none: an account made with a password, until its owner links Google with that password once |
-| `max_open` | `INT`, NULL | How many requests one person may have open with this account at once, waiting or running: 1 to 300, set in Settings (`PUT /api/v1/me`). NULL for the server's number, `MAX_OPEN_REQUESTS` |
+| `max_open` | `INT`, NULL | How many requests one person may have waiting for this account at once, and how many let through and not finished, each counted on its own: 1 to 300, set in Settings (`PUT /api/v1/me`). NULL for the server's number, `MAX_OPEN_REQUESTS` |
 | `created_at` | `TIMESTAMP` | |
 
 A database made before Google sign in gains `google_sub` and its key through `ensureColumn` and `ensureIndex`. Its `clerk_user_id` column and key, of the old Google sign in through Clerk, stay, unused: nothing reads them, and new rows leave them NULL. An account made with Clerk can no longer sign in. Dropping the column is by hand.

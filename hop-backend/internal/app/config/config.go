@@ -64,8 +64,8 @@ type Config struct {
 	// from it and ANTHROPIC_API_KEY may be empty. Empty: the real model.
 	FakeModel string
 	// MaxOpen (MAX_OPEN_REQUESTS, default 10, 1 to 300) is how many requests of
-	// one person may be open with one owner at once, waiting or running. An
-	// owner can set their own number (PUT /api/v1/me).
+	// one person may wait on one owner at once, and how many may be let through
+	// and not finished. An owner can set their own number (PUT /api/v1/me).
 	MaxOpen int
 	// OAuthSigningKey signs OAuth access tokens for /mcp. Kept DISTINCT from
 	// JWTSecret (which signs web sessions) so an access token can never be
@@ -114,7 +114,7 @@ func LoadConfig() (*Config, error) {
 		anthropicModel = "claude-haiku-4-5"
 	}
 
-	// MAX_OPEN_REQUESTS: the requests of one person open at once, default 10.
+	// MAX_OPEN_REQUESTS: the requests of one person that wait, or run, at once, default 10.
 	maxOpen := 10
 	if v := strings.TrimSpace(os.Getenv("MAX_OPEN_REQUESTS")); v != "" {
 		n, err := strconv.Atoi(v)

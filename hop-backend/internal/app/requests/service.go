@@ -103,7 +103,7 @@ type Service struct {
 // Config is what the service takes from the server's settings.
 type Config struct {
 	RulesEnabled  bool
-	MaxOpen       int // requests of one person open with one owner at once, unless the owner set their own number
+	MaxOpen       int // requests of one person that wait on one owner at once, and that run, unless the owner set their own number
 	PublicBaseURL string
 	// LinkKey makes a read's download link from its request id: the same
 	// link at every fetch, and none from the database alone.
@@ -239,9 +239,9 @@ func (s *Service) AskTask(ctx context.Context, c Caller, a wire.RequestArgs) (Re
 	return Reply{}, t
 }
 
-// limit and full are step 1, taken where a request would be stored, so a
-// caller past them can still fetch what is open. limit is the reply to one who
-// sent too many in the last 24 hours, or nil.
+// limit is step 1, taken where a request would be stored, so a caller past it
+// can still fetch what is open: the reply to one who sent too many in the last
+// 24 hours, or nil.
 func (s *Service) limit(askerID string) *Reply {
 	var r Reply
 	switch n, err := s.reqs.CountLastDay(askerID); {
@@ -255,16 +255,39 @@ func (s *Service) limit(askerID string) *Reply {
 	return &r
 }
 
-// full is the reply to one who has as many requests open with the owner, waiting
-// or running, as the owner lets one person have, or nil.
+// full is the reply to one who has as many requests with the owner as the owner
+// lets one person have, or nil. Those that wait and those let through and not
+// finished count apart, so ones the owner did not answer never hold back what a
+// grant or a rule lets through. It comes before the screen, which costs a model
+// call, and like the daily limit it stores nothing.
+// ponytail: a grant or a rule that changes during the screen can let one past it.
 func (s *Service) full(q *repository.Request) *Reply {
 	owner, err := s.users.GetUserByID(q.OwnerID)
 	if err != nil {
 		r := fault("owner", err)
 		return &r
 	}
-	n, err := s.reqs.CountOpen(q.AskerID, q.OwnerID)
-	if err != nil {
+	n := 0
+	if err := s.reqs.Tx(func(t *repository.RequestTx) error {
+		state := "waiting"
+		_, _, err := t.LiveGrant(q)
+		if err == nil {
+			state = "allowed"
+		} else if errors.Is(err, repository.ErrNotFound) && s.rulesOn {
+			var ans *repository.RuleAnswer
+			if ans, err = t.RuleAnswer(q.OwnerID, q.AskerID, q.ResourceID, q.Action); err == nil {
+				if ans.Access == "deny" { // settle refuses it
+					return nil
+				}
+				state = "allowed"
+			}
+		}
+		if err != nil && !errors.Is(err, repository.ErrNotFound) {
+			return err
+		}
+		n, err = t.CountIn(q.AskerID, q.OwnerID, state)
+		return err
+	}); err != nil {
 		r := fault("count open", err)
 		return &r
 	}
@@ -369,11 +392,6 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 	if r := s.limit(q.AskerID); r != nil {
 		return *r, nil
 	}
-	if !own {
-		if r := s.full(q); r != nil {
-			return *r, nil
-		}
-	}
 
 	// 6. The resource and the action are on (02 open point 3, P9).
 	x, err := s.resources.Named(q.OwnerID, q.ResourceName)
@@ -396,6 +414,13 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 	// 7. The inputs fit.
 	if problem := Fit(act, q.Inputs, s.now()); problem != "" {
 		return bad(problem), nil
+	}
+
+	// 7b. The limit on open requests, not on the owner's own.
+	if !own {
+		if r := s.full(q); r != nil {
+			return *r, nil
+		}
 	}
 
 	// 8. The free-text screen, on a question or an instruction only, and not on

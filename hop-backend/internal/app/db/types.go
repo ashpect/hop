@@ -21,8 +21,9 @@ type User struct {
 	// none. Stored NULL when empty, so the unique key admits every account
 	// with none. Never serialized.
 	GoogleSub string `json:"-" db:"google_sub"`
-	// MaxOpen is how many requests one person may have open with this user at
-	// once, 0 (stored NULL) for the server's number.
+	// MaxOpen is how many requests one person may have waiting for this user at
+	// once, and how many let through and not finished, 0 (stored NULL) for the
+	// server's number.
 	MaxOpen   int       `json:"-" db:"max_open"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }

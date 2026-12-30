@@ -85,7 +85,7 @@ describe("Requests at once", () => {
     vi.stubGlobal("window", { location: { origin: HOME } });
     for (const [mode, local] of [[client(), undefined], [{ kind: "standalone" }, null]] as [Mode, null | undefined][]) {
       const { html } = settings(mode, { local, max_open: 12 });
-      expect(part(html, "Requests at once")).toBe("Requests at once How many requests one person can have open with you at once, waiting or running. Save");
+      expect(part(html, "Requests at once")).toBe("Requests at once How many requests one person can have waiting for you at once, and how many running. Save");
       expect(html).toMatch(/<input[^>]*type="number"[^>]*min="1"[^>]*max="300"[^>]*value="12"/);
       expect(part(settings(mode, { local }).html, "Requests at once")).toBeNull();
     }

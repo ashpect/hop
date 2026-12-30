@@ -27,7 +27,8 @@ type loginUserRequest struct {
 
 // meResponse is the authenticated user's own profile + settings (GET/PUT
 // /api/v1/me). timezone is IANA. max_open is how many requests one person may
-// have open with the user at once: their own number, or the server's.
+// have waiting for the user at once, and how many let through and not finished:
+// their own number, or the server's.
 type meResponse struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
