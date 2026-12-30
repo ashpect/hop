@@ -145,6 +145,11 @@ describe("a linked folder's row", () => {
     const about = "Folder · 128 files · may hold secrets";
     expect(page("/resources", { kind: "fixtures" }, [{ ...drafts, about }], local).html).toContain(`<span class="row-meta" title="${about}">${about}</span>`);
   });
+  it("warns of secrets before its place, since the column cuts the end", () => {
+    const { words, html } = page("/resources", { kind: "fixtures" }, [{ ...site, about: site.about + " · may hold secrets" }], local);
+    expect(words).toContain("project-atlas-site Linked may hold secrets · in ~/code ");
+    expect(html).toContain('title="Shared from ~/code/project-atlas-site · Folder · 64 files · may hold secrets"');
+  });
   it("on the website and on another Mac: the pill, and no place", () => {
     const web = page("/resources", { kind: "standalone" }, two).words;
     expect(web).toContain("project-atlas-site Linked Folder · 64 files Read");

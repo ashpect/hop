@@ -138,6 +138,7 @@ func TestSecretsGoOutWithAWarning(t *testing.T) {
 		{"id_rsa.pub", "x", true, false},
 		{"my-credentials.json", "x", true, false},
 		{"secrets.md", "x", true, false},
+		{"service-accounts.md", "x", true, false},
 		{"ignored/id_rsa", "x", false, false},
 		{".git/id_rsa", "x", false, false},
 		{".env", "x", false, false},
