@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -495,6 +497,37 @@ func localDeadlines(work *wire.Work, arrived time.Time) {
 	}
 }
 
+// wallClock is the time of day; tests set it.
+var wallClock = func() time.Time { return time.Now().Round(0) } // Round takes off the clock that stops during sleep
+
+// cancelAfterSleep cancels a poll when the computer slept during it, and says
+// so: its connection is dead, which nothing tells the client for a long time, and
+// the server takes a device with no poll open for gone. Ticks stop during sleep,
+// so one that comes far too late by the time of day is the first after it.
+func cancelAfterSleep(ctx context.Context, cancel context.CancelFunc) *atomic.Bool {
+	const every = 2 * time.Second
+	slept, last := &atomic.Bool{}, wallClock()
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				now := wallClock()
+				if now.Sub(last) > 5*every {
+					slept.Store(true)
+					cancel()
+					return
+				}
+				last = now
+			}
+		}
+	}()
+	return slept
+}
+
 // Loop polls the server for runs and runs them, at most Slots at a time,
 // until ctx ends or the server no longer knows this device.
 func (r *Runner) Loop(ctx context.Context) error {
@@ -520,12 +553,19 @@ func (r *Runner) Loop(ctx context.Context) error {
 			path += "&running=" + strings.Join(ids, ",")
 		}
 		var work wire.Work
-		pollCtx, cancel := context.WithTimeout(ctx, time.Duration(wait+20)*time.Second)
+		pollCtx, cancel := context.WithTimeout(ctx, time.Duration(wait+5)*time.Second)
+		slept := cancelAfterSleep(pollCtx, cancel)
 		_, err := r.API.Call(pollCtx, "GET", path, nil, &work)
 		cancel()
 		if err != nil {
 			if signedOut(err) {
 				return ErrSignedOut
+			}
+			// The next poll must not go out on a connection that died with this one.
+			http.DefaultClient.CloseIdleConnections()
+			if slept.Load() {
+				backoff = time.Second
+				continue
 			}
 			if ctx.Err() == nil {
 				slog.Warn("the hop server cannot be reached; trying again", "err", err, "in", backoff)
