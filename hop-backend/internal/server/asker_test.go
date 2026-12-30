@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -284,6 +285,21 @@ func TestAsker_AnAnswerMakesRoomAndTheOwnersOwnHaveNoLimit(t *testing.T) {
 	for _, q := range []string{"one?", "two?", "three?"} {
 		w.taskOf("maya", "me", "client-notes.md", "ask", map[string]any{"question": q})
 	}
+}
+
+// New requests sent at the same moment do not pass the limit: they are counted
+// one after the other.
+func TestAsker_TheLimitHoldsForRequestsSentAtOnce(t *testing.T) {
+	w := newWorld(t, func(c *config.Config) { c.MaxOpen = 2 })
+	w.on("client-notes.md", "ask")
+	var wg sync.WaitGroup
+	for n := range 8 {
+		wg.Go(func() {
+			w.ask("dev", "maya", "client-notes.md", "ask", map[string]any{"question": fmt.Sprintf("What is on page %d?", n)})
+		})
+	}
+	wg.Wait()
+	check(t, "the cards", len(w.waiting()), 2)
 }
 
 // An owner's own number, set on a device or the web, is for them alone: another

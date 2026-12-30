@@ -74,6 +74,7 @@ Your mark, at the right of the top menu, opens a small menu: Settings, Open hop 
 - **Hop folder**: Open, and Change, which moves the folder with everything in it to another place on the same disk. Who can reach what stays the same.
 - **This Mac**: Open Hop when you log in, and a link to this Mac's page in Devices.
 - **Account**: your name, username and email, and Sign out. Signing out keeps your device and everything on it, but nothing there can be reached until you sign in again. Nothing is deleted.
+- **Requests at once**: how many requests one person can have open with you at once, waiting or running. It is 10 until you change it, and a new one past it is refused.
 - **Server**: the server you are on, and Change server.
 
 ### If something goes wrong
