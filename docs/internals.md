@@ -3380,6 +3380,7 @@ Besides the `TestD` and `TestEx` tests above, in `hop-backend/internal/server` (
 | `TestModernPathErrors` | Each error of the table in 5.7; the header `2025-11-25` still reaches go-sdk; arguments of the wrong type; a notification gets 202 |
 | `TestModernWithoutTasksGetsTheOldAnswers` | No tasks extension: `Access request not approved yet.` as a direct answer, never a task |
 | `TestRunWaitIsUnderSixtySeconds` (`internal/app/requests`, no MySQL) | `RunWait` is 45 seconds |
+| `TestTellAResultWithheldSinceItWasRead` (`internal/app/requests`, no MySQL) | without tasks, a result that is withheld in the moment it is fetched is `denied`; one taken back or not picked up is `failed` |
 | `TestOldPathWaitCountsFromTheCallsStart` | With a wait of 3 seconds and a screen that takes 2, a call on a device that never answers says `The request is still running. ...` within 3.5 seconds of its start, `told_at` NULL |
 | `TestTakeBackWhileWaiting` | `failed taken_back`, `told_at` set, the card gone, Allow and Deny answer 409 `The request was taken back.`, `tasks/get` cancelled, Activity's `told` the same |
 | `TestTakeBackAfterAFetchChangesNothing` | `tasks/get` still completed with the result |

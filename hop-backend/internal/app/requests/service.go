@@ -624,6 +624,9 @@ func (s *Service) await(ctx context.Context, q *repository.Request, deadline tim
 // request that did not go through.
 func (s *Service) tell(q *repository.Request) Reply {
 	r, withheld, err := s.hand(q)
+	if withheld != nil && withheld != q { // since q was read
+		r, withheld, err = s.hand(withheld)
+	}
 	switch {
 	case err != nil:
 		return fault("tell", err)
