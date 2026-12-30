@@ -627,7 +627,7 @@ func TestDisplayNameIsOneScript(t *testing.T) {
 		}
 	}
 	mallory := &repository.ConnectionWithUser{Username: "mallory", Name: "Sara Khan ᑕsaraˍkᑐ", Status: db.ConnectionStatusAccepted}
-	if got := label(mallory); got != "mallory" {
+	if got := label(mallory); got != "@mallory" {
 		t.Errorf("the model sees %q", got)
 	}
 }

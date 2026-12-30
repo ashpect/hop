@@ -117,15 +117,10 @@ func (t *turn) runTool(call ToolCall, s *FlowState) (result string, isErr bool, 
 	return "unknown tool " + call.Name, true, nil
 }
 
-// about is whether a rule is about the person a name names: their username,
-// their display name, or one word of it, case ignored; "" names everyone.
+// about is whether a rule is about the person a name fits; "" names everyone.
 func about(r *repository.RuleWithNames, name string) bool {
 	key := strings.Join(words(name), " ")
-	if key == "" {
-		return true
-	}
-	names := words(user.DisplayName(r.Name))
-	return strings.EqualFold(r.Username, key) || strings.Join(names, " ") == key || slices.Contains(names, key)
+	return key == "" || fits(key, r.Username, user.DisplayName(r.Name))
 }
 
 // mustJSON is for values of this package's own types, which always encode.

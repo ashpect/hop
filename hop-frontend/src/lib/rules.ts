@@ -46,8 +46,10 @@ export function endsSoon(rules: Rule[], now: number): Rule[] {
     .slice(0, 3);
 }
 
-/** what Edit on a saved rule puts into the chat box: "Change this rule: <its sentence as shown>" */
-export const changeText = (r: Rule): string => `Change this rule: ${plainText(r.sentence.text)}`;
+/** what Edit on a saved rule puts into the chat box: "Change this rule: <its
+    sentence as shown>", the username with its @, so a copied name asks nothing */
+export const changeText = (r: Rule): string =>
+  `Change this rule: ${plainText(r.sentence.text).replace(`(${r.person.username})`, `(@${r.person.username})`)}`;
 
 /** what Edit on a saved rule hands the rule screen: that sentence, and the
     rule, which the card that follows replaces (04 open point 5) */

@@ -48,6 +48,8 @@ func TestToolsAnswerFromTheOwnersData(t *testing.T) {
 		{"check_if_connection", `{"name":"kim_t"}`, `{"matches":[{"username":"kim_t"}]}`, false, 0},
 		// A username is one match among the others, so Hop asks which one.
 		{"check_if_connection", `{"name":"Khan"}`, `{"matches":[{"username":"sara_k","name":"Sara Khan"},{"username":"khan","name":"Imran Ali"}]}`, false, 0},
+		// After an @ it is a username only.
+		{"check_if_connection", `{"name":"@khan"}`, `{"matches":[{"username":"khan","name":"Imran Ali"}]}`, false, 0},
 		{"check_if_connection", `{"name":"Sarah"}`, `{"matches":[]}`, false, 0}, // Sarah Pending has only asked
 		{"check_if_connection", `{"name":""}`, `{"matches":[]}`, false, 0},
 		{"get_user_resource", `{"name":""}`, `{"resources":[{"name":"calendar","actions":["read","write"]},{"name":"documents","actions":["read","write"]},` +
@@ -61,7 +63,7 @@ func TestToolsAnswerFromTheOwnersData(t *testing.T) {
 		{"valid_preset", `{"name":"Dana","resource":"notes","action":"read","access":"allow","from":"2026-11-19T02:30:00Z","until":"forever","left_over":"","rule":""}`,
 			`{"failures":[{"part":"time","reason":"from 2026-11-19T02:30:00Z is already past. It is now 2026-11-19T04:30:00Z. Leave from empty to start when the owner accepts"}],"ok":false}`, false, 0},
 		{"valid_preset", `{"name":"Sara","resource":"calendar","action":"read","access":"deny","from":"","until":"","left_over":"","rule":""}`,
-			`{"failures":[{"part":"person","reason":"several connections match \"Sara\": sara_k (Sara Khan), x_evil. Ask the owner which one","choices":["sara_k","x_evil"]},` +
+			`{"failures":[{"part":"person","reason":"several connections match \"Sara\": @sara_k (Sara Khan), @x_evil. Ask the owner which one, or copy the @username they typed","choices":["@sara_k","@x_evil"]},` +
 				`{"part":"time","reason":"until is empty, so no time was given. Ask the owner \"For how long?\". Write \"forever\" only when the owner said always, never or forever"}],"ok":false}`, false, 0},
 		{"valid_preset", `{"name":"Dana","resource":"notes","action":"edit","access":"allow","from":"","until":"forever","left_over":"","rule":""}`,
 			`{"failures":[{"part":"action","reason":"notes does not have \"edit\"","choices":["read","write"]}],"ok":false}`, false, 0},
@@ -75,6 +77,9 @@ func TestToolsAnswerFromTheOwnersData(t *testing.T) {
 		{"submit_preset", `{"presets":"Dana"}`, "bad input: json: cannot unmarshal string into Go struct field .presets of type []preset.Preset", true, 0},
 		{"fetch_rule", `{"person":"Sara","resource":""}`,
 			`{"rules":[{"name":"sara_k-calendar-read-deny-12","sentence":"Sara Khan (sara_k) cannot read or write your calendar until [[2026-11-19T07:30:00Z]]."}]}`, false, 0},
+		{"fetch_rule", `{"person":"@Dana_M","resource":""}`,
+			`{"rules":[{"name":"dana_m-notes-read-allow-13","sentence":"Dana Mehta (dana_m) can read your notes, with no end."}]}`, false, 0},
+		{"fetch_rule", `{"person":"@dana","resource":""}`, `{"rules":[]}`, false, 0},
 		{"fetch_rule", `{"person":"","resource":"notes"}`,
 			`{"rules":[{"name":"dana_m-notes-read-allow-13","sentence":"Dana Mehta (dana_m) can read your notes, with no end."}]}`, false, 0},
 		{"fetch_rule", `{"person":"kim_t","resource":""}`, // not the one whose resource is gone: it answers nothing

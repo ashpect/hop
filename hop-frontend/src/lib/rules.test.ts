@@ -47,10 +47,10 @@ describe("a rule in the list", () => {
 });
 
 describe("the chat box", () => {
-  it("Edit on a saved rule puts that rule's sentence in it, as shown", async () => {
-    expect(changeText(await rule(3))).toBe("Change this rule: Sana Kapoor (sana) cannot read or write your project-atlas, with no end.".replace(/'/g, "’"));
+  it("Edit on a saved rule puts that rule's sentence in it, as shown, the username with its @", async () => {
+    expect(changeText(await rule(3))).toBe("Change this rule: Sana Kapoor (@sana) cannot read or write your project-atlas, with no end.".replace(/'/g, "’"));
     // the moment in the viewer's own words, with no [[token]] left
-    expect(changeText(await rule(7))).toMatch(/^Change this rule: Aditya Rao \(aditya\) can read event titles on your Calendar until [^[\]]+\.$/);
+    expect(changeText(await rule(7))).toMatch(/^Change this rule: Aditya Rao \(@aditya\) can read event titles on your Calendar until [^[\]]+\.$/);
   });
   it("Edit on a saved rule also names that rule, which the next message replaces (04 open point 5)", async () => {
     const r = await rule(3);

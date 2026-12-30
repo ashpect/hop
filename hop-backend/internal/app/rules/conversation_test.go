@@ -1434,6 +1434,72 @@ func TestRuleConversationEditReplacesASavedRule(t *testing.T) {
 	}
 }
 
+// A connection took another's whole name, and the username is a word of it
+// (GR5, PEN12): the bare name fits both. The model cannot settle it; the
+// owner does, by typing a username hop's question listed, with the @ or
+// without. The same holds for two people in one sentence and for Edit on a
+// saved rule.
+func TestRuleConversationAUsernameSettlesACopiedName(t *testing.T) {
+	w := newWorld(t)
+	maya, eve := "maya"+w.suffix, "eve"+w.suffix
+	title := "M" + maya[1:]
+	name := title + " Iyer"
+	w.connect("eve", name, true)
+	w.exec(`UPDATE users SET username = ?, name = ? WHERE id = ?;`, maya, name, w.id["maya"])
+	w.exec(`UPDATE users SET username = ? WHERE id = ?;`, eve, w.id["eve"])
+	which := fmt.Sprintf("Which %s do you mean: @%s or @%s?", title, eve, maya)
+	until := ahead(3)
+	rejected := func(when, reason string) {
+		t.Helper()
+		if got := w.fake.lastTexts(); len(got) != 1 || !strings.Contains(got[0], reason) {
+			t.Errorf("%s, Claude was told %q, want %q", when, got, reason)
+		}
+	}
+	both := "several connections match"
+	own := fmt.Sprintf(`\"@%s\" is not a name the owner typed`, maya)
+
+	said := "Block " + title + " from my calendar for 3 hours"
+	w.expect(w.msg(said, submit(deny(title, "calendar", until)), ask(which)), "waiting_for_owner", "text", which)
+	rejected("with the name typed", both)
+	w.expect(w.msg(name, submit(deny("@"+maya, "calendar", until)), ask(which)), "waiting_for_owner", "text", which)
+	rejected("with the full name as the answer", own)
+	v := w.msg(title, submit(deny("@"+maya, "calendar", until)))
+	card := showing(v)
+	if card == nil || !strings.HasPrefix(cardTexts(card)[0], name+" ("+maya+") cannot read") {
+		t.Fatalf("the card: %+v", card)
+	}
+	if got := v.Messages[len(v.Messages)-2]; got.Role != "owner" || got.Text != title {
+		t.Errorf("the chat shows the answer as %+v", got)
+	}
+	w.expect(w.decide("accept", card.ID), "saved", "done", "hop will refuse "+title+"'s read and write requests on calendar for you.")
+	old := w.saved()[0]
+	if old.Username != maya || old.TypedSentence != strings.Join([]string{said, name, "@" + maya}, "\n") {
+		t.Errorf("saved: %+v", old)
+	}
+
+	// Edit on that rule, as an app from before 2026-12-30 writes it.
+	w.fake.push(submit(deny(name, "calendar", until)), ask(which))
+	v, err := w.c.MessageEditing(context.Background(), w.owner, "Change this rule: "+old.CardSentence, appOffset, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.expect(v, "waiting_for_owner", "text", which)
+	card = showing(w.msg(maya, submit(deny("@"+maya, "calendar", until))))
+	if card == nil || !slices.Contains(card.Notes, "This replaces your rule: "+old.CardSentence) {
+		t.Fatalf("the card of an Edit: %+v", card)
+	}
+	if err := w.c.Close(w.owner); err != nil {
+		t.Fatal(err)
+	}
+
+	// Two people in one sentence, each by username.
+	card = showing(w.msg("Block @"+maya+" from my calendar and @"+eve+" from my notes for 3 hours",
+		submit(deny("@"+maya, "calendar", until), deny("@"+eve, "notes", until))))
+	if card == nil || len(card.Sentences) != 2 || !strings.HasPrefix(cardTexts(card)[0], name+" ("+maya+")") || !strings.HasPrefix(cardTexts(card)[1], name+" ("+eve+")") {
+		t.Fatalf("the card of two people: %+v", card)
+	}
+}
+
 // After Accept the requests that wait are answered again, for each action a
 // saved rule covers: its action, write too for a deny on read, and every
 // action for a rule with none (04 open point 3).

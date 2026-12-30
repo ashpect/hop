@@ -105,7 +105,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PEN9 | Strangers cannot shut out an address you signed in from; easy passwords are refused | yes |
 | PEN10 | Usernames that look like hop, its staff or Claude are reserved | yes |
 | PEN11 | 3 asks to connect to one person in 24 hours; no Block for now | yes: your answer |
-| PEN12 | The asker's username on a request card and in the menu bar row | yes: on hold at your word |
+| PEN12 | The asker's username on a request card and in the menu bar row | yes: your answer; the rest of the app is for version 2 |
 | PEN13 | You never see the name of the asker's device | yes: from your answer to PR1 |
 | PEN14 | An action switched off, or a resource, an action or a device that goes, takes back what ran | yes: your answer; one question left |
 | PEN15 | A name from your side stands in quotes, and the asker's agent is told whose words they are | yes |
@@ -707,7 +707,7 @@ The build of 2026-12-29 after `07-segregation.md`: the daemon and hop CLI on Lin
 
 ### From the pen test fixes
 
-Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Your answers of 2026-12-30 are in PEN1, PEN2, PEN5, PEN8, PEN11, PEN14, PEN17, PR1 and A02-6. The number of PR1 is in brackets since, `drafts (2)`, not `drafts 2` as you were shown: a real second folder has that name (PR1). What still needs you: PEN7, PEN12, which is on hold until you want to talk it through, and one question left in PEN14.
+Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Your answers of 2026-12-30 are in PEN1, PEN2, PEN5, PEN8, PEN11, PEN12, PEN14, PEN17, PR1, A02-6 and GR5. The number of PR1 is in brackets since, `drafts (2)`, not `drafts 2` as you were shown: a real second folder has that name (PR1). What still needs you: PEN7, and one question left in PEN14.
 
 **PEN1. After a Revoke, nothing more goes out.** Changes the code.
 - Note: `04-grants.md` line 153, and lines 151 and 164; `00-overview.md` line 105, decision 28, and `04-grants.md` line 167. It answers AT6.
@@ -826,7 +826,7 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Proposed, line 117, at the end: "The same person can be asked 3 times in 24 hours."
 - Why: a declined person could ask without end and fill your People room and the menu bar (F-013). The limit slows that down; only a Block ends it.
 
-**PEN12. The asker's username on a request card and in the menu bar row.** Changes the code. On hold since 2026-12-30.
+**PEN12. The asker's username on a request card and in the menu bar row.** Changes the code. Answered on 2026-12-30.
 - Note: `00-overview.md` line 46, decision 32; `04-grants.md` lines 44 and 172; `hop-design.md` lines 326, 391 and 701.
 - The build: under the card's sentence stands "@dev · Home server · asked 2m ago", and the second line of the menu bar's row is "read · project-atlas · 1 hour · @dev". The sentence is as it was.
 - As it is, line 46: "With it: the device that holds the resource, when it was asked, and the question if it is an ask." Proposed: "With it: the asker's username, the device that holds the resource, when it was asked, and the question if it is an ask." (ACR14 proposes an edit to the end of the same sentence.)
@@ -834,8 +834,8 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - As it is, `04-grants.md` line 172: "- The card names that device: "Home server · asked 2m ago"." Proposed: "- The card names that device: "@dev · Home server · asked 2m ago"."
 - As it is, `hop-design.md` line 326: "a meta line ("Home server · asked 2m ago")". Proposed: "a meta line ("@dev · Home server · asked 2m ago")". Line 391: "on the second "action · resource · time"". Proposed: "on the second "action · resource · time · @username"". Line 701: "name, the three facts, Allow, Deny." Proposed: "name and username, the three facts, Allow, Deny."
 - Line 391 is also GCF2's line. The menu bar half was built ahead of your answer there, so you can say no to it alone.
-- On hold: "lets discuss about this in detail, hold it", your words of 2026-12-30. What is built stays as it is, and nothing more is built before you talked it through.
-- The questions that wait for that talk: (a) should the sentence itself name the username, "Dev Mehta (dev)'s agent is requesting to ...", as a rule's card does? (b) Should the username stand beside the Revoke buttons too? Live grants on Home, "Shared with" on a resource's page and an exchange's page show only the name today.
+- You were asked what the rest of the app should do about a copied name. Your answer of 2026-12-30: "put in v2.md". It is in `design/v2.md`, "Copied names in the app", and nothing more of it is built for Version 1. Live grants on Home, "Shared with" on a resource's page and an exchange's page show only the name.
+- The rule chat is settled apart, by your other answer of that day (GR5).
 - What stays: a look-alike username (`dev_` against `dev`) can still fool an owner who does not know the real one. Nobody is told when a connection changes their name.
 - Why: two connections can have one display name, and anyone can change theirs at any time, so two cards could be word for word the same (F-012).
 
@@ -1064,9 +1064,11 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Until 2026-12-30: an exact username of anyone won before the connections by name. With a stranger called `iyer`, Dev's agent was told "You are not connected to this person." though Dev is connected to Maya Iyer. Worse, and not seen before: when another connection of Dev's had the username `iyer`, a request for "Iyer" went to them, and nobody was asked which one was meant.
 - Fixed on 2026-12-30, on your answer: "Connections first. All three rules with tests, in the PR; reply wording stays as it is". (1) The connections come first, by username or by name, with your own username. (2) When the text fits more than one, hop asks which; `@iyer` is always the username. (3) Someone who is no connection is looked at only when none fits, and the agent is told what it was told before.
 - One small thing in a reply: the list of those a text fits gives each username with its `@`, as in "@iyer (Eve Stone), @maya (Maya Iyer)". A bare username may be a word of another's name, so without it the agent could be asked again. Both tools now tell the agent to write `@username`.
-- What stays: a connection can take a name that holds somebody's username, and then the bare username is asked about. `@username` always works. It belongs with the copied names (PEN12).
-- The rule conversation has the same clash, from before: when a connection takes your other connection's whole name, hop asks which one, and naming the username does not settle it where that username is a word of the name: with `maya` and `eve` both named Maya Iyer, no new rule about `maya` can be made until one of them changes their name, and one about `eve` can. It never picks the wrong one. Not changed (PEN12).
-- Proposed: no change to the note.
+- What stays: a connection can take a name that holds somebody's username, and then the bare username is asked about. `@username` always works. - The rule conversation had the same clash, from before: with `maya` and `eve` both named Maya Iyer, every text fitted both, so hop asked again and again and no new rule about `maya` could be made, not even a deny. You were asked whether `@maya` should always mean the username there too. Your answer of 2026-12-30: "Yes, fix it in this PR".
+- The build, in the rule conversation: `@maya` is the username and nothing else. When a name fits two, hop's question lists each as `@username`, and typing one settles it, also without the `@` when the answer is only that. An answer with more words ("maya for 2 hours") is asked about once more. The model can add no `@` of its own. Edit on a saved rule puts the username with its `@` into the chat box, as in "Change this rule: Maya Iyer (@maya) cannot ...". The rule keeps the answer "maya" as "@maya". The question is the model's own text, and it was not tried with the real model.
+- Proposed: no change to `03-client-execution.md`.
+- Note: `01-policy-addition.md` line 163. As it is: "| Several connections with that name | Lists them: "Which Sara do you mean: sarahhh or sara_k?" |". Proposed: "| Several connections with that name | Lists them by username: "Which Sara do you mean: @sarahhh or @sara_k?" Typing one settles it |".
+- Note: `01-policy-addition.md` line 131. As it is: "| Person | Exactly one connection matches, and the name is a word the owner typed | No connection has that name | Several connections match |". Proposed: "| Person | Exactly one connection matches, and the name is a word the owner typed. A name with an @ is a username only | No connection has that name | Several connections match |".
 - Why: review rev-notes, F7.
 
 **GR6. The asker can tell whether a rule or the owner answered.** Changes the code.

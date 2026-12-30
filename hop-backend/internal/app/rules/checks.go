@@ -64,9 +64,9 @@ func Check(p preset.Preset, env Env) (preset.Preset, []Failure) {
 	// Person: every word of the name is a word the owner typed, so with two
 	// Saras the model cannot pass by picking one. Then exactly one accepted
 	// connection matches, compared in the same words: its username, its full
-	// display name, or one word of it (12-rule-flow.md). The name rule keeps
-	// "_" out of display names, so the answer "sara_k" to "Which Sara do you
-	// mean: sarahhh or sara_k?" (01, "What Hop says") settles it.
+	// display name, or one word of it (12-rule-flow.md). A bare username can be
+	// a word of another's display name, so only "@maya" always settles it: as
+	// the owner typed it, or as answered reads a bare answer to Hop's question.
 	p.Username = ""
 	typed := words(strings.Join(env.OwnerWords, " "))
 	if nameWords := words(p.Name); len(nameWords) == 0 ||
@@ -82,9 +82,9 @@ func Check(p preset.Preset, env Env) (preset.Preset, []Failure) {
 			var who, usernames []string
 			for _, c := range found {
 				who = append(who, label(c))
-				usernames = append(usernames, c.Username)
+				usernames = append(usernames, "@"+c.Username)
 			}
-			fail("person", fmt.Sprintf("several connections match %q: %s. Ask the owner which one", p.Name, strings.Join(who, ", ")), usernames...)
+			fail("person", fmt.Sprintf("several connections match %q: %s. Ask the owner which one, or copy the @username they typed", p.Name, strings.Join(who, ", ")), usernames...)
 		}
 	}
 
@@ -211,12 +211,11 @@ func ruleName(r *repository.RuleWithNames) string {
 	return sentences.RuleName(r.Username, r.Resource, r.Action, r.Access, r.ID)
 }
 
-// matches returns the accepted connections a name matches, compared in
-// words: each whose username, full display name, or one word of it is the
-// name (12-rule-flow.md). A username match is one among the others, so a
-// name that is one person's username and a word of another's display name
-// names both, and Hop asks (01 line 102). Check's person check and the tool
-// check_if_connection both use it, so they never disagree.
+// matches returns the accepted connections a name fits. A username match is
+// one among the others, so a name that is one person's username and a word of
+// another's display name names both, and Hop asks (01 line 102). Check's
+// person check and the tool check_if_connection both use it, so they never
+// disagree.
 func matches(name string, conns []*repository.ConnectionWithUser) []*repository.ConnectionWithUser {
 	key := strings.Join(words(name), " ")
 	if key == "" {
@@ -227,22 +226,44 @@ func matches(name string, conns []*repository.ConnectionWithUser) []*repository.
 		if c.Status != db.ConnectionStatusAccepted {
 			continue
 		}
-		if names := words(c.Name); strings.EqualFold(c.Username, key) || strings.Join(names, " ") == key || slices.Contains(names, key) {
+		if fits(key, c.Username, c.Name) {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-// label names a connection to the model, as the card names a person: the
-// username and the display name through user.DisplayName, or the username
-// alone when nothing usable is left. A display name is chosen by that person,
-// so it could otherwise carry words aimed at the model (10-plan.md, step 5).
+// fits is whether a name, joined from its words, names a person: it is their
+// username, their full display name or one word of it (12-rule-flow.md), and
+// after an @ their username only.
+func fits(key, username, display string) bool {
+	if at, ok := strings.CutPrefix(key, "@"); ok {
+		return strings.EqualFold(username, at)
+	}
+	names := words(display)
+	return strings.EqualFold(username, key) || strings.Join(names, " ") == key || slices.Contains(names, key)
+}
+
+// answered is the owner's text as the name check reads it: when it is nothing
+// but a username that the question it answers listed with an @, it is that
+// username with the @. Any more words could be a name ("Maya Iyer"), so they
+// stay as typed.
+func answered(question, text string) string {
+	if w := words(text); len(w) == 1 && slices.Contains(words(question), "@"+w[0]) {
+		return "@" + w[0]
+	}
+	return text
+}
+
+// label names a connection to the model: the username with its @, and the
+// display name through user.DisplayName unless nothing usable is left. A
+// display name is chosen by that person, so it could otherwise carry words
+// aimed at the model (10-plan.md, step 5).
 func label(c *repository.ConnectionWithUser) string {
 	if name := user.DisplayName(c.Name); name != "" {
-		return c.Username + " (" + name + ")"
+		return "@" + c.Username + " (" + name + ")"
 	}
-	return c.Username
+	return "@" + c.Username
 }
 
 // apostrophes are the other characters typed for ', as a phone types ’, so
@@ -254,11 +275,12 @@ var apostrophes = strings.NewReplacer("’", "'", "‘", "'", "ʼ", "'")
 // and "राहुल" are words the owner can type (12-rule-flow.md, "The preset and
 // the checks"), and "Don't" never yields the words "don" and "t". A "." or
 // apostrophe at either end and a final "'s" are dropped, so "block Sara."
-// and "Sara's agent" still name Sara.
+// and "Sara's agent" still name Sara. An @ starts a word and stays on it, so
+// "@maya" is never the word "maya".
 func words(text string) []string {
 	var out []string
-	for _, w := range strings.FieldsFunc(apostrophes.Replace(strings.ToLower(text)), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_.-'", r)
+	for _, w := range strings.FieldsFunc(strings.ReplaceAll(apostrophes.Replace(strings.ToLower(text)), "@", " @"), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_.-'@", r)
 	}) {
 		if w = strings.TrimSuffix(strings.Trim(w, ".'"), "'s"); w != "" {
 			out = append(out, w)

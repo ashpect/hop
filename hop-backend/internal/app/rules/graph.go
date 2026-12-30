@@ -45,7 +45,8 @@ var (
 // its type under the same registered name.
 type FlowState struct {
 	History        []string // Claude's history: one SDK-JSON document per message, append-only
-	OwnerWords     []string // every message the owner typed, for the name check
+	OwnerWords     []string // every message the owner typed, for the name check, as answered reads it
+	Asked          string   // Hop's question, until the owner's next message
 	Card           *Card    // the card showing, or shown last
 	BadPresetLoops int      // loop 1
 	EditLoops      int      // loop 2
@@ -155,6 +156,7 @@ func (t *turn) llm(ctx context.Context, s *FlowState, in Step) (Step, error) {
 	}
 	var blocks []UserBlock
 	if in.Text != "" {
+		in.Text, s.Asked = answered(s.Asked, in.Text), ""
 		s.OwnerWords = append(s.OwnerWords, in.Text)
 		s.Typed = t.typed.Unix()
 		// The owner's current time, the server's clock in the owner's UTC
@@ -207,6 +209,7 @@ func (t *turn) llm(ctx context.Context, s *FlowState, in Step) (Step, error) {
 				return Step{}, errors.New("rules: claude sent an empty reply")
 			}
 			t.say("text", reply.Text)
+			s.Asked = reply.Text
 			return Step{Outcome: "ask"}, nil
 		}
 		// Text that comes with a tool call is not for the owner: the card is.
@@ -341,7 +344,7 @@ func (t *turn) recheck(s *FlowState) []Failure {
 	for _, p := range s.Card.Presets {
 		checked, fs := Check(p, t.env(s, true))
 		if fs == nil && checked.Username != p.Username {
-			fs = []Failure{{Part: "person", Reason: fmt.Sprintf("%q no longer names the connection %s", p.Name, p.Username)}}
+			fs = []Failure{{Part: "person", Reason: fmt.Sprintf("%q no longer names the connection @%s", p.Name, p.Username)}}
 		}
 		fails = append(fails, fs...)
 	}

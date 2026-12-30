@@ -1015,7 +1015,7 @@ curl -s $HOP/api/v1/rules/conversation -H "Authorization: Bearer $MAYA"
 
 ### `POST /api/v1/rules/conversation/message`
 
-Body: `text` (at most 1000 characters), `time` (the app's own time, RFC 3339 with its UTC offset), and `replaces` (Edit on a saved rule: that rule's id; an id that is not a rule of yours that still answers replaces nothing). The reply is the conversation.
+Body: `text` (at most 1000 characters), `time` (the app's own time, RFC 3339 with its UTC offset), and `replaces` (Edit on a saved rule: that rule's id; an id that is not a rule of yours that still answers replaces nothing). The reply is the conversation. `@dev` in the text is always the username. When a name fits several connections, hop's question lists each as `@username`, and an answer that is one of them and nothing else, with or without the `@`, settles it.
 
 ```bash
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
