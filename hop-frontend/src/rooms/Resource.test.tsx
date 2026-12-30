@@ -90,7 +90,7 @@ describe("the page of an ordinary folder", () => {
     const { words, html } = page(drafts);
     expect(words).toContain(
       "design-drafts Folder · 128 files MacBook · online What others may do " +
-      "Read on Hands over the file itself, to keep. Ask off Sends back only an answer. Each person has a weekly budget of questions. " +
+      "Read on Hands over the file itself, to keep. Ask off Sends back only an answer. " +
       "Write off Saves a new version. Yours is never touched. A folder is one thing. Whatever is inside comes with it. Its path stays on this device. Shared with");
     expect(html.match(/role="switch"/g)).toHaveLength(3);
     expect(words).not.toMatch(/Linked|Unlink|Shared from|Not for a linked folder/);

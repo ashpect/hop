@@ -20,7 +20,10 @@ type User struct {
 	// GoogleSub is the linked Google account (the ID token's sub), empty for
 	// none. Stored NULL when empty, so the unique key admits every account
 	// with none. Never serialized.
-	GoogleSub string    `json:"-" db:"google_sub"`
+	GoogleSub string `json:"-" db:"google_sub"`
+	// MaxOpen is how many requests one person may have open with this user at
+	// once, 0 (stored NULL) for the server's number.
+	MaxOpen   int       `json:"-" db:"max_open"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }
 

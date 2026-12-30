@@ -121,8 +121,7 @@ type Item struct {
 	Rule          *RuleRef       `json:"rule"`
 	Grant         *GrantRef      `json:"grant"`
 	Device        *IDName        `json:"device"`
-	QuestionNo    *int           `json:"question_no"`
-	Budget        int            `json:"budget"`
+	QuestionNo    *int           `json:"question_no"` // always null: an app of before 2026-12-30 shows a number when it is absent
 	Result        any            `json:"result"`
 	Told          *string        `json:"told"`
 	MayHaveRun    bool           `json:"may_have_run"`     // a custom run whose call may have gone out
@@ -174,7 +173,7 @@ func WaitingOf(w *repository.Waiting) WaitingItem {
 
 // ItemOf is one exchange as userID sees it. An asker never learns who
 // answered or where it ran, so side out leaves those out (3.9).
-func ItemOf(userID string, it *repository.Item, budget int) Item {
+func ItemOf(userID string, it *repository.Item) Item {
 	side, person := "in", Person(it.Asker.Username, it.Asker.Name)
 	if it.AskerID == userID {
 		side, person = "out", Person(it.Owner.Username, it.Owner.Name)
@@ -190,7 +189,7 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 	out := Item{ID: it.ID, Side: side, Person: person, Agent: agent,
 		Resource: Ref{Name: it.ResourceName}, Action: it.Action, ActPhrase: words.ActPhrase(it.Action),
 		Inputs: it.Inputs, Period: it.Period, PeriodSeconds: secondsOf(it.Period, it.Seconds),
-		TimeWords: words.TimeWords(it.Period, it.Seconds), State: it.State, Budget: budget,
+		TimeWords: words.TimeWords(it.Period, it.Seconds), State: it.State,
 		MayHaveRun: it.MayHaveRun,
 		Line:       words.Line(side, it.State, answered, person, it.Agent, it.Action, it.ResourceName, it.Period, it.Seconds),
 		CreatedAt:  Stamp(it.CreatedAt), DecidedAt: StampOf(it.DecidedAt), DoneAt: StampOf(it.DoneAt)}
@@ -199,7 +198,7 @@ func ItemOf(userID string, it *repository.Item, budget int) Item {
 			out.Resource.Name, out.Action, out.ActPhrase, out.Line = words.NotShared, "request", "request", words.AskedUnknown(person)
 		}
 		out.Resource.ID = optional(it.ResourceID)
-		out.Reason, out.Basis, out.QuestionNo, out.Detail = optional(it.Reason), optional(it.Basis), optional(it.QuestionNo), it.Detail
+		out.Reason, out.Basis, out.Detail = optional(it.Reason), optional(it.Basis), it.Detail
 		if it.DeviceID != "" {
 			out.Device = &IDName{it.DeviceID, it.DeviceName}
 		}

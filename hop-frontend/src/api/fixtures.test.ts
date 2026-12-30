@@ -275,10 +275,19 @@ describe("Allow (decision 2, contract 3.5)", () => {
     expect(request.grant).toMatchObject({ period: "once", live: false });
     expect((await api.grants({ person: "priya" })).grants.map((g) => g.action)).toEqual(["get ride status"]);
   });
-  it("numbers a question in the week", async () => {
+  it("answers a question", async () => {
     const { request } = await world().decide("w-aditya-notes", "allow");
     expect(request.result).toEqual({ kind: "text", text: "Client A's launch is planned for 14 March." });
-    expect(request.question_no).toBe(1);
+  });
+});
+
+describe("how many requests one person may have open", () => {
+  it("starts at 10, keeps the owner's number, and refuses one out of range", async () => {
+    const api = world();
+    expect((await api.me()).max_open).toBe(10);
+    expect(await api.setMaxOpen(2)).toMatchObject({ username: "maya", max_open: 2 });
+    for (const bad of [0, 301, 2.5]) await expect(api.setMaxOpen(bad)).rejects.toMatchObject({ status: 400, message: "Requests at once must be a whole number from 1 to 300." });
+    expect((await api.me()).max_open).toBe(2);
   });
 });
 

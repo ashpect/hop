@@ -29,6 +29,7 @@ services:
       # Google sign in: on only when both are set (README).
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      MAX_OPEN_REQUESTS: ${MAX_OPEN_REQUESTS:-}
       # Caddy is the only way in, and writes the caller's address last in
       # X-Forwarded-For. So the counts of tries count each caller.
       TRUST_X_FORWARDED_FOR: "true"

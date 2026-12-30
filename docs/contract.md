@@ -94,13 +94,13 @@ Other errors: 404 `User not found`, 429 `Too many wrong passwords. Try again in 
 
 ```bash
 curl -s $HOP/api/v1/me -H "Authorization: Bearer $MAYA"
-# {"id":"<uuid>","username":"maya","name":"Maya Iyer","email":"maya@example.com","timezone":"UTC"}
+# {"id":"<uuid>","username":"maya","name":"Maya Iyer","email":"maya@example.com","timezone":"UTC","max_open":10}
 curl -s -X PUT $HOP/api/v1/me -H "Authorization: Bearer $MAYA" -H "Content-Type: application/json" \
   -d '{"timezone": "Asia/Kolkata"}'
-# {"id":"<uuid>","username":"maya","name":"Maya Iyer","email":"maya@example.com","timezone":"Asia/Kolkata"}
+# {"id":"<uuid>","username":"maya","name":"Maya Iyer","email":"maya@example.com","timezone":"Asia/Kolkata","max_open":10}
 ```
 
-`PUT` takes `name` and `timezone`, each optional. Errors: 400 `unknown timezone (want an IANA name like Asia/Kolkata)`, 400 the name rule. The timezone is only shown back: every time hop stores is UTC.
+`PUT` takes `name`, `timezone` and `max_open`, each optional. Errors: 400 `unknown timezone (want an IANA name like Asia/Kolkata)`, 400 the name rule, 400 `Requests at once must be a whole number from 1 to 300.` The timezone is only shown back: every time hop stores is UTC. `max_open` is how many requests one person may have open with this account at once, waiting or running: the account's own number once it set one, and until then the server's (`MAX_OPEN_REQUESTS`, 10).
 
 ### Sign in with Google: `/api/v1/auth/google`
 
@@ -511,7 +511,7 @@ The person is an exact username first, then the connections whose name, or one w
 | `params` | For an action that needs params: an object of strings |
 | `period` | How long access is wanted, in case it must be asked for: `once` (the default), `forever`, or a number and `m`, `h` or `d`, from 1 minute to 365 days |
 
-The reply is one sentence, or the result. The order of checks: who, the connection, the same request sent before, the daily limit (300), the resource and the action are on, the inputs fit what the action needs and the owner's limits, the free-text screen (only a question or an instruction), the question budget, a live grant, a rule, then the owner, where at most 10 requests of one person wait at once (`docs/internals.md` 5.4).
+The reply is one sentence, or the result. The order of checks: who, the connection, the same request sent before, the daily limit (300), the requests this person has open with the owner (the owner's `max_open`, 10 unless they changed it), the resource and the action are on, the inputs fit what the action needs and the owner's limits, the free-text screen (only a question or an instruction), a live grant, a rule, then the owner (`docs/internals.md` 5.4).
 
 | When | The agent is told |
 |---|---|
@@ -519,7 +519,6 @@ The reply is one sentence, or the result. The order of checks: who, the connecti
 | A deny rule, the owner's Deny, an action that is off or does not exist, a revoked grant, also when it ran and was not fetched yet | `Denied by the owner.` |
 | Not a connection | `You are not connected to this person.` |
 | The screen refused | `The question was refused.` |
-| Past the budget | `No questions left this week.` |
 | The device cannot be reached | `The owner's device cannot be reached right now.` |
 | A run that failed | `The request could not be completed.` |
 | Before the request ran, the owner approved a change that makes another call of its action, or drops it, or the action started anew | `This action has changed since you asked. Look at hop_offers again, then send a new request.` |
@@ -537,7 +536,7 @@ The reply is one sentence, or the result. The order of checks: who, the connecti
 | A custom action ran, and gave back every field blank | `It ran on the owner's device, and gave back no words. Sending it again would run it again.` (also in `said`; the fields are in `result`) |
 | A result fetched more than a minute after it ran, by the same request sent again | `This ran on 20 Dec 2026, 10:00 UTC, for the request you sent before. Nothing ran now. To run it again, send the request again.`, then the result on the next line |
 | 300 requests in 24 hours | `You have sent too many requests in the last 24 hours. Try again later.` |
-| 10 requests of this person already wait for this owner, and no grant or rule lets the new one through | `You have too many requests waiting for this person. Try again when some of them are answered.` |
+| This person already has as many requests open with this owner, waiting or running, as the owner lets one person have (`max_open`). Nothing is stored | `You have too many open requests with this person. Try again when some of them are done.` |
 
 A request that waits is kept. When the owner allows it, the server makes the grant and hands the request to the device at once. An agent that takes MCP tasks gets a task, and is told the result by itself (below). Any other agent gets the result the next time it sends the same request (same person, resource, action and inputs; the period does not count), and nothing runs twice. After `The owner's device cannot be reached right now.`, when nothing ran, the same request is a new one. A request waits 24 hours, then lapses; a result waits 24 hours to be fetched. Every fetch gives the same answer, and for a read the same link.
 
@@ -627,7 +626,7 @@ mcp $DEV_KEY hop_request '{"person": "maya", "resource": "client-notes.md", "act
 # Client A launches on 14 March.
 ```
 
-Only the answer comes back; the file never leaves (decision 39). Each question counts against Dev's 10 a week on this resource, grant or not.
+Only the answer comes back; the file never leaves (decision 39).
 
 The free-text screen runs on every question and instruction before anything else is looked at, also with a live grant:
 
@@ -979,7 +978,7 @@ curl -s "$HOP/api/v1/activity?resource=$ATLAS" -H "Authorization: Bearer $MAYA" 
 #   "state": "ran", "reason": null, "basis": "owner", "rule": null,
 #   "grant": {"id": 1, "period": "span", "made_by": "owner", "ends_at": "...", "live": false},
 #   "device": {"id": "<uuid>", "name": "MacBook"},
-#   "question_no": null, "budget": 10,
+#   "question_no": null,
 #   "result": {"kind": "file", "name": "project-atlas.zip"}, "told": null, "may_have_run": false,
 #   "line": "You allowed Dev Mehta to read project-atlas",
 #   "created_at": "...", "decided_at": "...", "done_at": "..."
@@ -990,11 +989,11 @@ curl -s "$HOP/api/v1/activity?state=denied" -H "Authorization: Bearer $MAYA" | j
 # screen: Dev Mehta's agent asked to ask about your client-notes.md. Told: The question was refused.
 ```
 
-An item has `id`, `side`, `person`, `agent` (`side=out` only: the label of a key can name the asker's device, so on `side=in` it is `""`), `resource`, `action`, `act_phrase`, `inputs`, `period`, `period_seconds`, `time_words`, `state`, `reason`, `basis`, `rule`, `grant`, `device`, `question_no` and `budget` (for an ask: "4th of 10 questions this week"), `result` (`{"kind": "text", "text"}`, `{"kind": "fields", "fields"}`, `{"kind": "version", "name"}`, `{"kind": "file", "name"}`), `told` (what the asker was told when it did not go through), `may_have_run` (a run of a custom resource that its device took, unless the device said that no call went out: when no answer came, hop cannot tell whether it ran), `detail` (only on `side=in`, and only when there is one: the device's own reason for a run that failed, or that the device had not taken an approved change yet), `line`, `created_at`, `decided_at`, `done_at`.
+An item has `id`, `side`, `person`, `agent` (`side=out` only: the label of a key can name the asker's device, so on `side=in` it is `""`), `resource`, `action`, `act_phrase`, `inputs`, `period`, `period_seconds`, `time_words`, `state`, `reason`, `basis`, `rule`, `grant`, `device`, `question_no` (always null: an app of before 2026-12-30 needs it there), `result` (`{"kind": "text", "text"}`, `{"kind": "fields", "fields"}`, `{"kind": "version", "name"}`, `{"kind": "file", "name"}`), `told` (what the asker was told when it did not go through), `may_have_run` (a run of a custom resource that its device took, unless the device said that no call went out: when no answer came, hop cannot tell whether it ran), `detail` (only on `side=in`, and only when there is one: the device's own reason for a run that failed, or that the device had not taken an approved change yet), `line`, `created_at`, `decided_at`, `done_at`.
 
 A request to you that named nothing you have (no such resource, or an action it does not have) has `resource.id` null, `resource.name` `something you do not share`, `action` and `act_phrase` `request`, and the line `Dev Mehta's agent asked for something you do not share`: the asker's words are not repeated. On the asker's side it is named as sent. `read`, `ask` and `write` on a resource you have keep its name, also where it has no such action.
 
-On the asker's side (`side=out`), `reason`, `basis`, `rule`, `grant`, `device` and `question_no` are null, there is no `detail`, `result` stays null until the asker's agent was handed it, and the resource is named as the asker sent it:
+On the asker's side (`side=out`), `reason`, `basis`, `rule`, `grant` and `device` are null, there is no `detail`, `result` stays null until the asker's agent was handed it, and the resource is named as the asker sent it:
 
 ```bash
 curl -s "$HOP/api/v1/activity?side=out" -H "Authorization: Bearer $DEV" | jq -c '.items[] | select(.action == "find a free slot") | {person: .person.username, resource: .resource.name, state, reason, basis, device, result}'

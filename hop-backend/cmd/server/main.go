@@ -38,7 +38,7 @@ func main() {
 	// server did not take, a fake model, or Google sign in and its stand-in,
 	// show at boot.
 	boot := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	boot.Info("settings", "rules_enabled", config.RulesEnabled, "ask_budget_per_week", config.AskBudget,
+	boot.Info("settings", "rules_enabled", config.RulesEnabled, "max_open_requests", config.MaxOpen,
 		"google_sign_in", config.GoogleOn())
 	if !config.GoogleOn() && (config.GoogleClientID != "" || config.GoogleClientSecret != "") {
 		boot.Warn("Google sign in is off: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are both needed")

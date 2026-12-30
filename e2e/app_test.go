@@ -32,7 +32,7 @@ var (
 	sSentence = shape{"text": "string", "parts": list{shape{"t": "string", "m?": "string"}}}
 	sPerson   = shape{"username": "string", "name": "string"}
 	sIDName   = shape{"id": "string", "name": "string"}
-	sMe       = shape{"id": "string", "username": "string", "name": "string", "email": "string", "timezone": "string"}
+	sMe       = shape{"id": "string", "username": "string", "name": "string", "email": "string", "timezone": "string", "max_open?": "number"}
 	sConnRow  = shape{"username": "string", "name": "string", "state": "string", "created_at": "string",
 		"accepted_at": "string|null", "last_asked_at": "string|null"}
 	// The agents' requests: custom resources Claude Code set up (types.ts,
@@ -61,7 +61,7 @@ var (
 		"state": "string", "reason": "string|null", "basis": "string|null",
 		"rule":   nullable{shape{"id": "number", "name": "string", "sentence": sSentence, "created_at": "string"}},
 		"grant":  nullable{shape{"id": "number", "period": "string", "made_by": "string", "ends_at": "string|null", "live": "bool"}},
-		"device": nullable{sIDName}, "question_no": "number|null", "budget": "number", "result": "object|null",
+		"device": nullable{sIDName}, "question_no": "null" /* for an app of before 2026-12-30 */, "result": "object|null",
 		"told": "string|null", "may_have_run": "bool", "detail?": "string", "line": sSentence, "created_at": "string", "decided_at": "string|null", "done_at": "string|null"}
 	sActivity = shape{"items": list{sActivityItem}}
 	sGrants   = shape{"grants": list{shape{"id": "number", "person": sPerson, "resource": shape{"id": "string|null", "name": "string"},

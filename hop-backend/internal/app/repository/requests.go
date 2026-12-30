@@ -41,7 +41,6 @@ type Request struct {
 	State, Reason, Basis        string
 	RuleID, GrantID             int64
 	DeviceID                    string
-	QuestionNo                  int
 	ResultKind, ResultText      string
 	ResultName                  string
 	MayHaveRun                  bool   // a custom run its device took: its call may have gone out
@@ -53,7 +52,6 @@ type Request struct {
 
 	// Read with a request that is decided again, and never stored.
 	ResourceDeviceID string // the device that holds its resource
-	NeedsKind        string // what its action needs
 	stored           bool
 }
 
@@ -125,6 +123,9 @@ type Finished struct {
 type RequestRepository interface {
 	// CountLastDay counts the asker's requests over the last 24 hours.
 	CountLastDay(askerID string) (int, error)
+	// CountOpen counts the asker's requests with one owner that wait, or were
+	// let through and are not finished.
+	CountOpen(askerID, ownerID string) (int, error)
 	// Same returns the newest request with this key that the asker was not
 	// told the outcome of and that did not lapse, or ErrNotFound (5.6). An
 	// ending nobody fetched joins it for 24 hours, but not that its device
@@ -193,10 +194,20 @@ func (r *requestRepository) CountLastDay(askerID string) (int, error) {
 	return n, nil
 }
 
+func (r *requestRepository) CountOpen(askerID, ownerID string) (int, error) {
+	var n int
+	err := r.conn.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM requests WHERE owner_id = ? AND asker_id = ? AND state IN ('waiting', 'allowed');`, ownerID, askerID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("repository.RequestRepository.CountOpen: %w", err)
+	}
+	return n, nil
+}
+
 // requestColumns is the row shape scanRequest reads, on the alias r.
 const requestColumns = `r.id, r.asker_id, r.owner_id, r.agent, COALESCE(r.resource_id, ''), r.resource_name, r.action,
 	r.inputs, r.same_key, r.period, COALESCE(r.period_seconds, 0), r.state, COALESCE(r.reason, ''), COALESCE(r.basis, ''),
-	COALESCE(r.rule_id, 0), COALESCE(r.grant_id, 0), COALESCE(r.device_id, ''), COALESCE(r.question_no, 0),
+	COALESCE(r.rule_id, 0), COALESCE(r.grant_id, 0), COALESCE(r.device_id, ''),
 	COALESCE(r.result_kind, ''), COALESCE(r.result_text, ''), COALESCE(r.result_name, ''),
 	UNIX_TIMESTAMP(r.told_at), UNIX_TIMESTAMP(r.created_at), UNIX_TIMESTAMP(r.decided_at),
 	UNIX_TIMESTAMP(r.sent_at), UNIX_TIMESTAMP(r.done_at), r.may_have_run, COALESCE(r.detail, '')`
@@ -208,7 +219,7 @@ func scanRequest(s scanner, extra ...any) (*Request, error) {
 	var created int64
 	dest := []any{&q.ID, &q.AskerID, &q.OwnerID, &q.Agent, &q.ResourceID, &q.ResourceName, &q.Action,
 		&inputs, &q.SameKey, &q.Period, &q.Seconds, &q.State, &q.Reason, &q.Basis,
-		&q.RuleID, &q.GrantID, &q.DeviceID, &q.QuestionNo,
+		&q.RuleID, &q.GrantID, &q.DeviceID,
 		&q.ResultKind, &q.ResultText, &q.ResultName,
 		&told, &created, &decided, &sent, &done, &q.MayHaveRun, &q.Detail}
 	if err := s.Scan(append(dest, extra...)...); err != nil {
@@ -318,24 +329,6 @@ func (t *RequestTx) UseOnce(grantID int64) (bool, error) { return useOnce(t.ctx,
 // same person, resource and action.
 func (t *RequestTx) MakeGrant(g NewGrant) (int64, string, error) { return makeGrant(t.ctx, t.tx, g) }
 
-// QuestionsUsed counts the asker's questions on a resource since a moment
-// (part 2, "The question budget").
-func (t *RequestTx) QuestionsUsed(askerID, resourceID string, since time.Time) (int, error) {
-	var n int
-	err := t.tx.QueryRowContext(t.ctx,
-		`SELECT COUNT(*) FROM requests WHERE asker_id = ? AND resource_id = ? AND question_no IS NOT NULL
-		   AND created_at >= FROM_UNIXTIME(?);`, askerID, resourceID, since.Unix()).Scan(&n)
-	return n, err
-}
-
-// WaitingFrom counts the asker's requests that wait on an owner.
-func (t *RequestTx) WaitingFrom(askerID, ownerID string) (int, error) {
-	var n int
-	err := t.tx.QueryRowContext(t.ctx,
-		`SELECT COUNT(*) FROM requests WHERE owner_id = ? AND asker_id = ? AND state = 'waiting';`, ownerID, askerID).Scan(&n)
-	return n, err
-}
-
 // RuleAnswer is the newest active rule that covers now, or ErrNotFound.
 func (t *RequestTx) RuleAnswer(ownerID, senderID, resourceID, action string) (*RuleAnswer, error) {
 	return ruleAnswer(t.ctx, t.tx, ownerID, senderID, resourceID, action)
@@ -347,16 +340,15 @@ func (t *RequestTx) RuleSpans(ownerID, senderID, resourceID string) ([]*RuleWith
 }
 
 // LockWaiting reads a request of the owner that waits, locking it, with its
-// resource's device and what its action needs. ErrNotFound when there is no
+// resource's device. ErrNotFound when there is no
 // such request of the owner; ErrAnswered when it no longer waits, and
 // ErrTakenBack when the asker took it back.
 func (t *RequestTx) LockWaiting(ownerID, id string) (*Request, error) {
-	var deviceID, needsKind string
+	var deviceID string
 	q, err := scanRequest(t.tx.QueryRowContext(t.ctx,
-		`SELECT `+requestColumns+`, COALESCE(x.device_id, ''), COALESCE(JSON_UNQUOTE(JSON_EXTRACT(a.needs, '$.kind')), '')
+		`SELECT `+requestColumns+`, COALESCE(x.device_id, '')
 		 FROM requests r LEFT JOIN resources x ON x.id = r.resource_id
-		 LEFT JOIN actions a ON a.resource_id = r.resource_id AND a.name = r.action
-		 WHERE r.id = ? AND r.owner_id = ? FOR UPDATE OF r;`, id, ownerID), &deviceID, &needsKind)
+		 WHERE r.id = ? AND r.owner_id = ? FOR UPDATE OF r;`, id, ownerID), &deviceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -369,7 +361,7 @@ func (t *RequestTx) LockWaiting(ownerID, id string) (*Request, error) {
 	case q.State != "waiting":
 		return nil, ErrAnswered
 	}
-	q.ResourceDeviceID, q.NeedsKind = deviceID, needsKind
+	q.ResourceDeviceID = deviceID
 	return q, nil
 }
 
@@ -401,12 +393,12 @@ func (t *RequestTx) Save(q *Request) error {
 		}
 		_, err := t.tx.ExecContext(t.ctx,
 			`INSERT INTO requests (id, asker_id, owner_id, agent, resource_id, resource_name, action, inputs, same_key,
-			                       period, period_seconds, state, reason, basis, rule_id, grant_id, device_id, question_no,
+			                       period, period_seconds, state, reason, basis, rule_id, grant_id, device_id,
 			                       detail, told_at, decided_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL), IF(? = 'waiting', NULL, NOW()));`,
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL), IF(? = 'waiting', NULL, NOW()));`,
 			q.ID, q.AskerID, q.OwnerID, q.Agent, nullStr(q.ResourceID), q.ResourceName, q.Action, string(inputs), q.SameKey,
 			q.Period, seconds, q.State, nullStr(q.Reason), nullStr(q.Basis), nullInt(q.RuleID), nullInt(q.GrantID),
-			nullStr(q.DeviceID), nullInt(q.QuestionNo), nullStr(q.Detail), q.Told, q.State)
+			nullStr(q.DeviceID), nullStr(q.Detail), q.Told, q.State)
 		if err != nil {
 			return fmt.Errorf("save request: %w", err)
 		}
@@ -417,11 +409,11 @@ func (t *RequestTx) Save(q *Request) error {
 		return nil
 	}
 	res, err := t.tx.ExecContext(t.ctx,
-		`UPDATE requests SET state = ?, reason = ?, basis = ?, rule_id = ?, grant_id = ?, device_id = ?, question_no = ?,
+		`UPDATE requests SET state = ?, reason = ?, basis = ?, rule_id = ?, grant_id = ?, device_id = ?,
 		        decided_at = NOW()
 		 WHERE id = ? AND state = 'waiting';`,
 		q.State, nullStr(q.Reason), nullStr(q.Basis), nullInt(q.RuleID), nullInt(q.GrantID), nullStr(q.DeviceID),
-		nullInt(q.QuestionNo), q.ID)
+		q.ID)
 	if err := oneRow("save request", res, err); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return ErrAnswered
@@ -435,7 +427,7 @@ func (r *requestRepository) HandOff(id string) (bool, error) {
 	ctx := context.Background()
 	res, err := r.conn.ExecContext(ctx,
 		`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
-		 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), r.question_no = NULL, g.used_at = NULL
+		 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), g.used_at = NULL
 		 WHERE r.id = ? AND r.state = 'allowed' AND r.sent_at IS NULL
 		   AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id AND `+reachable+`);`, id)
 	if err != nil {
@@ -513,8 +505,7 @@ func (r *requestRepository) TakeBack(id string) (string, error) {
 				WHERE id = ? AND state = 'waiting';`}
 		case state == "allowed":
 			steps = []string{`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND NOT r.may_have_run
-				SET r.state = 'failed', r.reason = 'taken_back', r.done_at = NOW(), r.told_at = NOW(),
-				    r.question_no = IF(r.sent_at IS NULL, NULL, r.question_no), g.used_at = NULL
+				SET r.state = 'failed', r.reason = 'taken_back', r.done_at = NOW(), r.told_at = NOW(), g.used_at = NULL
 				WHERE r.id = ? AND r.state = 'allowed';`}
 			if sent {
 				device = deviceID
@@ -820,12 +811,11 @@ func (r *requestRepository) Finish(id string, f Finished) error {
 			res, err = tx.ExecContext(ctx,
 				`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
 				 SET r.state = 'failed', r.reason = 'unreachable', r.detail = ?, r.done_at = NOW(), r.sent_at = NULL,
-				     r.question_no = NULL, r.may_have_run = 0, g.used_at = NULL
+				     r.may_have_run = 0, g.used_at = NULL
 				 WHERE r.id = ? AND r.state = 'allowed';`, nullStr(f.Detail), id)
 		case f.Failed != "":
 			// Nothing went back and nothing was saved: a once grant gets its run
-			// back, unless a call may have gone out. A question counts, since the
-			// device took it.
+			// back, unless a call may have gone out.
 			res, err = tx.ExecContext(ctx,
 				`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once' AND (? OR NOT r.may_have_run)
 				 SET r.state = 'failed', r.reason = ?, r.detail = ?, r.done_at = NOW(), r.may_have_run = r.may_have_run AND NOT ?, g.used_at = NULL
@@ -875,7 +865,7 @@ func (r *requestRepository) Sweep(deviceGone bool) (map[string]int64, error) {
 		{"lapsed", `UPDATE requests SET state = 'lapsed', decided_at = NOW()
 			WHERE state = 'waiting' AND created_at < NOW() - INTERVAL 24 HOUR;`},
 		{"unreachable", `UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
-			SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), r.question_no = NULL, g.used_at = NULL
+			SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), g.used_at = NULL
 			WHERE r.state = 'allowed' AND r.sent_at IS NULL
 			  AND (NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id AND ` + reachable + `)
 			       OR r.decided_at < NOW() - INTERVAL 10 MINUTE);`},

@@ -62,7 +62,7 @@ type GrantLister interface {
 	List(userID string, f repository.GrantFilter) ([]*repository.Grant, error)
 }
 
-// Settler answers the requests that wait on the owner again (steps 9 to 11
+// Settler answers the requests that wait on the owner again (steps 10 and 11
 // of docs/internals.md, 5.4), after a rule is accepted: a rule accepted
 // while a request waits answers it at once (04 open point 3).
 // requests.Service is the one.

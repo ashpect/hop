@@ -58,6 +58,11 @@ describe("the paths of contract part 3", () => {
     await api.renameDevice("a7d2", "Studio Mac");
     expect(last()).toMatchObject({ url: "/api/v1/devices/rename", body: { id: "a7d2", name: "Studio Mac" } });
   });
+  it("sets how many requests one person may have open (3.1)", async () => {
+    answer();
+    await api.setMaxOpen(2);
+    expect(last()).toMatchObject({ url: "/api/v1/me", method: "PUT", body: { max_open: 2 } });
+  });
   it("lists and disconnects the web agents, and answers one that waits for Allow", async () => {
     answer(200, '{"agents":[]}');
     await api.webAgents();

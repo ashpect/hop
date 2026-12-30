@@ -20,7 +20,6 @@ const (
 	DeniedByOwner     = "Denied by the owner."
 	NotConnected      = "You are not connected to this person."
 	QuestionRefused   = "The question was refused."
-	NoQuestionsLeft   = "No questions left this week."
 	DeviceUnreachable = "The owner's device cannot be reached right now."
 	CouldNotComplete  = "The request could not be completed."
 )
@@ -29,7 +28,7 @@ const (
 const (
 	StillRunning    = "The request is still running. Send the same request again to get the result."
 	TooManyRequests = "You have sent too many requests in the last 24 hours. Try again later."
-	TooManyWaiting  = "You have too many requests waiting for this person. Try again when some of them are answered."
+	TooManyOpen     = "You have too many open requests with this person. Try again when some of them are done."
 	ActionChanged   = "This action has changed since you asked. Look at hop_offers again, then send a new request."
 	ActionChanging  = "The owner has changed this action, and their device does not have the change yet. Try again later."
 	// NoWordsBack is said of a run whose every field came back empty. It may
@@ -80,12 +79,10 @@ func Told(reason string, mayHaveRun bool) string {
 	switch reason {
 	case "screen":
 		return QuestionRefused
-	case "budget":
-		return NoQuestionsLeft
+	case "budget": // stored until 2026-12-30, when the weekly budget was removed
+		return "No questions left this week."
 	case "not_connected", "connection_removed":
 		return NotConnected
-	case "too_many":
-		return TooManyWaiting
 	case "unreachable":
 		return DeviceUnreachable
 	case "run", "screen_error":
@@ -538,7 +535,7 @@ func listWith(xs []string, last string) string {
 // FileActionWords are the lines of a file's actions on its page (hop-design.md
 // 6.3; the Ask line is the build's own). The app holds them.
 //   read  "Hands over the file itself, to keep."
-//   ask   "Sends back only an answer. Each person has a weekly budget of questions."
+//   ask   "Sends back only an answer."
 //   write "Saves a new version. Yours is never touched."
 
 // RuleName is a rule's name in English words (01, remove_rule):

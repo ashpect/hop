@@ -1,6 +1,7 @@
 package user
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -30,6 +31,9 @@ var (
 	// password, or got one meanwhile.
 	ErrCannotLink = errors.New("this account cannot be linked to this Google account")
 )
+
+// errMaxOpen is the 400 of PUT /me on a number of open requests out of range.
+var errMaxOpen = errors.New("Requests at once must be a whole number from 1 to 300.")
 
 // Sign-up sentinels: 400s whose text the web app shows as it is.
 var (
@@ -62,6 +66,7 @@ type UserService struct {
 	userRepo  repository.UserRepository
 	jwtSecret string
 	jwtTTL    time.Duration
+	maxOpen   int // the server's number of open requests, for a user with none of their own
 	// passwordFails counts password tries per account and client address, and
 	// accountFails per account alone, from the addresses not in signedIn, for
 	// /login and the link of a Google account alike (checkPassword).
@@ -72,11 +77,12 @@ type UserService struct {
 
 // NewUserService creates a new user service
 // A new account has no resources until a device registers some.
-func NewUserService(userRepo repository.UserRepository, jwtSecret string, jwtTTL time.Duration) *UserService {
+func NewUserService(userRepo repository.UserRepository, jwtSecret string, jwtTTL time.Duration, maxOpen int) *UserService {
 	return &UserService{
 		userRepo:      userRepo,
 		jwtSecret:     jwtSecret,
 		jwtTTL:        jwtTTL,
+		maxOpen:       maxOpen,
 		passwordFails: auth.NewAttempts(auth.PasswordTries, auth.PasswordWindow),
 		accountFails:  auth.NewAttempts(auth.AccountPasswordTries, auth.PasswordWindow),
 	}
@@ -443,7 +449,7 @@ func (s *UserService) GetMe(userID string) (*meResponse, error) {
 	if err != nil {
 		return nil, fmt.Errorf("user.UserService.GetMe: %w", err)
 	}
-	return toMeResponse(user), nil
+	return s.toMeResponse(user), nil
 }
 
 // UpdateMe overwrites the fields present in the request (nil = keep). A
@@ -452,6 +458,7 @@ func (s *UserService) GetMe(userID string) (*meResponse, error) {
 // (tzdata is embedded via cmd/server/main.go) so a bad zone can never reach
 // the future time-of-day policy evaluation. "Local" is refused too: Go reads
 // it as the server's own zone, not an IANA name. Empty string resets to UTC.
+// max_open is 1 to 300: the daily limit of requests is 300.
 func (s *UserService) UpdateMe(userID string, req updateMeRequest) (*meResponse, error) {
 	if req.Name != nil {
 		name := CleanName(*req.Name)
@@ -469,18 +476,22 @@ func (s *UserService) UpdateMe(userID string, req updateMeRequest) (*meResponse,
 		}
 		req.Timezone = &tz
 	}
-	if err := s.userRepo.UpdateProfile(userID, req.Name, req.Timezone); err != nil {
+	if req.MaxOpen != nil && (*req.MaxOpen < 1 || *req.MaxOpen > 300) {
+		return nil, errMaxOpen
+	}
+	if err := s.userRepo.UpdateProfile(userID, req.Name, req.Timezone, req.MaxOpen); err != nil {
 		return nil, err
 	}
 	return s.GetMe(userID)
 }
 
-func toMeResponse(u *db.User) *meResponse {
+func (s *UserService) toMeResponse(u *db.User) *meResponse {
 	return &meResponse{
 		ID:       u.ID,
 		Username: u.Username,
 		Name:     u.Name,
 		Email:    u.Email,
 		Timezone: u.Timezone,
+		MaxOpen:  cmp.Or(u.MaxOpen, s.maxOpen),
 	}
 }

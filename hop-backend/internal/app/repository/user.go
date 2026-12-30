@@ -29,9 +29,9 @@ type UserRepository interface {
 	// that another account has answers MySQL's duplicate key error.
 	LinkGoogleSub(userID, sub string) (bool, error)
 
-	// UpdateProfile overwrites only the fields passed non-nil (name, timezone
-	// — the PUT /me surface). All-nil is a no-op.
-	UpdateProfile(userID string, name, timezone *string) error
+	// UpdateProfile overwrites only the fields passed non-nil (name, timezone,
+	// max_open — the PUT /me surface). All-nil is a no-op.
+	UpdateProfile(userID string, name, timezone *string, maxOpen *int) error
 }
 
 // userRepository implements UserRepository
@@ -70,14 +70,14 @@ func (r *userRepository) AddUser(u *db.User) (*db.User, error) {
 // userColumns is the shared SELECT list; scanUserRow keeps the lookups
 // reading the same shape (email and google_sub may be NULL, hence the
 // NullStrings).
-const userColumns = `id, username, name, email, password, timezone, google_sub, created_at`
+const userColumns = `id, username, name, email, password, timezone, google_sub, COALESCE(max_open, 0), created_at`
 
 func scanUserRow(row *sql.Row) (*db.User, error) {
 	var u db.User
 	var email, googleSub sql.NullString
 	var createdAtStr string
 	if err := row.Scan(&u.ID, &u.Username, &u.Name, &email, &u.Password,
-		&u.Timezone, &googleSub, &createdAtStr); err != nil {
+		&u.Timezone, &googleSub, &u.MaxOpen, &createdAtStr); err != nil {
 		return nil, err
 	}
 	u.Email = email.String
@@ -175,9 +175,9 @@ func (r *userRepository) GetUserByID(id string) (*db.User, error) {
 
 // UpdateProfile overwrites only the non-nil fields. Column list is fixed —
 // the placeholders vary, the identifiers never come from input.
-func (r *userRepository) UpdateProfile(userID string, name, timezone *string) error {
-	set := make([]string, 0, 2)
-	args := make([]any, 0, 3)
+func (r *userRepository) UpdateProfile(userID string, name, timezone *string, maxOpen *int) error {
+	set := make([]string, 0, 3)
+	args := make([]any, 0, 4)
 	if name != nil {
 		set = append(set, "name = ?")
 		args = append(args, *name)
@@ -185,6 +185,10 @@ func (r *userRepository) UpdateProfile(userID string, name, timezone *string) er
 	if timezone != nil {
 		set = append(set, "timezone = ?")
 		args = append(args, *timezone)
+	}
+	if maxOpen != nil {
+		set = append(set, "max_open = ?")
+		args = append(args, *maxOpen)
 	}
 	if len(set) == 0 {
 		return nil

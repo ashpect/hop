@@ -46,6 +46,7 @@ The server's MySQL schema, as built in `hop-backend/internal/app/db/db.go`. Why 
 | `password` | `VARCHAR(255)` | bcrypt hash. Empty for an account made with Google, which signs in only with Google |
 | `timezone` | `VARCHAR(64)`, default `UTC` | Shown back by `/api/v1/me` only |
 | `google_sub` | `VARCHAR(255)` ascii, case-sensitive (`ascii_bin`), unique (`uniq_users_google_sub`), NULL | The Google account linked to the account (the ID token's `sub`). NULL when none: an account made with a password, until its owner links Google with that password once |
+| `max_open` | `INT`, NULL | How many requests one person may have open with this account at once, waiting or running: 1 to 300, set in Settings (`PUT /api/v1/me`). NULL for the server's number, `MAX_OPEN_REQUESTS` |
 | `created_at` | `TIMESTAMP` | |
 
 A database made before Google sign in gains `google_sub` and its key through `ensureColumn` and `ensureIndex`. Its `clerk_user_id` column and key, of the old Google sign in through Clerk, stay, unused: nothing reads them, and new rows leave them NULL. An account made with Clerk can no longer sign in. Dropping the column is by hand.
@@ -174,11 +175,11 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `same_key` | `CHAR(64)` | SHA-256 of resource, action and inputs: finds "the same request sent again" |
 | `period`, `period_seconds` | | What the asker wants, for a grant |
 | `state` | `waiting`, `allowed`, `denied`, `lapsed`, `ran`, `failed` | |
-| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `changed`, `changing`, `revoked`, `screen`, `budget`, `too_many`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. Also set on `ran` when the result was never handed to the asker: `taken_back`, `not_delivered`, `revoked`, `connection_removed`, `action_off` or `gone`; the last four also on an `allowed` row whose run goes on. Where each is written: below |
+| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `changed`, `changing`, `revoked`, `screen`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. `budget` is on rows from before 2026-12-30 only, of the weekly question budget. Also set on `ran` when the result was never handed to the asker: `taken_back`, `not_delivered`, `revoked`, `connection_removed`, `action_off` or `gone`; the last four also on an `allowed` row whose run goes on. Where each is written: below |
 | `basis` | `own`, `grant`, `rule`, `owner`, NULL | What let it through, or answered it |
 | `rule_id`, `grant_id` | | The rule that answered, the grant it ran on |
 | `device_id` | `CHAR(36)` | The device it was handed to |
-| `question_no` | `INT` | For an ask: its number this week. NULL again when its device never took it, or answered `halted` |
+| `question_no` | `INT` | Unused since 2026-12-30: nothing reads it, and new rows leave it NULL. Until then the number of a question in its week |
 | `result_kind`, `result_text`, `result_name` | | The stored result: `text`, `fields` (JSON), `version` (a name), `file` (a name; the bytes are in `result_files`) |
 | `may_have_run` | `TINYINT(1)`, default 0 | 1 once a device took the run of a custom action: its call may have gone out, so a once grant stays used. 0 again when the device says that no call did (`no_call`, `refused` or `halted`). It stays 1 on a run that ended well. Added through `ensureColumn`, as the next two |
 | `gives` | `TEXT`, NULL | Of a custom action: what it gave when the device took the run, as `actions.gives`. The result is checked against this, also when the action changed meanwhile |
@@ -201,7 +202,7 @@ Where each `reason` is written:
 
 | `reason` | On | Written by |
 |---|---|---|
-| `owner`, `rule`, `action_off`, `gone`, `revoked`, `screen`, `budget`, `too_many`, `not_connected`, `connection_removed`, `screen_error` | `denied` (`screen_error`: `failed`) | The checks of a request, the owner's Deny, a rule, and the events that end waiting requests. `not_connected` also by the last step of a request, when the connection was removed while it was being decided |
+| `owner`, `rule`, `action_off`, `gone`, `revoked`, `screen`, `not_connected`, `connection_removed`, `screen_error` | `denied` (`screen_error`: `failed`) | The checks of a request, the owner's Deny, a rule, and the events that end waiting requests. `not_connected` also by the last step of a request, when the connection was removed while it was being decided |
 | `changed` | `denied` | The owner's approval of a change of a custom resource, for the requests that have not run on an action that makes another call in it or that it drops; the registration of a change, for those on an action that starts anew; and the last step of a request, when the device registered another definition, or took the resource off its list, while the request was being decided |
 | `changing` | `denied` | The last step of a request, while the owner has approved a change that makes another call of its action, or drops it, and the device has not registered it yet |
 | `unreachable` | `failed` | The hand-off and the janitor, for a run no device took; the janitor also for a run whose device was not seen for 60 seconds after it took it, but not for a custom action, whose result is taken until 150 seconds; the device's `halted` |

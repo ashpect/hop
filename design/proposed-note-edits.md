@@ -14,7 +14,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 
 | Id | What | Changes the code |
 |---|---|---|
-| A02-1 | Budget of 10 questions a week, set on the server | yes (G2) |
+| A02-1 | Budget of 10 questions a week: overtaken, there is none (PEN5) | yes: answered on 2026-12-30 |
 | A02-2 | The Ask switch's words | no |
 | A02-3 | An action switched off: grants stay, "Denied by the owner." | no |
 | A02-4 | A resource that goes away: its grants end, its rules stay | no |
@@ -53,7 +53,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | AT1 | Tasks, not channels: an agent that takes MCP tasks is told the result by itself | yes |
 | AT2 | The numbers: 24 hours, 10 minutes, 150 seconds and 2 minutes, a fetch limit of 24 hours, a link of 1 hour, 45 seconds | yes |
 | AT3 | A one-time run comes back when nothing reached the asker and nothing changed; a custom action's only when no call went out | yes |
-| AT4 | An ask's question counts once the device took the run | yes |
+| AT4 | An ask's question counts once the device took the run: overtaken (PEN5) | yes |
 | AT5 | "Taken back" is the word for the asker's cancel | no |
 | AT6 | Revoke, a deny rule, an action off or a connection removed does not stop a run already taken | yes: answered on 2026-12-30 (PEN1, PEN14) |
 | AT7 | A write's new version appears only after the server took the result | yes |
@@ -98,7 +98,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PEN2 | Hop says for a day that a device joined: a line in "Lately" and in the menu bar | yes: your answer |
 | PEN3 | An approved device sign in adds one device and opens nothing else | yes |
 | PEN4 | The page warns about a sign in started on another network | yes |
-| PEN5 | At most 10 requests of one person wait on you at once | yes: needs your answer |
+| PEN5 | At most 10 requests of one person are open with you at once, a number you can change in Settings; no weekly budget of questions | yes: your answer |
 | PEN6 | A request that names nothing you have does not repeat the asker's words | yes |
 | PEN7 | A device counts as there for 60 seconds after its last call | only if you say no |
 | PEN8 | Who may hold an email that Google verified | only if you say yes |
@@ -120,12 +120,14 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: 10 a week for each person on each resource, from the server setting `ASK_BUDGET_PER_WEEK`. The page cannot change it (G2).
 - Proposed: "10 a week for each person on each resource, set on the server. The resource's page shows it." Or keep the note, and the page gets a control later.
 - Why: the build plan (`impl/20-v1-build.md`, in git history) point 8 says "set in configuration".
+- Since 2026-12-30: overtaken by PEN5. There is no weekly budget of questions any more.
 
 **A02-2. The words on the Ask switch.**
 - Note: `02-resources.md` line 263, open point 2.
 - As it is: "Proposed: the switch reads "Sends back only an answer. Each person has a weekly budget of questions.""
 - The build: as proposed. Proposed: settle it as written.
 - Why: decision 39 sends answers under a grant without the owner each time.
+- Since 2026-12-30: the switch reads "Sends back only an answer." (PEN5).
 
 **A02-3. Switching an action off while people hold grants on it.**
 - Note: `02-resources.md` line 264, open point 3.
@@ -221,6 +223,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: a run uses the owner's own Claude Code sign in, and runs only after the owner connected Claude Code in the app. Each run is also capped at 0.50 USD and 16 turns.
 - Proposed: settle it as written.
 - Why: the owner's agent does the work.
+- Since 2026-12-30: with no question budget, the time limit is what is left of that line (PEN5).
 
 **A03-6. "Run tests to run commands."**
 - Note: `03-client-execution.md` line 247, open point 6.
@@ -269,6 +272,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 - The build: as proposed. The screen's refusal of a write's instruction also says "The question was refused." (P3).
 - Proposed: settle it, with P3.
 - Why: as the note says.
+- Since 2026-12-30: "No questions left this week." is not said any more (PEN5).
 
 **A04-5. Edit on a saved rule.**
 - Note: `04-grants.md` line 215, open point 5.
@@ -415,6 +419,7 @@ Line numbers as of 2026-12-20.
 - The build: a question counts in the week once the owner's device took the run, even if no answer arrived (it ran out of time, the device was lost, the asker took it back, or the device refused it). A question no device took (unreachable before its turn) does not count, nor one its device answers as halted (Answer requests is off, or Claude Code is not connected there, ACR12), nor one that is refused before the device took it (a Revoke, a deny rule, an action off, a change).
 - Proposed: add: "A question counts once the owner's device has taken it, answered or not."
 - Why: once the device took it, Claude Code may already have read the file for it.
+- Since 2026-12-30: overtaken by PEN5. There is no weekly budget of questions any more.
 
 **AT5. "Taken back" is the word for the asker's cancel.**
 - Note: `hop-design.md` line 168, which keeps "Cancel" off the screens.
@@ -655,6 +660,7 @@ Line numbers as of 2026-12-27.
 - Proposed: yours. Read as you wrote it, Allow on an ask would cover that one question, and only a rule could let more through. It would hold for files too, and for a write's instruction, which is free text as well.
 - Why: it changes two numbered decisions and what Allow does on every file, so it is not part of this build.
 - Answered on 2026-12-27: keep it as it is, an ask is granted like any other action. His model: "rule can apply to anything (any action, allow or deny etc)", and "rules are like you answering". For version 2, a setting: "asks should be always asked in notifs", and with it whether a rule may answer an ask. Nothing changes in the notes or the code now.
+- Since 2026-12-30: no question counts in a weekly budget any more (PEN5).
 
 ### From the segregation build
 
@@ -742,13 +748,32 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - What stays: no warning when the other one is on your own network, and a false one with a VPN.
 - Why: F-007.
 
-**PEN5. At most 10 requests of one person wait on you at once.** Changes the code. Needs your answer.
-- Note: `00-overview.md` line 38, decision 2, and `04-grants.md` line 63.
-- As it is: "With no rule, the owner is asked, as in classic Hop" and "**No rule covers it, or rules are off** → the request waits, and the owner is asked."
-- The build: the 11th request that would have to wait is refused. It makes no card, only a line in Activity. What a grant or a rule lets through is never refused for it.
-- The question: may there be this exception to decision 2, and is 10 the right number?
-- Proposed, if yes, line 63, after "the owner is asked.": "At most 10 requests of one person wait at once; the next one is refused." And a row in "What the person asking sees": "| 10 of their requests already wait | "You have too many requests waiting for this person. Try again when some of them are answered." |"
-- Why: one connection could put 299 cards on Home in a day (F-014). An ask has a budget of 10 a week on one resource, so 10 leaves room. One card with a count was not built, because `hop-design.md` line 325 says one card per request.
+**PEN5. At most 10 requests of one person are open with you at once, and no weekly budget of questions.** Changes the code. Answered on 2026-12-30.
+- Note: `00-overview.md` line 38, decision 2, and line 111, decision 39; `04-grants.md` line 63; and every line on the budget, below. It overtakes A02-1, G2, AT4, P4 and P-S1.
+- You were asked whether at most 10 requests of one person may wait for you at once, as an exception to decision 2. It was to match the budget of 10 questions a week on one resource. Your answer of 2026-12-30: "Delete the cap of 10 questions a week. Just add a rate limit variable which I can change from settings as well for me. 10 requests waiting for grant or total 10 in the system is rate limited."
+- How "10 requests waiting for grant or total 10 in the system" was read: one number, for one person and one owner. It counts what is open, that is what waits for your Allow plus what was let through and is not finished (it waits for its turn on the device, or it runs). What is done, refused or lapsed does not count, and what one person has open with somebody else does not either. Correct it here if you meant all people together, or two numbers.
+- The build, the limit: a new request past it is refused before hop looks at the resource or calls a model, and it is not stored, so it has no card and no line in Activity. They are told: "You have too many open requests with this person. Try again when some of them are done." An open request sent again still joins the open one. Your own requests are never limited. The limit of 300 requests a day is as it was.
+- The build, the number: 10 on the server, from `MAX_OPEN_REQUESTS` (1 to 300). In Settings, on the website and in the Hop app, "Requests at once" sets your own number. It counts for you alone, and other owners keep the server's.
+- The build, the budget: gone, with "No questions left this week.", the count "4th of 10 questions this week" and the setting `ASK_BUDGET_PER_WEEK`. A question that was refused for it before still says so in Activity.
+- What goes with the budget: `02-resources.md` line 59 gave it because "With enough questions a person can rebuild most of a file." With a grant on ask that has no end, a person can now ask up to 300 questions a day, and rebuild the file from the answers. Each of them is also a run of your Claude Code, which you pay for (A03-5). What is left against it: a grant with an end, Revoke, and Activity, which keeps every question and answer.
+- One more exception than you were asked about: with 10 open, a request that a live grant or an allow rule would let through is refused too, so decisions 1 and 2 both have it.
+- As it is, `04-grants.md` line 54: "- **Free text is screened.**" is the last of "Three checks come before anything else". Proposed, line 50: "Four checks come before anything else:", and a new line after line 53: "- **One person has at most 10 requests open with the owner**, waiting or running. A new one past that is refused, and the owner is not asked. The owner can change the number in Settings."
+- Proposed, `04-grants.md`, a row after line 141: "| They have 10 requests open with this owner already | "You have too many open requests with this person. Try again when some of them are done." |"
+- As it is, `00-overview.md` line 38, decision 2: "With no rule, the owner is asked, as in classic Hop: Allow makes a grant, and Deny refuses the request and logs it." Proposed, after it: "One person has at most 10 requests open with an owner at once, waiting or running, and a new one past that is refused; the owner can change the number."
+- As it is, `00-overview.md` line 111, decision 39: "Each person has a weekly budget of questions, and every question and answer is in the owner's Activity." Proposed: "Every question and answer is in the owner's Activity."
+- As it is, `02-resources.md` line 59: "With enough questions a person can rebuild most of a file. So each person has a weekly budget of questions, and every question and answer is kept in the owner's Activity. The log shows the count: "4th of 10 questions this week"." Proposed: "With enough questions a person can rebuild most of a file. Every question and answer is kept in the owner's Activity, and the owner can revoke the grant."
+- As it is, `02-resources.md` line 262, open point 1: "**The question budget.** The canvas shows "10 questions this week". Proposed: 10 a week for each person on each resource, and the owner can change the number on the resource's page." Proposed: "**The question budget.** Settled on 2026-12-30: there is none. One person has at most 10 requests open with an owner at once, and the owner can change the number in Settings."
+- As it is, `02-resources.md` line 263, open point 2: "Proposed: the switch reads "Sends back only an answer. Each person has a weekly budget of questions."" Proposed: "Proposed: the switch reads "Sends back only an answer.""
+- As it is, `03-client-execution.md` line 150: "- Many answers add up to the file. That is why ask has a question budget (`02-resources.md`)." Proposed: "- Many answers add up to the file. Every question and answer is in the owner's Activity (`02-resources.md`)."
+- As it is, `03-client-execution.md` line 257, open point 5: "Proposed: accept this for Version 1, with the time limit and the question budget." Proposed: "Proposed: accept this for Version 1, with the time limit."
+- As it is, `04-grants.md` line 110: "- Each person has a weekly budget of questions. A question past the budget is refused until the week turns." Proposed: the line goes.
+- As it is, `04-grants.md` line 112: "The app shows the count, "4th of 10 questions this week", and the line "The file itself never left."" Proposed: "The app shows the line "The file itself never left.""
+- As it is, `04-grants.md` line 192, the row of the example: "Runs in a box. Only the answer goes back. Logged as the 4th of 10 questions this week". Proposed: "Runs in a box. Only the answer goes back. Logged".
+- As it is, `04-grants.md` line 213, open point 4: "**Sentences for the asker's agent** in four cases." and ""No questions left this week." past the budget." Proposed: "in three cases", without that sentence.
+- As it is, `06-flow-diagram.md` line 60: "- With a grant on ask, a question past the person's weekly budget is refused (`00-overview.md`, decision 39)." Proposed: "- A request of a person who has 10 open with this owner already is refused, and the owner is not asked."
+- As it is, `07-segregation.md` line 116: "the free-text screen, the question budget, Activity." Proposed: "the free-text screen, the limit on open requests, Activity."
+- As it is, `hop-design.md` lines 706 to 708 (6.10): "Four boxes: "Hop folder" (its place, Open, Change), "This Mac" (the login switch, and a link to this Mac's page in Devices), "Account" (name, username, email, Sign out) and "Server" (which one, Change server)." Proposed: "Five boxes: ... "Account" (name, username, email, Sign out), "Requests at once" (how many one person can have open with you, a number field, Save) and "Server" (which one, Change server)." No line of `hop-design.md` shows a budget. The canvas does (`design/app-canvas/`): under Ask on `Resources`, `File`, `Action` and `ResourceCalendar`, and as a count in `Activity` and `ActivityExchange`. It was left as drawn.
+- Why: one connection could put 299 cards on Home in a day (F-014).
 
 **PEN6. A request that names nothing you have.** Changes the code.
 - Note: `04-grants.md` line 130, and `hop-design.md` line 343 (5.6) and lines 606 and 607 (6.6).
@@ -859,6 +884,7 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - The build: 10 a week for each person on each resource, from the server setting `ASK_BUDGET_PER_WEEK`. The page cannot change it.
 - Proposed: A02-1.
 - Why: the build plan (`impl/20-v1-build.md`, in git history) point 8 says "set in configuration".
+- Since 2026-12-30: overtaken by PEN5. There is no weekly budget of questions any more.
 
 **G3. A renamed file is a new resource on Hop's own client.** Changes the code.
 - Note: `02-resources.md` line 269, open point 8.
@@ -1292,6 +1318,7 @@ Line numbers as of 2026-12-27. None of these is built. Each has the facts, the c
 - As it is: "With a grant on ask, a question past the person's weekly budget is refused." and "A question past the budget is refused until the week turns."
 - Proposed: "A question past the person's weekly budget is refused, with or without a grant, and the owner is not asked."
 - Why: the build checks the budget right after the screen, so the owner is never asked about a question that could not run.
+- Since 2026-12-30: overtaken by PEN5. There is no weekly budget of questions any more.
 
 **P5. The after-Accept line repeats the name.**
 - Note: `01-policy-addition.md` line 202, "After Accept".
@@ -1329,6 +1356,7 @@ Line numbers as of 2026-12-27. None of these is built. Each has the facts, the c
 - As it is: "Each person has a weekly budget of questions. A question past the budget is refused until the week turns."
 - Proposed: "... A question past the budget is refused until the week turns, also when the owner clicks Allow on it: the grant is made, and the question is refused. A grant for once then serves that question only, sent again."
 - Why: a question can wait while the person's other questions go through on a grant and spend the budget. When the owner then clicks Allow, the build makes the grant the owner gave, and refuses only that question with "No questions left this week." The owner allowed that one question, so a once grant that was not used lets no other one through (AT3).
+- Since 2026-12-30: overtaken by PEN5. There is no weekly budget of questions any more.
 
 **P-S2. A once grant whose run never started is not used up.**
 - Note: `04-grants.md` line 89, "How long a grant lasts".

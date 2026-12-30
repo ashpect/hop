@@ -26,13 +26,15 @@ type loginUserRequest struct {
 }
 
 // meResponse is the authenticated user's own profile + settings (GET/PUT
-// /api/v1/me). timezone is IANA.
+// /api/v1/me). timezone is IANA. max_open is how many requests one person may
+// have open with the user at once: their own number, or the server's.
 type meResponse struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
 	Name     string `json:"name"`
 	Email    string `json:"email"`
 	Timezone string `json:"timezone"`
+	MaxOpen  int    `json:"max_open"`
 }
 
 // updateMeRequest uses pointers so an omitted field is distinguishable from an
@@ -41,6 +43,7 @@ type meResponse struct {
 type updateMeRequest struct {
 	Name     *string `json:"name"`
 	Timezone *string `json:"timezone"`
+	MaxOpen  *int    `json:"max_open"`
 }
 
 // Session is the signed-in payload POST /api/v1/login returns. It is exported

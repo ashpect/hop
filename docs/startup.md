@@ -105,7 +105,7 @@ The server serves the app from `build/app`, the folder `app` next to it: `http:/
 It prints, among other lines:
 
 ```text
-level=INFO msg=settings rules_enabled=true ask_budget_per_week=10 google_sign_in=false
+level=INFO msg=settings rules_enabled=true max_open_requests=10 google_sign_in=false
 level=INFO msg=settings fake_model=/tmp/hop-try/fake-model.json
 level=INFO msg=settings app=<repo>/build/app
 level=INFO msg=listening addr=:3931
@@ -232,7 +232,7 @@ The server reads the environment, and a `.env` in the folder it starts in. The e
 | `RULES_MODEL` | `claude-haiku-5-5` | The rule conversation's model |
 | `HOP_FAKE_MODEL` | none | The absolute path of a fake model's script. The screen and the rule conversation then answer from it. For trying and tests only. A script that cannot be read stops the start |
 | `RULES_ENABLED` | `true` | `false`, `0`, `off` or `no` switch rules off: every request with no live grant goes to the owner, and the rule routes answer 503 `rules are off` |
-| `ASK_BUDGET_PER_WEEK` | `10` | Questions each person may ask on each resource in a week |
+| `MAX_OPEN_REQUESTS` | `10` | Requests one person may have open with one owner at once, waiting or running, 1 to 300. An owner can set their own number in Settings |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306`, `root`, empty, `netlayer` | The MySQL database. It must exist |
 | `PUBLIC_BASE_URL` | `http://127.0.0.1:<PORT>` | How others reach this server: the asker's download links, the OAuth issuer, the `/mcp` sign in challenge, the address in `/connect.txt`, and the pages of the row below unless `APP_BASE_URL` is set |
 | `APP_BASE_URL` | `PUBLIC_BASE_URL` | Where the app is, for the device sign in page (`<APP_BASE_URL>/device?code=...`) and the page where a person allows an agent (`<APP_BASE_URL>/allow?request=...`). Leave it unset when the server serves the app |
@@ -248,7 +248,7 @@ The server reads the environment, and a `.env` in the folder it starts in. The e
 
 `hop-backend/sample.env` lists them with comments.
 
-At every start the server logs `msg=settings rules_enabled=<true|false> ask_budget_per_week=<n> google_sign_in=<true|false>`, a warning when only one of the two `GOOGLE_*` is set, `msg="Google sign in goes to a stand-in Google, for tests only" fake_google=<address>` with `HOP_FAKE_GOOGLE`, `msg=settings fake_model=<path>` when the fake model is on, and `msg=settings app=<folder>`, or `app="not served: ..."` with no app, whatever `LOG_LEVEL` says.
+At every start the server logs `msg=settings rules_enabled=<true|false> max_open_requests=<n> google_sign_in=<true|false>`, a warning when only one of the two `GOOGLE_*` is set, `msg="Google sign in goes to a stand-in Google, for tests only" fake_google=<address>` with `HOP_FAKE_GOOGLE`, `msg=settings fake_model=<path>` when the fake model is on, and `msg=settings app=<folder>`, or `app="not served: ..."` with no app, whatever `LOG_LEVEL` says.
 
 ## The client's settings
 
@@ -297,7 +297,7 @@ Constants in the code, not settings.
 | A result waits 24 hours to be fetched, then it ends as not picked up | server |
 | A download link works 1 hour from the first fetch, and ends early on a Revoke, a removed connection, an action switched off, or a resource, an action or a device that goes; every fetch gives the same link | server |
 | 300 requests from one asker in 24 hours | server |
-| 10 requests of one person wait on one owner at once; a new one past that is refused | server |
+| 10 requests of one person are open with one owner at once, waiting or running; a new one past that is refused. `MAX_OPEN_REQUESTS` changes the 10, and each owner can set their own number in Settings | server |
 | 200 rule messages from one owner in 24 hours | server |
 | 10 wrong passwords for one account from one address in 15 minutes, or 100 from all the addresses that have not signed in to the account since the server started; a public IPv6 address counts by its /64 | server |
 | 30 sign ups, 30 started device sign ins, 30 OAuth client registrations and 30 agent sign ins from one address in 15 minutes, each counted alone | server |

@@ -69,14 +69,6 @@ export function answeredBy(i: ActivityItem): string {
   return i.side === "out" ? `${firstOf(i.person)}’s ${i.resource.name} answered` : `Your ${i.resource.name} answered`;
 }
 
-const ordinal = (n: number): string => {
-  const t = n % 100, u = n % 10;
-  return n + (t >= 11 && t <= 13 ? "th" : u === 1 ? "st" : u === 2 ? "nd" : u === 3 ? "rd" : "th");
-};
-
-/** "4th of 10 questions this week" (02-resources.md, "Actions") */
-export const questionNo = (n: number, budget: number): string => `${ordinal(n)} of ${budget} questions this week`;
-
 /** the plain line under a request that carries nothing: "Get ride status. No question with it." */
 export const noQuestion = (action: string): string => `${upperFirst(action)}. No question with it.`;
 

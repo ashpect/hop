@@ -31,11 +31,10 @@ func endAs(ctx context.Context, ex execer, reason, where string, args ...any) (i
 
 // deny refuses the requests r that match where and have not run: reason is
 // one of part 2's. A waiting one is decided now; an allowed one keeps its
-// basis and the moment it was allowed. No device took it, so a question does
-// not count.
+// basis and the moment it was allowed.
 func deny(ctx context.Context, ex execer, reason, where string, args ...any) error {
 	_, err := ex.ExecContext(ctx,
-		`UPDATE requests r SET r.state = 'denied', r.reason = ?, r.question_no = NULL, r.decided_at = COALESCE(r.decided_at, NOW())
+		`UPDATE requests r SET r.state = 'denied', r.reason = ?, r.decided_at = COALESCE(r.decided_at, NOW())
 		 WHERE `+pending+` AND (`+where+`);`, append([]any{reason}, args...)...)
 	if err != nil {
 		return fmt.Errorf("deny requests: %w", err)
@@ -66,11 +65,11 @@ func withhold(ctx context.Context, ex execer, reason, where string, args ...any)
 
 // failUnreachable fails the allowed requests r that match where and were not
 // sent yet: their device cannot be reached (decision 38). Nothing ran, so a
-// once grant one of them used is live again and the question does not count.
+// once grant one of them used is live again.
 func failUnreachable(ctx context.Context, ex execer, where string, args ...any) error {
 	_, err := ex.ExecContext(ctx,
 		`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
-		 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), r.question_no = NULL, g.used_at = NULL
+		 SET r.state = 'failed', r.reason = 'unreachable', r.done_at = NOW(), g.used_at = NULL
 		 WHERE r.state = 'allowed' AND r.sent_at IS NULL AND (`+where+`);`, args...)
 	if err != nil {
 		return fmt.Errorf("fail unreachable requests: %w", err)
@@ -91,7 +90,7 @@ func denyForChange(ctx context.Context, ex execer, detail, resourceID string, st
 	}
 	_, err := ex.ExecContext(ctx,
 		`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
-		 SET r.state = 'denied', r.reason = 'changed', r.detail = ?, r.question_no = NULL,
+		 SET r.state = 'denied', r.reason = 'changed', r.detail = ?,
 		     r.decided_at = COALESCE(r.decided_at, NOW()), g.used_at = NULL
 		 WHERE `+pending+` AND `+where+`;`, args...)
 	if err != nil {

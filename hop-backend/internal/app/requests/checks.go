@@ -170,10 +170,3 @@ func orList(xs []string) string {
 	}
 	return strings.Join(xs[:len(xs)-1], ", ") + " or " + xs[len(xs)-1]
 }
-
-// weekStart is Monday 00:00 UTC of the week of now (part 2, "The question
-// budget").
-func weekStart(now time.Time) time.Time {
-	d := now.UTC().Truncate(24 * time.Hour)
-	return d.AddDate(0, 0, -((int(d.Weekday()) + 6) % 7))
-}

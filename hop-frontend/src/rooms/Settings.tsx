@@ -2,13 +2,15 @@
 // Open, and in the Hop app's window Change (the system's folder picker, then
 // a question in place, then the door moves it); and This Mac, Open Hop when
 // you log in and the way to this device's page. Always: the account with Sign
-// out, and the server, which through the client can change (Change server).
+// out, how many requests one person can have open at once, and the server,
+// which through the client can change (Change server).
 // The version line only in the Hop app.
 import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import type { FolderPick, LocalStatus, Me, ServerChange } from "../api/types";
+import { toast } from "../components/Toast";
 import { askShell, hasDoor, hasShell, useMode } from "../lib/mode";
 import { useChange, useLocal, useLoginItem, useMe, useResources, useServerChange, useSignOut } from "../lib/queries";
 import { isLinked, isOn } from "../lib/resources";
@@ -79,6 +81,32 @@ function AccountPart({ me }: { me: Me }) {
           <div><SecondButton className="small-btn" autoFocus={asking === false} onClick={() => (out.ask ? setAsking(true) : out.go())}>Sign out</SecondButton></div>
         ))}
       </div>
+    </section>
+  );
+}
+
+/** how many requests of one person may wait or run at once */
+function OpenPart({ max }: { max: number }) {
+  const qc = useQueryClient();
+  const [typed, setTyped] = useState<string | null>(null);
+  const save = useChange((n: number) => api.setMaxOpen(n), (me) => {
+    qc.setQueryData(["me"], me);
+    setTyped(null);
+    toast("Saved.", "ok");
+  });
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    if (typed) save.mutate(Number(typed));
+  };
+  return (
+    <section aria-label="Requests at once" className="dbox">
+      <h2 className="label">Requests at once</h2>
+      <p id="set-open" className="meta-line">How many requests one person can have open with you at once, waiting or running.</p>
+      <form className="rename" onSubmit={send}>
+        <input className="input" type="number" min={1} max={300} required aria-label="Requests at once" aria-describedby="set-open"
+          value={typed ?? max} onChange={(e) => setTyped(e.target.value)} />
+        <MainButton type="submit" disabled={save.isPending || typed === null}>Save</MainButton>
+      </form>
     </section>
   );
 }
@@ -183,6 +211,7 @@ export function Settings() {
         )}
         <div className="dcol-side">
           <AccountPart me={me} />
+          {me.max_open && <OpenPart max={me.max_open} />}
           {local ? (
             <ServerPart server={local.server} change={change} />
           ) : (

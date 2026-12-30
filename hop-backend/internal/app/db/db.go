@@ -85,6 +85,7 @@ func InitDB(dsn string) (database *DB, err error) {
 			password VARCHAR(255) NOT NULL,
 			timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
 			google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
+			max_open INT NULL,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			UNIQUE KEY uniq_users_google_sub (google_sub)
 		)`,
@@ -100,6 +101,9 @@ func InitDB(dsn string) (database *DB, err error) {
 		return nil, err
 	}
 	if err = ensureColumn(conn, "users", "google_sub", "VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL"); err != nil {
+		return nil, err
+	}
+	if err = ensureColumn(conn, "users", "max_open", "INT NULL"); err != nil {
 		return nil, err
 	}
 	// Databases made when email was NOT NULL: before, an account with no email

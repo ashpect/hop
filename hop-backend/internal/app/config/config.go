@@ -63,9 +63,10 @@ type Config struct {
 	// (docs/internals.md, part 8). When set, the free-text screen answers
 	// from it and ANTHROPIC_API_KEY may be empty. Empty: the real model.
 	FakeModel string
-	// AskBudget (ASK_BUDGET_PER_WEEK, default 10) is how many questions each
-	// person may ask on each resource in a week (02-resources.md, open point 1).
-	AskBudget int
+	// MaxOpen (MAX_OPEN_REQUESTS, default 10, 1 to 300) is how many requests of
+	// one person may be open with one owner at once, waiting or running. An
+	// owner can set their own number (PUT /api/v1/me).
+	MaxOpen int
 	// OAuthSigningKey signs OAuth access tokens for /mcp. Kept DISTINCT from
 	// JWTSecret (which signs web sessions) so an access token can never be
 	// replayed as a web-session token or vice versa. Derived from JWTSecret
@@ -113,14 +114,14 @@ func LoadConfig() (*Config, error) {
 		anthropicModel = "claude-haiku-4-5"
 	}
 
-	// ASK_BUDGET_PER_WEEK: the weekly question budget, default 10.
-	askBudget := 10
-	if v := strings.TrimSpace(os.Getenv("ASK_BUDGET_PER_WEEK")); v != "" {
+	// MAX_OPEN_REQUESTS: the requests of one person open at once, default 10.
+	maxOpen := 10
+	if v := strings.TrimSpace(os.Getenv("MAX_OPEN_REQUESTS")); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			return nil, errors.New("ASK_BUDGET_PER_WEEK must be a whole number, 0 or more")
+		if err != nil || n < 1 || n > 300 {
+			return nil, errors.New("MAX_OPEN_REQUESTS must be a whole number from 1 to 300")
 		}
-		askBudget = n
+		maxOpen = n
 	}
 
 	// RULES_MODEL: the rule conversation's Claude model, with the same key.
@@ -279,7 +280,7 @@ func LoadConfig() (*Config, error) {
 		AppBaseURL:         appBaseURL,
 		AppDir:             appDir,
 		FakeModel:          fakeModel,
-		AskBudget:          askBudget,
+		MaxOpen:            maxOpen,
 		OAuthSigningKey:    oauthSigningKey,
 		OAuthRedirectHosts: oauthRedirectHosts,
 		GoogleClientID:     googleClientID,

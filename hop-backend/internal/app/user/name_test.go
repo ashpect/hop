@@ -69,7 +69,7 @@ type profileRepo struct {
 	names, zones []string
 }
 
-func (p *profileRepo) UpdateProfile(userID string, name, timezone *string) error {
+func (p *profileRepo) UpdateProfile(userID string, name, timezone *string, _ *int) error {
 	if name != nil {
 		p.names = append(p.names, *name)
 	}
@@ -88,7 +88,7 @@ func putMe(repo *profileRepo, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/me", strings.NewReader(body))
 	req = req.WithContext(auth.ContextWithIdentity(req.Context(), &auth.Identity{UserID: "alice-id", Username: "alice"}))
 	rec := httptest.NewRecorder()
-	NewUserHandler(NewUserService(repo, "s3cret", time.Hour)).Me(rec, req)
+	NewUserHandler(NewUserService(repo, "s3cret", time.Hour, 10)).Me(rec, req)
 	return rec
 }
 

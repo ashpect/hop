@@ -179,7 +179,7 @@ export const grantEndsNow = (holder: Person, action: string, resource: string, l
     the Ask line is the build's own) */
 export const FILE_ACTION_WORDS: Record<string, string> = {
   read: "Hands over the file itself, to keep.",
-  ask: "Sends back only an answer. Each person has a weekly budget of questions.",
+  ask: "Sends back only an answer.",
   write: "Saves a new version. Yours is never touched.",
 };
 

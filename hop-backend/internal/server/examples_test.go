@@ -231,25 +231,20 @@ func TestEx10_OlderDenyAnswersAfter(t *testing.T) {
 
 // Ex11: Ashish holds ask on client-notes.md with 6 days left. His agent sends
 // "What is client A's timeline?": it runs on the MacBook, only the answer
-// goes back, and it is logged as the 4th of 10 questions this week.
-func TestEx11_QuestionNumbered(t *testing.T) {
+// goes back, and it is logged.
+func TestEx11_OnlyTheAnswerGoesBack(t *testing.T) {
 	w := newWorld(t, nil)
 	w.on("client-notes.md", "ask")
 	w.serve(w.mac)
 	asked := w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "What is in the notes?", "period": "7d"})
 	w.decide(w.as("maya"), asked.out.RequestID, "allow")
-	w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "What is in the notes?"})
-	for _, q := range []string{"Who is client A?", "When was the last call?"} {
-		w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": q})
-	}
 	w.exec(`UPDATE grants SET ends_at = NOW() + INTERVAL 6 DAY WHERE holder_id = ?`, w.p["ashish"].id)
 	got := w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "What is client A's timeline?"})
 	if got.out.State != "ran" || got.text != "Client A's launch is planned for 14 March." || got.out.Result.Kind != "text" || got.out.Result.Name != "" {
 		t.Fatalf("only the answer goes back: %+v %q", got.out, got.text)
 	}
 	items := w.activity("side=in&id=" + got.out.RequestID)
-	if len(items) != 1 || items[0]["question_no"] != float64(4) || items[0]["budget"] != float64(10) ||
-		items[0]["inputs"].(map[string]any)["question"] != "What is client A's timeline?" ||
+	if len(items) != 1 || items[0]["inputs"].(map[string]any)["question"] != "What is client A's timeline?" ||
 		items[0]["result"].(map[string]any)["text"] != "Client A's launch is planned for 14 March." {
 		t.Errorf("the log: %v", items)
 	}

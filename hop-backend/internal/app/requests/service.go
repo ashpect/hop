@@ -6,6 +6,7 @@
 package requests
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -36,9 +37,6 @@ const (
 	// Version 1): the screen spends the server's model key.
 	// ponytail: calls at the same moment can pass it by their number.
 	perDay = 300
-	// maxWaiting is how many requests of one person may wait on one owner at
-	// once: each is a card on every device of the owner.
-	maxWaiting = 10
 	// screenLimit is how long the screen's model call may take.
 	screenLimit = 20 * time.Second
 	// joinGrace is how long the same request sent again on the newer path
@@ -90,7 +88,7 @@ type Service struct {
 	reqs      repository.RequestRepository
 	screen    screen.Screener
 	rulesOn   bool
-	budget    int
+	maxOpen   int
 	baseURL   string
 	linkKey   []byte
 	Hub       *Hub
@@ -105,7 +103,7 @@ type Service struct {
 // Config is what the service takes from the server's settings.
 type Config struct {
 	RulesEnabled  bool
-	AskBudget     int
+	MaxOpen       int // requests of one person open with one owner at once, unless the owner set their own number
 	PublicBaseURL string
 	// LinkKey makes a read's download link from its request id: the same
 	// link at every fetch, and none from the database alone.
@@ -115,7 +113,7 @@ type Config struct {
 func NewService(users repository.UserRepository, conns repository.ConnectionRepository,
 	resources repository.ResourceRepository, reqs repository.RequestRepository, scr screen.Screener, cfg Config) *Service {
 	return &Service{users: users, conns: conns, resources: resources, reqs: reqs, screen: scr,
-		rulesOn: cfg.RulesEnabled, budget: cfg.AskBudget, baseURL: strings.TrimRight(cfg.PublicBaseURL, "/"),
+		rulesOn: cfg.RulesEnabled, maxOpen: cfg.MaxOpen, baseURL: strings.TrimRight(cfg.PublicBaseURL, "/"),
 		linkKey: cfg.LinkKey, Hub: NewHub(), now: time.Now, started: time.Now(), runWait: RunWait, tick: time.Second}
 }
 
@@ -124,9 +122,6 @@ func (s *Service) SetRunWait(d time.Duration) { s.runWait = d }
 
 // SetStarted changes when the server started, for tests.
 func (s *Service) SetStarted(t time.Time) { s.started = t }
-
-// Budget is the weekly question budget.
-func (s *Service) Budget() int { return s.budget }
 
 func bad(text string) Reply {
 	return Reply{Bad: true, Text: "hop error: " + text, Outcome: wire.RequestOutcome{Said: text}}
@@ -244,9 +239,9 @@ func (s *Service) AskTask(ctx context.Context, c Caller, a wire.RequestArgs) (Re
 	return Reply{}, t
 }
 
-// limit is step 1, taken where a request would be stored, so a caller past it
-// can still fetch what is open: the reply to one who sent too many in the last
-// 24 hours, or nil.
+// limit and full are step 1, taken where a request would be stored, so a
+// caller past them can still fetch what is open. limit is the reply to one who
+// sent too many in the last 24 hours, or nil.
 func (s *Service) limit(askerID string) *Reply {
 	var r Reply
 	switch n, err := s.reqs.CountLastDay(askerID); {
@@ -257,6 +252,26 @@ func (s *Service) limit(askerID string) *Reply {
 	default:
 		return nil
 	}
+	return &r
+}
+
+// full is the reply to one who has as many requests open with the owner, waiting
+// or running, as the owner lets one person have, or nil.
+func (s *Service) full(q *repository.Request) *Reply {
+	owner, err := s.users.GetUserByID(q.OwnerID)
+	if err != nil {
+		r := fault("owner", err)
+		return &r
+	}
+	n, err := s.reqs.CountOpen(q.AskerID, q.OwnerID)
+	if err != nil {
+		r := fault("count open", err)
+		return &r
+	}
+	if n < cmp.Or(owner.MaxOpen, s.maxOpen) {
+		return nil
+	}
+	r := said("", "denied", words.TooManyOpen)
 	return &r
 }
 
@@ -354,6 +369,11 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 	if r := s.limit(q.AskerID); r != nil {
 		return *r, nil
 	}
+	if !own {
+		if r := s.full(q); r != nil {
+			return *r, nil
+		}
+	}
 
 	// 6. The resource and the action are on (02 open point 3, P9).
 	x, err := s.resources.Named(q.OwnerID, q.ResourceName)
@@ -393,8 +413,8 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 		}
 	}
 
-	// 9 to 12. The budget, a grant, a rule, the owner; the owner's own request
-	// needs no grant (decision 1). A change that the device registered since step
+	// 9 to 12. Still as it was read, a grant, a rule, the owner; the owner's own
+	// request needs no grant (decision 1). A change that the device registered since step
 	// 6 (the screen takes seconds), or that the owner approved and the device has
 	// not registered yet, denies the request as it denies those that wait: what
 	// was given was for another call. So does a connection removed since step 4.
@@ -424,7 +444,7 @@ func (s *Service) ask(ctx context.Context, q *repository.Request, own, grace boo
 			q.State, q.Basis, q.DeviceID = "allowed", "own", x.DeviceID
 			return t.Save(q)
 		}
-		return s.settle(t, q, x.DeviceID, act.Needs.Kind)
+		return s.settle(t, q, x.DeviceID)
 	}); err != nil {
 		return fault("decide", err), nil
 	}
@@ -455,27 +475,12 @@ func (s *Service) told(q *repository.Request) Reply {
 	return said(q.ID, q.State, words.Told(q.Reason, false))
 }
 
-// settle is steps 9 to 12 on a new request, or on a waiting one that is
-// locked: the budget, a live grant, the newest rule, or the owner. deviceID
-// is where its resource lives; needs is what its action needs.
-func (s *Service) settle(t *repository.RequestTx, q *repository.Request, deviceID, needs string) error {
-	used := 0
-	if needs == "question" {
-		n, err := t.QuestionsUsed(q.AskerID, q.ResourceID, weekStart(s.now()))
-		if err != nil {
-			return err
-		}
-		if n >= s.budget {
-			q.State, q.Reason, q.Basis = "denied", "budget", ""
-			return t.Save(q)
-		}
-		used = n
-	}
+// settle is steps 10 to 12 on a new request, or on a waiting one that is
+// locked: a live grant, the newest rule, or the owner. deviceID is where its
+// resource lives.
+func (s *Service) settle(t *repository.RequestTx, q *repository.Request, deviceID string) error {
 	allow := func(basis string, grantID, ruleID int64) error {
 		q.State, q.Basis, q.GrantID, q.RuleID, q.DeviceID = "allowed", basis, grantID, ruleID, deviceID
-		if needs == "question" {
-			q.QuestionNo = used + 1
-		}
 		return t.Save(q)
 	}
 
@@ -527,17 +532,7 @@ func (s *Service) settle(t *repository.RequestTx, q *repository.Request, deviceI
 		}
 	}
 
-	// 12. The owner is asked (decisions 2, 32), unless too much waits already.
-	if q.CreatedAt.IsZero() { // a new request, not one that SettleWaiting looks at again
-		n, err := t.WaitingFrom(q.AskerID, q.OwnerID)
-		if err != nil {
-			return err
-		}
-		if n >= maxWaiting {
-			q.State, q.Reason = "denied", "too_many"
-			return t.Save(q)
-		}
-	}
+	// 12. The owner is asked (decisions 2, 32).
 	q.State = "waiting"
 	return t.Save(q)
 }
@@ -847,17 +842,6 @@ func (s *Service) Decide(ownerID, id string, allow bool) error {
 			return err
 		}
 		q.GrantID = gid
-		used := 0
-		if q.NeedsKind == "question" {
-			if used, err = t.QuestionsUsed(q.AskerID, q.ResourceID, weekStart(s.now())); err != nil {
-				return err
-			}
-			if used >= s.budget { // the grant stays; this question is past the budget
-				q.State, q.Reason = "denied", "budget"
-				return t.Save(q)
-			}
-			q.QuestionNo = used + 1
-		}
 		if period == "once" {
 			if _, err := t.UseOnce(gid); err != nil {
 				return err
@@ -884,7 +868,7 @@ func (s *Service) Decide(ownerID, id string, allow bool) error {
 	return nil
 }
 
-// SettleWaiting runs steps 9 to 11 again on the waiting requests of a person
+// SettleWaiting runs steps 10 and 11 again on the waiting requests of a person
 // on a resource (on one action, or every action for ""), and hands off
 // those let through. A rule accepted while a request waits answers it at
 // once (04 open point 3): the rule conversation calls this after Accept.
@@ -901,7 +885,7 @@ func (s *Service) SettleWaiting(ownerID, askerID, resourceID, action string) {
 			if q, err = t.LockWaiting(ownerID, id); err != nil {
 				return err
 			}
-			return s.settle(t, q, q.ResourceDeviceID, q.NeedsKind)
+			return s.settle(t, q, q.ResourceDeviceID)
 		})
 		switch {
 		case errors.Is(err, repository.ErrNotFound), errors.Is(err, repository.ErrAnswered):

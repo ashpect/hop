@@ -20,7 +20,7 @@ const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
 const read = (grant: GrantRef | null): ActivityItem => ({
   id: "q-first", side: "in", person: dev, agent: "", resource: atlas, action: "read", act_phrase: "read",
   inputs: {}, period: "span", period_seconds: 3600, time_words: "for 1 hour", state: "ran", reason: null, basis: "owner",
-  rule: null, grant, device: { id: "home", name: "Home server" }, question_no: null, budget: 10,
+  rule: null, grant, device: { id: "home", name: "Home server" },
   result: { kind: "file", name: "project-atlas.zip" }, told: null,
   line: { text: "You allowed Dev Mehta to read project-atlas", parts: [{ t: "You allowed Dev Mehta to read project-atlas" }] },
   created_at: at(-60), decided_at: at(-60), done_at: at(-60),

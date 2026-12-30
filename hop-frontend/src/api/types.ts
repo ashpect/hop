@@ -23,7 +23,7 @@ export type Period = "once" | "span" | "forever";
 export type RequestState = "waiting" | "allowed" | "denied" | "lapsed" | "ran" | "failed";
 export type Basis = "own" | "grant" | "rule" | "owner";
 
-export interface Me { id: string; username: string; name: string; email: string; timezone: string }
+export interface Me { id: string; username: string; name: string; email: string; timezone: string; max_open?: number } // max_open: requests one person may have open at once; absent from an older server
 
 export interface ConnectionRow {
   username: string; name: string;
@@ -123,8 +123,6 @@ export interface ActivityItem {
   rule: RuleRef | null;         // in only
   grant: GrantRef | null;       // in only
   device: { id: string; name: string } | null; // in only
-  question_no: number | null;   // in only
-  budget: number;
   result: StoredResult | null;
   told: string | null;          // what the asker was told when it did not go through, or why a result that ran was not handed over
   may_have_run?: boolean;       // a custom run its device took: its call may have gone out. True on one that ran too, so read state first. Absent from an older server

@@ -16,7 +16,7 @@ func TestDefinitionsAreTheNotesTables(t *testing.T) {
 	for _, a := range FileActions {
 		got = append(got, a.Name+": "+a.Description)
 	}
-	if want := "read: Hands over the file itself, to keep.|ask: Sends back only an answer. Each person has a weekly budget of questions.|" +
+	if want := "read: Hands over the file itself, to keep.|ask: Sends back only an answer.|" +
 		"write: Saves a new version. Yours is never touched."; strings.Join(got, "|") != want {
 		t.Errorf("file actions: %q", strings.Join(got, "|"))
 	}

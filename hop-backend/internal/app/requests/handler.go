@@ -141,7 +141,7 @@ func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 		Internal(w, "requests handler", errors.Join(err, errors.New("the decided request is not in the log")))
 		return
 	}
-	WriteJSON(w, map[string]any{"request": ItemOf(me, items[0], h.s.budget)})
+	WriteJSON(w, map[string]any{"request": ItemOf(me, items[0])})
 }
 
 // Activity handles GET /api/v1/activity: the log (3.9).
@@ -200,7 +200,7 @@ func (h *Handler) Activity(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []Item{}
 	for _, it := range items {
-		out = append(out, ItemOf(me, it, h.s.budget))
+		out = append(out, ItemOf(me, it))
 	}
 	WriteJSON(w, map[string]any{"items": out})
 }

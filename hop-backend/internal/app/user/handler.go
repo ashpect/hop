@@ -178,7 +178,7 @@ func (h *UserHandler) Me(w http.ResponseWriter, r *http.Request) {
 		switch err.Error() {
 		case "user not found":
 			http.Error(w, "User not found", http.StatusNotFound)
-		case "unknown timezone (want an IANA name like Asia/Kolkata)", NameRule:
+		case "unknown timezone (want an IANA name like Asia/Kolkata)", NameRule, errMaxOpen.Error():
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:
 			slog.Error("me request failed", "user_id", id.UserID, "err", err)

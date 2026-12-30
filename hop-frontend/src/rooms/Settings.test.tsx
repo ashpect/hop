@@ -19,10 +19,10 @@ const status = (server = "https://hop.example.com", app = true): LocalStatus => 
 const HOME = "http://192.168.1.20:3931";
 const { resources } = await makeWorld().api.resources(); // MacBook holds 16 files and folders, 5 of them on
 
-function settings(mode: Mode, o: { local?: LocalStatus | Error | null; change?: ServerChange; login?: object } = {}) {
+function settings(mode: Mode, o: { local?: LocalStatus | Error | null; change?: ServerChange; login?: object; max_open?: number } = {}) {
   const local = o.local === undefined ? status() : o.local;
   return renderPage(<Settings />, mode, [
-    [["me"], me], [["resources"], { resources }], [["server-change"], o.change ?? { state: "none" }],
+    [["me"], { ...me, max_open: o.max_open }], [["resources"], { resources }], [["server-change"], o.change ?? { state: "none" }],
     ...(local ? [[["local"], local] as [unknown[], unknown]] : []), ...(o.login ? [[["login"], o.login] as [unknown[], unknown]] : []),
   ]);
 }
@@ -77,6 +77,19 @@ describe("Settings in the other modes", () => {
     const { html } = settings({ kind: "fixtures" }, { local });
     expect(part(html, "Account")).toContain("Sign out");
     expect(part(html, "Server")).toBe("Server http://127.0.0.1:3931 Change server");
+  });
+});
+
+describe("Requests at once", () => {
+  it("shows the owner's number in the Hop app and on the website alike, and not with an older server, which has none", () => {
+    vi.stubGlobal("window", { location: { origin: HOME } });
+    for (const [mode, local] of [[client(), undefined], [{ kind: "standalone" }, null]] as [Mode, null | undefined][]) {
+      const { html } = settings(mode, { local, max_open: 12 });
+      expect(part(html, "Requests at once")).toBe("Requests at once How many requests one person can have open with you at once, waiting or running. Save");
+      expect(html).toMatch(/<input[^>]*type="number"[^>]*min="1"[^>]*max="300"[^>]*value="12"/);
+      expect(part(settings(mode, { local }).html, "Requests at once")).toBeNull();
+    }
+    vi.unstubAllGlobals();
   });
 });
 

@@ -14,7 +14,7 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	for _, k := range []string{"JWT_SECRET", "JWT_EXPIRATION", "LOG_LEVEL", "OAUTH_SIGNING_KEY", "OAUTH_REDIRECT_HOSTS", "RULES_ENABLED",
-		"HOP_FAKE_MODEL", "ANTHROPIC_MODEL", "ASK_BUDGET_PER_WEEK", "APP_BASE_URL", "PUBLIC_BASE_URL", "PORT", "APP_DIR",
+		"HOP_FAKE_MODEL", "ANTHROPIC_MODEL", "MAX_OPEN_REQUESTS", "APP_BASE_URL", "PUBLIC_BASE_URL", "PORT", "APP_DIR",
 		"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "HOP_FAKE_GOOGLE"} {
 		t.Setenv(k, "")
 	}
@@ -62,7 +62,7 @@ func TestRulesOffTakesTheUsualWords(t *testing.T) {
 }
 
 // The settings of docs/internals.md, part 10: with HOP_FAKE_MODEL the
-// model key may be empty, the screen's model and the question budget have
+// model key may be empty, the screen's model and the open requests have
 // their defaults, and APP_BASE_URL falls back to PUBLIC_BASE_URL.
 func TestVersionOneSettings(t *testing.T) {
 	cfg, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "ANTHROPIC_API_KEY": ""})
@@ -73,16 +73,18 @@ func TestVersionOneSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.FakeModel != "/tmp/fake.json" || cfg.AnthropicModel != "claude-haiku-4-5" || cfg.AskBudget != 10 ||
+	if cfg.FakeModel != "/tmp/fake.json" || cfg.AnthropicModel != "claude-haiku-4-5" || cfg.MaxOpen != 10 ||
 		cfg.PublicBaseURL != "http://127.0.0.1:3931" || cfg.AppBaseURL != cfg.PublicBaseURL {
 		t.Errorf("defaults: %+v", cfg)
 	}
-	cfg, err = loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "ASK_BUDGET_PER_WEEK": "2", "APP_BASE_URL": "http://127.0.0.1:5191/"})
-	if err != nil || cfg.AskBudget != 2 || cfg.AppBaseURL != "http://127.0.0.1:5191" {
+	cfg, err = loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "MAX_OPEN_REQUESTS": "2", "APP_BASE_URL": "http://127.0.0.1:5191/"})
+	if err != nil || cfg.MaxOpen != 2 || cfg.AppBaseURL != "http://127.0.0.1:5191" {
 		t.Errorf("set: %v %+v", err, cfg)
 	}
-	if _, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "ASK_BUDGET_PER_WEEK": "ten"}); err == nil {
-		t.Error("ASK_BUDGET_PER_WEEK=ten was taken")
+	for _, v := range []string{"ten", "0", "301", "2.5"} {
+		if _, err := loadWith(t, map[string]string{"JWT_SECRET": "x-secret", "MAX_OPEN_REQUESTS": v}); err == nil || !strings.Contains(err.Error(), "MAX_OPEN_REQUESTS") {
+			t.Errorf("MAX_OPEN_REQUESTS=%s: %v, want an error naming it", v, err)
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -76,7 +77,7 @@ func (w *world) takesBack(reason, next string, end func()) {
 	check(t, "the run finishes", w.post(w.mac, goesOn.RequestID, answer(goesOn)).status, http.StatusOK)
 	check(t, "the other one fails", w.post(w.mac, fails.RequestID, wire.Result{Outcome: "failed", Reason: "run_failed"}).status, http.StatusOK)
 	check(t, "Dev's rows", []string{w.row(fetched), w.row(ran), w.row(goesOn.RequestID), w.row(fails.RequestID)},
-		[]string{"ran - told -", "ran " + reason + " told -", "ran " + reason + " told 1", "failed run told 2"})
+		[]string{"ran - told -", "ran " + reason + " told -", "ran " + reason + " told -", "failed run told -"})
 	check(t, "the rows of the others", []string{w.row(others), w.row(own)}, []string{othersRow, "ran - untold -"})
 	check(t, "Dev's file kept", w.one(`SELECT COUNT(*) FROM result_files WHERE request_id = ?`, ran), "0")
 	check(t, "the links after", []int{w.fetches(link), w.fetches(priyas)}, []int{404, othersLink})
@@ -120,7 +121,7 @@ func (w *world) takesBackTheOlder(end func()) {
 	}
 	check(w.t, "the older grant", w.one(`SELECT end_reason FROM grants WHERE request_id = ?`, id), "ran_out")
 	end()
-	check(w.t, "the older answer", w.row(id), "ran revoked told 1")
+	check(w.t, "the older answer", w.row(id), "ran revoked told -")
 	check(w.t, "the queued one", w.row(queued), "denied revoked untold -")
 	if again := w.taskAsk("dev", "maya", "client-notes.md", "ask", question); again["taskId"] == id || again["statusMessage"] != notApproved {
 		w.t.Errorf("the same question again: %v", again)
@@ -700,7 +701,7 @@ func TestD28_ARemovedConnectionTakesBackWhatRan(t *testing.T) {
 
 	ask, read := runs[0].RequestID, runs[1].RequestID
 	check(t, "the rows", []string{w.row(ran), w.row(ask), w.row(read), w.row(fetched), w.row(others)},
-		[]string{"ran connection_removed told -", "ran connection_removed told 1", "ran connection_removed told -", "ran - told -", "ran - untold 1"})
+		[]string{"ran connection_removed told -", "ran connection_removed told -", "ran connection_removed told -", "ran - told -", "ran - untold -"})
 	check(t, "the files kept", []string{files(ran), files(read), files(fetched)}, []string{"0", "0", "0"})
 	check(t, "the link after", w.e.send(http.MethodGet, link, nil).status, http.StatusNotFound)
 	for _, id := range []string{ran, ask, read} {
@@ -1223,39 +1224,32 @@ func TestD38_GrantStaysWhenUnreachable(t *testing.T) {
 	check(t, "on the grant, once it is back", []any{got.out.State, home.count()}, []any{"ran", 1})
 }
 
-// D39: the weekly budget of questions refuses the one past it, with or
-// without a grant, and the owner is not asked.
-func TestD39_BudgetRefuses(t *testing.T) {
-	w := newWorld(t, func(c *config.Config) { c.AskBudget = 2 })
-	w.on("client-notes.md", "ask")
-	w.serve(w.mac)
-	w.allowed("ashish", "client-notes.md", "ask", map[string]any{"question": "first?", "period": "7d"})
-	w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "first?"})
-	w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "second?"})
-	got := w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "third?"})
-	check(t, "past the budget", []any{got.text, got.out.State}, []any{"No questions left this week.", "denied"})
-	check(t, "Maya is not asked", len(w.waiting()), 0)
-	check(t, "Dev has his own budget", w.ask("dev", "maya", "client-notes.md", "ask", map[string]any{"question": "first?"}).out.State, "waiting")
-}
-
-// D39: every question and its answer is in Activity, with its number in the
-// week; a question that could not run does not count.
-func TestD39_QuestionNumber(t *testing.T) {
+// D39: with a grant on ask every question runs without asking Maya, however
+// many there are, and every question and its answer is in Activity. A question
+// refused by the weekly budget, removed on 2026-12-30, still says so there,
+// and the number of an old one is not sent.
+func TestD39_EveryQuestionRunsOnAGrant(t *testing.T) {
 	w := newWorld(t, nil)
 	w.on("client-notes.md", "ask")
 	w.serve(w.mac)
-	w.allowed("ashish", "client-notes.md", "ask", map[string]any{"question": "first?", "period": "7d"})
-	w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "first?"})
-	w.as("maya").post("/api/v1/devices/switch", map[string]any{"id": w.mac.id, "on": false})
-	check(t, "halted", w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "lost?"}).text,
-		"The owner's device cannot be reached right now.")
-	w.as("maya").post("/api/v1/devices/switch", map[string]any{"id": w.mac.id, "on": true})
-	w.ask("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": "second?"})
-	nos := map[string]any{}
-	for _, it := range w.activity("side=in") {
-		nos[it["inputs"].(map[string]any)["question"].(string)] = it["question_no"]
+	question := func(n int) map[string]any {
+		return map[string]any{"question": fmt.Sprintf("What is on page %d?", n), "period": "7d"}
 	}
-	check(t, "numbers", nos, map[string]any{"first?": 1, "lost?": nil, "second?": 2})
+	w.allowed("ashish", "client-notes.md", "ask", question(1))
+	for n := 1; n <= 15; n++ {
+		check(t, fmt.Sprintf("question %d", n), w.ask("ashish", "maya", "client-notes.md", "ask", question(n)).out.State, "ran")
+	}
+	check(t, "Maya is not asked", len(w.waiting()), 0)
+	items := w.activity("side=in")
+	check(t, "in Activity", len(items), 15)
+	for _, it := range items {
+		check(t, "the answer", it["result"], map[string]any{"kind": "text", "text": "Client A's launch is planned for 14 March."})
+	}
+
+	w.exec(`UPDATE requests SET state = 'denied', reason = 'budget', question_no = 4 WHERE id = ?`, items[0]["id"])
+	old := w.activity("side=in&id=" + items[0]["id"].(string))[0]
+	number, sent := old["question_no"]
+	check(t, "one refused before", []any{old["told"], number, sent}, []any{"No questions left this week.", nil, true})
 }
 
 // D40: a device joins when the owner signs in on it, with a web session; it

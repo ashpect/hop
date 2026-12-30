@@ -7,7 +7,7 @@
 // device, nobody connected, nothing added, and the apps of her Claude Code to
 // add from (hop-design.md 9, "The new owner"). pace: 1 lets what Claude Code and
 // the device do take the canvas's time; without it, it is done at once.
-// ponytail: no deny-rule caps on grants, no question budget, no rule
+// ponytail: no deny-rule caps on grants, no limit on open requests, no rule
 // stretches, and the rule conversation is a short script of regexes in place
 // of the model; the server does those. Upgrade only if a room needs them here.
 import type { ActivityQuery, Api, GrantsQuery } from "./index";
@@ -33,7 +33,7 @@ interface FRequest {
   id: string; side: "in" | "out"; person: string; agent: string; resource: string | null; resource_name: string;
   action: string; inputs: ActivityItem["inputs"]; period: Period; period_seconds: number | null;
   state: RequestState; reason: string | null; basis: Basis | null; rule: number | null; grant: number | null;
-  question_no: number | null; result: StoredResult | null; created_at: string; decided_at: string | null; done_at: string | null;
+  result: StoredResult | null; created_at: string; decided_at: string | null; done_at: string | null;
   may_have_run?: boolean; detail?: string;
 }
 
@@ -144,7 +144,6 @@ export function told(reason: string | null, mayHaveRun = false): string | null {
   if (mayHaveRun && ["run", "timeout", "taken_back"].includes(reason))
     return `${told(reason)!.replace(" Nothing was sent.", "")} It may have gone through, so check before you send it again.`;
   if (reason === "screen") return "The question was refused.";
-  if (reason === "budget") return "No questions left this week.";
   if (reason === "not_connected" || reason === "connection_removed") return "You are not connected to this person.";
   if (reason === "unreachable") return "The owner's device cannot be reached right now.";
   if (reason === "run" || reason === "screen_error") return "The request could not be completed.";
@@ -163,7 +162,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
   const now = () => iso(clock());
   const H = 60, D = 24 * 60;
 
-  const me: Me = { id: "u-maya", username: "maya", name: "Maya Iyer", email: "maya@example.com", timezone: "Asia/Kolkata" };
+  const me: Me = { id: "u-maya", username: "maya", name: "Maya Iyer", email: "maya@example.com", timezone: "Asia/Kolkata", max_open: 10 };
   const people: Record<string, Person> = {
     maya: { username: "maya", name: "Maya Iyer" },
     aditya: { username: "aditya", name: "Aditya Rao" },
@@ -310,7 +309,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
 
   const req = (x: Partial<FRequest> & Pick<FRequest, "id" | "person" | "resource_name" | "action" | "state" | "created_at">): FRequest => ({
     side: "in", agent: "", resource: null, inputs: {}, period: "once", period_seconds: null, reason: null, basis: null, rule: null,
-    grant: null, question_no: null, result: null, decided_at: null, done_at: null, ...x,
+    grant: null, result: null, decided_at: null, done_at: null, ...x,
   });
   const requests: FRequest[] = [
     req({ id: "w-dev-atlas", person: "dev", resource: "res-atlas", resource_name: "project-atlas", action: "read", period: "span", period_seconds: 3600, state: "waiting", created_at: at(-2) }),
@@ -319,7 +318,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
     req({ id: "w-aditya-notes", person: "aditya", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "What is client A's timeline?" }, state: "waiting", created_at: at(-40) }),
     req({ id: "h-priya-uber", person: "priya", resource: "res-uber", resource_name: "Uber", action: "get ride status", state: "ran", basis: "grant", grant: 41, created_at: at(-11), decided_at: at(-11), done_at: at(-11),
       result: { kind: "fields", fields: { status: "Your ride is 4 minutes away. Driver Ravi, white Swift.", eta: "4" } } }),
-    req({ id: "h-ashish-notes", person: "ashish", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "When is client A's launch?" }, state: "ran", basis: "grant", grant: 30, question_no: 4,
+    req({ id: "h-ashish-notes", person: "ashish", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "When is client A's launch?" }, state: "ran", basis: "grant", grant: 30,
       created_at: at(-26), decided_at: at(-26), done_at: at(-26), result: { kind: "text", text: "Client A's launch is planned for 14 March." } }),
     req({ id: "a-priya-uber", person: "priya", resource: "res-uber", resource_name: "Uber", action: "get ride status", period: "span", period_seconds: 24 * 3600, state: "ran", basis: "owner", grant: 41,
       created_at: at(-61), decided_at: at(-60), done_at: at(-60), result: { kind: "fields", fields: { status: "Your ride is 12 minutes away.", eta: "12" } } }),
@@ -333,14 +332,14 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
     // taken back by the asker: one while it waited, so its card is gone, and one that ran, whose answer the owner keeps
     req({ id: "t-priya-book", person: "priya", resource: "res-book", resource_name: "book-notes.md", action: "ask", inputs: { question: "Which book should I read next?" }, state: "failed", reason: "taken_back",
       created_at: at(-50 * H), decided_at: at(-50 * H + 4), done_at: at(-50 * H + 4) }),
-    req({ id: "t-dev-notes", person: "dev", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "What did we agree on pricing?" }, state: "ran", reason: "taken_back", basis: "owner", question_no: 1,
+    req({ id: "t-dev-notes", person: "dev", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "What did we agree on pricing?" }, state: "ran", reason: "taken_back", basis: "owner",
       created_at: at(-52 * H), decided_at: at(-52 * H + 1), done_at: at(-52 * H + 2), result: { kind: "text", text: "A fixed monthly fee, reviewed in June." } }),
     // allowed once, and its call went out, but no answer came back: hop cannot tell whether the cab was booked
     req({ id: "f-sana-cab", person: "sana", resource: "res-uber", resource_name: "Uber", action: "book a cab", inputs: { params: { pickup: "Home", drop: "Airport" } }, state: "failed", reason: "run", basis: "owner", grant: 36,
       may_have_run: true, detail: "book_ride gave back an error.", created_at: at(-4 * D - 2 * H), decided_at: at(-4 * D - 2 * H + 3), done_at: at(-4 * D - 2 * H + 4) }),
     req({ id: "o-ashish-design", side: "out", person: "ashish", agent: "Claude Code", resource_name: "design-notes.md", action: "ask", inputs: { question: "Which fonts did we pick?" }, state: "ran",
       created_at: at(-90), decided_at: at(-90), done_at: at(-89), result: { kind: "text", text: "Newsreader for headings and Instrument Sans for the rest." } }),
-    req({ id: "y-ashish-notes", person: "ashish", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "Who is the contact at client A?" }, state: "ran", basis: "grant", grant: 30, question_no: 3,
+    req({ id: "y-ashish-notes", person: "ashish", resource: "res-notes", resource_name: "client-notes.md", action: "ask", inputs: { question: "Who is the contact at client A?" }, state: "ran", basis: "grant", grant: 30,
       created_at: at(-23 * H), decided_at: at(-23 * H), done_at: at(-23 * H), result: { kind: "text", text: "Riya Shah, head of product." } }),
     req({ id: "y-priya-uber", person: "priya", resource: "res-uber", resource_name: "Uber", action: "get ride status", state: "ran", basis: "owner",
       created_at: at(-31 * H), decided_at: at(-31 * H), done_at: at(-31 * H), result: { kind: "fields", fields: { status: "No ride in progress." } } }),
@@ -451,7 +450,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       rule: inSide && rule ? { id: rule.id, name: ruleNameOf(rule), sentence: ruleSentence(rule), created_at: rule.created_at } : null,
       grant: inSide && g ? { id: g.id, period: g.period, made_by: g.made_by, ends_at: g.ends_at, live: live(g) } : null,
       device: inSide && dev ? { id: dev.id, name: dev.name } : null,
-      question_no: inSide ? r.question_no : null, budget: 10, result: r.result, told: told(r.reason, r.may_have_run),
+      result: r.result, told: told(r.reason, r.may_have_run),
       may_have_run: !!r.may_have_run, ...(inSide && r.detail && { detail: r.detail }),
       line: lineFor({ side: r.side, state: r.state, basis: r.basis, agent: r.agent, person: people[r.person], action: r.action, resource: name, period: r.period, period_seconds: r.period_seconds }),
       created_at: r.created_at, decided_at: r.decided_at, done_at: r.done_at,
@@ -590,9 +589,7 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
       : action.gives.kind === "file" ? { kind: "file", name: res.kind === "folder" ? res.name + ".zip" : res.name }
       : action.gives.kind === "version" ? { kind: "version", name: res.name.replace(/(\.[^.]*)?$/, ".v2$1") }
       : { kind: "fields", fields: Object.fromEntries((action.gives.fields ?? []).map((f) => [f.name, "a sample " + f.about])) };
-    const asked = action.needs.kind === "question"
-      ? requests.filter((q) => q.person === r.person && q.resource === r.resource && q.question_no).length + 1 : null;
-    Object.assign(r, { state: "ran", done_at: now(), result, question_no: asked });
+    Object.assign(r, { state: "ran", done_at: now(), result });
   }
 
   function grantFor(r: FRequest, made_by: "owner" | "rule"): FGrant {
@@ -700,6 +697,10 @@ export function makeWorld(opts: { now?: () => number; pace?: number } = {}) {
 
   const api: Api = {
     me: async () => ({ ...me }),
+    setMaxOpen: async (max_open) => {
+      if (!Number.isInteger(max_open) || max_open < 1 || max_open > 300) throw new ApiError("Requests at once must be a whole number from 1 to 300.", 400);
+      return { ...Object.assign(me, { max_open }) };
+    },
 
     waiting: async () => ({
       requests: requests.filter((q) => q.side === "in" && q.state === "waiting").sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map((q) => {

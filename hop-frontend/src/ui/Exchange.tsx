@@ -7,7 +7,7 @@
 import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import type { ActivityItem } from "../api/types";
-import { answeredBy, askedBy, dayLabel, foot, noQuestion, outcome, preview, questionNo, rowWhat, rowWho } from "../lib/activity";
+import { answeredBy, askedBy, dayLabel, foot, noQuestion, outcome, preview, rowWhat, rowWho } from "../lib/activity";
 import { clock } from "../lib/time";
 import { upperFirst } from "../lib/words";
 import { AgentMark, Avatar, Icon } from "./marks";
@@ -33,7 +33,6 @@ export function ExchangeTalk({ i }: { i: ActivityItem }) {
           ) : (
             <span className="x-plain">{noQuestion(i.action)}</span>
           )}
-          {i.question_no !== null && i.side === "in" && <span className="x-note">{questionNo(i.question_no, i.budget)}</span>}
         </div>
       </div>
       <div className="x-side x-reply">

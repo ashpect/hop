@@ -39,7 +39,7 @@ func (s *Server) registerRoutes() {
 	proposalRepo := repository.NewProposalRepository(s.DB)
 
 	// Accounts and sign in.
-	userService := user.NewUserService(userRepo, s.cfg.JWTSecret, s.cfg.JWTExpiration)
+	userService := user.NewUserService(userRepo, s.cfg.JWTSecret, s.cfg.JWTExpiration, s.cfg.MaxOpen)
 	userHandler := user.NewUserHandler(userService)
 
 	// Google sign in, run by this server (internal/app/google): on only with
@@ -65,7 +65,7 @@ func (s *Server) registerRoutes() {
 
 	// Requests: every decision, Allow and Deny, the log, the run hand-off.
 	requestService := requests.NewService(userRepo, connectionRepo, resourceRepo, requestRepo, scr, requests.Config{
-		RulesEnabled: s.cfg.RulesEnabled, AskBudget: s.cfg.AskBudget, PublicBaseURL: s.cfg.PublicBaseURL,
+		RulesEnabled: s.cfg.RulesEnabled, MaxOpen: s.cfg.MaxOpen, PublicBaseURL: s.cfg.PublicBaseURL,
 		LinkKey: []byte(s.cfg.JWTSecret)})
 	requestHandler := requests.NewHandler(requestService, proposalRepo)
 	s.requests = requestService

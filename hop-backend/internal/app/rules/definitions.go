@@ -36,7 +36,7 @@ type Resource struct {
 // resource's page).
 var FileActions = []Action{
 	{Name: "read", Description: "Hands over the file itself, to keep."},
-	{Name: "ask", Description: "Sends back only an answer. Each person has a weekly budget of questions."},
+	{Name: "ask", Description: "Sends back only an answer."},
 	{Name: "write", Description: "Saves a new version. Yours is never touched."},
 }
 

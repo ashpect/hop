@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { makeWorld } from "../api/fixtures";
 import type { ActivityItem } from "../api/types";
 import {
-  activitySummary, agoShort, answeredBy, askedBy, dayLabel, foot, hopStatus, itemMatches, outcome, preview, questionNo, resultWords, rowWhat, rowWho,
+  activitySummary, agoShort, answeredBy, askedBy, dayLabel, foot, hopStatus, itemMatches, outcome, preview, resultWords, rowWhat, rowWho,
 } from "./activity";
 
 const NOW = Date.parse("2026-12-10T11:43:00Z");
@@ -12,13 +12,12 @@ const world = () => makeWorld({ now: () => NOW }).api;
 const byId = async (id: string) => (await world().activity({ side: "all", id })).items[0];
 
 describe("one exchange", () => {
-  it("an answered question: who asked, what answered, its number in the week", async () => {
+  it("an answered question: who asked, what answered", async () => {
     const i = await byId("h-ashish-notes");
     expect(outcome(i)).toBe("ok");
     expect(askedBy(i)).toBe("Ashish’s agent asked");
     expect(answeredBy(i)).toBe("Your client-notes.md answered");
     expect(preview(i)).toBe("Client A's launch is planned for 14 March.");
-    expect(questionNo(i.question_no!, i.budget)).toBe("4th of 10 questions this week");
     expect(rowWho(i)).toBe("Ashish Gupta");
     expect(rowWhat(i)).toBe("client-notes.md · Ask");
   });
@@ -94,9 +93,6 @@ describe("one exchange", () => {
     const read = { state: "ran", result: { kind: "file", name: "client-notes.md" } };
     expect(preview({ ...read, reason: "revoked" } as ActivityItem)).toBe("client-notes.md was not handed over.");
     expect(preview({ ...read, reason: null } as ActivityItem)).toBe("Handed over client-notes.md.");
-  });
-  it("counts the week's questions in order", () => {
-    expect([1, 2, 3, 11, 12, 13, 21, 22].map((n) => questionNo(n, 10).split(" ")[0])).toEqual(["1st", "2nd", "3rd", "11th", "12th", "13th", "21st", "22nd"]);
   });
 });
 

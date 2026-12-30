@@ -19,7 +19,6 @@ import (
 	"github.com/google/uuid"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/conscience-ai/netlayer/internal/app/config"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
 )
 
@@ -230,7 +229,7 @@ func (w *world) ranUnfetched(who, resource, action string, more map[string]any, 
 }
 
 // row is a request's state, reason, whether it was handed over, and its
-// question number, as "ran - told 2".
+// question_no, which nothing writes any more, as "ran - told -".
 func (w *world) row(id string) string {
 	w.t.Helper()
 	return w.one(`SELECT CONCAT_WS(' ', state, COALESCE(reason, '-'), IF(told_at IS NULL, 'untold', 'told'), COALESCE(question_no, '-'))
@@ -670,17 +669,17 @@ func TestD34_TakeBackGivesTheOnceRunBack(t *testing.T) {
 		t.Errorf("the stop took %s after the take back: the poll was not woken", took)
 	}
 	check(t, "the stop", []any{got.Stop, got.Taken}, []any{[]string{taken}, []string{}})
-	check(t, "taken", []any{w.row(taken), w.onceRun(taken)}, []any{"failed taken_back told 1", "back"})
+	check(t, "taken", []any{w.row(taken), w.onceRun(taken)}, []any{"failed taken_back told -", "back"})
 	r := w.post(w.mac, taken, answer(run))
 	check(t, "a late result", []any{r.status, r.text}, []any{http.StatusConflict, "this run already has its result"})
 }
 
 // D34: a run the device refused or that failed on it gives a once grant its
-// run back; the question counts.
+// run back.
 func TestD34_ADeviceFailureGivesTheOnceRunBack(t *testing.T) {
 	w := newWorld(t, nil)
 	w.on("client-notes.md", "ask")
-	for i, reason := range []string{"refused", "run_failed"} {
+	for _, reason := range []string{"refused", "run_failed"} {
 		got := w.taskAsk("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": reason + "?"})
 		id := got["taskId"].(string)
 		if got["statusMessage"] == notApproved {
@@ -688,7 +687,7 @@ func TestD34_ADeviceFailureGivesTheOnceRunBack(t *testing.T) {
 		}
 		w.claim(w.mac)
 		w.post(w.mac, id, wire.Result{Outcome: "failed", Reason: reason, Detail: "no"})
-		check(t, reason, []any{w.row(id), w.onceRun(id)}, []any{fmt.Sprintf("failed run untold %d", i+1), "back"})
+		check(t, reason, []any{w.row(id), w.onceRun(id)}, []any{"failed run untold -", "back"})
 	}
 }
 
@@ -723,10 +722,10 @@ func TestD39_AnAnswerTakenBackStaysInTheOwnersActivity(t *testing.T) {
 	check(t, "the read", []any{w.row(read), w.onceRun(read), w.one(`SELECT COUNT(*) FROM result_files WHERE request_id = ?`, read)},
 		[]any{"ran taken_back told -", "back", "0"})
 	check(t, "the ask", []any{w.row(ask), w.onceRun(ask), w.one(`SELECT result_text FROM requests WHERE id = ?`, ask)},
-		[]any{"ran taken_back told 1", "back", "Client A's launch is planned for 14 March."})
+		[]any{"ran taken_back told -", "back", "Client A's launch is planned for 14 March."})
 	in := w.activity("side=in&id=" + ask)[0]
-	check(t, "Maya's Activity", []any{in["state"], in["result"], in["told"], in["question_no"]},
-		[]any{"ran", map[string]any{"kind": "text", "text": "Client A's launch is planned for 14 March."}, takenBack, 1})
+	check(t, "Maya's Activity", []any{in["state"], in["result"], in["told"]},
+		[]any{"ran", map[string]any{"kind": "text", "text": "Client A's launch is planned for 14 March."}, takenBack})
 	out := outOf(ask)
 	check(t, "Ashish's Activity", []any{out["state"], out["result"], out["told"]}, []any{"failed", nil, takenBack})
 	check(t, "the tasks", []any{w.taskGet("priya", read)["status"], w.taskGet("ashish", ask)["status"]}, []any{"cancelled", "cancelled"})
@@ -740,14 +739,14 @@ func TestTakeBackAfterAFetchChangesNothing(t *testing.T) {
 	first, _ := ending(t, w.taskGet("ashish", id))
 	w.takeBack("ashish", id)
 	again, _ := ending(t, w.taskGet("ashish", id))
-	check(t, "still the result", []any{again, w.row(id)}, []any{first, "ran - told 1"})
+	check(t, "still the result", []any{again, w.row(id)}, []any{first, "ran - told -"})
 	out := w.as("ashish").get("/api/v1/activity?side=out&id=" + id).body["items"].([]any)[0].(map[string]any)
 	check(t, "Ashish's Activity after the fetch", out["result"], map[string]any{"kind": "text", "text": first})
 }
 
 // A fetch and a take back at the same moment: one of them wins, never both.
 func TestTakeBackRacesTheFetch(t *testing.T) {
-	w := newWorld(t, func(c *config.Config) { c.AskBudget = 100 })
+	w := newWorld(t, nil)
 	w.on("client-notes.md", "ask")
 	for i := range 20 {
 		id := w.ranUnfetched("ashish", "client-notes.md", "ask", map[string]any{"question": fmt.Sprintf("Race %d?", i)}, w.mac)
@@ -763,9 +762,9 @@ func TestTakeBackRacesTheFetch(t *testing.T) {
 		case "completed":
 			text, _ := ending(t, got)
 			check(t, "the fetch won", []any{text, w.row(id), w.onceRun(id)},
-				[]any{"Client A's launch is planned for 14 March.", fmt.Sprintf("ran - told %d", i+1), "used"})
+				[]any{"Client A's launch is planned for 14 March.", "ran - told -", "used"})
 		case "cancelled":
-			check(t, "the take back won", []any{w.row(id), w.onceRun(id)}, []any{fmt.Sprintf("ran taken_back told %d", i+1), "back"})
+			check(t, "the take back won", []any{w.row(id), w.onceRun(id)}, []any{"ran taken_back told -", "back"})
 		default:
 			t.Fatalf("race %d: %v", i, got)
 		}
@@ -846,7 +845,7 @@ func TestTakeBackRacesTheSameRequest(t *testing.T) {
 }
 
 // D38: the device that took a run is not heard from for 60 seconds: the run
-// ends, the once run comes back, and the question counts.
+// ends, and the once run comes back.
 func TestD38_DeviceGoneAfterItTookTheRun(t *testing.T) {
 	w := newWorld(t, nil)
 	w.on("client-notes.md", "ask")
@@ -855,7 +854,7 @@ func TestD38_DeviceGoneAfterItTookTheRun(t *testing.T) {
 	w.claim(w.mac)
 	w.exec(`UPDATE devices SET last_seen = NOW() - INTERVAL 2 MINUTE WHERE id = ?`, w.mac.id)
 	w.e.server.requests.Sweep()
-	check(t, "the request", []any{w.row(id), w.onceRun(id)}, []any{"failed unreachable untold 1", "back"})
+	check(t, "the request", []any{w.row(id), w.onceRun(id)}, []any{"failed unreachable untold -", "back"})
 	text, out := ending(t, w.taskGet("ashish", id))
 	check(t, "told", []any{text, out["state"]}, []any{unreachable, "failed"})
 }
@@ -871,41 +870,10 @@ func TestDeviceGoneWaitsAfterTheServerStarts(t *testing.T) {
 	w.exec(`UPDATE devices SET last_seen = NOW() - INTERVAL 2 MINUTE WHERE id = ?`, w.mac.id)
 	w.e.server.requests.SetStarted(time.Now())
 	w.e.server.requests.Sweep()
-	check(t, "just started", w.row(id), "allowed - untold 1")
+	check(t, "just started", w.row(id), "allowed - untold -")
 	w.e.server.requests.SetStarted(time.Now().Add(-90 * time.Second))
 	w.e.server.requests.Sweep()
-	check(t, "90 seconds after the start", w.row(id), "failed unreachable untold 1")
-}
-
-// D39: a question counts once the device took it, whatever ends it after;
-// one the device never took does not count.
-func TestD39_AQuestionCountsOnceTheDeviceTookIt(t *testing.T) {
-	w := newWorld(t, nil)
-	w.on("client-notes.md", "ask")
-	first := w.allowed("ashish", "client-notes.md", "ask", map[string]any{"question": "Grant?", "period": "7d"})
-	w.post(w.mac, first, answer(w.claim(w.mac)))
-	ask := func(q string) string {
-		return w.taskOf("ashish", "maya", "client-notes.md", "ask", map[string]any{"question": q})
-	}
-
-	timedOut := ask("Timed out?")
-	w.claim(w.mac)
-	w.exec(`UPDATE requests SET sent_at = NOW() - INTERVAL 151 SECOND WHERE id = ?`, timedOut)
-	w.e.server.requests.Sweep()
-	taken := ask("Taken back?")
-	w.claim(w.mac)
-	w.takeBack("ashish", taken)
-	never := ask("Never taken?")
-	w.takeBack("ashish", never)
-	gone := ask("Device gone?")
-	w.claim(w.mac)
-	w.exec(`UPDATE devices SET last_seen = NOW() - INTERVAL 2 MINUTE WHERE id = ?`, w.mac.id)
-	w.e.server.requests.Sweep()
-	w.exec(`UPDATE devices SET last_seen = NOW() WHERE id = ?`, w.mac.id)
-	revoked := ask("Revoked?")
-	w.as("maya").post("/api/v1/grants/revoke", map[string]any{"id": w.grants("maya", "")[0]["id"]})
-	check(t, "the questions", []string{w.row(timedOut), w.row(taken), w.row(never), w.row(gone), w.row(revoked)},
-		[]string{"failed timeout untold 2", "failed taken_back told 3", "failed taken_back told -", "failed unreachable untold 4", "denied revoked untold -"})
+	check(t, "90 seconds after the start", w.row(id), "failed unreachable untold -")
 }
 
 // A3 of the cases: a run past its limit on the server ends as out of time,
@@ -919,7 +887,7 @@ func TestRunLimitEndsAsRanOutOfTime(t *testing.T) {
 	w.claim(w.mac)
 	w.exec(`UPDATE requests SET sent_at = NOW() - INTERVAL 151 SECOND WHERE id = ?`, id)
 	w.e.server.requests.Sweep()
-	check(t, "the request", []any{w.row(id), w.onceRun(id)}, []any{"failed timeout untold 1", "back"})
+	check(t, "the request", []any{w.row(id), w.onceRun(id)}, []any{"failed timeout untold -", "back"})
 	var work wire.Work
 	json.Unmarshal([]byte(w.dev(w.mac).get("/api/v1/client/work?wait=5&max=0&running="+id).text), &work)
 	check(t, "the stop", work.Stop, []string{id})
@@ -930,7 +898,7 @@ func TestRunLimitEndsAsRanOutOfTime(t *testing.T) {
 	w.decide(w.as("maya"), again, "allow")
 	w.claim(w.mac)
 	w.post(w.mac, again, wire.Result{Outcome: "failed", Reason: "timeout", Detail: "The run took more than 119 seconds."})
-	check(t, "the device's own limit", []any{w.row(again), w.onceRun(again)}, []any{"failed timeout untold 2", "back"})
+	check(t, "the device's own limit", []any{w.row(again), w.onceRun(again)}, []any{"failed timeout untold -", "back"})
 }
 
 // G of the cases: a result nobody fetched in 24 hours is not handed over;
@@ -985,7 +953,7 @@ func TestResultNeedsTheConnection(t *testing.T) {
 	text, out := ending(t, w.taskGet("dev", id))
 	check(t, "told", []any{text, out}, []any{"You are not connected to this person.",
 		map[string]any{"request_id": id, "state": "denied", "said": "You are not connected to this person."}})
-	check(t, "nothing handed over", w.row(id), "ran connection_removed told 1")
+	check(t, "nothing handed over", w.row(id), "ran connection_removed told -")
 	item := w.as("dev").get("/api/v1/activity?side=out&id=" + id).body["items"].([]any)[0].(map[string]any)
 	check(t, "nor in Dev's Activity", []any{item["state"], item["result"]}, []any{"failed", nil})
 }

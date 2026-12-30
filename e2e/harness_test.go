@@ -709,8 +709,6 @@ type activityItem struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"device"`
-	QuestionNo *int           `json:"question_no"`
-	Budget     int            `json:"budget"`
 	Result     map[string]any `json:"result"`
 	Told       *string        `json:"told"`
 	MayHaveRun bool           `json:"may_have_run"` // a custom run whose call may have gone out

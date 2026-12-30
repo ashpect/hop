@@ -47,21 +47,6 @@ func TestSameKey(t *testing.T) {
 	}
 }
 
-// The week starts on Monday at 00:00 UTC.
-func TestWeekStart(t *testing.T) {
-	for in, want := range map[string]string{
-		"2026-12-10T11:43:00Z":      "2026-12-07T00:00:00Z", // a Thursday
-		"2026-12-07T00:00:00Z":      "2026-12-07T00:00:00Z", // Monday
-		"2026-12-13T23:59:59Z":      "2026-12-07T00:00:00Z", // Sunday
-		"2026-12-14T03:00:00+05:30": "2026-12-07T00:00:00Z", // Monday in India, Sunday in UTC
-	} {
-		at, _ := time.Parse(time.RFC3339, in)
-		if got := weekStart(at).Format(time.RFC3339); got != want {
-			t.Errorf("%s: %s, want %s", in, got, want)
-		}
-	}
-}
-
 // What a request sends is checked before the owner is asked: its shape, and
 // the limits the owner approved. The server does not know the device's date,
 // so a day that is within them anywhere on earth passes.

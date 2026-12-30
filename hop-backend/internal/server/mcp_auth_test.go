@@ -89,7 +89,7 @@ func newServerEnv(t *testing.T, set func(*config.Config)) *gateEnv {
 		JWTSecret: "jwt-secret-under-test", JWTExpiration: time.Hour,
 		OAuthSigningKey: gateOAuthKey, PublicBaseURL: gateBase, AppBaseURL: gateBase,
 		OAuthRedirectHosts: []string{"claude.ai", "claude.com", "chatgpt.com"}, // the default
-		RulesEnabled:       true, AskBudget: 10,
+		RulesEnabled:       true, MaxOpen: 10,
 	}
 	if set != nil {
 		set(cfg)

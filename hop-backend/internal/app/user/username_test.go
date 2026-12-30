@@ -129,7 +129,7 @@ func (s *stubUserRepo) AddUser(u *db.User) (*db.User, error) {
 
 func newTestService() (*UserService, *stubUserRepo) {
 	users := &stubUserRepo{existing: map[string]bool{}}
-	return NewUserService(users, "s3cret", time.Hour), users
+	return NewUserService(users, "s3cret", time.Hour, 10), users
 }
 
 func TestRegisterAppliesUsernameValidation(t *testing.T) {
@@ -291,7 +291,7 @@ func (r raceRepo) AddUser(u *db.User) (*db.User, error) {
 // still "This email is already registered".
 func TestAGoogleSignUpThatLosesARaceHasEnded(t *testing.T) {
 	for otherSub, want := range map[string]error{"sub-1": ErrGoogleAccountExists, "sub-2": ErrEmailTaken, "": ErrEmailTaken} {
-		svc := NewUserService(raceRepo{&stubUserRepo{existing: map[string]bool{}}, otherSub}, "s3cret", time.Hour)
+		svc := NewUserService(raceRepo{&stubUserRepo{existing: map[string]bool{}}, otherSub}, "s3cret", time.Hour, 10)
 		if _, err := svc.CreateGoogleUser("sub-1", "gina@example.test", "gina", "Gina Rao"); !errors.Is(err, want) {
 			t.Errorf("the other account's Google account %q: %v, want %v", otherSub, err, want)
 		}
