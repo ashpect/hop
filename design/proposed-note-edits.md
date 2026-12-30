@@ -31,7 +31,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | A03-5 | The owner pays for a run | no |
 | A03-6 | "Run tests to run commands" read as runs in the sandbox | no |
 | A03-7 | A device's identifier is fixed | yes (GR9) |
-| A03-8 | The asker names a username; two matches get both | yes (GR5) |
+| A03-8 | The asker names one of their connections; two matches get both | yes (GR5, fixed on 2026-12-30) |
 | A04-1 | No push: the result comes with the next same request (superseded by AT1) | no |
 | A04-2 | A request waits 24 hours, then lapses | no |
 | A04-3 | A rule accepted while a request waits answers it | yes (GF1) |
@@ -243,9 +243,8 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A03-8. What the asker's agent can call.** Changes the code.
 - Note: `03-client-execution.md` line 249, open point 8.
 - As it is: "Proposed: the agent names a username, and with two matches it is told both."
-- The build: two tools, `hop_offers` and `hop_request`. The person is an exact username first, then the connections whose name, or a word of it, matches. With two connections by name, `hop_offers` gives both and `hop_request` asks the agent to name one. An exact username of someone who is not a connection wins over a connection by name, and the agent is told "You are not connected to this person." (GR5).
-- Proposed: keep the note; GR5 is a fault.
-- Why: the username match comes first so that an exact name is never ambiguous.
+- The build: two tools, `hop_offers` and `hop_request`. The person is one of the connections, by username, by name or by a word of the name. When the text fits two, `hop_offers` gives both and `hop_request` asks the agent to name one; `@ashish` is a username only, so that is never ambiguous. Someone who is no connection is looked at only when none fits (GR5, since 2026-12-30).
+- Proposed: keep the note.
 
 **A04-1. No push.**
 - Note: `04-grants.md` line 211, open point 1.
@@ -1062,8 +1061,12 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 **GR5. A stranger's username hides a connection that matches by name.** Changes the code.
 - Note: `03-client-execution.md` line 249, open point 8.
 - As it is: "the agent names a username, and with two matches it is told both."
-- The build: an exact username of anyone wins before the connections by name. If someone who is not Dev's connection has the username `iyer`, `hop_offers("Iyer")` and `hop_request("Iyer", ...)` answer "You are not connected to this person." though Dev is connected to Maya Iyer.
-- Proposed: no change to the note; take the exact username only when it is the caller or a connection.
+- Until 2026-12-30: an exact username of anyone won before the connections by name. With a stranger called `iyer`, Dev's agent was told "You are not connected to this person." though Dev is connected to Maya Iyer. Worse, and not seen before: when another connection of Dev's had the username `iyer`, a request for "Iyer" went to them, and nobody was asked which one was meant.
+- Fixed on 2026-12-30, on your answer: "Connections first. All three rules with tests, in the PR; reply wording stays as it is". (1) The connections come first, by username or by name, with your own username. (2) When the text fits more than one, hop asks which; `@iyer` is always the username. (3) Someone who is no connection is looked at only when none fits, and the agent is told what it was told before.
+- One small thing in a reply: the list of those a text fits gives each username with its `@`, as in "@iyer (Eve Stone), @maya (Maya Iyer)". A bare username may be a word of another's name, so without it the agent could be asked again. Both tools now tell the agent to write `@username`.
+- What stays: a connection can take a name that holds somebody's username, and then the bare username is asked about. `@username` always works. It belongs with the copied names (PEN12).
+- The rule conversation has the same clash, from before: when a connection takes your other connection's whole name, hop asks which one, and naming the username does not settle it, so no rule about either can be made until one of them changes their name. It never picks the wrong one. Not changed (PEN12).
+- Proposed: no change to the note.
 - Why: review rev-notes, F7.
 
 **GR6. The asker can tell whether a rule or the owner answered.** Changes the code.

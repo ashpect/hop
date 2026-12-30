@@ -498,7 +498,7 @@ mcp $DEV_KEY hop_offers '{"person": "maya"}' | jq .
 # }
 ```
 
-The person is an exact username first, then the connections whose name, or one word of it, is the text. A name that fits two connections gets both. `me` is the caller. Nobody: `You are not connected to this person.`
+The person is a connection whose username, name or one word of that name is the text, or the caller by their own username. `@ashish` is a username only, and `me` is the caller. A text that fits two gets both here, and `hop_request` asks for one. Someone who is no connection is looked at only when none fits. Nobody: `You are not connected to this person.`
 
 ### `hop_request`: send a request
 

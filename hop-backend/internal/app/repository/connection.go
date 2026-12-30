@@ -43,6 +43,10 @@ type ConnectionRepository interface {
 	// Get returns the pair's row, or ErrNotFound.
 	Get(a, b string) (*db.Connection, error)
 	AreConnected(a, b string) (bool, error)
+	// Named lists the user's accepted connections whose username is the text, or
+	// unless username is set, whose name or a word of it is, by username. The
+	// columns compare them, so capitals and accents do not count, as for a username.
+	Named(userID, text string, username bool) ([]*db.User, error)
 	// List returns every row the user is in, ordered by the other's username.
 	List(userID string) ([]*ConnectionWithUser, error)
 }
@@ -185,6 +189,28 @@ func areConnected(ctx context.Context, ex execer, a, b, lock string) (bool, erro
 		return false, nil
 	}
 	return err == nil, err
+}
+
+func (r *connectionRepository) Named(userID, text string, username bool) ([]*db.User, error) {
+	rows, err := r.conn.QueryContext(context.Background(),
+		`SELECT u.id, u.username, u.name FROM connections c
+		 JOIN users u ON u.id = IF(c.user_low = ?, c.user_high, c.user_low)
+		 WHERE (c.user_low = ? OR c.user_high = ?) AND c.status = 'accepted'
+		   AND (u.username = ? OR NOT ? AND LOCATE(CONCAT(' ', ?, ' '), CONCAT(' ', u.name, ' ')) > 0)
+		 ORDER BY u.username;`, userID, userID, userID, text, username, text)
+	if err != nil {
+		return nil, fmt.Errorf("repository.ConnectionRepository.Named: %w", err)
+	}
+	defer rows.Close()
+	var out []*db.User
+	for rows.Next() {
+		var u db.User
+		if err := rows.Scan(&u.ID, &u.Username, &u.Name); err != nil {
+			return nil, fmt.Errorf("repository.ConnectionRepository.Named: %w", err)
+		}
+		out = append(out, &u)
+	}
+	return out, rows.Err()
 }
 
 func (r *connectionRepository) List(userID string) ([]*ConnectionWithUser, error) {

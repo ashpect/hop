@@ -239,7 +239,7 @@ type Result struct {
 
 // OffersArgs is the input of the MCP tool hop_offers.
 type OffersArgs struct {
-	Person string `json:"person" jsonschema:"the person's username, or their name, or me for your own person"`
+	Person string `json:"person" jsonschema:"the person's name, or @ and their username, or me for your own person"`
 }
 
 // Offers is the structured result of hop_offers.
@@ -271,7 +271,7 @@ type OfferAction struct {
 
 // RequestArgs is the input of the MCP tool hop_request.
 type RequestArgs struct {
-	Person      string            `json:"person" jsonschema:"the person's username, or their name, or me for your own person"`
+	Person      string            `json:"person" jsonschema:"the person's name, or @ and their username, or me for your own person"`
 	Resource    string            `json:"resource" jsonschema:"a resource name from hop_offers"`
 	Action      string            `json:"action" jsonschema:"an action of that resource from hop_offers"`
 	Question    string            `json:"question,omitempty" jsonschema:"for an action that needs a question"`

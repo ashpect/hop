@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/conscience-ai/netlayer/internal/app/config"
 	"github.com/conscience-ai/netlayer/internal/app/wire"
@@ -396,4 +399,83 @@ func TestAsker_AnActionInCapitalsIsTheSame(t *testing.T) {
 	w := newWorld(t, nil)
 	w.on("client-notes.md", "read")
 	check(t, "Read", w.ask("dev", "maya", "Client-Notes.md", " Read ", nil).out.State, "waiting")
+}
+
+// Who a text names (5.4, step 2): Dev's connections first, by username or by
+// name, and only then anyone else. Where it fits one's username and another's
+// name nobody is guessed, and @ says that the username is meant.
+func TestAsker_ConnectionsComeBeforeAStranger(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("client-notes.md", "read")
+	nick := "ashish" + uuid.NewString()[:8]
+	w.as("maya").put("/api/v1/me", map[string]any{"name": nick + " Gupta"})
+	eve := &person{username: nick, name: "Eve Stone"}
+	eve.id = w.e.post("/api/v1/register", map[string]string{"username": nick, "name": eve.name, "password": "test-password-1"}).str("id")
+	t.Cleanup(func() { deleteAccount(w.e.conn, eve.id) })
+	eve.jwt = w.e.post("/api/v1/login", map[string]string{"username": nick, "password": "test-password-1"}).str("token")
+	eve.key = caller{w, eve.jwt}.post("/api/v1/keys", map[string]string{"label": "Claude Code"}).str("key")
+	w.p["eve"] = eve
+
+	stored := func() string {
+		return w.one(`SELECT COUNT(*) FROM requests WHERE asker_id IN (?, ?)`, w.p["dev"].id, eve.id)
+	}
+	offered := func(who, text string) []string {
+		_, got := w.offers(who, text)
+		out := []string{}
+		for _, p := range got.People {
+			out = append(out, p.Username)
+		}
+		return out
+	}
+	// owner sends a read and is who it reached.
+	owner := func(who, text string) string {
+		t.Helper()
+		got := w.ask(who, text, "client-notes.md", "read", nil)
+		if got.out.RequestID == "" {
+			return got.text
+		}
+		return w.one(`SELECT u.username FROM requests r JOIN users u ON u.id = r.owner_id WHERE r.id = ?`, got.out.RequestID)
+	}
+	maya := w.p["maya"].username
+	title := strings.ToUpper(nick[:1]) + nick[1:]
+
+	// Eve is a stranger to Dev.
+	check(t, "a stranger has the username", []any{offered("dev", title), owner("dev", title)}, []any{[]string{maya}, maya})
+	check(t, "that username, meant", []any{offered("dev", "@"+nick), w.ask("dev", "@"+nick, "client-notes.md", "read", nil).text},
+		[]any{[]string{}, "You are not connected to this person."})
+	check(t, "nobody of Dev's fits", w.ask("dev", w.p["zed"].username, "client-notes.md", "read", nil).text, "You are not connected to this person.")
+
+	// She asks Dev to connect, under Maya's name: until he accepts she is a stranger.
+	w.as("eve").put("/api/v1/me", map[string]any{"name": nick + " Gupta"})
+	w.as("eve").post("/api/v1/connections/request", map[string]string{"username": w.p["dev"].username})
+	check(t, "one who only asked to connect", []string{owner("dev", title), owner("dev", title+" gupta")}, []string{maya, maya})
+	w.as("eve").put("/api/v1/me", map[string]any{"name": eve.name})
+
+	// Now she is a connection of Dev's, and of Maya's.
+	w.as("eve").post("/api/v1/connections/request", map[string]string{"username": maya})
+	for _, who := range []string{"dev", "maya"} {
+		w.as(who).post("/api/v1/connections/accept", map[string]string{"username": nick})
+	}
+	before := stored()
+	got := w.ask("dev", title, "client-notes.md", "read", nil)
+	fits := []string{"@" + nick + " (Eve Stone)", "@" + maya + " (" + nick + " Gupta)"}
+	check(t, "a username and a name", []any{got.bad, strings.HasPrefix(got.text, fmt.Sprintf("hop error: %q fits several of your connections: ", title)),
+		strings.Contains(got.text, fits[0]), strings.Contains(got.text, fits[1]), strings.HasSuffix(got.text, ". Name one by username."), stored()},
+		[]any{true, true, true, true, true, before})
+	both := offered("dev", title)
+	slices.Sort(both)
+	want := []string{nick, maya}
+	slices.Sort(want)
+	check(t, "the offers of both", both, want)
+	check(t, "one by username", []string{owner("dev", "@"+title), owner("dev", "@"+maya), owner("dev", maya)}, []string{nick, maya, maya})
+
+	// Accents and capitals count in neither: the same people fit, whichever is sent.
+	w.as("maya").put("/api/v1/me", map[string]any{"name": strings.Replace(title, "A", "Á", 1) + " Gupta"})
+	for _, text := range []string{nick, strings.Replace(title, "A", "Á", 1)} {
+		check(t, "an accent: "+text, w.ask("dev", text, "client-notes.md", "read", nil).bad, true)
+	}
+
+	// Her own username is also Maya's name: her request is never sent to Maya unasked.
+	check(t, "one's own username", w.ask("eve", nick, "client-notes.md", "read", nil).bad, true)
+	check(t, "one's own, meant", []any{offered("eve", "@"+nick), offered("eve", "me")}, []any{[]string{nick}, []string{nick}})
 }

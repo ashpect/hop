@@ -137,11 +137,11 @@ func fault(where string, err error) Reply {
 	return bad("something went wrong on hop's side. Try again in a moment.")
 }
 
-// Match finds who a request or hop_offers names (5.4 step 2): an exact
-// username of anyone first, case ignored, the caller's own included; or else
-// every accepted connection whose display name, or one word of it, is the
-// text, case ignored. Nobody: nil. "me" is the caller, whose agent may not know
-// the username; no username is that short.
+// Match finds who a request or hop_offers names (5.4 step 2): the caller's
+// connections by username, display name or one word of that name, and the caller
+// by their own username; only when none of them fits, anyone with that username.
+// Text after an @ is a username and no name. Nobody: nil. "me" is the caller,
+// whose agent may not know the username; no username is that short.
 func (s *Service) Match(callerID, text string) ([]*db.User, error) {
 	if strings.EqualFold(text, "me") {
 		u, err := s.users.GetUserByID(callerID)
@@ -150,26 +150,17 @@ func (s *Service) Match(callerID, text string) ([]*db.User, error) {
 		}
 		return []*db.User{u}, nil
 	}
-	u, err := s.users.GetUserByUsername(text)
-	if err == nil {
-		return []*db.User{u}, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("requests.Service.Match: %w", err)
-	}
-	conns, err := s.conns.List(callerID)
+	username, only := strings.CutPrefix(text, "@")
+	out, err := s.conns.Named(callerID, username, only)
 	if err != nil {
 		return nil, fmt.Errorf("requests.Service.Match: %w", err)
 	}
-	var out []*db.User
-	for _, c := range conns {
-		if c.Status != db.ConnectionStatusAccepted {
-			continue
-		}
-		if strings.EqualFold(c.Name, text) || slices.ContainsFunc(strings.Fields(c.Name),
-			func(w string) bool { return strings.EqualFold(w, text) }) {
-			out = append(out, &db.User{ID: c.UserID, Username: c.Username, Name: c.Name})
-		}
+	switch u, err := s.users.GetUserByUsername(username); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, fmt.Errorf("requests.Service.Match: %w", err)
+	case len(out) == 0 || u.ID == callerID:
+		out = append(out, u)
 	}
 	return out, nil
 }
@@ -315,8 +306,8 @@ func (s *Service) shape(c Caller, a wire.RequestArgs) (q *repository.Request, ow
 		return nil, false, said("", "denied", words.NotConnected)
 	case len(found) > 1:
 		var names []string
-		for _, u := range found {
-			names = append(names, u.Username+" ("+words.Name(Person(u.Username, u.Name))+")")
+		for _, u := range found { // with an @: a bare username may be a word of another's name
+			names = append(names, "@"+u.Username+" ("+words.Name(Person(u.Username, u.Name))+")")
 		}
 		return nil, false, bad(fmt.Sprintf("%q fits several of your connections: %s. Name one by username.", person, strings.Join(names, ", ")))
 	}
