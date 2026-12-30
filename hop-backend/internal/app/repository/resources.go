@@ -309,10 +309,11 @@ func heldOf(ctx context.Context, tx *sql.Tx, deviceID string) (map[string]held, 
 // request through), one that keeps its name keeps its switch, and one that
 // is missing goes with what was given on it. One in anew, or that people send
 // something else to, starts anew: its grants end, the rules that allow it are
-// revoked, and its requests that have not run are denied. A block stays, and so
-// does a rule the owner made after they approved the change it takes: the old
-// call was over by then (StillAsRead), so it is for the new one. When the device
-// goes back to a change approved before the one that ran, no rule stays.
+// revoked, its requests that have not run are denied, and what the others gave
+// is withheld. A block stays, and so does a rule the owner made after they
+// approved the change it takes: the old call was over by then (StillAsRead), so
+// it is for the new one. When the device goes back to a change approved before
+// the one that ran, no rule stays.
 func syncActions(ctx context.Context, tx *sql.Tx, ownerID string, h held, actions []wire.Action, anew []string, takes string) error {
 	var drop []string
 	for name := range h.actions {

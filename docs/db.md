@@ -175,7 +175,7 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `same_key` | `CHAR(64)` | SHA-256 of resource, action and inputs: finds "the same request sent again" |
 | `period`, `period_seconds` | | What the asker wants, for a grant |
 | `state` | `waiting`, `allowed`, `denied`, `lapsed`, `ran`, `failed` | |
-| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `changed`, `changing`, `revoked`, `screen`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. `budget` is on rows from before 2026-12-30 only, of the weekly question budget. Also set on `ran` when the result was never handed to the asker: `taken_back`, `not_delivered`, `revoked`, `connection_removed`, `action_off` or `gone`; the last four also on an `allowed` row whose run goes on. Where each is written: below |
+| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `changed`, `changing`, `revoked`, `screen`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. `budget` is on rows from before 2026-12-30 only, of the weekly question budget. Also set on `ran` when the result was never handed to the asker: `taken_back`, `not_delivered`, `revoked`, `connection_removed`, `action_off`, `gone` or `changed`; the last five also on an `allowed` row whose run goes on. Where each is written: below |
 | `basis` | `own`, `grant`, `rule`, `owner`, NULL | What let it through, or answered it |
 | `rule_id`, `grant_id` | | The rule that answered, the grant it ran on |
 | `device_id` | `CHAR(36)` | The device it was handed to |
@@ -210,7 +210,7 @@ Where each `reason` is written:
 | `timeout` | `failed` | The janitor, 150 seconds after the device took the run; the device's own `timeout` |
 | `taken_back` | `failed` or `ran` | The asker's take back (`tasks/cancel`). On `ran`: the result came in and was never handed over |
 | `not_delivered` | `ran` | The janitor's fetch limit: the result waited 24 hours and nobody fetched it |
-| `revoked`, `connection_removed`, `action_off`, `gone` | `ran`, or `allowed` while its run goes on | A Revoke, a revoked rule or a deny rule that ends the grant; a removed connection; an action switched off; a resource, an action or a device that goes. The result came in, or comes in later, and is never handed over |
+| `revoked`, `connection_removed`, `action_off`, `gone`, `changed` | `ran`, or `allowed` while its run goes on | A Revoke, a revoked rule or a deny rule that ends the grant; a removed connection; an action switched off; a resource, an action or a device that goes; the approval of a change that makes another call of the action or drops it, and the registration of one, for what ran since. The result came in, or comes in later, and is never handed over |
 
 A `ran` row with a reason keeps `result_text` and `result_name`, so the owner's Activity keeps the answer; its `result_files` row is deleted, at once or by the janitor's next sweep.
 
@@ -222,7 +222,7 @@ A `ran` row with a reason keeps `result_text` and `result_name`, so the owner's 
 | `name` | `VARCHAR(255)` | The file's name, or `<folder>.zip` |
 | `data` | `LONGBLOB` | The bytes, at most 50 MB |
 | `token_hash` | `CHAR(64)` unique | SHA-256 of the download link's token, written at the first fetch. The token is the hex of an HMAC-SHA256 of `hop result file <request id>` with the server's `JWT_SECRET` as the key, so every fetch makes the same link and the database alone cannot make one |
-| `expires_at` | `TIMESTAMP` | 25 hours after the run, an hour past the fetch limit, so a first fetch before that sweep always finds the file; at the first fetch, `told_at` + 1 hour. A result nobody fetched within 24 hours of the run is ended by the fetch limit (`not_delivered`), and its row deleted. The row also goes when the grant is revoked, by the owner or by a rule, or the connection between the two is removed, a link that was handed out included |
+| `expires_at` | `TIMESTAMP` | 25 hours after the run, an hour past the fetch limit, so a first fetch before that sweep always finds the file; at the first fetch, `told_at` + 1 hour. A result nobody fetched within 24 hours of the run is ended by the fetch limit (`not_delivered`), and its row deleted. The row also goes with every event that withholds a result (the last row of the reasons above), a link that was handed out included |
 | `created_at` | `TIMESTAMP` | |
 
 ### `rule_conversations` and `rule_messages`

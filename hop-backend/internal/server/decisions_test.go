@@ -1172,27 +1172,42 @@ func TestD38_AResourceThatGoesTakesBackWhatRan(t *testing.T) {
 	check(t, "gone", w.row(write), "ran gone told -")
 }
 
-// D38: so does an action that its resource drops. One that only makes another
-// call takes nothing back (proposed-note-edits.md, PEN14).
+// D38: so does an action that its resource drops, and one that people send
+// something else to now: no proposal says so, so it is at the registration.
 func TestD38_AnActionThatGoesTakesBackWhatRan(t *testing.T) {
 	w := newWorld(t, nil)
-	cal := calendar()
-	cal[0].Actions = append(cal[0].Actions, wire.Action{Name: "book a slot", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}})
 	list := files("client-notes.md", "resume-2026.pdf", "design-drafts")
+	custom := func(choices ...string) []wire.ClientResource {
+		cal := calendar()
+		cal[0].Actions[0].Gives = wire.Gives{Kind: "file"}
+		cal[0].Actions[0].Needs.Params[1].Choices = choices
+		return cal
+	}
+	cal := custom("30 minutes", "60 minutes")
+	for _, name := range []string{"book a slot", "count the slots"} {
+		cal[0].Actions = append(cal[0].Actions, wire.Action{Name: name, Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}})
+	}
 	w.sync(w.mac, list, cal)
-	w.on("Calendar", "find a free slot", "book a slot")
+	w.on("Calendar", "find a free slot", "book a slot", "count the slots")
 	forever := map[string]any{"period": "forever"}
 	ran := w.ranUnfetched("dev", "Calendar", "book a slot", forever, w.mac)
-	other := w.ranUnfetched("dev", "Calendar", "find a free slot", slot(inDays(1), "30 minutes"), w.mac)
 	goesOn := w.taken("priya", "Calendar", "book a slot", forever, w.mac)
+	link := w.link("dev", w.ranUnfetched("dev", "Calendar", "find a free slot", slot(inDays(1), "30 minutes"), w.mac))
+	other := w.ranUnfetched("dev", "Calendar", "find a free slot", slot(inDays(2), "30 minutes"), w.mac)
+	same := w.ranUnfetched("dev", "Calendar", "count the slots", forever, w.mac)
+	check(t, "the link before", w.fetches(link), http.StatusOK)
 
-	cal = calendar()
-	cal[0].Actions[0].Needs.Params[1].Choices = []string{"30 minutes"}
-	w.sync(w.mac, list, cal)
+	next := custom("30 minutes")
+	next[0].Actions = append(next[0].Actions, cal[0].Actions[2])
+	w.sync(w.mac, list, next)
 	check(t, "the run finishes", w.post(w.mac, goesOn.RequestID, answer(goesOn)).status, http.StatusOK)
-	check(t, "the rows", []string{w.row(ran), w.row(goesOn.RequestID), w.row(other)}, []string{"ran gone told -", "ran gone told -", "ran - untold -"})
-	text, out := ending(t, w.taskGet("priya", goesOn.RequestID))
-	check(t, "told", []any{text, out["state"]}, []any{"Denied by the owner.", "denied"})
+	check(t, "the rows", []string{w.row(ran), w.row(goesOn.RequestID), w.row(other), w.row(same)},
+		[]string{"ran gone told -", "ran gone told -", "ran changed told -", "ran - untold -"})
+	check(t, "the link after", w.fetches(link), http.StatusNotFound)
+	for id, want := range map[string]string{ran: "Denied by the owner.", other: actionChanged} {
+		text, out := ending(t, w.taskGet("dev", id))
+		check(t, "told", []any{text, out["state"]}, []any{want, "denied"})
+	}
 }
 
 // D38: a resource runs on its device; when that device cannot be reached

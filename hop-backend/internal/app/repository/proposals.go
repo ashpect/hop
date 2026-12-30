@@ -54,7 +54,8 @@ type ProposalRepository interface {
 	// Decide sets approved or denied on a waiting one. ErrNotFound, or ErrAnswered when it is not waiting.
 	// picked is its body with the owner's picks, written in the same UPDATE; nil leaves the body as it is.
 	// Approving a change of a live resource also refuses the requests, as changed, that would still go out
-	// as a call the change no longer makes; StillAsRead refuses those that come until the device registers it.
+	// as a call the change no longer makes, and withholds what such a call gave; StillAsRead refuses those
+	// that come until the device registers it.
 	Decide(ownerID, id string, approve bool, picked []byte) error
 	// Approved is the owner's approved proposals among ids, by id.
 	Approved(ownerID string, ids []string) (map[string]*Proposal, error)

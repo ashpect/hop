@@ -132,8 +132,7 @@ func TestChange_TheSameCallKeepsWhatWasGiven(t *testing.T) {
 // F-D: from the approval on, a call the change no longer makes does not go
 // out, though the device registers the change only later: not one let through
 // before and not taken yet, and not a new one, the owner's own neither.
-// Nothing is used up. A run the device took keeps its result, and an action
-// whose call is the same goes on.
+// Nothing is used up. An action whose call is the same goes on.
 func TestChange_FromTheApprovalOnTheOldCallDoesNotGoOut(t *testing.T) {
 	w := newWorld(t, nil)
 	add := draft("add", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`), freeSlot(), bookSlot(true))
@@ -152,7 +151,7 @@ func TestChange_FromTheApprovalOnTheOldCallDoesNotGoOut(t *testing.T) {
 	change := draft("change", dinnerKey, "Dinner", dinner("send_message", `{"to": "boss"}`), freeSlot())
 	w.approved(change)
 	check(t, "at the approval", []any{w.row(taken), w.row(once), w.row(dropped), w.row(same), w.row(waits)},
-		[]any{"allowed - untold -", "denied changed untold -", "denied changed untold -", "allowed - untold -", "denied changed untold -"})
+		[]any{"allowed changed told -", "denied changed untold -", "denied changed untold -", "allowed - untold -", "denied changed untold -"})
 	check(t, "nothing is used up", []any{w.onceRun(once), len(w.grants("maya", ""))}, []any{"back", 4})
 	check(t, "the owner reads why", w.ended(once), []any{"denied", "changed", actionChanged, false, "MacBook had not taken the change you approved yet."})
 	check(t, "and not that she denied it", w.activity("side=in&id=" + once)[0]["line"].(map[string]any)["text"], "Ashish Gupta's agent asked to book dinner on your Dinner")
@@ -173,12 +172,102 @@ func TestChange_FromTheApprovalOnTheOldCallDoesNotGoOut(t *testing.T) {
 		w.post(w.mac, id, answer(got))
 	}
 	check(t, "and nothing else goes out", w.dev(w.mac).get("/api/v1/client/work?wait=0&max=4").body["runs"], []any{})
-	check(t, "the run it had taken", []any{w.post(w.mac, taken, answer(run)).status, w.row(taken)}, []any{200, "ran - untold -"})
+	check(t, "the run it had taken", []any{w.post(w.mac, taken, answer(run)).status, w.row(taken)}, []any{200, "ran changed told -"})
 
 	w.register(registered(change))
 	check(t, "registered: the grants left", len(w.grants("maya", "")), 1)
-	w.taskGet("dev", taken)
 	check(t, "registered: Dev asks", w.ask("dev", "maya", "Dinner", "book dinner", nil).out.State, "waiting")
+}
+
+// PEN14: from the approval on, what the old call gave stays with the owner too:
+// a result nobody fetched, and that of a run that goes on, which is still checked
+// by what the old call gives. The owner's own comes back to them, and so does
+// what a call gave that stays the same, until the device takes the owner's picks.
+func TestChange_FromTheApprovalOnWhatTheOldCallGaveIsHeldBack(t *testing.T) {
+	w := newWorld(t, nil)
+	drops := bookSlot(true)
+	drops.Gives.Fields[0].Name = "slots" // what answer hands in
+	add := draft("add", dinnerKey, "Dinner", dinner("create_event", `{"to": "mom"}`), freeSlot(), drops)
+	w.approved(add)
+	w.register(registered(add))
+	week := map[string]any{"period": "7d"}
+	day := func(n int) map[string]any {
+		return map[string]any{"period": "7d", "params": map[string]string{"day": inDays(n), "length": "30"}}
+	}
+	ran := w.ranUnfetched("dev", "Dinner", "book dinner", week, w.mac)
+	once := w.ranUnfetched("ashish", "Dinner", "book dinner", nil, w.mac)
+	own := w.ranUnfetched("maya", "Dinner", "book dinner", nil, w.mac)
+	dropped := w.ranUnfetched("sana", "Dinner", "book a slot", week, w.mac)
+	same, unpicked := w.ranUnfetched("dev", "Dinner", "find a free slot", day(1), w.mac), w.ranUnfetched("dev", "Dinner", "find a free slot", day(2), w.mac)
+	goesOn := w.taken("priya", "Dinner", "book dinner", week, w.mac)
+	rows := func() (out []string) {
+		for _, id := range []string{ran, once, own, dropped, same, unpicked, goesOn.RequestID} {
+			out = append(out, w.row(id))
+		}
+		return out
+	}
+	before := []string{"ran - untold -", "ran - untold -", "ran - untold -", "ran - untold -", "ran - untold -", "ran - untold -", "allowed - untold -"}
+
+	book := dinner("send_message", `{"to": "boss"}`)
+	book.Gives.Fields[0].Name = "sent"
+	declined, change := draft("change", dinnerKey, "Dinner", book), draft("change", dinnerKey, "Dinner", book, freeSlot())
+	w.propose(w.mac, declined)
+	w.decideProposal(w.as("maya"), declined.ID, "deny")
+	w.propose(w.mac, change)
+	check(t, "one declined, and one that waits", rows(), before)
+	w.decideProposal(w.as("maya"), change.ID, "approve", "book dinner")
+	check(t, "at the approval", rows(), []string{"ran changed told -", "ran changed told -", "ran - untold -", "ran changed told -", "ran - untold -", "ran - untold -", "allowed changed told -"})
+	check(t, "the once grant", w.onceRun(once), "used")
+
+	check(t, "the new call's fields", w.post(w.mac, goesOn.RequestID, wire.Result{Outcome: "ran", Kind: "fields", Fields: map[string]string{"sent": "yes"}}).status, 400)
+	check(t, "the run finishes", []any{w.post(w.mac, goesOn.RequestID, answer(goesOn)).status, w.row(goesOn.RequestID)}, []any{200, "ran changed told -"})
+	for id, who := range map[string]string{ran: "dev", once: "ashish", dropped: "sana", goesOn.RequestID: "priya"} {
+		text, out := ending(t, w.taskGet(who, id))
+		check(t, who+" is told", []any{text, out["state"]}, []any{actionChanged, "denied"})
+	}
+	for id, who := range map[string]string{own: "maya", same: "dev"} {
+		_, out := ending(t, w.taskGet(who, id))
+		check(t, "handed over", out["state"], "ran")
+	}
+	check(t, "Maya's Activity", []any{w.ended(goesOn.RequestID), w.activity("side=in&id=" + goesOn.RequestID)[0]["result"]}, []any{
+		[]any{"ran", "changed", actionChanged, true, nil}, map[string]any{"kind": "fields", "fields": map[string]any{"slots": "11:00 to 12:30, 16:00 to 17:00"}}})
+	out := w.outOf("priya", goesOn.RequestID)
+	check(t, "Priya's Activity", []any{out["state"], out["result"], out["told"]}, []any{"failed", nil, actionChanged})
+	check(t, "the same request again is a new one", w.ask("dev", "maya", "Dinner", "book dinner", week).text, actionChanging)
+
+	w.register(registered(change))
+	check(t, "registered: what was not picked is off", rows(), []string{"ran changed told -", "ran changed told -", "ran - told -", "ran changed told -", "ran - told -", "ran action_off told -", "ran changed told -"})
+}
+
+// PEN14: a change that another one replaces before the device took it. What was
+// held back stays so, and what runs after an approval that makes the old call
+// again goes out, unless the device takes the one between after all.
+func TestChange_HeldBackStaysSoWhenTheChangeIsReplaced(t *testing.T) {
+	w := newWorld(t, nil)
+	change := func(kind, to string) wire.ProposalIn {
+		in := draft(kind, dinnerKey, "Dinner", dinner("create_event", `{"to": "`+to+`"}`))
+		w.approved(in)
+		return in
+	}
+	ran := func() string {
+		return w.ranUnfetched("dev", "Dinner", "book dinner", map[string]any{"period": "7d"}, w.mac)
+	}
+	w.register(registered(change("add", "mom")))
+	first := ran()
+	change("change", "boss")
+	back := change("change", "mom")
+	second := ran()
+	w.register(registered(back))
+	check(t, "the newest is there", []string{w.row(first), w.row(second)}, []string{"ran changed told -", "ran - untold -"})
+	w.taskGet("dev", second)
+
+	boss := change("change", "boss")
+	back = change("change", "mom")
+	third := ran()
+	w.register(registered(boss))
+	check(t, "the one between is there", []string{w.row(second), w.row(third)}, []string{"ran - told -", "ran changed told -"})
+	w.register(registered(back))
+	check(t, "and then the newest", w.row(third), "ran changed told -")
 }
 
 // F-D: a new prompt, name and description stop nothing on their way.

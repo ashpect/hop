@@ -77,13 +77,14 @@ func failUnreachable(ctx context.Context, ex execer, where string, args ...any) 
 	return nil
 }
 
-// denyForChange refuses the requests of a resource that have not run, but for
-// those of the actions in stays: the owner approved a change that makes another
-// call of theirs, or drops them, and until the device registers it they would
-// go out as the call of before. detail tells the owner so. Nothing is used up:
-// a once grant is live again, until the registration ends it.
+// denyForChange refuses the requests of a resource that have not run, and
+// withholds what the others gave, but for those of the actions in stays: the
+// owner approved a change that makes another call of theirs, or drops them, and
+// until the device registers it they would go out as the call of before. detail
+// tells the owner so. What has not run uses nothing up: a once grant is live
+// again, until the registration ends it.
 func denyForChange(ctx context.Context, ex execer, detail, resourceID string, stays []string) error {
-	where, args := `r.resource_id = ?`, []any{detail, resourceID}
+	where, args := `r.resource_id = ?`, []any{resourceID}
 	if len(stays) > 0 {
 		where += ` AND r.action NOT IN (` + placeholders(len(stays)) + `)`
 		args = append(args, anys(stays)...)
@@ -92,11 +93,11 @@ func denyForChange(ctx context.Context, ex execer, detail, resourceID string, st
 		`UPDATE requests r LEFT JOIN grants g ON g.id = r.grant_id AND g.period = 'once'
 		 SET r.state = 'denied', r.reason = 'changed', r.detail = ?,
 		     r.decided_at = COALESCE(r.decided_at, NOW()), g.used_at = NULL
-		 WHERE `+pending+` AND `+where+`;`, args...)
+		 WHERE `+pending+` AND `+where+`;`, append([]any{detail}, args...)...)
 	if err != nil {
 		return fmt.Errorf("deny requests for a change: %w", err)
 	}
-	return nil
+	return withhold(ctx, ex, "changed", where, args...)
 }
 
 // liveResourceIDs lists the live resources that match where.
@@ -156,10 +157,9 @@ func actionsGone(ctx context.Context, ex execer, ownerID, resourceID string, nam
 
 // endGiven ends what was given on actions of a resource: the active rules that
 // name one and match which, whose values are more, their requests that have not
-// run, denied with reason, and their grants. What ran is withheld for an action
-// that is gone, not for one that makes another call now (PEN14). A rule with no
-// action stays. The order is that of every cascade: rules, requests, grants. The
-// owner's id is for the index on rules.
+// run, denied with reason, what the others gave, withheld with it, and their
+// grants. A rule with no action stays. The order is that of every cascade:
+// rules, requests, grants. The owner's id is for the index on rules.
 func endGiven(ctx context.Context, ex execer, reason, ownerID, resourceID string, names []string, which string, more ...any) error {
 	if len(names) == 0 {
 		return nil
@@ -173,10 +173,8 @@ func endGiven(ctx context.Context, ex execer, reason, ownerID, resourceID string
 	if err := deny(ctx, ex, reason, `r.resource_id = ? AND r.action `+in, args...); err != nil {
 		return fmt.Errorf("end given: %w", err)
 	}
-	if reason == "gone" {
-		if err := withhold(ctx, ex, reason, `r.resource_id = ? AND r.action `+in, args...); err != nil {
-			return fmt.Errorf("end given: %w", err)
-		}
+	if err := withhold(ctx, ex, reason, `r.resource_id = ? AND r.action `+in, args...); err != nil {
+		return fmt.Errorf("end given: %w", err)
 	}
 	if _, err := endAs(ctx, ex, "gone", `g.resource_id = ? AND g.action `+in, args...); err != nil {
 		return fmt.Errorf("end given: %w", err)
