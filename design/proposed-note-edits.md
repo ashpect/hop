@@ -55,7 +55,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | AT3 | A one-time run comes back when nothing reached the asker and nothing changed; a custom action's only when no call went out | yes |
 | AT4 | An ask's question counts once the device took the run | yes |
 | AT5 | "Taken back" is the word for the asker's cancel | no |
-| AT6 | Revoke, a deny rule, an action off or a connection removed does not stop a run already taken | yes: answered on 2026-12-30 for all but an action off (PEN1, PEN14) |
+| AT6 | Revoke, a deny rule, an action off or a connection removed does not stop a run already taken | yes: answered on 2026-12-30 (PEN1, PEN14) |
 | AT7 | A write's new version appears only after the server took the result | yes |
 | ACR1 | Custom resources come into Version 1 on hop's own client | yes |
 | ACR2 | The server keeps the prompt, for the owner to read | yes |
@@ -107,7 +107,7 @@ The build followed the proposed answer of most open points. Where it did not, or
 | PEN11 | 3 asks to connect to one person in 24 hours; no Block | yes: needs your answer |
 | PEN12 | The asker's username on a request card and in the menu bar row | yes: two questions left |
 | PEN13 | You never see the name of the asker's device | yes: from your answer to PR1 |
-| PEN14 | An action switched off, or a resource that goes: what ran still goes out | only if you say so |
+| PEN14 | An action switched off, or a resource, an action or a device that goes, takes back what ran | yes: your answer; one question left |
 | PEN15 | A name from your side stands in quotes, and the asker's agent is told whose words they are | yes |
 | PEN16 | Connect gives Claude Code the key on standard input | yes |
 | PEN17 | Looked at and kept: what sign in tells, and Phoenix | no |
@@ -130,14 +130,14 @@ The build followed the proposed answer of most open points. Where it did not, or
 **A02-3. Switching an action off while people hold grants on it.**
 - Note: `02-resources.md` line 264, open point 3.
 - As it is: "Proposed: the grants stay and keep running down, and the asker is told "Denied by the owner.""
-- The build: as proposed. Its waiting requests, and the allowed ones its device has not taken yet, are refused too (`action_off`). Switched on again, the same grants work.
+- The build: as proposed. Its waiting requests, and the allowed ones its device has not taken yet, are refused too (`action_off`), and what ran and was not picked up is withheld (PEN14). Switched on again, the same grants work.
 - Proposed: settle it, and add: "Requests that wait on it are refused."
 - Why: nothing runs while it is off (decision 24); a request left waiting would be allowed into an action that is off.
 
 **A02-4. A resource that goes away.**
 - Note: `02-resources.md` line 265, open point 4.
 - As it is: "Proposed: the resource leaves the list, the grants on it end, and the rules about it stay as history and answer nothing."
-- The build: as proposed. The Rules room shows such a rule under Ended (PJ1). While the hop folder itself is missing nothing goes (GR7, fixed).
+- The build: as proposed, and what ran and was not picked up is withheld (PEN14). The Rules room shows such a rule under Ended (PJ1). While the hop folder itself is missing nothing goes (GR7, fixed).
 - Proposed: settle it as written, with PJ1.
 - Why: a rule names a resource by id; a resource that comes back is a new one.
 
@@ -430,7 +430,7 @@ Line numbers as of 2026-12-20.
 - The same holds for a result that is ready and not yet fetched: after a Revoke, a deny rule or an action off the asker can still fetch it for 24 hours. Only a removed connection keeps it from them.
 - Proposed: keep the note, or "... It is stopped, and nothing is sent." Your open point (`TODO.md`, Needs Ashish). For a result that is ready: keep it so. You allowed that run, and the result goes only to that person.
 - Why: the server can now tell a device to stop a run; whether a change of the owner's should use that is yours. A custom action's call may have gone out before a stop reaches it.
-- Answered on 2026-12-30: nothing more goes out after a Revoke or a rule that ends the grant. The run still finishes, but its answer stays with you. What is built is in PEN1; a removed connection does the same. So "stored and told" and "can still fetch it for 24 hours" above hold only for the rest: an action off, an approved change, and a resource, an action or a device that goes (PEN14).
+- Answered on 2026-12-30: nothing more goes out after a Revoke or a rule that ends the grant. The run still finishes, but its answer stays with you. What is built is in PEN1; a removed connection does the same. So do an action off and a resource, an action or a device that goes, by your second answer of that day (PEN14). So "stored and told" and "can still fetch it for 24 hours" above hold only for the rest: an approved change that makes another call, "Answer requests" off and a sign out.
 
 **AT7. A write's new version appears only after the server took the result.** Changes the code.
 - Note: `02-resources.md` line 268, open point 7.
@@ -701,16 +701,16 @@ The build of 2026-12-29 after `07-segregation.md`: the daemon and hop CLI on Lin
 
 ### From the pen test fixes
 
-Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Four of your answers of 2026-12-30 are in PEN1, PEN2, PR1 and PEN17. The number of PR1 is in brackets since, `drafts (2)`, not `drafts 2` as you were shown: a real second folder has that name (PR1). What still needs you: PEN5, PEN7, PEN8, PEN11, PEN12 and PEN14. A02-6 is answered too.
+Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/test-findings.md`, with what became of each. Your answers of 2026-12-30 are in PEN1, PEN2, PEN5, PEN14, PEN17, PR1 and A02-6. The number of PR1 is in brackets since, `drafts (2)`, not `drafts 2` as you were shown: a real second folder has that name (PR1). What still needs you: PEN7, PEN8, PEN11, PEN12, and one question left in PEN5 and in PEN14.
 
 **PEN1. After a Revoke, nothing more goes out.** Changes the code.
 - Note: `04-grants.md` line 153, and lines 151 and 164; `00-overview.md` line 105, decision 28, and `04-grants.md` line 167. It answers AT6.
 - As it is, line 153: "A rule change does not stop a request that is already running. It finishes."
 - You were asked what happens to a result that ran and was not picked up when you revoke, or a rule of yours ends the grant. You picked "Nothing more goes out": the result is withheld and the download link dies at once; a run that is going on finishes on your device, but its answer stays with you; they are told "Denied by the owner."
-- The build: so for Revoke, Revoke everything, a revoked or an edited rule and the grants it made, and a deny rule that ends a grant now. A removed connection does the same, and they are told "You are not connected to this person.", also after the two connect again. The answer is in your Activity. A deny rule that starts later, and a grant or a rule that ends by itself, take nothing back.
+- The build: so for Revoke, Revoke everything, a revoked or an edited rule and the grants it made, and a deny rule that ends a grant now. A removed connection does the same, and they are told "You are not connected to this person.", also after the two connect again. An action switched off and a resource, an action or a device that goes do so too (PEN14). The answer is in your Activity. A deny rule that starts later, and a grant or a rule that ends by itself, take nothing back.
 - Proposed, line 153, after "It finishes.": "When the grant it ran on was revoked, its answer stays with the owner." Line 167 and decision 28, at the end: "What ran and was not picked up is not handed over."
 - In your Activity a file that was withheld reads "client-notes.md was not handed over.", with the reason under it (PA4 has "Handed over ..." for one that was). It reads so too for one that was taken back or not picked up.
-- What stays: a write that was running still saves its new version. An answer in text that the asker had already can be read again by their agent. A deny rule takes back what the grants it ends gave, not what an older grant gave that had run out before. A once grant that you allowed by mistake has no Revoke of its own once it is used: Revoke everything, Remove or a deny rule reaches it.
+- What stays: a write that was running still saves its new version. An answer in text that the asker had already can be read again by their agent. A deny rule takes back what the grants it ends gave, not what an older grant gave that had run out before. A once grant that you allowed by mistake has no Revoke of its own once it is used: the action's switch, Revoke everything, Remove or a deny rule reaches it.
 - Why: Allow by mistake and then Revoke is the moment Revoke has to work (F-011).
 
 **PEN2. Hop says that a device joined.** Changes the code.
@@ -811,12 +811,16 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Proposed: nothing in the notes.
 - Why: your words under PR1, taken for both sides. Found while F-010 was fixed.
 
-**PEN14. An action switched off, or a resource that goes, while a result waits.** Changes the code if you say so.
+**PEN14. An action switched off, or a resource, an action or a device that goes, takes back what ran.** Changes the code.
 - Note: `02-resources.md` lines 264 and 265, open points 3 and 4.
-- The build: as before. When you switch an action off, approve a change that makes another call, or a resource, an action or a device goes, a result that ran and was not picked up still goes out for 24 hours, its download link works for its hour, and a run that is going on finishes and is told.
-- The question: should these withhold it too, as a Revoke does now (PEN1)?
-- Proposed, if yes, `02-resources.md` line 264, at the end: "What ran and was not picked up is not handed over."
-- Why: you were asked about Revoke and rules only.
+- As it is, line 264: "Proposed: the grants stay and keep running down, and the asker is told "Denied by the owner."" Line 265: "Proposed: the resource leaves the list, the grants on it end, and the rules about it stay as history and answer nothing."
+- You were asked whether these should hold back a finished result that was not picked up too. Your answer of 2026-12-30: "Yes, same as Revoke". The card said: "The result is withheld and the download link dies at once. A run that is going on still finishes, and its answer stays with you."
+- The build: so, for every person who asked. They are told "Denied by the owner.", and the answer is in your Activity. An action that you did not pick when you approved a change, and one that a change drops, count too, once the device has the change. What your own agent asked of your own things still comes back to you. Switched on again, what was withheld stays with you, and the same request runs anew on the grant that stayed.
+- Proposed, at the end of line 264 and of line 265: "What ran and was not picked up is not handed over."
+- What does not count as gone: a file that gets another name, one that a program saves as a new file under its old name, and one with a new version beside it.
+- What stays: a run on a device that you remove cannot send its answer any more, so there is none in your Activity, and the asker is told that the device cannot be reached, or for a custom resource that the run ran out of time. A once grant whose result was withheld stays used, so you are asked again. A linked folder on a disk that you unplug leaves the list, and so does a file that is deleted and made again just as hop looks (every 3 seconds): their grants end, as before, and what waits is withheld now too. "Answer requests" off and a sign out take nothing back.
+- One question is left: a change of a custom resource that makes another call of an action ends its grants, but takes nothing back: a finished result still goes out for 24 hours, and a run that is going on is told. You were not asked about it. Should it withhold too?
+- Why: you were first asked about Revoke and rules only (F-011).
 
 **PEN15. A name from your side stands in quotes.** Changes the code.
 - Note: `04-grants.md` line 137, with P2.

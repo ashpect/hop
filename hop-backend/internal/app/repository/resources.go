@@ -69,8 +69,9 @@ type ResourceRepository interface {
 	// database compares names (case and accents ignored), or ErrNotFound.
 	Named(ownerID, name string) (*Resource, error)
 	// Switch turns one action on or off. Off denies its requests that have
-	// not run, with the reason action_off; grants stay (02 open point 3). An
-	// approved change that the device has not registered yet takes it too.
+	// not run and withholds what the others gave, with the reason action_off;
+	// grants stay (02 open point 3). An approved change that the device has not
+	// registered yet takes it too.
 	// ErrNotFound for the resource, ErrNoAction for the action.
 	Switch(ownerID, resourceID, action string, on bool) error
 }
@@ -567,7 +568,7 @@ func laterPick(ctx context.Context, tx *sql.Tx, resourceID, action string, on bo
 }
 
 // setSwitch turns one action on or off; off denies its requests that have
-// not run.
+// not run, and withholds what the others gave.
 func setSwitch(ctx context.Context, tx *sql.Tx, resourceID, action string, on bool) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE actions SET is_on = ? WHERE resource_id = ? AND name = ?;`, on, resourceID, action); err != nil {
 		return err
@@ -575,5 +576,8 @@ func setSwitch(ctx context.Context, tx *sql.Tx, resourceID, action string, on bo
 	if on {
 		return nil
 	}
-	return deny(ctx, tx, "action_off", `r.resource_id = ? AND r.action = ?`, resourceID, action)
+	if err := deny(ctx, tx, "action_off", `r.resource_id = ? AND r.action = ?`, resourceID, action); err != nil {
+		return err
+	}
+	return withhold(ctx, tx, "action_off", `r.resource_id = ? AND r.action = ?`, resourceID, action)
 }

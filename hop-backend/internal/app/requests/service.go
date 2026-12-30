@@ -626,13 +626,13 @@ func (s *Service) tell(q *repository.Request) Reply {
 // failed, and records that it was handed over (3.5). A result is handed only
 // to someone still connected to its owner. withheld is the row as it now
 // is, for a result that ran and is never handed over: taken back, not picked
-// up, or its connection was removed or its grant revoked since q was read.
+// up, or withheld since q was read.
 func (s *Service) hand(q *repository.Request) (reply Reply, withheld *repository.Request, err error) {
-	if q.State == "ran" && (q.Reason == "connection_removed" || q.Reason == "revoked") { // also when the two are connected again
-		return said(q.ID, "denied", words.Told(q.Reason, false)), nil, nil
-	}
-	if q.State == "ran" && q.Reason != "" {
+	if q.State == "ran" && (q.Reason == "taken_back" || q.Reason == "not_delivered") {
 		return Reply{}, q, nil
+	}
+	if q.State == "ran" && q.Reason != "" { // withheld, also when the two are connected again or the action is on again
+		return said(q.ID, "denied", words.Told(q.Reason, false)), nil, nil
 	}
 	if q.State != "ran" {
 		h, err := s.reqs.Tell(q.ID, "")
@@ -673,7 +673,7 @@ func (s *Service) hand(q *repository.Request) (reply Reply, withheld *repository
 		res.Text = q.ResultText
 	}
 	h, err := s.reqs.Tell(q.ID, hash)
-	if errors.Is(err, repository.ErrWithheld) { // a take back, the fetch limit, a removal or a Revoke got there first
+	if errors.Is(err, repository.ErrWithheld) { // a take back, the fetch limit or an event that withholds it got there first
 		cur, err := s.reqs.Get(q.ID)
 		return Reply{}, cur, err
 	}

@@ -46,13 +46,14 @@ func deny(ctx context.Context, ex execer, reason, where string, args ...any) err
 // withhold keeps from the asker, for good, what the requests r that match
 // where gave or may still give: a result nobody fetched yet, that of a run its
 // device took, which goes on, and the file behind a download link. The result
-// stays for the owner's Activity (decision 39). Call it after deny, so that a
-// request a device takes in the same moment is met by one of the two. A new
-// reason needs its answer in requests.Service.hand.
+// stays for the owner's Activity (decision 39), and what the owner asked of
+// their own things stays theirs. Call it after deny, so that a request a device
+// takes in the same moment is met by one of the two.
 func withhold(ctx context.Context, ex execer, reason, where string, args ...any) error {
+	where = `r.asker_id <> r.owner_id AND (` + where + `)`
 	if _, err := ex.ExecContext(ctx,
 		`UPDATE requests r SET r.reason = ?, r.told_at = NOW()
-		 WHERE r.state IN ('allowed', 'ran') AND r.sent_at IS NOT NULL AND r.told_at IS NULL AND (`+where+`);`,
+		 WHERE r.state IN ('allowed', 'ran') AND r.sent_at IS NOT NULL AND r.told_at IS NULL AND `+where+`;`,
 		append([]any{reason}, args...)...); err != nil {
 		return fmt.Errorf("withhold results: %w", err)
 	}
@@ -118,8 +119,8 @@ func liveResourceIDs(ctx context.Context, ex execer, where string, args ...any) 
 }
 
 // goneResources takes resources off the list (02 open point 4): their
-// grants end, and their requests that have not run are denied. Rules about
-// them stay and answer nothing.
+// requests that have not run are denied, what the others gave is withheld, and
+// their grants end. Rules about them stay and answer nothing.
 func goneResources(ctx context.Context, ex execer, ids []string) error {
 	if len(ids) == 0 {
 		return nil
@@ -128,10 +129,13 @@ func goneResources(ctx context.Context, ex execer, ids []string) error {
 	if _, err := ex.ExecContext(ctx, `UPDATE resources SET gone_at = NOW() WHERE gone_at IS NULL AND id `+in+`;`, anys(ids)...); err != nil {
 		return fmt.Errorf("resources gone: %w", err)
 	}
-	if _, err := endAs(ctx, ex, "gone", `g.resource_id `+in, anys(ids)...); err != nil {
+	if err := deny(ctx, ex, "gone", `r.resource_id `+in, anys(ids)...); err != nil {
 		return fmt.Errorf("resources gone: %w", err)
 	}
-	if err := deny(ctx, ex, "gone", `r.resource_id `+in, anys(ids)...); err != nil {
+	if err := withhold(ctx, ex, "gone", `r.resource_id `+in, anys(ids)...); err != nil {
+		return fmt.Errorf("resources gone: %w", err)
+	}
+	if _, err := endAs(ctx, ex, "gone", `g.resource_id `+in, anys(ids)...); err != nil {
 		return fmt.Errorf("resources gone: %w", err)
 	}
 	return nil
@@ -153,9 +157,10 @@ func actionsGone(ctx context.Context, ex execer, ownerID, resourceID string, nam
 
 // endGiven ends what was given on actions of a resource: the active rules that
 // name one and match which, whose values are more, their requests that have not
-// run, denied with reason, and their grants. A rule with no action stays. The
-// order is that of every cascade that touches rules: rules, requests, grants.
-// The owner's id is for the index on rules.
+// run, denied with reason, and their grants. What ran is withheld for an action
+// that is gone, not for one that makes another call now (PEN14). A rule with no
+// action stays. The order is that of every cascade: rules, requests, grants. The
+// owner's id is for the index on rules.
 func endGiven(ctx context.Context, ex execer, reason, ownerID, resourceID string, names []string, which string, more ...any) error {
 	if len(names) == 0 {
 		return nil
@@ -168,6 +173,11 @@ func endGiven(ctx context.Context, ex execer, reason, ownerID, resourceID string
 	}
 	if err := deny(ctx, ex, reason, `r.resource_id = ? AND r.action `+in, args...); err != nil {
 		return fmt.Errorf("end given: %w", err)
+	}
+	if reason == "gone" {
+		if err := withhold(ctx, ex, reason, `r.resource_id = ? AND r.action `+in, args...); err != nil {
+			return fmt.Errorf("end given: %w", err)
+		}
 	}
 	if _, err := endAs(ctx, ex, "gone", `g.resource_id = ? AND g.action `+in, args...); err != nil {
 		return fmt.Errorf("end given: %w", err)

@@ -45,12 +45,13 @@ func (w *world) link(who, id string) string {
 // fetches is what a download link answers.
 func (w *world) fetches(link string) int { return w.e.send(http.MethodGet, link, nil).status }
 
-// takesBack checks that nothing more goes out once end ended what let Dev use
-// client-notes.md: a result nobody fetched is kept from him for good, a link he
-// was given is dead, and a run that was going on finishes, but its answer stays
-// with Maya (decision 39). What Priya got stays, and so does Maya's own. next is
-// what Dev's agent is told on the same request, which is a new one.
-func (w *world) takesBack(next string, end func()) {
+// takesBack checks that nothing more goes out once end ended, for reason, what
+// let Dev use client-notes.md: a result nobody fetched is kept from him for good,
+// a link he was given is dead, and a run that was going on finishes, but its
+// answer stays with Maya (decision 39). Maya's own stays. What Priya got stays
+// after a Revoke, and goes too when the action or the file did. next is what
+// Dev's agent is told on the same request, which is a new one.
+func (w *world) takesBack(reason, next string, end func()) {
 	t := w.t
 	t.Helper()
 	w.on("client-notes.md", "read", "ask")
@@ -64,16 +65,21 @@ func (w *world) takesBack(next string, end func()) {
 	own := w.ranUnfetched("maya", "client-notes.md", "ask", about("When is the launch?"), w.mac)
 	goesOn := w.taken("dev", "client-notes.md", "ask", about("When is the launch?"), w.mac)
 	fails := w.taken("dev", "client-notes.md", "ask", about("Who is client A?"), w.mac)
+	const answered = "Client A's launch is planned for 14 March."
+	othersRow, othersText, othersLink := "ran - untold 1", answered, 200
+	if reason != "revoked" {
+		othersRow, othersText, othersLink = "ran "+reason+" told 1", "Denied by the owner.", 404
+	}
 	check(t, "the links before", []int{w.fetches(link), w.fetches(priyas)}, []int{200, 200})
 
 	end()
 	check(t, "the run finishes", w.post(w.mac, goesOn.RequestID, answer(goesOn)).status, http.StatusOK)
 	check(t, "the other one fails", w.post(w.mac, fails.RequestID, wire.Result{Outcome: "failed", Reason: "run_failed"}).status, http.StatusOK)
 	check(t, "Dev's rows", []string{w.row(fetched), w.row(ran), w.row(goesOn.RequestID), w.row(fails.RequestID)},
-		[]string{"ran - told -", "ran revoked told -", "ran revoked told 1", "failed run told 2"})
-	check(t, "the rows of the others", []string{w.row(others), w.row(own)}, []string{"ran - untold 1", "ran - untold -"})
+		[]string{"ran - told -", "ran " + reason + " told -", "ran " + reason + " told 1", "failed run told 2"})
+	check(t, "the rows of the others", []string{w.row(others), w.row(own)}, []string{othersRow, "ran - untold -"})
 	check(t, "Dev's file kept", w.one(`SELECT COUNT(*) FROM result_files WHERE request_id = ?`, ran), "0")
-	check(t, "the links after", []int{w.fetches(link), w.fetches(priyas)}, []int{404, 200})
+	check(t, "the links after", []int{w.fetches(link), w.fetches(priyas)}, []int{404, othersLink})
 	for id, want := range map[string][]any{ran: {"Denied by the owner.", "denied"}, goesOn.RequestID: {"Denied by the owner.", "denied"},
 		fails.RequestID: {"The request could not be completed.", "failed"}} {
 		text, out := ending(t, w.taskGet("dev", id))
@@ -81,13 +87,13 @@ func (w *world) takesBack(next string, end func()) {
 	}
 	item := w.activity("side=in&id=" + goesOn.RequestID)[0]
 	check(t, "Maya's Activity", []any{item["state"], item["result"], item["told"]}, []any{"ran",
-		map[string]any{"kind": "text", "text": "Client A's launch is planned for 14 March."}, "Denied by the owner."})
+		map[string]any{"kind": "text", "text": answered}, "Denied by the owner."})
 	item = w.as("dev").get("/api/v1/activity?side=out&id=" + goesOn.RequestID).body["items"].([]any)[0].(map[string]any)
 	check(t, "Dev's Activity", []any{item["state"], item["result"], item["told"]}, []any{"failed", nil, "Denied by the owner."})
-	for who, id := range map[string]string{"priya": others, "maya": own} {
-		text, _ := ending(t, w.taskGet(who, id))
-		check(t, "the answer of "+who, text, "Client A's launch is planned for 14 March.")
-	}
+	text, _ := ending(t, w.taskGet("priya", others))
+	check(t, "Priya's answer", text, othersText)
+	text, _ = ending(t, w.taskGet("maya", own))
+	check(t, "Maya's own answer", text, answered)
 
 	again := w.taskAsk("dev", "maya", "client-notes.md", "read", forever)
 	said, _ := again["statusMessage"].(string)
@@ -292,7 +298,7 @@ func TestD11_AllowWhileADenyAnswers(t *testing.T) {
 func TestD12_ADenyTakesBackWhatRan(t *testing.T) {
 	w := newWorldWith(t, scriptOf(when{"never let dev near my notes",
 		[]fakeReply{submitting(presetOf("dev", "client-notes.md", "", "deny", "", "forever"))}}), nil)
-	w.takesBack("Denied by the owner.", func() { w.made("never let dev near my notes") })
+	w.takesBack("revoked", "Denied by the owner.", func() { w.made("never let dev near my notes") })
 }
 
 // D12: a deny rule that starts later takes nothing back, not even once it
@@ -357,7 +363,7 @@ func TestD14_ARevokedRuleTakesBackWhatRan(t *testing.T) {
 	w := newWorld(t, nil)
 	rule := w.rule("dev", "client-notes.md", "", "allow", -10, nil)
 	revoke := func() { w.as("maya").post("/api/v1/rules/revoke", map[string]any{"id": rule}) }
-	w.takesBack(notApproved, revoke)
+	w.takesBack("revoked", notApproved, revoke)
 
 	w = newWorld(t, nil)
 	rule = w.rule("dev", "client-notes.md", "ask", "allow", -10, nil)
@@ -370,7 +376,7 @@ func TestD14_AnEditedRuleTakesBackWhatRan(t *testing.T) {
 	w := newWorldWith(t, scriptOf(when{"Change this rule",
 		[]fakeReply{submitting(presetOf("dev", "client-notes.md", "read", "allow", "", "+30m"))}}), nil)
 	rule := w.rule("dev", "client-notes.md", "", "allow", -10, nil)
-	w.takesBack(waitingForTurn, func() { w.click("accept", w.edit(rule, "Change this rule: dev reads for half an hour.")) })
+	w.takesBack("revoked", waitingForTurn, func() { w.click("accept", w.edit(rule, "Change this rule: dev reads for half an hour.")) })
 }
 
 // D15: the newest rule wins, both ways.
@@ -568,7 +574,7 @@ func TestD25_RevokeEverythingKeepsDenyRules(t *testing.T) {
 // D25: Revoke takes back what the grant gave and was not handed over yet.
 func TestD25_RevokeTakesBackWhatRan(t *testing.T) {
 	w := newWorld(t, nil)
-	w.takesBack(notApproved, func() {
+	w.takesBack("revoked", notApproved, func() {
 		for _, g := range w.grants("maya", "person="+w.p["dev"].username) {
 			w.as("maya").post("/api/v1/grants/revoke", map[string]any{"id": g["id"]})
 		}
@@ -582,7 +588,7 @@ func TestD25_RevokeEverythingTakesBackWhatRan(t *testing.T) {
 		w.as("maya").post("/api/v1/connections/revoke-everything", map[string]string{"username": w.p["dev"].username})
 	}
 	w = newWorld(t, nil)
-	w.takesBack(notApproved, revoke)
+	w.takesBack("revoked", notApproved, revoke)
 	w = newWorld(t, nil)
 	w.takesBackTheOlder(revoke)
 }
@@ -1114,6 +1120,80 @@ func TestD37_SwitchMakesRequestable(t *testing.T) {
 	}
 }
 
+// off switches actions of client-notes.md off.
+func (w *world) off(actions ...string) {
+	w.t.Helper()
+	for _, a := range actions {
+		if r := w.as("maya").post("/api/v1/resources/switch", map[string]any{"resource_id": w.resource["client-notes.md"], "action": a, "on": false}); r.status != http.StatusOK {
+			w.t.Fatalf("switch %s off: %d %s", a, r.status, r.text)
+		}
+	}
+}
+
+// D37: an action switched off takes back what ran and was not handed over yet,
+// as a Revoke does.
+func TestD37_AnActionSwitchedOffTakesBackWhatRan(t *testing.T) {
+	w := newWorld(t, nil)
+	w.takesBack("action_off", "Denied by the owner.", func() { w.off("read", "ask") })
+}
+
+// D37: it takes back what that action gave, and no other's; and for good: once
+// it is on again, the same request is a new one, on the grant that stayed.
+func TestD37_SwitchedOnAgainGivesNothingBack(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("client-notes.md", "read", "ask")
+	forever := map[string]any{"period": "forever"}
+	read := w.ranUnfetched("dev", "client-notes.md", "read", forever, w.mac)
+	ask := w.ranUnfetched("dev", "client-notes.md", "ask", map[string]any{"question": "When is the launch?"}, w.mac)
+	w.off("read")
+	w.on("client-notes.md", "read")
+	check(t, "the rows", []string{w.row(read), w.row(ask)}, []string{"ran action_off told -", "ran - untold 1"})
+	text, _ := ending(t, w.taskGet("dev", read))
+	check(t, "told", text, "Denied by the owner.")
+	if again := w.taskAsk("dev", "maya", "client-notes.md", "read", forever); again["taskId"] == read || again["statusMessage"] != waitingForTurn {
+		t.Errorf("the same request again: %v", again)
+	}
+}
+
+// D38: so does a file that leaves its device's list, also for a write. One under
+// another name, or with a new version beside it, did not leave.
+func TestD38_AResourceThatGoesTakesBackWhatRan(t *testing.T) {
+	w := newWorld(t, nil)
+	w.takesBack("gone", "Denied by the owner.", func() { w.sync(w.mac, files("resume-2026.pdf", "design-drafts"), calendar()) })
+
+	w.on("resume-2026.pdf", "write")
+	write := w.ranUnfetched("dev", "resume-2026.pdf", "write", map[string]any{"instruction": "Add a line"}, w.mac)
+	list := files("resume-2026.pdf", "resume-2026.v2.pdf", "design-drafts")
+	list[0].Name = "cv.pdf"
+	w.sync(w.mac, list, calendar())
+	check(t, "renamed, and a new version", w.row(write), "ran - untold -")
+	w.sync(w.mac, list[1:], calendar())
+	check(t, "gone", w.row(write), "ran gone told -")
+}
+
+// D38: so does an action that its resource drops. One that only makes another
+// call takes nothing back (proposed-note-edits.md, PEN14).
+func TestD38_AnActionThatGoesTakesBackWhatRan(t *testing.T) {
+	w := newWorld(t, nil)
+	cal := calendar()
+	cal[0].Actions = append(cal[0].Actions, wire.Action{Name: "book a slot", Needs: wire.Needs{Kind: "nothing"}, Gives: wire.Gives{Kind: "text"}})
+	list := files("client-notes.md", "resume-2026.pdf", "design-drafts")
+	w.sync(w.mac, list, cal)
+	w.on("Calendar", "find a free slot", "book a slot")
+	forever := map[string]any{"period": "forever"}
+	ran := w.ranUnfetched("dev", "Calendar", "book a slot", forever, w.mac)
+	other := w.ranUnfetched("dev", "Calendar", "find a free slot", slot(inDays(1), "30 minutes"), w.mac)
+	goesOn := w.taken("priya", "Calendar", "book a slot", forever, w.mac)
+
+	cal = calendar()
+	cal[0].Actions[0].Needs.Params[1].Choices = []string{"30 minutes"}
+	w.sync(w.mac, list, cal)
+	check(t, "the run finishes", w.post(w.mac, goesOn.RequestID, answer(goesOn)).status, http.StatusOK)
+	check(t, "the rows", []string{w.row(ran), w.row(goesOn.RequestID), w.row(other)}, []string{"ran gone told -", "ran gone told -", "ran - untold -"})
+	text, out := ending(t, w.taskGet("priya", goesOn.RequestID))
+	check(t, "told", []any{text, out["state"]}, []any{"Denied by the owner.", "denied"})
+}
+
 // D38: a resource runs on its device; when that device cannot be reached
 // nothing runs, the asker is told, and a once grant is not used up.
 func TestD38_UnreachableNothingRuns(t *testing.T) {
@@ -1275,6 +1355,34 @@ func TestD40_RemovingADeviceEndsItsKeys(t *testing.T) {
 	w.e.refused("a key of the removed MacBook that missed the revoke", whyBadKey, "Authorization", "Bearer "+made.str("key"))
 	check(t, "Maya's key from a web session", w.ask("maya", "maya", "project-atlas", "read", nil).out.State, "ran")
 	check(t, "runs", home.count(), 2)
+}
+
+// D38: removing a device takes back what ran on it and was not handed over yet.
+// A run that was going on there cannot hand in its result any more: it ends as
+// before. What ran on another device stays.
+func TestD38_ARemovedDeviceTakesBackWhatRan(t *testing.T) {
+	w := newWorld(t, nil)
+	w.on("client-notes.md", "read")
+	w.on("project-atlas", "read")
+	forever := map[string]any{"period": "forever"}
+	link := w.link("dev", w.ranUnfetched("dev", "client-notes.md", "read", forever, w.mac))
+	ran := w.ranUnfetched("dev", "client-notes.md", "read", forever, w.mac)
+	other := w.ranUnfetched("dev", "project-atlas", "read", nil, w.home)
+	goesOn := w.taken("priya", "client-notes.md", "read", forever, w.mac)
+
+	w.as("maya").post("/api/v1/devices/remove", map[string]string{"id": w.mac.id})
+	check(t, "the device hands in a result", w.post(w.mac, goesOn.RequestID, answer(goesOn)).status, http.StatusUnauthorized)
+	w.exec(`UPDATE devices SET last_seen = NOW() - INTERVAL 2 MINUTE WHERE id = ?`, w.mac.id)
+	w.e.server.requests.Sweep()
+	check(t, "the rows", []string{w.row(ran), w.row(goesOn.RequestID), w.row(other)},
+		[]string{"ran gone told -", "failed unreachable told -", "ran - untold -"})
+	check(t, "the link", w.fetches(link), http.StatusNotFound)
+	text, out := ending(t, w.taskGet("dev", ran))
+	check(t, "Dev is told", []any{text, out["state"]}, []any{"Denied by the owner.", "denied"})
+	text, out = ending(t, w.taskGet("priya", goesOn.RequestID))
+	check(t, "Priya is told", []any{text, out["state"]}, []any{"The owner's device cannot be reached right now.", "failed"})
+	again := w.ask("dev", "maya", "client-notes.md", "read", forever)
+	check(t, "the same request again", []any{again.text, again.out.RequestID != ran}, []any{"Denied by the owner.", true})
 }
 
 // D40: a device's new key ends its older one with the same label, so the one

@@ -174,7 +174,7 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `same_key` | `CHAR(64)` | SHA-256 of resource, action and inputs: finds "the same request sent again" |
 | `period`, `period_seconds` | | What the asker wants, for a grant |
 | `state` | `waiting`, `allowed`, `denied`, `lapsed`, `ran`, `failed` | |
-| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `changed`, `changing`, `revoked`, `screen`, `budget`, `too_many`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. Also set on `ran` when the result was never handed to the asker: `taken_back`, `not_delivered`, `revoked` or `connection_removed`; the last two also on an `allowed` row whose run goes on. Where each is written: below |
+| `reason` | `VARCHAR(32)` | Set on `denied` and `failed`: `owner`, `rule`, `action_off`, `gone`, `changed`, `changing`, `revoked`, `screen`, `budget`, `too_many`, `not_connected`, `connection_removed`, `unreachable`, `run`, `screen_error`, `taken_back`, `timeout`. Also set on `ran` when the result was never handed to the asker: `taken_back`, `not_delivered`, `revoked`, `connection_removed`, `action_off` or `gone`; the last four also on an `allowed` row whose run goes on. Where each is written: below |
 | `basis` | `own`, `grant`, `rule`, `owner`, NULL | What let it through, or answered it |
 | `rule_id`, `grant_id` | | The rule that answered, the grant it ran on |
 | `device_id` | `CHAR(36)` | The device it was handed to |
@@ -183,7 +183,7 @@ A grant is live when `ended_at`, `used_at` are NULL and `ends_at` is NULL or ahe
 | `may_have_run` | `TINYINT(1)`, default 0 | 1 once a device took the run of a custom action: its call may have gone out, so a once grant stays used. 0 again when the device says that no call did (`no_call`, `refused` or `halted`). It stays 1 on a run that ended well. Added through `ensureColumn`, as the next two |
 | `gives` | `TEXT`, NULL | Of a custom action: what it gave when the device took the run, as `actions.gives`. The result is checked against this, also when the action changed meanwhile |
 | `detail` | `VARCHAR(500)`, NULL | The device's own reason for a failed run, or, on a request refused as `changed` or `changing` because an approved change was on its way, that the device had not taken it yet. Only the owner reads it, in Activity |
-| `told_at` | `TIMESTAMP` | When the ending was handed over: the first answer to the asker's agent that carried it (a fetch), or the moment a take back, the fetch limit, a Revoke or a removed connection closed it |
+| `told_at` | `TIMESTAMP` | When the ending was handed over: the first answer to the asker's agent that carried it (a fetch), or the moment a take back, the fetch limit or an event that withholds the result closed it |
 | `created_at`, `decided_at`, `sent_at`, `done_at`, `updated_at` | `TIMESTAMP` | Asked, answered, handed to the device, finished. `sent_at` is NULL again when the device answers `halted`: nothing ran, as when it was never sent |
 
 The index `idx_requests_grant (grant_id)` is added through `ensureIndex`: a Revoke looks the requests up by their grant.
@@ -209,7 +209,7 @@ Where each `reason` is written:
 | `timeout` | `failed` | The janitor, 150 seconds after the device took the run; the device's own `timeout` |
 | `taken_back` | `failed` or `ran` | The asker's take back (`tasks/cancel`). On `ran`: the result came in and was never handed over |
 | `not_delivered` | `ran` | The janitor's fetch limit: the result waited 24 hours and nobody fetched it |
-| `revoked`, `connection_removed` | `ran`, or `allowed` while its run goes on | A Revoke, a revoked rule or a deny rule that ends the grant; a removed connection. The result came in, or comes in later, and is never handed over |
+| `revoked`, `connection_removed`, `action_off`, `gone` | `ran`, or `allowed` while its run goes on | A Revoke, a revoked rule or a deny rule that ends the grant; a removed connection; an action switched off; a resource, an action or a device that goes. The result came in, or comes in later, and is never handed over |
 
 A `ran` row with a reason keeps `result_text` and `result_name`, so the owner's Activity keeps the answer; its `result_files` row is deleted, at once or by the janitor's next sweep.
 

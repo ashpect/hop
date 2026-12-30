@@ -320,7 +320,7 @@ curl -s -X PUT $HOP/api/v1/client/resources -H "Authorization: Bearer $STUDIO" -
 # {"resources":[{"key":"calendar","id":"<uuid>","name":"Calendar","actions":[{"name":"find a free slot","on":false}]}]}
 ```
 
-One call carries the whole list: a new key is a new resource, every action on (decision 37); a file or folder has read, ask and write, or read and ask alone (a linked folder: one that stays where it is on the device; the server holds no path and nothing else about it); a key that is missing now goes, with its grants (02, open point 4); an action keeps its switch while it keeps its name, and what was given on it while its call stays the same (below, "A custom resource that Claude Code set up"). An action that is missing now goes, with its grants, its rules and its waiting requests. A name is unique among the owner's resources; a taken name gets a number in brackets after it, as `Calendar (2)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
+One call carries the whole list: a new key is a new resource, every action on (decision 37); a file or folder has read, ask and write, or read and ask alone (a linked folder: one that stays where it is on the device; the server holds no path and nothing else about it); a key that is missing now goes, with its grants, and what it gave and was not handed over yet stays with the owner, as when an action is switched off (02, open point 4); an action keeps its switch while it keeps its name, and what was given on it while its call stays the same (below, "A custom resource that Claude Code set up"). An action that is missing now goes in the same way, with its grants, its rules and its waiting requests. A name is unique among the owner's resources; a taken name gets a number in brackets after it, as `Calendar (2)`. The server never holds a path. It holds a prompt only in a proposal, for the owner to read (below, "A custom resource that Claude Code set up").
 
 | Part | Rule |
 |---|---|
@@ -411,7 +411,7 @@ done
 # {"name":"Calendar","on":["find a free slot"]}
 ```
 
-It answers the resource. Switching an action on only makes it requestable. Switching it off refuses its waiting requests; grants stay and run down (02, open point 3). Errors: 400 `resource_id and action are required`, 404 `resource not found`, 404 `action not found`.
+It answers the resource. Switching an action on only makes it requestable. Switching it off refuses its waiting requests; grants stay and run down (02, open point 3). A request already running finishes, but its answer stays with the owner, and so does a result nobody fetched yet, also once the action is on again; its download links end. The asker is told `Denied by the owner.` The owner's own requests keep theirs. Errors: 400 `resource_id and action are required`, 404 `resource not found`, 404 `action not found`.
 
 ## API keys
 
@@ -516,7 +516,7 @@ The reply is one sentence, or the result. The order of checks: who, the connecti
 | When | The agent is told |
 |---|---|
 | Waiting for the owner | `Access request not approved yet.` |
-| A deny rule, the owner's Deny, an action that is off or does not exist, a revoked grant | `Denied by the owner.` |
+| A deny rule, the owner's Deny, an action that is off or does not exist, a revoked grant, also when it ran and was not fetched yet | `Denied by the owner.` |
 | Not a connection | `You are not connected to this person.` |
 | The screen refused | `The question was refused.` |
 | Past the budget | `No questions left this week.` |
@@ -604,7 +604,7 @@ mcp $DEV_KEY hop_request '{"person": "maya", "resource": "project-atlas", "actio
 
 ### `GET /api/v1/results/{token}`: the download
 
-The token in the address is the credential. It works for one hour from the first fetch of the result, and every fetch, before or after that hour, gives the same link and the same text. The link ends early, with the 404 `this link has expired`, when the grant is revoked, by the owner or by a rule, or when the connection between the two is removed; a result nobody fetched by then is never handed over. A result nobody fetches within 24 hours of the run is not picked up: its bytes are deleted.
+The token in the address is the credential. It works for one hour from the first fetch of the result, and every fetch, before or after that hour, gives the same link and the same text. The link ends early, with the 404 `this link has expired`, when the grant is revoked, by the owner or by a rule, when the action is switched off, when the resource, the action or the device goes, or when the connection between the two is removed; a result nobody fetched by then is never handed over. A result nobody fetches within 24 hours of the run is not picked up: its bytes are deleted.
 
 ```bash
 curl -s -o /tmp/hop-try/project-atlas.zip -w '%{http_code} %{content_type}\n' "$(grep -o 'http://[^ ]*' $OUT)"
@@ -875,7 +875,7 @@ Claude Code follows the task with `tasks/get` by itself, and tells its model the
 | Taken back by the asker | `cancelled` | `Taken back by the asker.`, and of a custom run that may have made its call `Taken back by the asker. It may have gone through, so check before you send it again.` | 2000 |
 | Every other ending | `completed`, with `result` | | 2000 |
 
-A `completed` task's `result` is a whole tool result: one text item with the result or the sentence, and `structuredContent` with `request_id`, `state` and `said`, and `result` for a run. A lapse is `state` `lapsed` with `The owner did not answer in time. Nothing was shared.`; a result that was not fetched within 24 hours is `state` `failed` with `The result was not picked up within 24 hours.` A result whose grant was revoked, or whose connection was removed, before it was fetched is `state` `denied` with `Denied by the owner.` or `You are not connected to this person.`, also after the two connect again. Never `failed` as a status, and never `isError`. `ttlMs` is always `null`: a task is kept as long as its request.
+A `completed` task's `result` is a whole tool result: one text item with the result or the sentence, and `structuredContent` with `request_id`, `state` and `said`, and `result` for a run. A lapse is `state` `lapsed` with `The owner did not answer in time. Nothing was shared.`; a result that was not fetched within 24 hours is `state` `failed` with `The result was not picked up within 24 hours.` A result whose grant was revoked, whose action was switched off, whose resource, action or device went, or whose connection was removed, before it was fetched is `state` `denied` with `Denied by the owner.` or `You are not connected to this person.`, also after the two connect again. Never `failed` as a status, and never `isError`. `ttlMs` is always `null`: a task is kept as long as its request.
 
 **Take it back.** `tasks/cancel` ends a request that waits or runs (the device is told to stop it), or a result not yet fetched. Its answer is always `{"resultType":"complete"}`; a request whose ending was already fetched stays as it was.
 
@@ -1255,7 +1255,7 @@ Errors of the sign out: 401 for a credential that ended, 403 `this route is for 
 
 ### `POST /api/v1/devices/remove`
 
-The device's credential stops, the API keys it made are revoked, its resources leave the list and their grants end. Nothing on the device is deleted. It leaves `devices`, and stays in `joined` until 24 hours after it joined.
+The device's credential stops, the API keys it made are revoked, its resources leave the list and their grants end. What they gave and was not handed over yet stays with the owner, and download links end; a run that was going on there cannot hand in its result any more. Nothing on the device is deleted. It leaves `devices`, and stays in `joined` until 24 hours after it joined.
 
 ```bash
 curl -s -X POST $HOP/api/v1/devices/remove -H "Authorization: Bearer $MAYA" \
