@@ -874,7 +874,8 @@ Line numbers as of 2026-12-30. The findings (F-001 to F-022) are in `pentest/tes
 - Note: `05-onboarding.md` lines 31 to 36, step 4.
 - The build: the key is on no command line any more, where any user of the computer could read it, and neither is the address of a custom resource's server. Connect needs Claude Code 2.1.327 or newer for that, and a `hop run` that was not started from inside Claude Code. An older one ends in "Claude Code could not add hop: ...", and an entry that is there keeps working.
 - Proposed: nothing in the notes.
-- What stays: it was not tried with the real Claude Code yet. `hop open` still passes the door's one-time secret on the command line; it works once. The address of a device sign in, with its code, is on the command line of `open` or `xdg-open` too: someone else who uses the same computer could read the code and approve it into their own account first. To close both, hop would say which account approved and wait for your yes, which changes the sign in, so it is yours to decide.
+- Proven on 2026-12-30 with the real Claude Code, 2.1.358: Disconnect and Connect in Hop 1.0.443 on your Mac, against the live site.
+- What stays: `hop open` still passes the door's one-time secret on the command line; it works once. The address of a device sign in, with its code, is on the command line of `open` or `xdg-open` too: someone else who uses the same computer could read the code and approve it into their own account first. To close both, hop would say which account approved and wait for your yes, which changes the sign in, so it is yours to decide.
 - Why: F-008.
 
 **PEN17. Looked at and kept.** No change.
